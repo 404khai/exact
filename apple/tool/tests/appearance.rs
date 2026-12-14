@@ -226,6 +226,47 @@ const uint8_t *exact_snapshot_side_text(const void *s, uint32_t t, uint64_t k, s
 
     let probe_swift = r#"import UIKit
 
+@MainActor private final class GestureInput {
+    weak var sessionView: SessionView?
+    let shadow = CALayer()
+    var raw: GestureInput? { self }
+    func noAnim(_ body: () -> Void) { UIView.performWithoutAnimation(body) }
+    func releaseTouches(ownedBy: GestureProbe, cancelAt: Double) {}
+    func unregister(_ bridge: GestureProbe) {}
+    func close() {}
+}
+
+@MainActor private final class GestureProbe {
+    let hostSession = GestureInput()
+    let nodeId: UInt64
+    let targetDepth: UInt32 = 0
+    let ownsSession = false
+    weak var view: UIView?
+    var visual: UIView? { view }
+    var paintLayer: CALayer? = CALayer()
+    var handoffScroll: UIScrollView?
+    var dragOriginCenter: CGPoint?
+    var lastTime = 0.0, currentTy = 0.0, reorderOffsetY = 0.0
+    init(_ host: SessionView, _ id: UInt32) {
+        nodeId = UInt64(id)
+        view = host.views[id]
+        hostSession.sessionView = host
+    }
+
+    // The input boundary supplies one settled pose. UIKit applies it to the live layers.
+    func exact_gesture_sample_transform(_ host: GestureInput, _ id: UInt64, _ now: Double,
+                                        _ sample: inout [Double]) -> Bool {
+        sample = [0, 0, 2, -45, 0.5, -1]
+        return false
+    }
+    func gesturePressScale(_ view: SessionView?, _ id: UInt64) -> CGFloat { 1 }
+    func syncGestureShadow(_ host: GestureInput, _ id: UInt64, _ pose: CGAffineTransform) {
+        guard id == nodeId, !CommandLine.arguments.contains("--omit-gesture-shadow") else { return }
+        host.shadow.setAffineTransform(pose)
+    }
+    // Gesture presenter
+}
+
 typealias SceneScrollBase = SceneTapScroll
 func bindLinkDestination(_: SessionView, _: UIView) {}
 @MainActor func makePolicyPan(_ policy: UInt32, in host: SessionView, node: UInt32) -> ScrollPolicyPan {
@@ -549,8 +590,15 @@ final class SessionView: UIView {
         check(CATransform3DEqualToTransform(box.layer.transform, outgoing),
               "releasing the transform reset the pose")
         s.transform = nil
+        let gesture = GestureProbe(self, id)
+        gesture.sampleAndApply(now: 1)
         let pose = CGAffineTransform(rotationAngle: -.pi / 4).scaledBy(x: 2, y: 2)
-        box.transform = pose
+        check(box.transform == pose && gesture.paintLayer?.affineTransform() == pose,
+              "first gesture sample lost the rotation or scale")
+        check(box.alpha == 0.5 && gesture.paintLayer?.opacity == 0.5,
+              "first gesture sample lost the opacity")
+        check(gesture.hostSession.shadow.affineTransform() == pose,
+              "outer shadow missed the first gesture sample")
         struct Removal: SceneRevision {
             let row: UnsafeRawPointer
             func rows(_ array: SceneArray, _ count: inout Int) -> UnsafeRawPointer? {
@@ -565,6 +613,17 @@ final class SessionView: UIView {
         }
         CATransaction.flush()
         check(box.transform == pose, "retiring the box erased the gesture transform")
+
+        s.transform = row
+        var effect = ExactSceneEffect()
+        effect.opacity = 0.375
+        s.effects[id] = effect
+        gesture.close(returningTo: self)
+        check(box.transform == pose && gesture.paintLayer?.affineTransform() == pose,
+              "detaching the gesture reset the pose before the box applied")
+        check(box.alpha == 0.375 && gesture.paintLayer?.opacity == 0.375,
+              "detaching the gesture reset the opacity")
+        s.effects.removeValue(forKey: id)
 
         // An action can remove a transition on its very first movement.
         var node = ExactSceneNode()
@@ -681,6 +740,10 @@ final class SessionView: UIView {
     }
 }
 "#;
+    let bridge = include_str!("../../swift/GestureBridge.swift");
+    let start = bridge.find("  private func setVisual(").unwrap();
+    let end = bridge.find("  private func ancestorHitChain(").unwrap();
+    let probe_swift = probe_swift.replace("// Gesture presenter", &bridge[start..end]);
     fs::write(dir.join("Probe.swift"), probe_swift).map_err(|e| e.to_string())?;
 
     let sdk = exact_apple_tool::sdk_tool(
@@ -802,6 +865,10 @@ final class SessionView: UIView {
         device.install(&product)?;
         for (arguments, expected) in [
             (&[][..], serde_json::json!([])),
+            (
+                &["--omit-gesture-shadow"][..],
+                serde_json::json!(["outer shadow missed the first gesture sample"]),
+            ),
             (
                 &["--scroll-surface-occludes"][..],
                 serde_json::json!(["front scroller hides overflowing control behind it"]),
