@@ -8,6 +8,7 @@
 
 use crate::fmt::{format, semantic_eq};
 use crate::lex_raw::{scan_raw, RawKind, RawToken};
+use crate::lexer::template_expr_end;
 use crate::{parse_source_partial_raw, Span, SyntaxError};
 
 /// Rewrite valid Contract source into canonical Contract Slate v1 syntax and verify
@@ -29,17 +30,22 @@ pub fn format_slate(src: &str) -> Result<String, SyntaxError> {
 
 /// Rewrite legacy tokens and block headers before applying the parser's source edits.
 pub(crate) fn rewrite_legacy(src: &str) -> String {
-    rewrite_declarations_and_blocks_slate(&rewrite_tokens_slate(src))
+    let tokens = rewrite_tokens_slate(src, TokenContext::File);
+    crate::parser::shorten_optional_types(rewrite_declarations_and_blocks_slate(&tokens))
+}
+
+enum TokenContext {
+    File,
+    TemplateExpression,
 }
 
 /// Phase 1: token-level Slate canonicalizations preserving comments, strings, templates,
 /// and exact whitespace:
-/// - `option<T>` -> `T?` (non-nested only)
 /// - `as shape T` on `source` headers -> `-> T`
 /// - `and` / `or` / `not` -> `&&` / `||` / `!` (including inside `${...}` template interpolations,
 ///   outside string/comment/property/test lines)
 /// - `fn name(...): Ret` -> `fn name(...) -> Ret`
-fn rewrite_tokens_slate(src: &str) -> String {
+fn rewrite_tokens_slate(src: &str, context: TokenContext) -> String {
     let raw = scan_raw(src);
     let mut out = String::with_capacity(src.len() + 64);
     let mut i = 0usize;
@@ -48,26 +54,12 @@ fn rewrite_tokens_slate(src: &str) -> String {
         let rt = raw[i];
         let text = rt.text(src);
 
-        // 1. Non-nested `option<T>` -> `T?` (skip `option<T>[]` which would become `T?[]` vs `(T?)[]`)
-        if rt.kind == RawKind::Ident && text == "option" {
-            if let Some((inner_start, inner_end, close_idx)) = match_simple_option(&raw, i, src) {
-                let followed_by_bracket = next_non_ws(&raw, close_idx + 1)
-                    .is_some_and(|n| raw[n].kind == RawKind::Punct && raw[n].text(src) == "[");
-                let inner_text = &src[raw[inner_start].start as usize..raw[inner_end].end as usize];
-                if !followed_by_bracket
-                    && !inner_text.trim_start().starts_with("option<")
-                    && !inner_text.contains('?')
-                {
-                    out.push_str(inner_text.trim());
-                    out.push('?');
-                    i = close_idx + 1;
-                    continue;
-                }
-            }
-        }
-
-        // 2. `source ... as shape T` -> `source ... -> T`
-        if rt.kind == RawKind::Ident && text == "as" && is_source_header_line(&raw, i, src) {
+        // `source ... as shape T` -> `source ... -> T`
+        if matches!(context, TokenContext::File)
+            && rt.kind == RawKind::Ident
+            && text == "as"
+            && is_source_header_line(&raw, i, src)
+        {
             if let Some(shape_idx) = next_non_ws(&raw, i + 1) {
                 if raw[shape_idx].kind == RawKind::Ident && raw[shape_idx].text(src) == "shape" {
                     out.push_str("->");
@@ -77,14 +69,18 @@ fn rewrite_tokens_slate(src: &str) -> String {
             }
         }
 
-        // 3. `fn name(...): Ret` -> `fn name(...) -> Ret`
-        if rt.kind == RawKind::Punct && text == ":" && is_fn_return_colon(&raw, i, src) {
+        // `fn name(...): Ret` -> `fn name(...) -> Ret`
+        if matches!(context, TokenContext::File)
+            && rt.kind == RawKind::Punct
+            && text == ":"
+            && is_fn_return_colon(&raw, i, src)
+        {
             out.push_str(" ->");
             i += 1;
             continue;
         }
 
-        // 4. `and` / `or` / `not` -> `&&` / `||` / `!`
+        // `and` / `or` / `not` -> `&&` / `||` / `!`
         if rt.kind == RawKind::Ident && matches!(text, "and" | "or" | "not") {
             let prev_is_dot = prev_non_ws(&raw, i).is_some_and(|p| {
                 raw[p].kind == RawKind::Punct && matches!(raw[p].text(src), "." | "?.")
@@ -93,11 +89,9 @@ fn rewrite_tokens_slate(src: &str) -> String {
                 .is_some_and(|n| raw[n].kind == RawKind::Punct && raw[n].text(src) == "=");
             let next_is_colon = next_non_ws(&raw, i + 1)
                 .is_some_and(|n| raw[n].kind == RawKind::Punct && raw[n].text(src) == ":");
-            let next_is_old = text == "not"
-                && next_non_ws(&raw, i + 1)
-                    .is_some_and(|n| raw[n].kind == RawKind::Ident && raw[n].text(src) == "old");
-            let in_opaque = is_opaque_word_line(&raw, i, src);
-            if !prev_is_dot && !next_is_eq && !next_is_colon && !next_is_old && !in_opaque {
+            let opaque_line =
+                matches!(context, TokenContext::File) && is_opaque_word_line(&raw, i, src);
+            if !prev_is_dot && !next_is_eq && !next_is_colon && !opaque_line {
                 match text {
                     "and" => {
                         out.push_str("&&");
@@ -123,7 +117,7 @@ fn rewrite_tokens_slate(src: &str) -> String {
             }
         }
 
-        // 4b. Rewrite `${...}` interpolations inside backtick template literals.
+        // Rewrite `${...}` interpolations inside backtick template literals.
         if rt.kind == RawKind::Template && text.contains("${") {
             out.push_str(&rewrite_template_slate(text));
             i += 1;
@@ -150,47 +144,19 @@ fn rewrite_template_slate(tpl: &str) -> String {
         }
         if bytes[i] == b'$' && i + 1 < bytes.len() && bytes[i + 1] == b'{' {
             let expr_start = i + 2;
-            let mut j = expr_start;
-            let mut depth = 1usize;
-            while j < bytes.len() && depth > 0 {
-                match bytes[j] {
-                    b'"' => {
-                        j += 1;
-                        while j < bytes.len() && bytes[j] != b'"' {
-                            if bytes[j] == b'\\' && j + 1 < bytes.len() {
-                                j += 2;
-                            } else {
-                                j += 1;
-                            }
-                        }
-                        if j < bytes.len() {
-                            j += 1;
-                        }
-                    }
-                    b'`' => {
-                        let end = crate::lexer::template_literal_end(tpl, j).unwrap_or(bytes.len());
-                        j = end.max(j + 1);
-                    }
-                    b'{' => {
-                        depth += 1;
-                        j += 1;
-                    }
-                    b'}' => {
-                        depth -= 1;
-                        if depth > 0 {
-                            j += 1;
-                        }
-                    }
-                    _ => j += 1,
-                }
-            }
-            if depth == 0 {
-                out.push_str("${");
-                out.push_str(&rewrite_tokens_slate(&tpl[expr_start..j]));
-                out.push('}');
-                i = j + 1;
-                continue;
-            }
+            let Some(length) = template_expr_end(&tpl[expr_start..]) else {
+                out.push_str(&tpl[i..]);
+                break;
+            };
+            let end = expr_start + length;
+            out.push_str("${");
+            out.push_str(&rewrite_tokens_slate(
+                &tpl[expr_start..end],
+                TokenContext::TemplateExpression,
+            ));
+            out.push('}');
+            i = end + 1;
+            continue;
         }
         let ch = tpl[i..].chars().next().unwrap();
         out.push(ch);
@@ -1157,38 +1123,6 @@ fn line_paren_bracket_delta(code: &str) -> (i32, i32) {
         }
     }
     (dp, db)
-}
-
-fn match_simple_option(
-    raw: &[RawToken],
-    opt_idx: usize,
-    src: &str,
-) -> Option<(usize, usize, usize)> {
-    let open = opt_idx + 1;
-    if raw.get(open)?.kind != RawKind::Punct || raw[open].text(src) != "<" {
-        return None;
-    }
-    let mut depth = 1usize;
-    let mut j = open + 1;
-    while j < raw.len() {
-        if raw[j].kind == RawKind::Punct {
-            match raw[j].text(src) {
-                "<" => depth += 1,
-                ">" => {
-                    depth -= 1;
-                    if depth == 0 {
-                        if j > open + 1 {
-                            return Some((open + 1, j - 1, j));
-                        }
-                        return None;
-                    }
-                }
-                _ => {}
-            }
-        }
-        j += 1;
-    }
-    None
 }
 
 fn next_non_ws(raw: &[RawToken], mut i: usize) -> Option<usize> {

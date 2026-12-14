@@ -54,7 +54,7 @@ pub fn migrate(src: &str) -> Result<String, Vec<SyntaxError>> {
     Ok(after)
 }
 
-fn apply_edits(src: &str, edits: Vec<Edit>) -> String {
+pub(crate) fn apply_edits(src: &str, edits: Vec<Edit>) -> String {
     if edits.is_empty() {
         return src.to_string();
     }
