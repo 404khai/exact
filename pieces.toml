@@ -1295,6 +1295,7 @@ grow = [
   [-3, "Keep the identity and item of each created node in splice order (LLP 1250.003 D1)."],
   [62, "Move native side tables through publication and check storage reuse on install (LLP 1250.003 D1)."],
   [6, "Admit immediate AppKit pivots while retaining the timed scale refusal (LLP 1252 D3)."],
+  [27, "Resolve repeated Mac list declarations once per session plan (LLP 1250.003 D1)."],
 ]
 
 [[piece]]
@@ -2272,6 +2273,7 @@ grow = [
   [18, "Retire a declared row in child order and clear its rendered children together (LLP 1190 C3)."],
   [22, "Carry the linked calculation and its finite px term in one size operand (LLP 1263.000 D4)."],
   [13, "Validate item alignment and track changes in computed layout (LLP 1190 C7)."],
+  [5, "Read parent links directly and check that keyed traversal skips layout output (LLP 1190 C3)."],
 ]
 
 [[piece]]
