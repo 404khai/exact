@@ -112,7 +112,11 @@ pub(crate) fn inline_run(tag: &str, href: bool) -> &str {
     }
 }
 
-pub(crate) fn element(kind: NodeType, props: &PropList) -> Result<(&str, &str), String> {
+pub(crate) fn element<'a>(
+    plan: &exact_plan::Plan,
+    kind: NodeType,
+    props: &'a PropList,
+) -> Result<(&'a str, &'static str), String> {
     super::props::editor_scope(kind == NodeType::Control, props.contains(PropId::Editable))?;
     let Disposition::Element(tag, ns) = disposition(kind) else {
         let why = match disposition(kind) {
@@ -126,7 +130,7 @@ pub(crate) fn element(kind: NodeType, props: &PropList) -> Result<(&str, &str), 
             .str(PropId::ImageSource)
             .is_some_and(|s| s.starts_with("symbol:"))
     {
-        super::props::symbol(props.str(PropId::ImageSource).unwrap())?;
+        super::props::symbol(plan, props.str(PropId::ImageSource).unwrap())?;
         return Ok(("svg", SVG));
     }
     if kind == NodeType::Control {
@@ -619,7 +623,7 @@ pub(crate) fn plan_element_in(
     } else {
         kind
     };
-    let (tag, ns) = element(kind, &props)?;
+    let (tag, ns) = element(plan, kind, &props)?;
     Ok((tag.into(), if ns == SVG { SVG } else { HTML }))
 }
 

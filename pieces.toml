@@ -310,6 +310,7 @@ grow = [
   [12, "Cover the narrow navigationSplit subtree and distinguish detail focus from adaptive list selection (LLP 1172.007.000 D3, D6)."],
   [14, "Select the list or adaptive columns at publication and omit unused split inertness and embedding support (LLP 1172.007.000 D3)."],
   [31, "Reuse formatted Markdown on keyed resource rows through direct list props (LLP 1264.002 D4)."],
+  [4, "Use the shared CSS result printer for component expressions and resolve dynamic image sources against the plan icon table."],
 ]
 
 [[piece]]
