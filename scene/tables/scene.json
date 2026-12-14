@@ -3584,6 +3584,43 @@
       ]
     },
     {
+      "name": "DragOffer",
+      "rows": "drag_offers",
+      "feature": "native",
+      "presented": true,
+      "key": [
+        "node"
+      ],
+      "fields": [
+        [
+          "node",
+          "u32"
+        ],
+        [
+          "plain_end",
+          "u32"
+        ],
+        [
+          "html_end",
+          "u32"
+        ],
+        [
+          "type_end",
+          "u32"
+        ],
+        [
+          "payload",
+          "str"
+        ]
+      ],
+      "raises": {
+        "uikit": "View",
+        "appkit": "View",
+        "painted": "Nothing",
+        "android": "Nothing"
+      }
+    },
+    {
       "name": "ColourRoles",
       "rows": "colour_roles",
       "sparse_extension": true,
@@ -4254,8 +4291,8 @@
       "strikethroughStyle"
     ]
   },
-  "native_version": 70,
-  "admission_version": 71,
+  "native_version": 72,
+  "admission_version": 73,
   "field_traits": {
     "content": [
       [
@@ -4820,8 +4857,8 @@
   },
   "vector_version": 147,
   "typography_vector_version": 148,
-  "native_vector_version": 155,
-  "admission_vector_version": 156,
+  "native_vector_version": 157,
+  "admission_vector_version": 158,
   "vector_kinds": [
     {
       "name": "Svg",
