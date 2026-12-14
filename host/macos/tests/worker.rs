@@ -286,8 +286,34 @@ fn tab_ranks_link_only_for_plans_with_a_tab_index() {
         .unwrap();
         let selected = select_for_plan(&plan, &config, true);
         let (_, swift) = emit_links(&selected);
-        assert_eq!(swift.contains("ExactSceneTabIndex"), ranked, "{attr}");
+        assert_eq!(swift.contains("ExactSceneKeyboardHints"), ranked, "{attr}");
         assert!(!ranked || selected.native_hints);
+        exact_core_link::emit_appkit(&plan, false, false, selected.native_hints, false)
+            .unwrap_or_else(|error| panic!("{attr}: {error}"));
+    }
+}
+
+#[test]
+fn return_presses_links_only_for_plans_with_a_policy() {
+    let config = MacosAppConfig::defaults_for("Keys");
+    for (attr, policy) in [
+        ("", false),
+        ("tabindex=1", false),
+        (r#"-exact-return-presses="none""#, true),
+        (r#"-exact-return-presses="descendants""#, true),
+        (
+            r#"-exact-return-presses=(first ? "none" : "descendants")"#,
+            true,
+        ),
+    ] {
+        let plan = contract::compile(&format!(
+            "component App:\n  state first = true\n  view:\n    column {attr}:\n      button:\n        text \"Go\"\n"
+        ))
+        .unwrap();
+        let selected = select_for_plan(&plan, &config, true);
+        let (_, swift) = emit_links(&selected);
+        assert_eq!(swift.contains("row.activation"), policy, "{attr}");
+        assert!(!policy || selected.native_hints);
         exact_core_link::emit_appkit(&plan, false, false, selected.native_hints, false)
             .unwrap_or_else(|error| panic!("{attr}: {error}"));
     }

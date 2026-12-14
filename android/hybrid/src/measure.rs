@@ -1,11 +1,15 @@
 //! Android Tier-1 styled text measurement trait, session-local cache, and fallback double (`P12`).
 use exact_engine_api::{Measurement, Metrics, StyledPlatform};
 use exact_scene::text::{AxisOffer, ResolvedStyle};
-use std::cell::RefCell;
+use std::borrow::Cow;
+use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
+use std::hash::{Hash, Hasher};
 
 /// Maximum cached styled text measurement entries per session.
 const MEASURE_CACHE_CAP: usize = 4096;
+// The requests kept at capacity leave at least three quarters of the table free.
+const RECENT: u32 = MEASURE_CACHE_CAP as u32 / 4;
 
 /// Platform text measurer passed from Android (or a hostless test double).
 pub trait AndroidMeasure: 'static {
@@ -104,9 +108,9 @@ impl AndroidMeasure for FixedMeasure {
     }
 }
 
-#[derive(Hash, PartialEq, Eq)]
-struct MeasureKey {
-    text: String,
+#[derive(PartialEq, Eq)]
+struct MeasureKey<'a> {
+    text: Cow<'a, str>,
     #[cfg(any(feature = "inline-text", not(exact_native)))]
     runs: Vec<u8>,
     size_bits: u32,
@@ -118,16 +122,36 @@ struct MeasureKey {
     width_bits: u32,
 }
 
+impl Hash for MeasureKey<'_> {
+    fn hash<H: Hasher>(&self, state: &mut H) {
+        // Hash the style and byte count together. Equality checks the complete key.
+        state.write_u64(u64::from(self.size_bits) << 32 | u64::from(self.width_bits));
+        state.write_u64(
+            u64::from(self.line_bits) << 32 | u64::from(self.family) << 16 | u64::from(self.weight),
+        );
+        state.write_u64(
+            (self.text.len() as u64) << 2 | u64::from(self.italic) << 1 | u64::from(self.tabular),
+        );
+        state.write(self.text.as_bytes());
+        #[cfg(any(feature = "inline-text", not(exact_native)))]
+        self.runs.hash(state);
+    }
+}
+
 pub(crate) struct CachedMeasure<M: AndroidMeasure> {
     inner: M,
-    cache: RefCell<HashMap<MeasureKey, Metrics>>,
+    cache: RefCell<HashMap<MeasureKey<'static>, (Metrics, Cell<u32>)>>,
+    clock: Cell<u32>,
+    last_hit: Cell<u32>,
 }
 
 impl<M: AndroidMeasure> CachedMeasure<M> {
     pub(crate) fn new(inner: M) -> Self {
         Self {
             inner,
-            cache: RefCell::new(HashMap::with_capacity(512)),
+            cache: RefCell::new(HashMap::new()),
+            clock: Cell::new(0),
+            last_hit: Cell::new(0),
         }
     }
 }
@@ -152,11 +176,11 @@ impl<M: AndroidMeasure> StyledPlatform for CachedMeasure<M> {
                     runs.push(style.font_style as u8);
                     runs.push(style.font_variant_numeric & 1);
                 }
-                (combined, r.paragraph.strut)
+                (Cow::Owned(combined), r.paragraph.strut)
             } else {
                 r.runs.first().map_or_else(
-                    || (String::new(), r.paragraph.strut),
-                    |run| (run.text.to_string(), run.style),
+                    || (Cow::Borrowed(""), r.paragraph.strut),
+                    |run| (Cow::Borrowed(run.text.as_ref()), run.style),
                 )
             };
         let max_width = match r.width {
@@ -176,8 +200,21 @@ impl<M: AndroidMeasure> StyledPlatform for CachedMeasure<M> {
             tabular: style.font_variant_numeric & 1 != 0,
             width_bits: max_width.to_bits(),
         };
-        if let Some(&cached) = self.cache.borrow().get(&key) {
-            return cached;
+        let now = self.clock.get().checked_add(1).unwrap_or_else(|| {
+            // Rebase the last window without making old entries look recent.
+            let offset = u32::MAX - RECENT;
+            self.last_hit
+                .set(self.last_hit.get().saturating_sub(offset));
+            for (_, used) in self.cache.borrow().values() {
+                used.set(used.get().saturating_sub(offset));
+            }
+            RECENT + 1
+        });
+        self.clock.set(now);
+        if let Some((cached, used)) = self.cache.borrow().get(&key) {
+            used.set(now);
+            self.last_hit.set(now);
+            return *cached;
         }
         #[cfg(any(feature = "inline-text", not(exact_native)))]
         let runs = key.runs.as_slice();
@@ -186,11 +223,24 @@ impl<M: AndroidMeasure> StyledPlatform for CachedMeasure<M> {
         let metrics = self
             .inner
             .measure_paragraph(&key.text, style, runs, max_width);
+        // An adapter may have requested other measurements in the meantime.
+        let now = self.clock.get();
         let mut map = self.cache.borrow_mut();
         if map.len() >= MEASURE_CACHE_CAP {
-            map.clear();
+            if now - self.last_hit.get() <= RECENT {
+                map.retain(|_, (_, used)| now - used.get() <= RECENT);
+            } else {
+                map.clear();
+            }
         }
-        map.insert(key, metrics);
+        let owned = MeasureKey {
+            text: Cow::Owned(key.text.into_owned()),
+            ..key
+        };
+        map.insert(owned, (metrics, Cell::new(now)));
         metrics
     }
 }
+
+#[cfg(test)]
+mod tests;

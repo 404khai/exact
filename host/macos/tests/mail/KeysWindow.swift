@@ -361,6 +361,35 @@ extension ExactMacAppDelegate {
     precondition(draft.string.contains("\n"))
     type("\r", 36, .command)
     delivered("SSSSRK")
+    func focusButton(_ name: String) {
+      guard let id = find(name), let control = host.views[id] as? SceneControlView,
+        window.makeFirstResponder(control)
+      else { fatalError("cannot focus \(name)") }
+    }
+    func checkKey(
+      _ value: String, _ code: UInt16, _ expected: String,
+      _ flags: NSEvent.ModifierFlags = []
+    ) {
+      type(value, code, flags)
+      until("button key \(expected)") { text("activations").count >= expected.count }
+      precondition(
+        text("activations") == expected,
+        "button received \(text("activations")), expected \(expected)")
+    }
+    focusButton("plain-button")
+    checkKey("\r", 36, "K")
+    checkKey("\u{3}", 76, "KK", .numericPad)
+    checkKey(" ", 49, "KKP")
+    focusButton("space-button")
+    checkKey("\r", 36, "KKPK")
+    focusButton("return-button")
+    checkKey("\r", 36, "KKPKP")
+    checkKey("\u{3}", 76, "KKPKPP", .numericPad)
+    checkKey("\r", 36, "KKPKPPK", .shift)
+    press("use-space", "mode", "Space")
+    focusButton("return-button")
+    checkKey("\r", 36, "KKPKPPKK")
+    checkKey(" ", 49, "KKPKPPKKP")
     print("Checked key owners \(expected), worker=\(macCoreOffMain)")
   }
 }

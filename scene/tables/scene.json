@@ -4099,8 +4099,8 @@
       }
     },
     {
-      "name": "TabIndex",
-      "rows": "tab_indices",
+      "name": "KeyboardHints",
+      "rows": "keyboard_hints",
       "feature": "native",
       "key": [
         "node"
@@ -4111,10 +4111,21 @@
           "u32"
         ],
         [
+          "activation",
+          "u32",
+          [
+            0,
+            2
+          ]
+        ],
+        [
           "rank",
           "i64"
         ]
-      ]
+      ],
+      "rules": {
+        "activation": "Return on a focused descendant inherits at 0, follows the platform at 1 and presses like Space at 2."
+      }
     },
     {
       "name": "ColourRoles",
@@ -4824,8 +4835,8 @@
       "strikethroughStyle"
     ]
   },
-  "native_version": 100,
-  "admission_version": 101,
+  "native_version": 102,
+  "admission_version": 103,
   "field_traits": {
     "content": [
       [
@@ -5445,8 +5456,8 @@
   },
   "vector_version": 147,
   "typography_vector_version": 148,
-  "native_vector_version": 185,
-  "admission_vector_version": 186,
+  "native_vector_version": 187,
+  "admission_vector_version": 188,
   "vector_kinds": [
     {
       "name": "Svg",
