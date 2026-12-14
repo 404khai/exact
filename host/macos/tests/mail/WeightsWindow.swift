@@ -169,6 +169,17 @@ extension ExactMacAppDelegate {
           "nested button at \(scale)x moved=\(heavy) has frame \(button) with divider at \(divider.minX), offset \(top)"
         )
       }
+      guard let icon = host.views[find("plus")!] as? SceneVectorView,
+        let shape = icon.layer?.sublayers?.first?.sublayers?.compactMap({ $0 as? CAShapeLayer })
+          .first
+      else { fatalError("missing vector shape") }
+      guard shape.contentsScale == scale else {
+        fatalError("vector drawn at \(shape.contentsScale)x for \(scale)x")
+      }
+      guard let symbol = host.views[find("star")!] as? SceneImageView,
+        let bitmap = symbol.currentImage, bitmap.width == Int(scale * 24),
+        bitmap.height == bitmap.width
+      else { fatalError("wrong symbol resolution at \(scale)x") }
       let labels = snapshot.children(bar)
       precondition(labels.count == 24)
       let available: CGFloat = heavy ? 357 : 2200
@@ -224,6 +235,9 @@ extension ExactMacAppDelegate {
     func move(_ scale: CGFloat, _ heavy: Bool) {
       let before = host.snapshot!.header.revision
       window.testScale = scale
+      for name in ["plus", "star"] {
+        host.views[find(name)!]!.viewDidChangeBackingProperties()
+      }
       host.viewDidChangeBackingProperties()
       let deadline = Date().addingTimeInterval(5)
       while host.snapshot!.header.revision == before && Date() < deadline {
