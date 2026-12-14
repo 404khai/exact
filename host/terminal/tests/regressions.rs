@@ -672,12 +672,15 @@ fn mouse_maps_the_password_mask_and_empty_hard_lines() {
 }
 
 #[test]
-fn tab_skips_the_negative_index_and_keeps_the_zero_index() {
+fn tab_order_follows_the_current_tab_index() {
     let src = r#"component App
+  state index = -1
+  action enableBack
+    index = 0
   view
     column
-      button "Back" tabindex=-1 testId="back"
-      button "Next" tabindex=0 testId="next"
+      button "Back" tabindex=index testId="back"
+      button "Next" tabindex=0 testId="next" press=enableBack aria-keyshortcuts="n"
 "#;
     let mut host =
         Host::boot(compile_terminal(src), "/", (), (), Mode::Fullscreen, 50, 12).unwrap();
@@ -686,4 +689,7 @@ fn tab_skips_the_negative_index_and_keeps_the_zero_index() {
     let order = host.focusable_order();
     assert!(!order.contains(&back));
     assert!(order.contains(&next));
+    host.handle_key(Key::Char('n')).unwrap();
+    let _ = host.frame();
+    assert!(host.focusable_order().contains(&back));
 }
