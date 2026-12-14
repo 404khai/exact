@@ -134,7 +134,7 @@ impl Producer for Post {
     }
 }
 
-fn hud_pass() -> ScheduledPass {
+pub(super) fn hud_pass() -> ScheduledPass {
     ScheduledPass::color()
         .named("post.hud")
         .screen()

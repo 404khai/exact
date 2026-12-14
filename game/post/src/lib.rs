@@ -24,6 +24,7 @@ mod bloom;
 mod builtins;
 mod contact_shadows;
 mod presets;
+mod scale;
 mod schedule;
 mod steps;
 pub use aerial::{aerial_list, AerialPerspective};
@@ -35,6 +36,7 @@ pub use builtins::{
 };
 pub use contact_shadows::{contact_shadows_list, ContactShadows};
 pub use presets::LookPreset;
+pub use scale::{list as scene_scale_list, scene_scale, ScaledScene};
 use schedule::{post_schedule, LitHooks, RegisteredPost, TimeHooks, LIT, TIME};
 pub use steps::{EffectStep, EffectSteps};
 
