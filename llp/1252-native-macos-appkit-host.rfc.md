@@ -1469,8 +1469,11 @@ has at least 128 UTF-16 units per budgeted line. Estimate 2.75 units
 per em of available width from the first font, rounding up to between
 64 and 512 units per line. A fixed allowance can run out of text in a
 wide reading pane. Skip the trial if each unit has at least an em of
-space. Cap the prefix at half the text and cut before the last space
-in the second half of that range. If there is no such space, ask the
+space. Cap the prefix at half the text. If the prefix contains at
+least three more line feeds than the clamp, stop at that many breaks.
+This leaves two context lines and evidence of overflow even when
+each paragraph fits on one line. Otherwise cut before the last space
+in the second half of the range. If there is no such space, ask the
 platform line break tokenizer for the start of the token at the limit.
 Accept only a break within the same half of the range. This allows
 Japanese, Chinese and Korean text without spaces to use a short trial.
@@ -1478,12 +1481,16 @@ An unbroken word still requires the full string. The two list font
 tests compare the visible line ranges and advances with a full frame.
 
 The estimate decides only how much text to try. Keep the trial frame
-only if two complete lines beyond the clamp fit before the cut and
-the framed text contains a letter without right-to-left runs, direction
-controls or paragraph breaks.
-Otherwise use the full string. The mail test checks the shaped range for
-medium and long previews, wide labels, unbroken words, neutral prefixes
-and right-to-left paragraphs.
+only if two complete lines beyond the clamp fit before the cut.
+A line feed or paragraph separator ends the paragraph and fixes its
+direction. If the last visible paragraph continues beyond the frame,
+check its direction independently of earlier paragraphs. Require a letter
+and no right-to-left runs, direction controls or line breaks in that
+portion. A Unicode line separator does not end the paragraph. Use the
+full string when the direction is uncertain. The mail test checks the
+shaped range for medium and long previews, wide labels, unbroken words,
+neutral prefixes and right-to-left paragraphs. Both list font windows
+compare the visible lines and their positions with a full frame.
 
 For a single run with zero spacing, a finite offer of at least one
 point and a positive clamp, both Mac measurement paths can use a
@@ -1503,11 +1510,12 @@ as for a one-line title.
 
 When the last visible line overflows and the author requests an ellipsis,
 let AppKit tighten spacing unless the author sets nonzero letter spacing.
-Give it at least two more shaped lines and two line widths of advances
-excluding trailing whitespace before cutting at a Core Text line boundary.
-Keep the full tail when there is too little context, no letter, an explicit
-direction control or a right-to-left run in the candidate. Later words can
-set the direction of a numeric prefix. Preserve the full accessibility
+Give it at least two more shaped lines. Cut at a Core Text line boundary
+once the paragraph ends or two line widths of advances accumulate,
+excluding trailing whitespace. In a continuing paragraph keep the full
+tail when there is too little context, no letter, an explicit direction
+control or a right-to-left run in the candidate. Later words can set the
+direction of a numeric prefix. Preserve the full accessibility
 label and cache key. Fieldbook uses ellipses for titles, previews and tags.
 
 The Ibex3 mail test compares twelve cached bitmaps with native string
@@ -1739,6 +1747,29 @@ The preview digests matched. In a separate comparison within each
 of the 1× and 2× Macs, 1,152 label bitmaps matched and the direct and
 worker paths each preserved their metrics on 1,344 inputs. These
 included combining marks, emoji, punctuation and mixed directions.
+
+### Paragraphs in two-line previews on the M5 MacBook Air, 2026-12-13
+
+Eight pairs of signed offscreen builds alternated order. Each launch
+configured and drew seven batches of 20 distinct labels per case.
+Exclude the first batch from timing. Measure main-thread CPU through
+drawing for the remaining 48 batches per case and build. Each preview
+used 280 by 34 points, 13-point system text, a 16-point line height,
+preserved line breaks and a tail ellipsis.
+
+| Message of roughly 4,500 UTF-16 units | Prior median / p95 (ms) | Paragraph cutoff median / p95 (ms) |
+| --- | ---: | ---: |
+| One paragraph | 4.08 / 6.82 | 3.94 / 4.56 |
+| Greeting followed by one long paragraph | 16.21 / 22.42 | 3.85 / 4.47 |
+| Repeated short English paragraphs | 29.29 / 36.65 | 1.93 / 2.54 |
+| Repeated short Arabic and numeric paragraphs | 290.03 / 374.30 | 4.61 / 5.60 |
+
+The median fell in every pair for each multiline case. The repeated
+paragraphs stress layout of hidden text. These timings exclude display
+and input. All 16 launches produced the same digest over 560 bitmaps.
+At each of 1× and 2×, a separate comparison matched 864 bitmaps and
+preserved width, height and baseline bits for 1,152 inputs per path.
+Compare each of the worker and direct paths with its own prior output.
 
 ### Writing Ibex3 replies on the M5 MacBook Air, 2026-12-13
 
