@@ -10,6 +10,9 @@ pub(crate) struct MockDriver {
     committed: Vec<(SlotId, i32, Option<i32>)>,
 }
 impl LayoutDriver for MockDriver {
+    fn set_root_font(&mut self, _: crate::style_ir::BodyFont) -> Result<bool, crate::CoreFault> {
+        Ok(false)
+    }
     fn set_text_source(&mut self, _: &TextSource) {}
 
     fn retire(self: Box<Self>) -> LayoutRetirement {

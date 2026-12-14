@@ -236,6 +236,9 @@ impl CoreSession {
         if let Some(driver) = &mut driver {
             driver.set_native_button_sizing(self.layout_links.native_button_sizing);
             driver.set_text_source(&self.layout_links.text);
+            driver
+                .set_root_font(self.layout.body)
+                .expect("an empty layout driver accepts the session root font");
             if let Some(insets) = self.layout.insets.as_deref() {
                 let _ = driver.set_env(&insets.env);
             }

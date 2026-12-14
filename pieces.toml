@@ -1371,8 +1371,11 @@ grow = [
   [6, "Classify Mac transition gates as paint and refuse unsupported timing lists (LLP 1252 D3)."],
   [2, "Allow membership checks to choose entry and exit animations (LLP 1190)."],
   [81, "Resolve sharing sources on the acknowledged scene in the existing command drain. LLP 1258.001 D3."],
+  [47, "Resolve box math against the host body and restore its root on rollback (LLP 1186.000 S13.1)."],
+  [6, "Keep root font commit and rollback with the CSS math resolver (LLP 1186.000 S13.1)."],
   [-1, "Select sharing on both Apple hosts in the existing command drain. LLP 1263.001 D3."],
   [-6, "Borrow published row positions when pairing native list changes (LLP 1250.003 D1)."],
+  [47, "Link fixed box math and insets from closed helper templates (LLP 1190)."],
   [167, "Bind native menu actions to the current route and test reused ids. LLP 1245.000 S4."],
   [144, "Select a measured label per paragraph and test inherited changes. LLP 1258.003 D4."],
   [1, "Admit string conversion in a closed display guard. LLP 1190 C7."],
@@ -1387,6 +1390,8 @@ grow = [
   [125, "Resolve linear backgrounds at link time and publish typed stops. LLP 1263."],
   [5, "Walk mounted subtrees with one pending stack and retire dropped slots in order (LLP 1190 C3)."],
   [164, "Check all mounts with the shared ancestor walk and publish selectable paragraphs. LLP 1263."],
+  [17, "Read settled scene boxes in a development action before any host takes a revision (LLP 1172.025 A8)."],
+  [94, "Link a returned position calculation and evaluate its live term inside sums and comparisons (LLP 1263.000 D4)."],
 ]
 
 [[piece]]
@@ -2388,6 +2393,8 @@ grow = [
   [18, "Keep the counted order path in the cursor and reuse sibling storage (LLP 1190 C3)."],
   [22, "Reserve complete keyed rows and borrow plain labels from incoming receipts (LLP 1190 C3)."],
   [15, "Reuse row positions and rendered counts when editing child orders (LLP 1190 C3)."],
+  [11, "Accept finite linked position calculations on the four physical edges (LLP 1263.000 D4)."],
+  [7, "Pass the current body font to the layout driver at install and on resize (LLP 1186.000 S13.1)."],
 ]
 
 [[piece]]

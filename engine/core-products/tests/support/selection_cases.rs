@@ -2,6 +2,31 @@
 // The first source includes the fragment, the second omits or replaces it.
 pub const CASES: &[(&str, &str, &str, &str)] = &[
     (
+        "notice-inset",
+        r#"fn phone(gap: number) -> string = `calc(env(safe-area-inset-top) + ${gap}px)`
+fn tablet(gap: number) -> string = `max(${gap}px, env(safe-area-inset-top))`
+component App:
+  state seen = false
+  state pane = false
+  state gap = 16
+  action show:
+    seen = true
+  action switchPane:
+    pane = !pane
+  action shift:
+    gap = -7.375
+  view:
+    main viewport-fit="cover" position="relative" width="100%" height="100%":
+      button "Show" testId="show" press=show
+      button "Switch" testId="switch" press=switchPane
+      button "Shift" testId="shift" press=shift
+      if seen:
+        view testId="notice" position="absolute" top=(pane ? tablet(gap) : phone(gap)) left=`calc(env(safe-area-inset-left) - ${gap}px)` width=48 height=44
+"#,
+        "${gap}",
+        "10",
+    ),
+    (
         "route-colour",
         r#"routes nav:
   tab home "/"
