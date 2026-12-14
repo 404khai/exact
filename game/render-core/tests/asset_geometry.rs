@@ -177,9 +177,8 @@ impl Scene {
 
     fn subrange(&self, first: u32, count: u32, base: i32) {
         let mut batch = self.batch.borrow_mut();
-        let b = batch.as_mut().unwrap();
-        b.range = Some((first, count));
-        b.base_vertex = base;
+        let current = batch.take().unwrap();
+        *batch = Some(current.range(first, count).base_vertex(base));
     }
 
     fn frame(&mut self, generation: u32) -> Frame {
@@ -228,6 +227,52 @@ fn list_indices_use_the_highest_reference_and_exclude_padding_from_draws() {
             assert!(indices(&scene.frame(generation)).2.is_empty());
         }
     }
+}
+
+fn wall(trim_tip: u32) -> Scene {
+    let mut faces = vec![0, 1, 2, 4, 5, trim_tip, 0, 2, 3];
+    faces.extend([0, 1, 2, 0, 2, 3]);
+    Scene::new(trim_tip + 1, faces)
+}
+
+#[test]
+fn near_and_far_faces_share_one_upload() {
+    for (tip, format) in [(6, IndexFormat::Uint16), (65_536, IndexFormat::Uint32)] {
+        let mut scene = wall(tip);
+        scene.subrange(0, 9, 0);
+        let near = scene.frame(1);
+        scene.subrange(9, 6, 0);
+        let far = scene.frame(1);
+
+        let (vertex, _) = allocation(&near, BufferUsage::VERTEX);
+        let (index, _) = allocation(&near, BufferUsage::INDEX);
+        for buffer in [vertex, index] {
+            assert_eq!(writes(&near, buffer).len(), 1);
+            assert!(writes(&far, buffer).is_empty());
+        }
+        for (frame, expected) in [(&near, 0..9), (&far, 9..15)] {
+            assert!(frame
+                .commands
+                .iter()
+                .any(|c| matches!(c, Command::SetVertexBuffer(0, h, 0, _) if *h == vertex)));
+            assert!(frame.commands.iter().any(|c| {
+                matches!(c, Command::SetIndexBuffer(h, f, 0, _) if (*h, *f) == (index, format))
+            }));
+            let draws = frame.commands.iter().filter_map(|c| match c {
+                Command::DrawIndexed(span, base, _) => Some((span.start..span.end, *base)),
+                _ => None,
+            });
+            assert_eq!(draws.collect::<Vec<_>>(), [(expected, 0)]);
+        }
+    }
+}
+
+#[test]
+#[should_panic(expected = "draw a range inside the geometry registered")]
+fn seeded_far_faces_start_at_a_byte_offset() {
+    let mut scene = wall(6);
+    scene.subrange(9 * 2, 6, 0);
+    scene.frame(1);
 }
 
 #[test]
