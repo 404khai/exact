@@ -13,61 +13,33 @@
 
 use crate::{
     census::Census,
-    expr::{lower, Scope},
+    expr::Scope,
     plan::Plan,
-    projection::styles::{css_name, disposition, Disposition, Printer},
+    projection::styles::{disposition, Disposition, Printer},
 };
 use exact_kernel_style::StyleId;
 use exact_plan::{BindingsRow, Code, ComponentDefsId, ComponentUsesId, Opcode, TypeKind};
 
-/// Runtime helper formatting a dynamic numeric style binding inside a compiled-once component.
-pub(crate) fn dynamic_numeric_style(
-    plan: &Plan,
-    b: &BindingsRow,
-    scope: &Scope,
-) -> Result<Option<String>, String> {
-    if scope.component_def.is_none() {
-        return Ok(None);
-    }
-    let Some(style_id) = StyleId::from_bit(u32::from(b.id)) else {
-        return Ok(None);
-    };
-    let Disposition::Print(printer) = disposition(style_id) else {
-        return Ok(None);
-    };
+/// Numeric component inputs use the same checked result printer as a page binding.
+pub(crate) fn numeric_style(plan: &Plan, b: &BindingsRow, scope: &Scope) -> Option<StyleId> {
+    scope.component_def?;
+    let style = StyleId::from_bit(u32::from(b.id))?;
     if !matches!(
-        printer,
-        Printer::Px | Printer::Length | Printer::Number | Printer::Percent
+        disposition(style),
+        Disposition::Print(Printer::Px | Printer::Length | Printer::Number | Printer::Percent)
     ) {
-        return Ok(None);
+        return None;
     }
-    // Only take the numeric shortcut when the binding reads a numeric component prop
-    // (or def-local numeric derive) directly, so non-numeric/token expressions still
-    // run through `expr::finite`.
-    let ops = exact_plan::bytecode::instructions(plan.code(b.expr))
-        .collect::<Result<Vec<_>, _>>()
-        .map_err(|e| format!("{e:?}"))?;
-    let reads_numeric_prop = ops.iter().any(|i| {
-        i.op == Opcode::LoadDerive
-            && plan
-                .derives
-                .get(i.args[0] as usize)
-                .is_some_and(|d| plan.type_(d.ty).kind == TypeKind::Number)
-    });
-    if !reads_numeric_prop {
-        return Ok(None);
-    }
-    let value = lower(plan, b.expr, scope)?;
-    let prop = css_name(style_id);
-    let expr = match printer {
-        Printer::Px | Printer::Length => {
-            format!("'{prop}:'+(({value})===0?'0':({value})+'px')+';'")
-        }
-        Printer::Percent => format!("'{prop}:'+({value})+'%;'"),
-        Printer::Number => format!("'{prop}:'+({value})+';'"),
-        _ => unreachable!(),
-    };
-    Ok(Some(expr))
+    exact_plan::bytecode::instructions(plan.code(b.expr))
+        .flatten()
+        .any(|i| {
+            i.op == Opcode::LoadDerive
+                && plan
+                    .derives
+                    .get(i.args[0] as usize)
+                    .is_some_and(|d| plan.type_(d.ty).kind == TypeKind::Number)
+        })
+        .then_some(style)
 }
 
 fn def_has_slot(plan: &Plan, def_id: ComponentDefsId) -> bool {
