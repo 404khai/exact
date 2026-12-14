@@ -410,13 +410,24 @@ extension ExactMacAppDelegate {
       text("current") == "Step 1" && text("events")?.hasSuffix("ab") == true
     }
     if macCoreOffMain {
-      precondition(host.performKeyEquivalent(with: stroke("u", 32, .command)))
+      // Post without taking the new step. Otherwise a fast acknowledgement
+      // can deliver X before the window resigns and leave nothing to cancel.
+      until("prior keys settled") { macEditsSettled(host) }
+      guard let session = host.session, let snapshot = host.snapshot, let id = find("step"),
+        let node = snapshot.node(id)
+      else { fatalError("missing step command") }
+      let target = ExactSceneTarget(
+        revision: snapshot.header.revision, node: id, generation: node.generation)
+      precondition(host.shortcutInput.post(session, target, snapshot))
       window.sendEvent(stroke("x", 7))
       window.resignKey()
       window.becomeKey()
-      until("canceled shortcut") { text("current") == "Step 2" }
+      until("shortcut settled") { text("current") == "Step 2" && macEditsSettled(host) }
+      // J has already reached the handler when the window resigns again.
       window.sendEvent(stroke("j", 38))
-      until("discard keys on window change") { text("events")?.hasSuffix("abj") == true }
+      window.resignKey()
+      window.becomeKey()
+      until("discard only held keys on window change") { text("events")?.hasSuffix("abj") == true }
     }
     // The destination does not exist when AppKit receives the first key.
     precondition(find("filter") == nil)
@@ -694,7 +705,19 @@ extension ExactMacAppDelegate {
       area.isContinuousSpellCheckingEnabled == noteSpelling
     else { fatalError("text checking survived draft removal or changed another editor") }
     press("open-filter")
-    until("new draft") { find("draft") != nil }
+    if macCoreOffMain {
+      // Take the new frame without running the wake for its focus command.
+      let deadline = Date().addingTimeInterval(4)
+      while find("draft") == nil {
+        guard Date() < deadline else { fatalError("missing reopened draft") }
+        host.take()
+        Thread.sleep(forTimeInterval: 0.001)
+      }
+    }
+    until("reopened draft settled") { find("draft") != nil && macEditsSettled(host) }
+    guard let reopened = host.views[find("filter")!] as? SceneTextField,
+      reopened.activeEditor != nil
+    else { fatalError("draft settled before the filter received focus") }
     guard let fresh = (host.views[find("draft")!] as? SceneTextAreaScroll)?.textArea,
       fresh !== draft, fresh.isContinuousSpellCheckingEnabled, fresh.string == draft.string
     else { fatalError("reopened draft lost text or spelling") }

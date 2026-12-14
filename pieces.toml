@@ -994,6 +994,7 @@ grow = [
   [2, "Apply authored snap padding inside current visible bounds. LLP 1172.002 E7."],
   [-8, "Share caption sizing across Apple session constructors. LLP 1258.003 D1."],
   [29, "Select controller reporting and clear the primary scroll under transparent bars. LLP 1245.000 S3."],
+  [4, "Keep Mac draft review pending while AppKit has unread window commands (LLP 1250.001 D3)."],
 ]
 
 [[piece]]
