@@ -33,497 +33,7 @@ fn repo_root() -> PathBuf {
         .to_path_buf()
 }
 
-const MODAL_BOUNDS_HARNESS: &str = concat!(
-    r##"
-import Foundation
-import UIKit
-
-enum ScenePresentation: UInt32 { case push = 0, sheet = 1, fullscreen = 2, inspector = 4 }
-final class DraggingSheet: UINavigationController {
-  var dragging = true
-  override var isBeingDismissed: Bool { dragging || super.isBeingDismissed }
-}
-enum SceneTable: UInt32 { case paintorder = 1 }
-
-struct ExactSceneHeader { var whole: UInt32 = 0 }
-struct ExactSceneEntry {
-  var visit: UInt64 = 0
-  var node: UInt32 = 0
-  var outlet: UInt32 = 0
-  var order: UInt32 = 0
-  var presentation: UInt32 = 0
-  var route: UInt32 = 0
-  var modal_group: UInt32 = 0
-  var column: UInt32 = 0
-  var backGuarded: Bool = false
-  var stackOrder: UInt32 { order }
-}
-
-struct ProbeNode { let generation: UInt32 }
-final class Snapshot {
-  var generation: UInt32 = 1
-  func node(_ id: UInt32) -> ProbeNode? { ProbeNode(generation: generation) }
-  var header = ExactSceneHeader()
-  var all: [UInt32] = []
-  var entries: [ExactSceneEntry] = []
-  func place(_ id: UInt32) -> Int? { all.firstIndex(of: id) }
-}
-
-final class BoundsRecorder {
-  var calls: [(group: UInt32, width: Float, height: Float)] = []
-  var returnStatus: Int32 = 1
-  var backs = 0
-}
-
-func exact_session_set_modal_bounds(
-  _ raw: UnsafeMutableRawPointer?, _ group: UInt32, _ width: Float, _ height: Float
-) -> Int32 {
-  guard let raw else { return -1 }
-  let rec = Unmanaged<BoundsRecorder>.fromOpaque(raw).takeUnretainedValue()
-  rec.calls.append((group, width, height))
-  return rec.returnStatus
-}
-func exact_session_dismiss_modal(_ raw: UnsafeMutableRawPointer?, _ visit: UInt64, _ count: UInt32) -> Bool { true }
-func exact_session_back(_ raw: UnsafeMutableRawPointer?) -> Bool {
-  guard let raw else { return false }
-  Unmanaged<BoundsRecorder>.fromOpaque(raw).takeUnretainedValue().backs += 1
-  return true
-}
-
-@MainActor @inline(__always)
-func layoutSearchPanes(_ host: SessionView) {}
-func searchSidebar(_ host: SessionView, _ outlet: UInt32, _ frame: CGRect) -> CGRect { frame }
-func sceneContentDidLayoutHook(_ view: SessionView, _ content: UIView) {
-  if let c = content as? SceneContent { view.sceneContentDidLayout(c) }
-}
-@MainActor @inline(__always)
-func scheduleModalBoundsSyncHook(_ view: SessionView) {
-  view.scheduleModalBoundsSync()
-}
-
-final class SessionView: UIView {
-  var session: UnsafeMutableRawPointer?
-  var snapshot: Snapshot?
-  var views: [UInt32: UIView] = [:]
-  var navigation: [UInt32: UINavigationController] = [:]
-  var controllers: [UInt64: UIViewController] = [:]
-  let modals = ModalChain()
-  var routeDetents: [UInt32: [UISheetPresentationController.Detent]] = [:]
-  var entryByNode: [UInt32: ExactSceneEntry] = [:]
-  var installing = false
-  var departingLayers: Set<CALayer> = []
-  var pendingPops: [UInt32: UIViewController] = [:]
-  var pendingModalPops: Set<UInt32> = []
-  var pendingBarHidden: [UInt32: Bool] = [:]
-  var pendingModalBarHidden: [UInt32: Bool] = [:]
-  var interactiveReconcileOutlets: [UInt32: ObjectIdentifier] = [:]
-  var interactiveReconcileModals: [UInt32: ObjectIdentifier] = [:]
-  var interactiveDivergedNavs: [ObjectIdentifier: ObjectIdentifier] = [:]
-  var interactiveChromeCoords: [ObjectIdentifier: ObjectIdentifier] = [:]
-  var interactiveDriver: UIPercentDrivenInteractiveTransition?
-  var interactiveAnimator: InteractivePopAnimator?
-  var takeCount = 0
-  var refused: String?
-
-  func take() { takeCount += 1 }
-  var posts = 0
-  func runPosted() { posts += 1 }
-  func sessionError() -> String { "err" }
-  func refuse(_ msg: String) { refused = msg }
-  func worked(_ name: String, _ id: UInt32) {}
-  func placement(_ id: UInt32) -> (UIView, CGRect)? { nil }
-  func mountOrder(_ ids: [UInt32]) -> [UInt32] { ids }
-  func accessibleContent(_ root: UInt32?) -> [Any] { [] }
-  func declaredRouteDetents(_ route: UInt32, visit: UInt64) -> [UISheetPresentationController.Detent]? { nil }
-  func publishWindowActivity() {}
-  func drainWindowIntents() {}
-  func syncSplitColumns(
-    _ outlet: UInt32, _ entries: [ExactSceneEntry],
-    _ build: (ExactSceneEntry) -> UIViewController,
-    _ makeNav: (UInt32) -> UINavigationController
-  ) -> Bool { false }
-  var columns = 1
-  func splitColumnCount(_ outlet: UInt32) -> Int { columns }
-  func layoutSplitColumns(_ outlet: UInt32) {}
-  func splitColumnNavs() -> [UINavigationController] { [] }
-  func splitColumnOwner(_ nav: UINavigationController) -> (outlet: UInt32, column: UInt32)? { nil }
-  func splitColumnNav(_ outlet: UInt32, _ column: UInt32) -> UINavigationController? { nil }
-  func teardownSplitColumns(_ outlet: UInt32) {}
-}
-
-final class InteractivePopAnimator: NSObject, UIViewControllerAnimatedTransitioning {
-  func transitionDuration(using transitionContext: UIViewControllerContextTransitioning?)
-    -> TimeInterval
-  { 0.25 }
-  func animateTransition(using transitionContext: UIViewControllerContextTransitioning) {
-    guard let fromView = transitionContext.view(forKey: .from),
-      let toView = transitionContext.view(forKey: .to)
-    else {
-      transitionContext.completeTransition(!transitionContext.transitionWasCancelled)
-      return
-    }
-    let container = transitionContext.containerView
-    container.insertSubview(toView, belowSubview: fromView)
-    let width = container.bounds.width
-    UIView.animate(
-      withDuration: transitionDuration(using: transitionContext),
-      animations: { fromView.frame.origin.x = width },
-      completion: { _ in
-        let completed = !transitionContext.transitionWasCancelled
-        if !completed { fromView.frame.origin.x = 0 }
-        transitionContext.completeTransition(completed)
-      })
-  }
-}
-
-extension SessionView {
-  func navigationController(
-    _ navigationController: UINavigationController,
-    animationControllerFor operation: UINavigationController.Operation,
-    from fromVC: UIViewController,
-    to toVC: UIViewController
-  ) -> UIViewControllerAnimatedTransitioning? {
-    operation == .pop ? interactiveAnimator : nil
-  }
-  func navigationController(
-    _ navigationController: UINavigationController,
-    interactionControllerFor animationController: UIViewControllerAnimatedTransitioning
-  ) -> UIViewControllerInteractiveTransitioning? {
-    interactiveDriver
-  }
-}
-
-@main
-final class ProbeAppDelegate: UIResponder, UIApplicationDelegate {
-  func application(
-    _ application: UIApplication,
-    configurationForConnecting connectingSceneSession: UISceneSession,
-    options: UIScene.ConnectionOptions
-  ) -> UISceneConfiguration {
-    let config = UISceneConfiguration(name: "Exact", sessionRole: connectingSceneSession.role)
-    config.delegateClass = SceneDelegate.self
-    return config
-  }
-}
-
-@MainActor
-final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
-  var window: UIWindow?
-
-  func scene(
-    _ scene: UIScene, willConnectTo session: UISceneSession,
-    options connectionOptions: UIScene.ConnectionOptions
-  ) {
-    guard let ws = scene as? UIWindowScene else { return }
-    let window = UIWindow(windowScene: ws)
-    let rootVC = UIViewController()
-    let recorder = BoundsRecorder()
-    let host = SessionView(frame: window.bounds)
-    host.session = Unmanaged.passUnretained(recorder).toOpaque()
-    rootVC.view = host
-    window.rootViewController = rootVC
-    window.makeKeyAndVisible()
-    self.window = window
-
-    let onlyCase = CommandLine.arguments.first(where: { $0.hasPrefix("--only=") })?
-      .replacingOccurrences(of: "--only=", with: "")
-    let shouldRun: (String) -> Bool = { name in onlyCase == nil || onlyCase == name }
-
-    DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
-      Task { @MainActor in
-        await Self.runChecks(window: window, host: host, recorder: recorder, shouldRun: shouldRun)
-      }
-    }
-  }
-
-  static func writeReport(failures: [String]) {
-    let dir = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
-    let out = dir.appendingPathComponent("modal-sheet-bounds.json")
-    let data = try! JSONSerialization.data(withJSONObject: ["failures": failures])
-    try! data.write(to: out, options: .atomic)
-  }
-
-  static func runChecks(
-    window: UIWindow, host: SessionView, recorder: BoundsRecorder,
-    shouldRun: (String) -> Bool
-  ) async {
-    var failures: [String] = []
-    func check(_ cond: Bool, _ msg: String) {
-      if !cond { failures.append(msg) }
-    }
-    func waitUntil(timeoutMs: UInt64 = 2000, _ predicate: () -> Bool) async -> Bool {
-      let deadline = Date(timeIntervalSinceNow: Double(timeoutMs) / 1000.0)
-      while !predicate() && Date() < deadline {
-        try? await Task.sleep(nanoseconds: 10_000_000)
-      }
-      return predicate()
-    }
-    func drainPendingMainTurns() async {
-      for _ in 0..<3 {
-        await withCheckedContinuation { cont in
-          DispatchQueue.main.async { cont.resume() }
-        }
-      }
-    }
-
-    let home = ExactSceneEntry(
-      visit: 1, node: 10, outlet: 100, order: 0,
-      presentation: ScenePresentation.push.rawValue, route: 1, modal_group: 0, column: 0)
-    let sheet = ExactSceneEntry(
-      visit: 2, node: 20, outlet: 100, order: 1,
-      presentation: ScenePresentation.sheet.rawValue, route: 2, modal_group: 2, column: 0)
-    let full = ExactSceneEntry(
-      visit: 3, node: 30, outlet: 100, order: 1,
-      presentation: ScenePresentation.fullscreen.rawValue, route: 3, modal_group: 3, column: 0)
-
-    if shouldRun("push") && !shouldRun("present") {
-      let snap = Snapshot()
-      let detail = ExactSceneEntry(visit: 4, node: 40, outlet: 100, order: 1)
-      var secondary = detail
-      secondary.column = 1
-      check(!SessionView.changesNavigation(from: detail, to: detail), "unchanged visit moved")
-      check(SessionView.changesNavigation(from: secondary, to: detail), "missed collapse")
-      check(SessionView.changesNavigation(from: detail, to: secondary), "missed expansion")
-      let next = ExactSceneEntry(visit: 5, node: 50, outlet: 100, order: 2)
-      host.snapshot = snap
-      snap.all = [100, 10, 40, 50]
-      func install(_ stack: [ExactSceneEntry]) {
-        snap.entries = stack
-        host.entryByNode = Dictionary(uniqueKeysWithValues: stack.map { ($0.node, $0) })
-        UIView.performWithoutAnimation { try! host.presentEntries(animatePush: true) }
-      }
-      install([home])
-      let nav = host.navigation[100]!
-      check(nav.transitionCoordinator == nil, "initial installation animated")
-      host.columns = 2
-      install([home, detail])
-      check(nav.transitionCoordinator == nil, "split collapse animated an existing detail")
-      _ = await waitUntil { nav.transitionCoordinator == nil }
-      host.columns = 1
-      let previous = nav.topViewController!
-      install([home, detail, next])
-      let transition = nav.transitionCoordinator
-      check(transition?.isAnimated == true && transition?.viewController(forKey: .from) === previous
-        && transition?.viewController(forKey: .to) === nav.topViewController,
-        "missing native push between retained and new controllers")
-      host.navigationController(nav, didShow: previous, animated: true)
-      check(host.posts == 0 && host.refused == nil, "late push completion posted Back")
-      let finished = await waitUntil { nav.transitionCoordinator == nil }
-      check(finished && nav.viewControllers.count == 3, "push failed to settle")
-      writeReport(failures: failures)
-      return
-    }
-    if shouldRun("present") {
-      // A resize can request attachment before a sheet drag settles.
-      let snap = Snapshot()
-      var requested = sheet
-      requested.presentation = ScenePresentation.inspector.rawValue
-      snap.all = [100, 10, 20]
-      snap.entries = [home, requested]
-      host.snapshot = snap
-      host.entryByNode = [10: home, 20: requested]
-      let info = UIViewController()
-      let moving = DraggingSheet(rootViewController: info)
-      host.modals.navigation[2] = moving
-      host.modals.order = [2]
-      host.modals.outlets[2] = 100
-      let pc = UIPresentationController(presentedViewController: moving, presenting: nil)
-      host.presentationControllerWillDismiss(pc)
-      for item in [requested, sheet] {
-        snap.entries = [home, item]
-        host.entryByNode[20] = item
-        do { try host.presentEntries() } catch { check(false, "drag interrupted") }
-        check(host.modals.group(of: moving) == 2 && moving.topViewController === info,
-          "a fold during dismissal lost the registered sheet")
-      }
-      let child = ExactSceneEntry(visit: 4, node: 40, outlet: 100, order: 2, modal_group: 2)
-      snap.all.append(40)
-      snap.entries.append(child)
-      host.entryByNode[40] = child
-      do { try host.presentEntries() } catch { check(false, "push during drag failed") }
-      check(moving.topViewController === info, "a push interrupted the drag")
-      moving.dragging = false
-      host.cancelledSheetDrag(pc)
-      await drainPendingMainTurns()
-      check(moving.topViewController?.view.tag == 40 && host.posts == 0,
-        "a cancelled drag lost a deferred push or posted Back")
-      snap.generation += 1
-      host.presentationControllerDidDismiss(pc)
-      check(host.posts == 0 && host.modals.navigation[2] === moving,
-        "a late completion after cancellation removed the surviving sheet")
-      moving.dragging = true
-      host.presentationControllerWillDismiss(pc)
-      snap.generation += 1
-      moving.dragging = false
-      moving.dismiss(animated: false)
-      host.presentationControllerDidDismiss(pc)
-      check(host.posts == 0, "a stale dismissal popped replacement content")
-      host.modals.retire(keeping: [])
-      var guarded = sheet
-      guarded.backGuarded = true
-      snap.entries = [home, guarded]
-      host.modals.navigation[2] = moving
-      host.modals.order = [2]
-      host.modals.outlets[2] = 100
-      check(!host.presentationControllerShouldDismiss(pc) && host.posts == 0,
-        "asking permission must not post a guarded Back")
-      host.presentationControllerDidAttemptToDismiss(pc)
-      check(host.posts == 1 && recorder.backs == 1, "a guarded drag must deliver exactly one Back")
-
-      // A guarded child can arrive after the root has accepted the drag.
-      snap.entries = [home, sheet]
-      moving.dragging = true
-      host.presentationControllerWillDismiss(pc)
-      var edited = child
-      edited.backGuarded = true
-      snap.entries.append(edited)
-      host.entryByNode[40] = edited
-      do { try host.presentEntries() } catch { check(false, "guarded push during drag failed") }
-      moving.dragging = false
-      host.presentationControllerDidDismiss(pc)
-      host.presentationControllerDidDismiss(pc)
-      await drainPendingMainTurns()
-      check(host.posts == 2 && recorder.backs == 2,
-        "a completed drag bypassed the new guard: \(host.posts) posts and \(recorder.backs) backs")
-      let restored = await waitUntil { host.modals.navigation[2]?.topViewController?.view.tag == 40 }
-      check(restored, "the guarded child was not restored")
-      check(host.modals.navigation[2]?.isModalInPresentation == true, "the new guard was not restored")
-      host.modals.retire(keeping: [])
-      await drainPendingMainTurns()
-    }
-"##,
-    include_str!("InteractiveNavigation.swift"),
-    r##"
-    if shouldRun("present") || shouldRun("detent_layout") {
-      let snap = Snapshot()
-      snap.all = [100, 10, 20]
-      snap.entries = [home, sheet]
-      host.snapshot = snap
-      host.entryByNode = [10: home, 20: sheet]
-      do {
-        try host.presentEntries()
-      } catch {
-        check(false, "presentEntries threw: \(error)")
-      }
-      _ = await waitUntil(timeoutMs: 1200) {
-        host.modals.navigation[2]?.viewIfLoaded?.window != nil && !recorder.calls.isEmpty
-      }
-      await drainPendingMainTurns()
-
-      if let nav = host.modals.navigation[2], let vc = host.controllers[2] {
-        check(!recorder.calls.isEmpty, "presenting .pageSheet must report modal container bounds")
-        if let lastInitial = recorder.calls.last {
-          let expectedInitial = host.entryContent(sheet).size
-          check(
-            lastInitial.group == 2
-              && abs(CGFloat(lastInitial.width) - expectedInitial.width) < 0.5
-              && abs(CGFloat(lastInitial.height) - expectedInitial.height) < 0.5,
-            "reported sheet bounds \(lastInitial) must match entryContent \(expectedInitial)"
-          )
-        }
-        check(host.takeCount > 0, "changed modal bounds must invoke take()")
-
-        // P1: syncing again at identical bounds produces zero extra calls and schedules no pending sync.
-        let countBeforeNoop = recorder.calls.count
-        let takesBeforeNoop = host.takeCount
-        host.syncModalContainerBounds()
-        if let content = vc.view as? SceneContent { host.sceneContentDidLayout(content) }
-        check(
-          !host.modals.boundsUpdatePending,
-          "unchanged SceneContent layout must not schedule an extra async sync"
-        )
-        check(
-          recorder.calls.count == countBeforeNoop && host.takeCount == takesBeforeNoop,
-          "unchanged modal bounds must not re-invoke exact_session_set_modal_bounds or take()"
-        )
-
-        if shouldRun("detent_layout") {
-          let beforeResizeCalls = recorder.calls.count
-          let beforeResizeTakes = host.takeCount
-          nav.view.frame = CGRect(x: 40, y: 200, width: 320, height: 340)
-          vc.view.frame = CGRect(x: 0, y: 0, width: 320, height: 340)
-          vc.view.setNeedsLayout()
-          vc.view.layoutIfNeeded()
-          _ = await waitUntil(timeoutMs: 1000) { recorder.calls.count > beforeResizeCalls }
-          await drainPendingMainTurns()
-
-          check(
-            recorder.calls.count > beforeResizeCalls,
-            "SceneContent.layoutSubviews resize must propagate updated modal bounds"
-          )
-          if let resized = recorder.calls.last {
-            let expectedResized = host.entryContent(sheet).size
-            check(
-              resized.group == 2
-                && abs(CGFloat(resized.width) - expectedResized.width) < 0.5
-                && abs(CGFloat(resized.height) - expectedResized.height) < 0.5,
-              "resized sheet bounds \(resized) must match new entryContent \(expectedResized)"
-            )
-          }
-          check(host.takeCount > beforeResizeTakes, "resized sheet bounds must invoke take()")
-        }
-
-        // Dismiss sheet and verify reportedBounds cleared.
-        snap.entries = [home]
-        host.entryByNode = [10: home]
-        do {
-          try host.presentEntries()
-        } catch {
-          check(false, "dismiss presentEntries threw: \(error)")
-        }
-        _ = await waitUntil(timeoutMs: 1000) { host.modals.navigation[2] == nil }
-        await drainPendingMainTurns()
-        check(host.modals.reportedBounds[2] == nil, "retiring modal must clear reportedBounds")
-      } else {
-        check(false, "expected presented sheet navigation controller")
-      }
-    }
-
-    if shouldRun("fullscreen") {
-      recorder.calls.removeAll()
-      let snap = Snapshot()
-      snap.all = [100, 10, 30]
-      snap.entries = [home, full]
-      host.snapshot = snap
-      host.entryByNode = [10: home, 30: full]
-      do {
-        try host.presentEntries()
-      } catch {
-        check(false, "fullscreen presentEntries threw: \(error)")
-      }
-      let presented = await waitUntil(timeoutMs: 1500) {
-        host.modals.navigation[3]?.viewIfLoaded?.window != nil
-      }
-      check(presented, ".fullScreen modal must enter window before checking zero bounds reports")
-      await drainPendingMainTurns()
-      check(
-        recorder.calls.isEmpty,
-        ".fullScreen modal must not report modal sheet bounds, got \(recorder.calls)"
-      )
-      snap.entries = [home]
-      host.entryByNode = [10: home]
-      try? host.presentEntries()
-      _ = await waitUntil(timeoutMs: 1000) { host.modals.navigation[3] == nil }
-      await drainPendingMainTurns()
-    }
-
-    _ = window
-    writeReport(failures: failures)
-  }
-}
-"##
-);
-
-fn extract_scene_content(app_swift: &str) -> String {
-    let start = app_swift
-        .find("  final class SceneContent: UIView {")
-        .expect("SceneContent in App.swift");
-    let rest = &app_swift[start..];
-    let end = rest
-        .find("\n#endif")
-        .expect("closing #endif for SceneContent");
-    format!("import UIKit\n{}\n", &rest[..end])
-}
+const MODAL_BOUNDS_HARNESS: &str = include_str!("ModalBoundsHarness.swift");
 
 fn build_probe_app(
     dir: &Path,
@@ -606,7 +116,7 @@ enum ProbeDevice {
     Ephemeral(String),
 }
 
-struct ModalBoundsSim(Option<ProbeDevice>);
+pub(super) struct ModalBoundsSim(Option<ProbeDevice>);
 
 impl Drop for ModalBoundsSim {
     fn drop(&mut self) {
@@ -622,7 +132,7 @@ impl Drop for ModalBoundsSim {
 }
 
 impl ModalBoundsSim {
-    fn acquire(name: &str) -> exact_apple_tool::Result<Self> {
+    pub(super) fn acquire(name: &str) -> exact_apple_tool::Result<Self> {
         match Simulator::named(name) {
             Ok(sim) => Ok(Self(Some(ProbeDevice::Pinned(sim)))),
             Err(Failure::Environment(_)) => Self::create_ephemeral(name),
@@ -698,7 +208,7 @@ impl ModalBoundsSim {
         Ok(sim)
     }
 
-    fn delete(mut self) -> exact_apple_tool::Result<()> {
+    pub(super) fn delete(mut self) -> exact_apple_tool::Result<()> {
         match self.0.take() {
             Some(ProbeDevice::Pinned(mut device)) => device.delete(),
             Some(ProbeDevice::Ephemeral(udid)) => {
@@ -723,12 +233,12 @@ impl ModalBoundsSim {
     }
 }
 
-fn run_probe(
+pub(super) fn run_probe_record(
     device: &mut ModalBoundsSim,
     product: &exact_apple_tool::build::Product,
+    record: &str,
     args: &[&str],
 ) -> exact_apple_tool::Result<Vec<String>> {
-    let record = "modal-sheet-bounds.json";
     match device.0.as_mut().expect("simulator active") {
         ProbeDevice::Pinned(sim) => {
             sim.install(product)?;
@@ -824,22 +334,38 @@ fn run_probe(
     }
 }
 
+fn run_probe(
+    device: &mut ModalBoundsSim,
+    product: &exact_apple_tool::build::Product,
+    args: &[&str],
+) -> exact_apple_tool::Result<Vec<String>> {
+    run_probe_record(device, product, "modal-sheet-bounds.json", args)
+}
+
 #[test]
 #[ignore = "creates and deletes its own simulator; verifies modal .pageSheet bounds sync and W1 seeds"]
 fn modal_page_sheet_reports_container_bounds_across_presentation_and_detent_resize(
 ) -> exact_apple_tool::Result<()> {
     let swift_dir = repo_root().join("apple/swift");
+    let applier_src = fs::read_to_string(swift_dir.join("Applier.swift")).unwrap();
     let nav_src = fs::read_to_string(swift_dir.join("Navigation.swift")).unwrap();
     let modal_src = fs::read_to_string(swift_dir.join("ModalPresent.swift")).unwrap();
     let app_src = fs::read_to_string(swift_dir.join("App.swift")).unwrap();
-    let scene_content_src = extract_scene_content(&app_src);
+    let anim_helpers_src = super::applier_helpers::extract_applier_animation_helpers(&applier_src);
+    let depart_methods_src =
+        super::applier_helpers::extract_applier_departing_methods(&applier_src);
+    let scene_content_src = super::applier_helpers::extract_scene_content(&app_src);
 
     let tmp = tempfile::tempdir().unwrap();
+    let anim_path = tmp.path().join("AnimHelpers.swift");
+    let depart_path = tmp.path().join("DepartingMethods.swift");
     let nav_path = tmp.path().join("Navigation.swift");
     let modal_path = tmp.path().join("ModalPresent.swift");
     let content_path = tmp.path().join("SceneContent.swift");
     let harness_path = tmp.path().join("Harness.swift");
 
+    fs::write(&anim_path, &anim_helpers_src).unwrap();
+    fs::write(&depart_path, &depart_methods_src).unwrap();
     fs::write(&nav_path, &nav_src).unwrap();
     fs::write(&modal_path, &modal_src).unwrap();
     fs::write(&content_path, &scene_content_src).unwrap();
@@ -848,7 +374,14 @@ fn modal_page_sheet_reports_container_bounds_across_presentation_and_detent_resi
     let control = build_probe_app(
         tmp.path(),
         "control",
-        &[&nav_path, &modal_path, &content_path, &harness_path],
+        &[
+            &anim_path,
+            &depart_path,
+            &nav_path,
+            &modal_path,
+            &content_path,
+            &harness_path,
+        ],
     )?;
 
     // W1 seed 1: disabling `scheduleModalBoundsSync()` body MUST fail presentation bounds check.
@@ -864,6 +397,8 @@ fn modal_page_sheet_reports_container_bounds_across_presentation_and_detent_resi
         tmp.path(),
         "present-seed",
         &[
+            &anim_path,
+            &depart_path,
             &present_seed_path,
             &modal_path,
             &content_path,
@@ -880,7 +415,14 @@ fn modal_page_sheet_reports_container_bounds_across_presentation_and_detent_resi
     let layout_seed = build_probe_app(
         tmp.path(),
         "layout-seed",
-        &[&nav_path, &modal_path, &layout_seed_path, &harness_path],
+        &[
+            &anim_path,
+            &depart_path,
+            &nav_path,
+            &modal_path,
+            &layout_seed_path,
+            &harness_path,
+        ],
     )?;
 
     // Exercise the original unanimated installation without modifying the shipping host.
@@ -894,7 +436,14 @@ fn modal_page_sheet_reports_container_bounds_across_presentation_and_detent_resi
     let push_seed = build_probe_app(
         tmp.path(),
         "push-seed",
-        &[&push_path, &modal_path, &content_path, &harness_path],
+        &[
+            &anim_path,
+            &depart_path,
+            &push_path,
+            &modal_path,
+            &content_path,
+            &harness_path,
+        ],
     )?;
 
     // W1 seed: forcing unanimated pop MUST fail main and modal pop animation checks.
@@ -908,7 +457,14 @@ fn modal_page_sheet_reports_container_bounds_across_presentation_and_detent_resi
     let pop_seed = build_probe_app(
         tmp.path(),
         "pop-seed",
-        &[&pop_path, &modal_path, &content_path, &harness_path],
+        &[
+            &anim_path,
+            &depart_path,
+            &pop_path,
+            &modal_path,
+            &content_path,
+            &harness_path,
+        ],
     )?;
 
     // W1 seed: disabling interactivePopGestureRecognizer MUST fail the swipe-back check.
@@ -923,7 +479,14 @@ fn modal_page_sheet_reports_container_bounds_across_presentation_and_detent_resi
     let swipe_seed = build_probe_app(
         tmp.path(),
         "swipe-seed",
-        &[&swipe_path, &modal_path, &content_path, &harness_path],
+        &[
+            &anim_path,
+            &depart_path,
+            &swipe_path,
+            &modal_path,
+            &content_path,
+            &harness_path,
+        ],
     )?;
 
     // W1 seed: disabling interactive swipe deferral MUST fail mid-drag overwrite check.
@@ -938,7 +501,49 @@ fn modal_page_sheet_reports_container_bounds_across_presentation_and_detent_resi
     let interactive_seed = build_probe_app(
         tmp.path(),
         "interactive-seed",
-        &[&interactive_path, &modal_path, &content_path, &harness_path],
+        &[
+            &anim_path,
+            &depart_path,
+            &interactive_path,
+            &modal_path,
+            &content_path,
+            &harness_path,
+        ],
+    )?;
+
+    // W1 seed: reverting animated modal present/dismiss to animated: false and eager
+    // setViewControllers([]) MUST fail animated modal presentation, dismissal, and root retention.
+    let modal_anim_step1 = modal_src.replacen(
+        "host.present(modal, animated: shouldAnimate)",
+        "host.present(modal, animated: false)",
+        1,
+    );
+    assert_ne!(
+        modal_anim_step1, modal_src,
+        "modal_anim_seed present anchor must match ModalPresent.swift"
+    );
+    let modal_anim_seed_src = modal_anim_step1.replacen(
+        "    if !animate { beforeSyncDismiss?() }\n    // Its presenter dismisses the group with every controller above it. Asked of the group\n    // while it presents another, UIKit would dismiss only that one and leave the group.\n    withAnimationsEnabled(animate) {\n      presenter.dismiss(animated: animate) { finishOnce() }\n    }",
+        "    beforeSyncDismiss?()\n    presenter.dismiss(animated: false) { finishOnce() }",
+        1,
+    );
+    assert_ne!(
+        modal_anim_seed_src, modal_anim_step1,
+        "modal_anim_seed dismiss anchor must match ModalPresent.swift"
+    );
+    let modal_anim_path = tmp.path().join("ModalAnimSeed.swift");
+    fs::write(&modal_anim_path, &modal_anim_seed_src).unwrap();
+    let modal_anim_seed = build_probe_app(
+        tmp.path(),
+        "modal-anim-seed",
+        &[
+            &anim_path,
+            &depart_path,
+            &nav_path,
+            &modal_anim_path,
+            &content_path,
+            &harness_path,
+        ],
     )?;
 
     // W1 seed: reverting isInteractiveTransition to coordinator.isInteractive MUST fail post-lift checks.
@@ -953,7 +558,14 @@ fn modal_page_sheet_reports_container_bounds_across_presentation_and_detent_resi
     let post_lift_seed = build_probe_app(
         tmp.path(),
         "post-lift-seed",
-        &[&post_lift_path, &modal_path, &content_path, &harness_path],
+        &[
+            &anim_path,
+            &depart_path,
+            &post_lift_path,
+            &modal_path,
+            &content_path,
+            &harness_path,
+        ],
     )?;
 
     let mut device =
@@ -1028,6 +640,27 @@ fn modal_page_sheet_reports_container_bounds_across_presentation_and_detent_resi
                 f.contains("SceneContent.layoutSubviews resize must propagate updated modal bounds")
             }),
             "W1 layout seed must fail detent/container resize check, got: {layout_failures:?}"
+        );
+
+        let modal_anim_failures =
+            run_probe(&mut device, &modal_anim_seed, &["--only=animated_modal"])?;
+        assert!(
+            modal_anim_failures
+                .iter()
+                .any(|f| f.contains("missing animated modal .pageSheet presentation")),
+            "W1 modal animation seed must fail animated presentation check, got: {modal_anim_failures:?}"
+        );
+        assert!(
+            modal_anim_failures
+                .iter()
+                .any(|f| f.contains("missing animated modal .pageSheet dismissal")),
+            "W1 modal animation seed must fail animated dismissal check, got: {modal_anim_failures:?}"
+        );
+        assert!(
+            modal_anim_failures
+                .iter()
+                .any(|f| f.contains("modal root controller must stay attached while dismissing")),
+            "W1 modal animation seed must fail root-retention-during-dismiss check, got: {modal_anim_failures:?}"
         );
         Ok(())
     })();

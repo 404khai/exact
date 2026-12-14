@@ -715,6 +715,7 @@ grow = [
   [193, "Present and reset native scroll edge effects for UIKit scroll views that select them (LLP 1172.002 E7)."],
   [473, "Attach a refresh control to the active UIKit scroller and reconcile the spinner after its turn (LLP 1172.002 E7)."],
   [430, "Keep departing UIKit views visible and apply pending navigation changes after a pop or its cancellation (LLP 1172.007 E6 and E7)."],
+  [818, "Keep retiring sheets and dialogs attached until UIKit finishes their transition and reconcile late requests (LLP 1172.007 E6)."],
 ]
 
 [[piece]]

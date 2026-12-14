@@ -540,8 +540,13 @@ fn apple_multi_window_and_split_host_w1_invariants_hold_1212_003() {
 
     // 3. Retired ModalOnCompact groups are dismissed & cleared before column sync.
     let dismiss_pos = nav
-        .find("modals.retire(keeping:")
-        .expect("modals.retire call in presentEntries");
+        .find("modals.retire(")
+        .filter(|&pos| {
+            nav[pos + "modals.retire(".len()..]
+                .trim_start()
+                .starts_with("keeping:")
+        })
+        .expect("modals.retire(keeping: ...) call in presentEntries");
     let sync_pos = nav
         .find("syncSplitColumns(")
         .expect("syncSplitColumns call in presentEntries");
@@ -1112,5 +1117,7 @@ fn apple_ios_host_lifecycle_safety_and_parity_contracts_hold() {
     assert!(!carrier.contains("exact_carrier_response(UInt16(response.statusCode))"));
     assert!(!dialogs.contains("UIAlertAction.Style(rawValue: Int(part.style))!"));
     assert!(dialogs.contains("UIAlertAction.Style(rawValue: Int(part.style)) ?? .default"));
-    assert!(dialogs.contains("coordinator.animate(alongsideTransition: nil) { _ in completed?() }"));
+    assert!(dialogs.contains(
+        "alongsideTransition: nil, completion: { _ in DispatchQueue.main.async { finishOnce() } }"
+    ));
 }

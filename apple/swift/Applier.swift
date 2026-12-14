@@ -48,6 +48,52 @@ func measureText(
   output.pointee = ExactSceneMetrics(
     width: Float(ceil(m.width)), height: h, baseline: clampBaseline(font.ascender, height: h))
 }
+#if NAVIGATION || ALERTS
+  /// How long a presentation or dismissal blocked by a transition with no coordinator waits before
+  /// it is tried again, so the wait does not spin the main queue.
+  let modalRetryDelay: TimeInterval = 0.05
+  /// Maximum deferred retry attempts before forcing dismissal cleanup.
+  let modalRetryLimit = 40
+  @MainActor func withAnimationsEnabled(_ enabled: Bool = true, _ body: () -> Void) {
+    guard enabled else { return body() }
+    let prior = UIView.areAnimationsEnabled
+    UIView.setAnimationsEnabled(true)
+    defer { UIView.setAnimationsEnabled(prior) }
+    body()
+  }
+  @MainActor func shouldAnimateTransition(
+    _ requested: Bool, in view: UIView?, wholeOrInitial: Bool = false
+  ) -> Bool {
+    requested && !wholeOrInitial && !UIAccessibility.isReduceMotionEnabled
+      && view?.window != nil && view?.isHidden == false
+  }
+  @MainActor func waitForTransitionRetry(
+    coordinator: UIViewControllerTransitionCoordinator?,
+    attemptsLeft: Int,
+    exhaustedMessage: @autoclosure () -> String,
+    onExhausted: @MainActor () -> Void,
+    retry: @escaping @MainActor (Bool) -> Void
+  ) {
+    guard attemptsLeft > 0 else {
+      #if DEVELOPMENT
+        NSLog("Exact refused: %@", exhaustedMessage())
+      #endif
+      onExhausted()
+      return
+    }
+    if let coordinator,
+      coordinator.animate(
+        alongsideTransition: nil,
+        completion: { context in
+          let cancelled = context.isCancelled
+          DispatchQueue.main.async { retry(cancelled) }
+        })
+    {
+      return
+    }
+    DispatchQueue.main.asyncAfter(deadline: .now() + modalRetryDelay) { retry(true) }
+  }
+#endif
 final class SessionView: UIView {
   let identity: UInt64
   var session: UnsafeMutableRawPointer?
@@ -82,7 +128,7 @@ final class SessionView: UIView {
     var windowHost: AnyObject?
     var splitHost: AnyObject?
     var installing = false
-    var departingLayers: Set<CALayer> = [], pendingPops: [UInt32: UIViewController] = [:],
+    var pendingPops: [UInt32: UIViewController] = [:],
       pendingModalPops: Set<UInt32> = [], pendingBarHidden: [UInt32: Bool] = [:],
       pendingModalBarHidden: [UInt32: Bool] = [:],
       interactiveReconcileOutlets: [UInt32: ObjectIdentifier] = [:],
@@ -141,6 +187,52 @@ final class SessionView: UIView {
   var mountedRoots: [UInt32] = [], entryByNode: [UInt32: ExactSceneEntry] = [:],
     paintOrderNodes = Set<UInt32>()
   var accessCustom = Set<UInt32>(), containerAccess = Set<ObjectIdentifier>()
+  #if NAVIGATION || ALERTS
+    var departingLayers = Set<CALayer>()
+    func clearDepartingLayers() {
+      if !departingLayers.isEmpty { departingLayers.removeAll() }
+    }
+    func retireNavigationView(_ view: UIView) -> Bool {
+      let departing = keepsDepartingAttachment(view.layer)
+      #if IMAGES
+        (view as? SceneImageView)?.retireImage(keepingDisplay: departing)
+      #endif
+      return departing
+    }
+
+    // Called once for each attachment removed from the session's dictionaries.
+    func keepsDepartingAttachment(_ layer: CALayer) -> Bool {
+      #if DEVELOPMENT
+        if !departingLayers.isEmpty { worked("back-pop-removed-attachment", 0) }
+      #endif
+      return leavesWithPop(layer)
+    }
+
+    // UIKit releases the outgoing hierarchy after the pop or dismissal.
+    private func leavesWithPop(_ layer: CALayer) -> Bool {
+      guard !departingLayers.isEmpty else { return false }
+      #if DEVELOPMENT
+        let started = CACurrentMediaTime()
+        worked("back-pop-attachment", 0)
+        defer {
+          worked(
+            "back-pop-retire-ns",
+            UInt32(clamping: Int((CACurrentMediaTime() - started) * 1_000_000_000)))
+        }
+      #endif
+      func containsDeparture() -> Bool {
+        sequence(first: layer, next: \.superlayer).contains { ancestor in
+          #if DEVELOPMENT
+            worked("back-pop-layer-read", 0)
+          #endif
+          return departingLayers.contains(ancestor)
+        }
+      }
+      return containsDeparture()
+    }
+  #else
+    @inline(__always) func clearDepartingLayers() {}
+  #endif
   #if VIEWPORT
     var viewportInsets = UIEdgeInsets.zero, viewportUpdatePending = false
   #endif
@@ -633,6 +725,7 @@ final class SessionView: UIView {
       [], [:], [], [], []
     )
     (orderIndex, orderKeeps) = (nil, [:])
+    clearDepartingLayers()
     #if SCROLL && VIEWPORT
       scrollInsets = ViewportScrollInsets()
     #endif
@@ -646,7 +739,7 @@ final class SessionView: UIView {
     #endif
     #if NAVIGATION
       disposeSplitHost()
-      modals.retire(keeping: [])
+      modals.dispose()
       routeDetents.removeAll()
       windowHost = nil
       navigation.values.forEach {
@@ -655,16 +748,10 @@ final class SessionView: UIView {
         $0.view.removeFromSuperview()
         $0.removeFromParent()
       }
-      (navigation, controllers) = ([:], [:])
-      departingLayers.removeAll()
-      pendingPops.removeAll()
-      pendingModalPops.removeAll()
-      pendingBarHidden.removeAll()
-      pendingModalBarHidden.removeAll()
-      interactiveReconcileOutlets.removeAll()
-      interactiveReconcileModals.removeAll()
-      interactiveDivergedNavs.removeAll()
-      interactiveChromeCoords.removeAll()
+      (navigation, controllers, pendingPops, pendingModalPops) = ([:], [:], [:], [])
+      (pendingBarHidden, pendingModalBarHidden) = ([:], [:])
+      (interactiveReconcileOutlets, interactiveReconcileModals) = ([:], [:])
+      (interactiveDivergedNavs, interactiveChromeCoords) = ([:], [:])
     #endif
   }
 }
