@@ -359,6 +359,15 @@ struct MultilineLineHeightMain {
     )
     check(bands == 5, "expected 5 drawn line bands at measured height \(cardMetrics.height), got \(bands)")
 
+    // Keep whole words together, then break a token wider than the available line.
+    let token = "alpha beta\n" + String(repeating: "W", count: 30)
+    let wrapped = measure(token, fontSize: 16, lineHeight: 25, width: 100,
+      whitespace: SceneKernelWhiteSpace.prewrap.rawValue)
+    let drawn = countDrawnLineBands(token, font: font16, lineHeight: 25, width: 100,
+      height: CGFloat(wrapped.height))
+    check(wrapped.width <= 100 && drawn > 2 && wrapped.height == Float(drawn * 25),
+      "overlong token measured \(wrapped) with \(drawn) visible lines")
+
     // 3. Explicit 10-line text with tall line-height (2.5x = 40pt) must measure 400pt, not 360pt.
     let tenLines = Array(repeating: "Ag 12", count: 10).joined(separator: "\n")
     let tenMetrics = measure(

@@ -882,11 +882,12 @@ pub fn uikit_style_refusals(plan: &Plan) -> Vec<(u32, &'static str)> {
         .collect()
 }
 
-/// A grouped card can clear its shape in the shared Apple column. Standard
-/// rows use UILabel word wrapping and the platform's automatic hyphenation.
+/// UILabel wraps whole words and breaks an overlong token, including when an
+/// author requests break-word explicitly. Standard rows also supply a cleared
+/// card shape and automatic hyphenation.
 pub fn native_row_default(plan: &Plan, b: &exact_plan::BindingsRow, tier2: bool) -> bool {
     use exact_schema::{metrics, MetricValue, StyleId};
-    if b.written || b.kind != BindingKind::Style {
+    if b.kind != BindingKind::Style {
         return false;
     }
     let Some(id) = exact_core_plan::direct(plan.code(b.expr), exact_plan::Opcode::Str) else {
@@ -894,13 +895,16 @@ pub fn native_row_default(plan: &Plan, b: &exact_plan::BindingsRow, tier2: bool)
     };
     let value = plan.str(exact_plan::StrId(id));
     match StyleId::from_bit(u32::from(b.id)) {
+        Some(StyleId::OverflowWrap) => {
+            value == "break-word" && exact_core_plan::theme_fixed_literal(plan, value).is_none()
+        }
+        _ if b.written => false,
         Some(StyleId::CornerShape) => metrics::named(value).is_some_and(|metric| {
             matches!(
                 metrics::value(metric, metrics::Column::Web),
                 MetricValue::Text("unset")
             )
         }),
-        Some(StyleId::OverflowWrap) => value == "break-word",
         Some(StyleId::Hyphens) => !tier2 && value == "auto",
         _ => false,
     }

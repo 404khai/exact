@@ -277,6 +277,33 @@ fn select_is_admitted_and_unpresented_form_controls_are_refused_at_build_time() 
 }
 
 #[test]
+fn written_break_word_uses_the_same_native_wrap_as_a_standard_row() {
+    for (body, supported) in [
+        (r#"text "Long word" overflow-wrap="break-word""#, true),
+        (r#"text "Long word" overflow-wrap="normal""#, false),
+        (r#"text "Long word" overflow-wrap="anywhere""#, false),
+        (
+            r#"text "Long word" overflow-wrap=(wrap ? "break-word" : "anywhere")"#,
+            false,
+        ),
+    ] {
+        let plan = contract::compile(&format!(
+            "component App:\n  state wrap = true\n  view:\n    {body}\n"
+        ))
+        .unwrap();
+        assert_eq!(style_refusals(&plan).is_empty(), supported, "{body}");
+        assert_eq!(
+            exact_apple_stamp::classify::uikit_style_refusals(&plan).is_empty(),
+            supported,
+            "{body}"
+        );
+        if supported {
+            assert!(!needs_tier2_text(&plan));
+        }
+    }
+}
+
+#[test]
 fn grouped_row_uses_native_paragraph_and_cleared_shape() {
     let plan = contract::compile(
         r#"component App:

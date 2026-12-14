@@ -442,6 +442,7 @@ grow = [
   [22, "Check grouped defaults against the native paragraph and column settings (LLP 1258.003 D4)."],
   [35, "Bake SVG-only Forma icons into the optional UIKit vector catalogue (LLP 1177.019)."],
   [14, "Check rotation against the gesture presenter’s affine transform (LLP 1172.012)."],
+  [4, "Admit an explicit literal break-word for native Apple word wrapping (LLP 1258.003 D4)."],
 ]
 
 [[piece]]
@@ -872,6 +873,7 @@ grow = [
   [160, "Select local UIKit drop interactions and share Apple policy checks (LLP 1263.003 D1)."],
   [217, "Track typed link previews and dispatch them through native hits (LLP 1263.003 D2)."],
   [98, "Apply link lift outlines and return to the current UIKit controller (LLP 1263.003 D1)."],
+  [36, "Check native wrap admission and the visible lines of an overlong token (LLP 1258.003 D4)."],
 ]
 
 [[piece]]
