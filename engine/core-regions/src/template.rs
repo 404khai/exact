@@ -141,6 +141,7 @@ impl<'a> ScopePath<'a> {
 pub(crate) struct CallerScope<'a> {
     pub(crate) context: &'a Context<Value>,
     pub(crate) base: &'a mut dyn Scope,
+    pub(crate) track_owned: bool,
 }
 
 impl Scope for CallerScope<'_> {
@@ -157,10 +158,7 @@ impl Scope for CallerScope<'_> {
         self.base.component_prop(plan, derive, pc, depth)
     }
     fn slot(&mut self, id: SlotsId, pc: usize) -> Result<Value, Trap> {
-        if let Some((_, v)) = self.context.owner_slot(id.0) {
-            return Ok(v.clone());
-        }
-        self.base.slot(id, pc)
+        super::read_slot(self.context, self.base, self.track_owned, id, pc)
     }
     fn derive(&mut self, id: u32, pc: usize) -> Result<Value, Trap> {
         self.base.derive(id, pc)
@@ -1180,6 +1178,7 @@ impl Forest {
                         context: context.clone(),
                         initializing: alloc::collections::BTreeMap::new(),
                         outer: scope,
+                        track_owned: hook.as_deref().is_some_and(Sole::tracks_owned),
                     };
                     let next_context = if framed {
                         let initializers = &self.initializers[def.arm.0 as usize];
@@ -1244,6 +1243,7 @@ impl Forest {
                         let mut caller = CallerScope {
                             context,
                             base: scope,
+                            track_owned: hook.as_deref().is_some_and(Sole::tracks_owned),
                         };
                         self.append(
                             Group::Arm(fill_arm),

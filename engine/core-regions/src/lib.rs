@@ -40,6 +40,26 @@ use alloc::collections::BTreeMap;
 use exact_core_eval::run;
 use exact_plan::{Opcode, SlotsId};
 
+// A window subscribes to captured slots even when a component or a fill
+// supplies the value before the read reaches the enclosing item.
+fn read_slot(
+    context: &exact_core::keyed::instances::Context<Value>,
+    outer: &mut dyn Scope,
+    track_owned: bool,
+    id: SlotsId,
+    pc: usize,
+) -> Result<Value, Trap> {
+    let Some((_, value)) = context.owner_slot(id.0) else {
+        return outer.slot(id, pc);
+    };
+    if track_owned {
+        if let Some(reads) = outer.reads() {
+            reads.insert(id.0 as usize);
+        }
+    }
+    Ok(value.clone())
+}
+
 pub(crate) struct Item<'a> {
     region: Option<u32>,
     value: Option<&'a Value>,
@@ -63,15 +83,7 @@ impl Scope for Item<'_> {
         if let Some(v) = self.initializing.get(&id.0) {
             return Ok(v.clone());
         }
-        if let Some((_, v)) = self.context.owner_slot(id.0) {
-            if self.track_owned {
-                if let Some(reads) = self.outer.reads() {
-                    reads.insert(id.0 as usize);
-                }
-            }
-            return Ok(v.clone());
-        }
-        self.outer.slot(id, pc)
+        read_slot(&self.context, self.outer, self.track_owned, id, pc)
     }
     fn derive(&mut self, id: u32, pc: usize) -> Result<Value, Trap> {
         self.outer.derive(id, pc)
@@ -169,6 +181,7 @@ pub(crate) struct ComponentFrame<'a> {
     pub(crate) context: exact_core::keyed::instances::Context<Value>,
     pub(crate) initializing: BTreeMap<u32, Value>,
     pub(crate) outer: &'a mut dyn Scope,
+    pub(crate) track_owned: bool,
 }
 
 impl Scope for ComponentFrame<'_> {
@@ -200,10 +213,7 @@ impl Scope for ComponentFrame<'_> {
         if let Some(v) = self.initializing.get(&id.0) {
             return Ok(v.clone());
         }
-        if let Some((_, v)) = self.context.owner_slot(id.0) {
-            return Ok(v.clone());
-        }
-        self.outer.slot(id, pc)
+        read_slot(&self.context, self.outer, self.track_owned, id, pc)
     }
     fn derive(&mut self, id: u32, pc: usize) -> Result<Value, Trap> {
         self.outer.derive(id, pc)

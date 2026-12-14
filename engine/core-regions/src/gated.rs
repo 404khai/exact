@@ -387,6 +387,7 @@ impl<G: Gate> Walk<'_, '_, G> {
                         context: context.clone(),
                         initializing: BTreeMap::new(),
                         outer: scope,
+                        track_owned: self.track_owned,
                     };
                     let next_context = if framed {
                         let p = self.p;
@@ -447,6 +448,7 @@ impl<G: Gate> Walk<'_, '_, G> {
                         let mut caller = CallerScope {
                             context,
                             base: scope,
+                            track_owned: self.track_owned,
                         };
                         let at = (Group::Arm(fill_arm), slot_path.as_str());
                         self.append(at, &mut caller, context, live, rows, caller_path)?;

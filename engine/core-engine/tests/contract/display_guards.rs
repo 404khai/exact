@@ -272,6 +272,75 @@ component Panel:
 }
 
 #[test]
+fn display_window_tracks_the_callers_local_in_a_visible_fill() {
+    use super::find;
+
+    let source = r#"component App:
+  view:
+    column:
+      for i in range(1) key=i:
+        Panel()
+component Panel:
+  state word = "hi"
+  action toggle:
+    word = (word == "" ? "hi" : "")
+  view:
+    column:
+      button "Toggle" press=toggle testId="toggle"
+      Wrapper():
+        view height=1 display=(word.length > 0 ? "flex" : "none") testId="marker"
+      list virtualized=true listStyle="none" width=160 height=96 estimated-item-height=24 testId="list":
+        for k in range(100) key=k:
+          view width=160 height=24 testId=`row-${k}`:
+            Wrapper():
+              view height=12 display=(word.length > 0 ? "flex" : "none") testId=`child-${k}`
+component Wrapper:
+  slot
+  view:
+    view:
+      children
+"#;
+    let gated = source.replacen(
+        "    column:",
+        r#"    column navigationKey="none" navigationBack="back" position="relative":
+      column position="static" role="tabpanel" id="panel" height=0:
+        view height=0"#,
+        1,
+    );
+    for (src, panels) in [(source, 0), (&gated, 1)] {
+        let plan = contract::compile_at_tier(src, contract::ComponentTier::Frames).unwrap();
+        assert_eq!(exact_core_plan::tab_panels(&plan), panels);
+        assert!(plan.slots.iter().any(|s| s.owner.is_some()));
+        assert_eq!(plan.component_slots.len(), 1);
+        exact_core_link::emit(&plan).unwrap();
+        let mut engine = exact_core_engine::CoreEngine::new(&plan, 1, host(VIEWPORT)).unwrap();
+        engine.open("/").unwrap();
+        let mut scene = Snapshot::default();
+        let mut check = |engine: &mut exact_core_engine::CoreEngine, visible: f32| {
+            let ack = received(engine, &mut scene);
+            assert_eq!(engine.acknowledge(ack), Verdict::Accepted);
+            assert!(find(engine, "child-99").is_none());
+            let marker = find(engine, "marker").unwrap();
+            let child = find(engine, "child-0").unwrap();
+            assert_eq!(scene.item(marker).unwrap().node.height, visible);
+            assert_eq!(
+                scene.item(child).unwrap().node.height,
+                12. * visible,
+                "panels {panels}"
+            );
+            child
+        };
+        let child = check(&mut engine, 1.);
+        let node = find(&mut engine, "toggle").unwrap();
+        for visible in [0., 1.] {
+            assert_eq!(engine.post(Event::Press { node }), Verdict::Queued);
+            assert_eq!(engine.run(), Verdict::Accepted);
+            assert_eq!(check(&mut engine, visible), child);
+        }
+    }
+}
+
+#[test]
 fn display_nested_rows_keep_the_callers_query_on_update() {
     let source = r#"component App:
   state query = "a"
