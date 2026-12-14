@@ -1,12 +1,12 @@
 //! Inputs available to display choices at mount and during row replay.
-use alloc::{vec, vec::Vec};
+use alloc::{collections::BTreeSet, vec, vec::Vec};
 use exact_core::demand::bindings::DependencyOrder;
 use exact_core_regions::template::component_scope;
 use exact_plan::{ArmsId, BindingsRow, ComponentUsesId, Opcode, Plan, RegionKind};
 
 // A fill enters its caller without adding a frame, as in core-regions' CallerScope.
-// A shared fill can run at several sites. Check the read at each distinct caller
-// depth, bounding the whole walk even if the decoded arms form a cycle.
+// Sibling calls share no nesting budget. Coalesce paths with the same frame
+// depth and remaining budget, and bound cycles along each path.
 fn guard_frames<const FILLS: bool, const SHARED: bool>(
     p: &Plan,
     mut arm: Option<ArmsId>,
@@ -14,10 +14,13 @@ fn guard_frames<const FILLS: bool, const SHARED: bool>(
     accepts: impl Fn(ArmsId, bool) -> bool,
 ) -> bool {
     let mut pending = Vec::new();
+    let mut queued = BTreeSet::new();
     let mut depth = 0;
+    let mut steps = 0;
     let mut across_fill = false;
-    for _ in 0..=exact_plan::MAX_SITE_DEPTH {
+    while steps <= exact_plan::MAX_SITE_DEPTH {
         let Some(id) = arm else { return false };
+        steps += 1;
         if FILLS {
             let mut callers = p
                 .component_use_frames
@@ -32,11 +35,8 @@ fn guard_frames<const FILLS: bool, const SHARED: bool>(
                     if !SHARED {
                         return false;
                     }
-                    if other != first && !pending.contains(&(other, depth)) {
-                        if pending.len() == exact_plan::MAX_SITE_DEPTH {
-                            return false;
-                        }
-                        pending.push((other, depth));
+                    if other != first && queued.insert((other, depth, steps)) {
+                        pending.push((other, depth, steps));
                     }
                 }
                 arm = first;
@@ -55,7 +55,7 @@ fn guard_frames<const FILLS: bool, const SHARED: bool>(
         let Some(next) = pending.pop() else {
             return true;
         };
-        (arm, depth) = next;
+        (arm, depth, steps) = next;
     }
     false
 }

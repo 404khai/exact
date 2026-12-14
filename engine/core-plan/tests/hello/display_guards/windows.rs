@@ -597,6 +597,69 @@ fn display_guard_checks_the_item_from_every_caller_of_a_shared_fill() {
 }
 
 #[test]
+fn display_shared_fill_width_is_independent_of_caller_depth() {
+    use exact_core::layout_seam::Constraints;
+    use exact_core_plan::StyleColumn;
+    use exact_plan::{ComponentUsesId, Plan, MAX_SITE_DEPTH};
+
+    for count in [MAX_SITE_DEPTH, MAX_SITE_DEPTH + 1] {
+        let loops = "      for other in [\"b\"] key=other:\n        Wrapper()\n".repeat(count - 1);
+        let source = include_str!("../../fixtures/display-length-fill.contract")
+            .replace("        Wrapper():\n          view height=8\n", &loops);
+        let mut plan = contract::compile_at_tier(&source, contract::ComponentTier::Frames).unwrap();
+        assert_eq!(plan.component_uses.len(), count);
+        assert_eq!(plan.component_use_frames.len(), 1);
+        let frame = plan.component_use_frames[0].clone();
+        for i in 1..count {
+            let mut use_frame = frame.clone();
+            use_frame.use_id = ComponentUsesId(i as u32);
+            plan.component_use_frames.push(use_frame);
+        }
+        let mut wire = Plan::decode(&plan.encode()).unwrap();
+        exact_core_link::emit(&wire).unwrap();
+        let space = Constraints::new(320 * 64, 640 * 64);
+        let live = boot(&wire, 1, space, StyleColumn::Web).unwrap();
+        let button = live.target("apply").unwrap();
+        assert_eq!(
+            live.reader().get(button).unwrap().layout.unwrap().rect.y,
+            count as i32 * 24 * 64
+        );
+
+        let root = wire
+            .regions
+            .iter()
+            .find(|r| r.kind == exact_plan::RegionKind::Each)
+            .unwrap()
+            .parent;
+        let outside = wire.component_uses.last_mut().unwrap();
+        outside.parent = root;
+        outside.arm = None;
+        outside.order = (count + 1) as u32;
+        let invalid = Plan::decode(&wire.encode()).unwrap();
+        reject_display(&invalid);
+        assert!(exact_core_link::emit(&invalid).is_err());
+    }
+}
+
+#[test]
+fn display_guard_refuses_a_shared_fill_that_calls_itself() {
+    let source = include_str!("../../fixtures/display-length-fill.contract").replace(
+        "        Wrapper():\n          view height=8",
+        "        Wrapper()",
+    );
+    let mut plan = contract::compile_at_tier(&source, contract::ComponentTier::Frames).unwrap();
+    let fill = plan.component_use_frames[0].slot_arm.unwrap();
+    let mut wire = share_fill(&mut plan, fill);
+    // Only the second caller supplies a loop item. The first enters the same fill again.
+    wire.component_uses[0].parent = None;
+    wire.component_uses[0].arm = Some(fill);
+    wire.component_uses[0].order = 1;
+    let invalid = exact_plan::Plan::decode(&wire.encode()).unwrap();
+    reject_display(&invalid);
+    assert!(exact_core_link::emit(&invalid).is_err());
+}
+
+#[test]
 fn display_window_checks_all_callers_of_a_shared_fill() {
     let nested = WINDOW_OUTLET.replace(
         "          children",
