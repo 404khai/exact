@@ -42,7 +42,9 @@ private final class ChromeTitle {
     ]
   }
 
-  func apply(_ row: ExactSceneChrome?, in scene: Snapshot, traits: UITraitCollection) {
+  func apply(
+    _ row: ExactSceneChrome?, in scene: Snapshot, traits: UITraitCollection, on bar: UINavigationBar
+  ) {
     let previous = subtitle
     subtitle = row?.subtitle ?? 0
     if subtitle != 0 || previous != 0 { updateSubtitle(in: scene) }
@@ -55,7 +57,7 @@ private final class ChromeTitle {
     if next != weight || clear != transparent {
       weight = next
       transparent = clear
-      updateAppearance(traits)
+      updateAppearance(traits, on: bar)
     }
   }
 
@@ -71,10 +73,10 @@ private final class ChromeTitle {
     #endif
   }
 
-  func updateAppearance(_ traits: UITraitCollection) {
+  func updateAppearance(_ traits: UITraitCollection, on pending: UINavigationBar? = nil) {
     guard let controller else { return }
     let item = controller.navigationItem
-    let bar = controller.navigationController?.navigationBar
+    let bar = pending ?? controller.navigationController?.navigationBar
     func face(_ index: Int, _ base: UINavigationBarAppearance?) -> UINavigationBarAppearance? {
       let clear = index >= 2 && transparent
       if !clear && weight == 0 { return saved[index] }
@@ -411,15 +413,22 @@ extension SessionView {
     controller.navigationItem.rightBarButtonItems =
       sig.trailing.isEmpty ? nil : sig.trailing.reversed().map { makeBarItem($0) }
   }
-  private func applyChromeTitle(_ c: UIViewController, _ row: ExactSceneChrome?, in scene: Snapshot)
-  {
+
+  @discardableResult
+  func projectChromeTitle(
+    _ c: UIViewController, _ node: UInt32, in scene: Snapshot, on bar: UINavigationBar
+  ) -> ExactSceneChrome? {
+    let row = chrome(node)
+    c.title = chromeTitle(node)
+    c.navigationItem.largeTitleDisplayMode = row?.large == 1 ? .always : .never
     let key = ObjectIdentifier(c)
     let prior = ChromeBarCache.attached(to: self)?.titles[key]
     let styled = row.map { $0.mode == 2 || $0.subtitle != 0 || $0.title_weight != 0 } ?? false
-    guard styled || prior != nil else { return }
+    guard styled || prior != nil else { return row }
     let title = prior.flatMap { $0.controller === c ? $0 : nil } ?? ChromeTitle(c)
-    title.apply(row, in: scene, traits: traitCollection)
+    title.apply(row, in: scene, traits: traitCollection, on: bar)
     ChromeBarCache.ensure(on: self).titles[key] = styled ? title : nil
+    return row
   }
 
   func refreshChromeTitles(_ touched: Set<UInt32>?) {
@@ -456,12 +465,9 @@ extension SessionView {
     }
     for entry in entries {
       guard let c = controllers[entry.visit] else { continue }
-      let r = chrome(entry.node)
-      c.title = chromeTitle(entry.node)
-      c.navigationItem.largeTitleDisplayMode = r?.large == 1 ? .always : .never
+      let r = projectChromeTitle(c, entry.node, in: s, on: nav.navigationBar)
       let scroll = r.flatMap { $0.scroll != 0 ? views[$0.scroll] as? UIScrollView : nil }
       c.setContentScrollView(scroll, for: .top)
-      applyChromeTitle(c, r, in: s)
       applyChromeBarItems(c, routeNode: entry.node, chrome: r, in: s)
     }
     if let group, deferPendingModalBarHidden(self, group: group, hidden: hidden) { return }
@@ -482,15 +488,12 @@ extension SessionView {
         for entry in colGroup {
           guard let c = controllers[entry.visit] else { continue }
           worked("chrome", entry.node)
-          let r = chrome(entry.node)
-          c.title = chromeTitle(entry.node)
-          c.navigationItem.largeTitleDisplayMode = r?.large == 1 ? .always : .never
+          let r = projectChromeTitle(c, entry.node, in: s, on: nav.navigationBar)
           let zeroIsView = allowZeroScrollSeed()
           let scroll = r.flatMap {
             $0.scroll != 0 || zeroIsView ? views[$0.scroll] as? UIScrollView : nil
           }
           c.setContentScrollView(scroll, for: .top)
-          applyChromeTitle(c, r, in: s)
           applyChromeBarItems(c, routeNode: entry.node, chrome: r, in: s)
         }
         if col != 0 || !deferPendingNavigationBarHidden(self, outlet: outlet, hidden: hidden) {

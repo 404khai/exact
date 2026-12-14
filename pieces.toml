@@ -835,6 +835,7 @@ grow = [
   [18, "Coordinate UIKit sheet drags with scrollable content insets and the window-space pan (LLP 1215.003)."],
   [32, "Select native transform presentation and preserve authored rotation with scale (LLP 1172.012)."],
   [228, "Preserve native title weights and live subtitles on an item and exercise the UIKit projection and mutations (LLP 1172.007 E7)."],
+  [18, "Prepare the destination title against its receiving bar before a push and verify the unattached item on UIKit (LLP 1172.007 E7)."],
   [17, "Preserve the layout edge and layer anchor during a UIKit height drag (LLP 1215.003)."],
   [76, "Commit scale and translation with their animations and check the first frame in the UIKit appearance probe (LLP 1172.012 E1)."],
   [20, "Ignore a stale keyboard guide across rotation and test safe-width docking, floating guides and shortcut bars (LLP 1172.015 E10)."],

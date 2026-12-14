@@ -41,6 +41,20 @@ extension ChromeBarItemsMain {
     check(
       bar.standardAppearance.titleTextAttributes[.font] as? UIFont == original,
       "one route styled the whole bar")
+    // The destination has no parent when UIKit first reads the item.
+    let pending = UIViewController()
+    session.projectChromeTitle(pending, 20, in: snap, on: bar)
+    let pendingItem = pending.navigationItem
+    check(pending.title == "Detail", "push began without its heading")
+    check(
+      pendingItem.scrollEdgeAppearance?.backgroundEffect != nil,
+      "unattached item lost the destination bar's material")
+    check(
+      pendingItem.standardAppearance?.titleTextAttributes[.font] as? UIFont == medium,
+      "push began without its heading weight")
+    if #available(iOS 26, *) {
+      check(pendingItem.subtitle == "Build\u{a0}7", "push began without its subtitle")
+    }
     let previous = item.standardAppearance
     session.applyNavigationChrome(changed: true, coverage: [])
     check(item.standardAppearance === previous, "an unchanged title rewrote its appearance")

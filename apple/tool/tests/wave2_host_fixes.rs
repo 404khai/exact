@@ -1357,7 +1357,13 @@ fn chrome_projects_header_bar_buttons_and_refuses_drop_seed() {
             || seeded_err.contains("expected 1 leading item"),
         "unexpected Chrome bar items seed stderr: {seeded_err}"
     );
+    let badge_src = fs::read_to_string(&badge_path).unwrap();
     for (from, to, failure) in [
+        (
+            "pending ?? controller.navigationController?.navigationBar",
+            "controller.navigationController?.navigationBar",
+            "unattached item lost the destination bar",
+        ),
         (
             "let next = row?.title_weight ?? 0",
             "let next: UInt32 = 0",
@@ -1373,27 +1379,6 @@ fn chrome_projects_header_bar_buttons_and_refuses_drop_seed() {
             "let clear = false",
             "styled edge stopped being transparent",
         ),
-    ] {
-        if from == "touched.contains(title.subtitle)" && !stdout.contains("CHROME_NATIVE_SUBTITLE")
-        {
-            continue;
-        }
-        assert_eq!(chrome_src.matches(from).count(), 1);
-        fs::write(&seeded_path, chrome_src.replace(from, to)).unwrap();
-        compile_swift(
-            &[&seeded_path, &badge_path, &harness_path],
-            &["TEXT_STYLES"],
-            &seeded_bin,
-        );
-        let result = run_on_sim(&sim, &seeded_bin);
-        let error = String::from_utf8_lossy(&result.stderr);
-        assert!(
-            !result.status.success() && error.contains(failure),
-            "title seed {from:?}: {error}"
-        );
-    }
-    let badge_src = fs::read_to_string(badge_path).unwrap();
-    for (from, to, failure) in [
         (
             "let face = BarFace(host, id)",
             "let face: BarFace = nil",
@@ -1435,11 +1420,19 @@ fn chrome_projects_header_bar_buttons_and_refuses_drop_seed() {
             "removed badge retained a stale image",
         ),
     ] {
-        assert_eq!(badge_src.matches(from).count(), 1, "{from}");
-        let mutation = tmp.path().join("BadgeSeed.swift");
-        fs::write(&mutation, badge_src.replace(from, to)).unwrap();
+        if from == "touched.contains(title.subtitle)" && !stdout.contains("CHROME_NATIVE_SUBTITLE")
+        {
+            continue;
+        }
+        let (source, other) = if chrome_src.contains(from) {
+            (&chrome_src, &badge_path)
+        } else {
+            (&badge_src, &chrome_path)
+        };
+        assert_eq!(source.matches(from).count(), 1, "{from}");
+        fs::write(&seeded_path, source.replace(from, to)).unwrap();
         compile_swift(
-            &[&chrome_path, &mutation, &harness_path],
+            &[&seeded_path, other, &harness_path],
             &["TEXT_STYLES"],
             &seeded_bin,
         );
@@ -1447,7 +1440,7 @@ fn chrome_projects_header_bar_buttons_and_refuses_drop_seed() {
         let error = String::from_utf8_lossy(&result.stderr);
         assert!(
             !result.status.success() && error.contains(failure),
-            "badge seed {from:?} should fail at {failure}: {error}"
+            "bar seed {from:?} should fail at {failure}: {error}"
         );
     }
 }
