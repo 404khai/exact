@@ -61,7 +61,9 @@ struct ExactSceneNode {
   var generation: UInt32
 }
 
-@MainActor func barMenu(_ host: SessionView, _ id: UInt32, _ item: UIBarButtonItem) -> UIMenu? { nil }
+@MainActor func barMenu(_ host: SessionView, _ id: UInt32, _ item: UIBarButtonItem) -> UIMenu? {
+  nil
+}
 
 final class FakeSideStore {
   var texts: [UInt64: String] = [:]
@@ -141,13 +143,15 @@ final class SessionView: UIView {
   var glassItems = Set<UInt32>()
 
   func packedColour(_ light: UInt32, _ dark: UInt32) -> UIColor {
-    light == 0x0000ffff ? .blue : .red
+    light == 0x0000_ffff ? .blue : .red
   }
   func symbolImage(_ key: String, points: CGFloat) -> UIImage? {
     key.isEmpty ? nil : UIImage(systemName: key)
   }
   func entryGroups() -> [UInt32: [ExactSceneEntry]] { entriesByOutlet }
-  func modalEntryGroups() -> [(group: UInt32, outlet: UInt32, presentation: Int, entries: [ExactSceneEntry])] { [] }
+  func modalEntryGroups() -> [(
+    group: UInt32, outlet: UInt32, presentation: Int, entries: [ExactSceneEntry]
+  )] { [] }
   func splitColumnNav(_ outlet: UInt32, _ col: UInt32) -> UINavigationController? { nil }
   func allowZeroScrollSeed() -> Bool { false }
   func worked(_ name: String, _ id: UInt32) {}
@@ -156,7 +160,9 @@ final class SessionView: UIView {
   }
 }
 
-@MainActor func barHasGlass(_ host: SessionView, _ id: UInt32) -> Bool { host.glassItems.contains(id) }
+@MainActor func barHasGlass(_ host: SessionView, _ id: UInt32) -> Bool {
+  host.glassItems.contains(id)
+}
 
 @main
 @MainActor
@@ -194,19 +200,26 @@ struct ChromeBarItemsMain {
       fatalError("a build without test identifiers traversed automation children")
     }
     session.setAutomationElements(headerView, automationChildren())
-    check((headerView.accessibilityElements?.first as? UIView) === child, "VoiceOver must keep its child")
-    check(session.identifiedContainer(21, forAutomation: true, children: automationChildren) == nil,
-          "a build without test identifiers must omit automation markers")
+    check(
+      (headerView.accessibilityElements?.first as? UIView) === child,
+      "VoiceOver must keep its child")
+    check(
+      session.identifiedContainer(21, forAutomation: true, children: automationChildren) == nil,
+      "a build without test identifiers must omit automation markers")
     snap.kids[21] = [22, 23, 24]
     snap.chromes[20] = ExactSceneChrome(node: 20, bar: 0, mode: 0, large: 0, scroll: 0, header: 21)
     snap.covered[21] = ExactSceneCovered(node: 21, whole: 1)
     snap.store.texts[(UInt64(SceneTable.chrome.rawValue) << 32) | 20] = "Detail"
-    snap.chromeItems[22] = ExactSceneChromeItem(node: 22, route: 20, header: 21, ordinal: 0, flags: 0)
+    snap.chromeItems[22] = ExactSceneChromeItem(
+      node: 22, route: 20, header: 21, ordinal: 0, flags: 0)
     snap.store.texts[(UInt64(SceneTable.chromeitem.rawValue) << 32) | 22] = "4:Edit0:4:Edit"
-    snap.chromeItems[23] = ExactSceneChromeItem(node: 23, route: 20, header: 21, ordinal: 0, flags: 1)
+    snap.chromeItems[23] = ExactSceneChromeItem(
+      node: 23, route: 20, header: 21, ordinal: 0, flags: 1)
     snap.store.texts[(UInt64(SceneTable.chromeitem.rawValue) << 32) | 23] = "7:Restore0:0:"
-    snap.chromeItems[24] = ExactSceneChromeItem(node: 24, route: 20, header: 21, ordinal: 1, flags: 1)
-    snap.store.texts[(UInt64(SceneTable.chromeitem.rawValue) << 32) | 24] = "0:9:gearshape8:Settings"
+    snap.chromeItems[24] = ExactSceneChromeItem(
+      node: 24, route: 20, header: 21, ordinal: 1, flags: 1)
+    snap.store.texts[(UInt64(SceneTable.chromeitem.rawValue) << 32) | 24] =
+      "0:9:gearshape8:Settings"
 
     session.applyNavigationChrome(changed: true, coverage: [21])
     check(headerView.isHidden, "authored header view must be hidden when covered by native bar")
@@ -215,17 +228,26 @@ struct ChromeBarItemsMain {
     checkTitles(session, nav.navigationBar, detailVC.navigationItem)
 
     // Leading item supplements Back button.
-    check(detailVC.navigationItem.leftItemsSupplementBackButton, "leading items must supplement Back button")
+    check(
+      detailVC.navigationItem.leftItemsSupplementBackButton,
+      "leading items must supplement Back button")
     let leftItems = detailVC.navigationItem.leftBarButtonItems ?? []
-    check(leftItems.count == 1 && leftItems[0].title == "Edit", "expected 1 leading item 'Edit', got \(leftItems.count)")
+    check(
+      leftItems.count == 1 && leftItems[0].title == "Edit",
+      "expected 1 leading item 'Edit', got \(leftItems.count)")
 
     // Trailing items preserve left-to-right visual order via UIKit rightBarButtonItems reversal:
     // index 0 is rightmost (Settings gear), index 1 is to its left (Restore).
     let rightItems = detailVC.navigationItem.rightBarButtonItems ?? []
     check(rightItems.count == 2, "expected 2 rightBarButtonItems, got \(rightItems.count)")
-    check(rightItems[0].accessibilityLabel == "Settings", "rightmost item must be Settings, got \(String(describing: rightItems[0].accessibilityLabel))")
+    check(
+      rightItems[0].accessibilityLabel == "Settings",
+      "rightmost item must be Settings, got \(String(describing: rightItems[0].accessibilityLabel))"
+    )
     check(rightItems[0].image != nil, "SF Symbol trailing button must carry UIImage")
-    check(rightItems[1].title == "Restore", "second-from-right item must be Restore, got \(String(describing: rightItems[1].title))")
+    check(
+      rightItems[1].title == "Restore",
+      "second-from-right item must be Restore, got \(String(describing: rightItems[1].title))")
 
     // Re-applying with unchanged spec keeps exact UIBarButtonItem instances (P1).
     session.applyNavigationChrome(changed: true, coverage: [])
@@ -281,14 +303,19 @@ struct ChromeBarItemsMain {
       check(profile.hidesSharedBackground, "plain badge gained a glass background")
       session.glassItems.insert(22)
       refreshChromeBadges(session, [22], [])
-      check(!profile.sharesBackground && !profile.hidesSharedBackground, "badge needs its own glass")
+      check(
+        !profile.sharesBackground && !profile.hidesSharedBackground, "badge needs its own glass")
       check(profile.image === placeholder, "changing glass should reuse the badge image")
       let neighbour = detailVC.navigationItem.rightBarButtonItem!
-      check(neighbour.sharesBackground && !neighbour.hidesSharedBackground, "the next item lost its group")
+      check(
+        neighbour.sharesBackground && !neighbour.hidesSharedBackground,
+        "the next item lost its group")
     }
-    check(placeholder?.size == CGSize(width: 36, height: 36) && (profile.title ?? "").isEmpty,
+    check(
+      placeholder?.size == CGSize(width: 36, height: 36) && (profile.title ?? "").isEmpty,
       "a loading badge became a text button")
-    check(profile.accessibilityLabel == "Profile" && placeholder?.renderingMode == .alwaysOriginal,
+    check(
+      profile.accessibilityLabel == "Profile" && placeholder?.renderingMode == .alwaysOriginal,
       "the projected badge lost its label or colours")
     let sibling = detailVC.navigationItem.rightBarButtonItem
     let source = UIGraphicsImageRenderer(size: CGSize(width: 72, height: 36)).image { ctx in
@@ -302,19 +329,25 @@ struct ChromeBarItemsMain {
     check(profile.image === placeholder, "stale image generation reached a badge")
     refreshChromeImage(session, 26, 7)
     let photo = profile.image
-    check(photo != nil && photo !== placeholder && detailVC.navigationItem.leftBarButtonItem === profile
-      && detailVC.navigationItem.rightBarButtonItem === sibling, "a late photo missed or replaced its items")
+    check(
+      photo != nil && photo !== placeholder && detailVC.navigationItem.leftBarButtonItem === profile
+        && detailVC.navigationItem.rightBarButtonItem === sibling,
+      "a late photo missed or replaced its items")
     func pixel(_ image: UIImage?, _ x: Int, _ y: Int) -> [UInt8] {
       var bytes = [UInt8](repeating: 0, count: 4)
       guard let bitmap = image?.cgImage else { return bytes }
       bytes.withUnsafeMutableBytes { ptr in
-        let c = CGContext(data: ptr.baseAddress, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4,
-          space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+        let c = CGContext(
+          data: ptr.baseAddress, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4,
+          space: CGColorSpaceCreateDeviceRGB(),
+          bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
         c.draw(bitmap, in: CGRect(x: -x, y: -y, width: 36, height: 36))
       }
       return bytes
     }
-    check(pixel(photo, 0, 0)[3] == 0 && pixel(photo, 5, 18)[1] > 200, "photo lost its circle or cover crop")
+    check(
+      pixel(photo, 0, 0)[3] == 0 && pixel(photo, 5, 18)[1] > 200,
+      "photo lost its circle or cover crop")
     refreshChromeBadges(session, [26], [22, 25])
     check(profile.image === photo, "unchanged photo redrew")
     picture.image = nil
@@ -332,11 +365,14 @@ struct ChromeBarItemsMain {
     check(first != nil && first != profile.image?.pngData(), "updated badge initial did not draw")
     snap.paints.removeValue(forKey: 25)
     refreshChromeBadges(session, [25], [22])
-    check(profile.image == nil && profile.title == "Profile", "removed badge retained a stale image")
+    check(
+      profile.image == nil && profile.title == "Profile", "removed badge retained a stale image")
     if #available(iOS 26, *) {
       session.glassItems.remove(22)
       refreshChromeBadges(session, [22], [])
-      check(profile.sharesBackground && !profile.hidesSharedBackground, "removed glass left a separate item")
+      check(
+        profile.sharesBackground && !profile.hidesSharedBackground,
+        "removed glass left a separate item")
     }
     profile.primaryAction?.performWithSender(nil, target: nil)
     check(session.pressed.last?.0 == 22, "badge action lost its node")
@@ -351,12 +387,14 @@ struct ChromeBarItemsMain {
     snap.store.texts[(UInt64(SceneTable.chromeitem.rawValue) << 32) | 23] = "4:Done0:0:"
     session.applyNavigationChrome(changed: false, coverage: [], itemRoutes: [20])
     let right = bar.rightBarButtonItems ?? []
-    check(right.count == 3 && right[0].accessibilityLabel == "Settings"
-      && right[1] === filter && right[2].title == "Done", "scoped update lost a trailing menu")
+    check(
+      right.count == 3 && right[0].accessibilityLabel == "Settings"
+        && right[1] === filter && right[2].title == "Done", "scoped update lost a trailing menu")
     check(bar.leftBarButtonItems?.last === tools, "scoped update lost a leading menu")
     snap.kids[21] = [22, 23]
     session.applyNavigationChrome(changed: true, coverage: [])
-    check(bar.rightBarButtonItems?.count == 2 && bar.rightBarButtonItems?.last === filter,
+    check(
+      bar.rightBarButtonItems?.count == 2 && bar.rightBarButtonItems?.last === filter,
       "removing an action displaced its neighbour")
 
     // Hiding the bar removes its projected buttons and reveals the header.
@@ -364,13 +402,17 @@ struct ChromeBarItemsMain {
     snap.covered.removeValue(forKey: 21)
     session.applyNavigationChrome(changed: true, coverage: [21])
     check(!headerView.isHidden, "header view must unhide when Covered row is removed")
-    check(bar.leftBarButtonItems == [tools] && bar.rightBarButtonItems == [filter],
+    check(
+      bar.leftBarButtonItems == [tools] && bar.rightBarButtonItems == [filter],
       "withdrawing a header must leave module items in place")
     bar.leftBarButtonItems = nil
     bar.rightBarButtonItems = nil
     session.applyNavigationChrome(changed: true, coverage: [])
-    check(detailVC.navigationItem.rightBarButtonItems == nil, "hidden bar must clear rightBarButtonItems")
-    check(detailVC.navigationItem.leftBarButtonItems == nil, "hidden bar must clear leftBarButtonItems")
+    check(
+      detailVC.navigationItem.rightBarButtonItems == nil,
+      "hidden bar must clear rightBarButtonItems")
+    check(
+      detailVC.navigationItem.leftBarButtonItems == nil, "hidden bar must clear leftBarButtonItems")
 
     print("CHROME_BAR_ITEMS_PASSED")
     exit(0)
