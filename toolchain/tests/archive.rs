@@ -590,6 +590,9 @@ fn only_a_used_part_is_fetched_from_the_real_origin() {
 #[test]
 fn seeded_optional_parts_share_the_origin_deadline() {
     const CHILD: &str = "EXACT_PART_DEADLINE_TEST_CHILD";
+    // Leave room for Windows scheduling under parallel load. Each reply fits alone,
+    // but the pair takes longer than one deadline.
+    const BUDGET_MS: u64 = if cfg!(windows) { 4_000 } else { 800 };
     if std::env::var_os(CHILD).is_none() {
         let result = std::process::Command::new(std::env::current_exe().unwrap())
             .args([
@@ -598,7 +601,7 @@ fn seeded_optional_parts_share_the_origin_deadline() {
                 "--nocapture",
             ])
             .env(CHILD, "1")
-            .env("EXACT_TOOLCHAIN_FETCH_TIMEOUT_MS", "800")
+            .env("EXACT_TOOLCHAIN_FETCH_TIMEOUT_MS", BUDGET_MS.to_string())
             .output()
             .unwrap();
         assert!(
@@ -615,7 +618,7 @@ fn seeded_optional_parts_share_the_origin_deadline() {
     let (done, finished) = std::sync::mpsc::channel();
     let (url, server) = serve_delayed(
         replies(&tree, &parts),
-        std::time::Duration::from_millis(480),
+        std::time::Duration::from_millis(BUDGET_MS * 3 / 5),
         move || finished.try_recv().is_ok(),
     );
     let fetch = tree.fetch(&"a".repeat(64), url);
