@@ -459,6 +459,7 @@ pub fn select_for_plan(plan: &Plan, config: &MacosAppConfig, release: bool) -> S
             || test_identifiers,
         ibex_carrier,
         worker_haptics: false,
+        clipboard_writer: false,
         bar_menus: false,
         mac_store: config.store.then(|| "store.rs".into()),
         mac_store_sources: if config.store && config.store_sources.is_empty() {
@@ -651,6 +652,7 @@ pub(crate) fn dynamic_dev_selection(minimum_os: &str) -> SelectedPlan {
             host_requires_std: true,
             ibex_carrier: false,
             worker_haptics: false,
+            clipboard_writer: false,
             bar_menus: false,
             mac_store: None,
             mac_store_sources: Vec::new(),

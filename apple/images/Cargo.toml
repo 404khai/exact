@@ -4,8 +4,6 @@ edition.workspace = true
 version.workspace = true
 license.workspace = true
 publish = false
-[lib]
-crate-type = ["staticlib", "rlib"]
 [features]
 reports = []
 gestures = ["exact-apple-session/gestures"]

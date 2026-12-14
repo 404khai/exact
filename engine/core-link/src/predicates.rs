@@ -669,12 +669,27 @@ pub fn plan_uses_scroll_edge(p: &Plan) -> bool {
 /// Whether `p` declares pull-to-refresh (`refresh=` handler or `refreshing=` prop)
 /// on any `<scroll>` (`ScrollView`) or `<list>` (`List`) node (`P9`).
 pub fn plan_uses_refresh(p: &Plan) -> bool {
-    p.nodes.iter().any(|n| {
-        exact_core_plan::is_refresh_owner(n.node_type)
-            && (n
+    refresh_sites(p).next().is_some()
+}
+
+pub fn refresh_sites(p: &Plan) -> impl Iterator<Item = exact_core_plan::AdmissionSite> + '_ {
+    use exact_core_plan::AdmissionSite;
+    p.nodes
+        .iter()
+        .enumerate()
+        .filter(|(_, node)| exact_core_plan::is_refresh_owner(node.node_type))
+        .flat_map(move |(index, node)| {
+            let owner = exact_plan::NodesId(index as u32);
+            let handlers = node
                 .handlers
                 .iter()
-                .any(|id| p.handler(id).event == exact_plan::EventKind::Refresh)
-                || exact_core_plan::node_binds_refreshing(p, &n))
-    })
+                .filter(move |id| p.handler(*id).event == exact_plan::EventKind::Refresh)
+                .map(move |id| AdmissionSite::Handler(owner, id));
+            let bindings = node
+                .bindings
+                .iter()
+                .filter(move |id| exact_core_plan::native_tables::binding_is_refreshing(p, *id))
+                .map(move |id| AdmissionSite::NodeBinding(owner, id));
+            handlers.chain(bindings)
+        })
 }

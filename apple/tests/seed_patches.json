@@ -377,8 +377,8 @@
         "duplicates-voiceover-status"
       ],
       "infrastructure": false,
-      "find": "          #endif\n          return [element] + (role.control ? [] : children())\n",
-      "replace": "          #endif\n          #if STATUS_OBSERVATION\n            if role == .status && !forAutomation && seeded(\"duplicates-voiceover-status\") {\n              return [element, element]\n            }\n          #endif\n          return [element] + (role.control ? [] : children())\n"
+      "find": "          return [element] + (role.control ? [] : children())\n",
+      "replace": "          #if STATUS_OBSERVATION\n            if role == .status && !forAutomation && seeded(\"duplicates-voiceover-status\") {\n              return [element, element]\n            }\n          #endif\n          return [element] + (role.control ? [] : children())\n"
     },
     {
       "file": "Accessibility.swift",

@@ -249,9 +249,10 @@ where several outlets could go back.
 #### Opacity keyframes
 
 Select the shared Apple track builder only for a plan that uses keyframes.
-Check every choice at admission. AppKit accepts opacity tracks. Keep the
-clock with the mounted layer and generation across a move, a change of
-exit instructions or a new safe area. Removing the declaration clears
+AppKit accepts opacity tracks. Check every choice of each entry and exit
+animation. Report the authored binding if any choice uses an unsupported
+track. Keep the clock with the mounted layer and generation across a move,
+a change of exit instructions or a new safe area. Removing the declaration clears
 the track. Reduce Motion skips playback and retains a requested final fill.
 
 On removal, discard input and accessibility with the native view. For a
@@ -1154,8 +1155,16 @@ the scale and grows the square to 96 points. For a 512 by 256 source,
 the decoded widths are 64, 128, 256 and 384. Shrinking reuses the last
 bitmap. Switching to unscaled needs all 512 pixels.
 
-Each window keeps up to 48 MiB of decoded raster pixels. A hit for a
-bundled or remote image moves that size and fit to the most recently
+Each window keeps up to 48 MiB of decoded raster pixels. Compare the
+source by UTF-8 bytes when updating an image view and when looking up
+its pixels. Two canonically equivalent paths can name different images.
+Key each decode by bundled path or resolved URL, requested pixel dimensions
+rounded up and fit. Keep the key with each pending request so a completed
+decode serves only matching requests. The image test alternates between
+two spellings of the same filename and checks the displayed bitmap for
+both bundled paths and URLs.
+
+A hit for a bundled or remote image moves that size and fit to the most recently
 used end of the list. Evict from the opposite end until the next bitmap
 fits (LLP 1240.003 D2). Each hit and each eviction takes constant work
 in the number of images. The image test fills a two-image cache, reuses
@@ -1333,12 +1342,19 @@ In §8 worker builds, a scroll view can reuse a short label's immutable
 image. The key includes the text, font, alignment, decoration, spacing,
 line height, clamp, ellipsis, resolved foreground color, exact point size,
 backing scale and bitmap color space. Labels with box paint draw separately
-because padding affects glyph placement. Strings over 64 UTF-8 bytes and
-images over 64 KiB bypass storage. Each scroll view retains at most 128
-images and 2 MiB of pixels. Charge each image its actual row stride times
-its height, including padding. Small labels can then survive a switch
-between lists without reserving 64 KiB each. Recycling the scroll view
-releases its cache.
+because padding affects glyph placement. Strings over 64 UTF-8 bytes
+bypass storage. Charge each image its actual row stride times its height,
+including padding. Each scroll view retains at most 128 images. Images
+up to 64 KiB share a 2 MiB allowance. Recycling the scroll view releases
+the cache.
+
+At 2× scale or higher, a single line of preview text can exceed 64 KiB.
+For images above 64 KiB through 128 KiB, remember the last 64 distinct
+key hashes in insertion order. Admit a preview when its hash recurs.
+A collision can admit an extra image, but retrieving pixels always
+requires the full key. This lets a list reuse previews across mailbox
+switches without keeping images for each message scrolled past once.
+Cap all cached pixels together at 5 MiB. Larger images bypass storage.
 
 Draw scroll-view labels without box paint or ellipsis in the window's
 RGB color space when it supports output in the standard range. This
@@ -1349,14 +1365,17 @@ The mail test switches between sRGB and Display P3 at a fixed scale. It
 checks the image profile, the premultiplied ink and reuse after recycling.
 
 Use second-chance replacement. A cache hit marks its slot. Before inserting
-an image, free enough slots to meet both limits. Visit slots in circular
-order, skipping vacancies. Clear and skip marked slots and evict unmarked
-ones. Even if every slot is marked, one pass clears all marks. Reuse
+an image, free enough slots to meet all limits. Visit slots in circular
+order, skipping vacancies. While the small images exceed their allowance,
+visit only small images. Clear and skip marked slots and evict unmarked
+ones. One pass clears all eligible marks. Reuse
 vacancies before growing the array. Repeated senders can survive a stream
 of unique subjects. Once a sender stops recurring, it can be evicted on
 the next pass. The scroll exercise fills the pixel budget with 64 padded
 bitmaps, hits the first, then inserts one twice their size. Only the
-second and third bitmaps leave.
+second and third bitmaps leave. It also checks a pass over 65 distinct
+previews, readmission on repeat, the scale and size bounds, and eviction
+under each byte limit in a mixed list.
 
 The §7 mail test checks sharing for checkboxes and repeated senders, and
 separation for weight, text, selection, appearance, fractional width and

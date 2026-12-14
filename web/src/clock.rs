@@ -126,15 +126,12 @@ pub(crate) fn wire(
             },
             crate::expr::lower(plan, body, &scope)?
         ));
-        keys.push(format!(
-            "({})?({}):null",
-            resource::expr(plan, t.gate)?,
-            if t.keyed {
-                resource::expr(plan, t.key)?
-            } else {
-                "true".into()
-            }
-        ));
+        let gate = resource::expr(plan, t.gate)?;
+        keys.push(if t.keyed {
+            format!("({gate})?({}):null", resource::expr(plan, t.key)?)
+        } else {
+            format!("({gate})||null")
+        });
     }
     let runtime = if delivery {
         runtime.replace(HOOKS[0], "c.now")

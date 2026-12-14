@@ -109,15 +109,37 @@ extension MacImageLoader {
       context.setFillColor(CGColor(gray: 1, alpha: 1))
       context.fill(CGRect(x: 0, y: 0, width: width, height: width / 2))
       let bitmap = MacLoadedImage(cgImage: context.makeImage()!, natural: natural)
-      for key in ["asset:\(source)", url] {
-        loader.remember(bitmap, loader.cacheKey(key, pixels, fit))
-      }
+      loader.remember(bitmap, CacheKey(source, pixels, fit, bundled: true))
+      loader.remember(bitmap, CacheKey(url, pixels, fit))
     }
     stage(64, 2, 64)
     stage(64, 3, 128)
     stage(128, 3, 256)
     stage(192, 3, 384)
     stage(64, 4, 512)
+    let size = CGSize(width: 64, height: 64)
+    let first = loader.cachedImage(CacheKey(url, size, 2))!
+    let second = loader.cachedImage(CacheKey(url, size, 3))!
+    let a = "caf\u{e9}.png"
+    let b = "cafe\u{301}.png"
+    precondition(a == b && !a.utf8.elementsEqual(b.utf8))
+    precondition(CacheKey(a, size, 2, bundled: true) != CacheKey(a, size, 2))
+    precondition(CacheKey(a, size, 2) == CacheKey(a, CGSize(width: 63.5, height: 64), 2))
+    for kind: UInt32 in [0, 1] {
+      let bundled = kind == 1
+      let prefix = bundled ? "assets/" : "file:///"
+      for (path, image) in [(prefix + a, first), (prefix + b, second)] {
+        let name = bundled ? path : URL(string: path)!.absoluteString
+        loader.remember(image, CacheKey(name, size, 2, bundled: bundled))
+      }
+      for (path, image) in [(prefix + a, first), (prefix + b, second), (prefix + a, first)] {
+        view.configure(
+          source: path, kind: kind, fit: 2, tint: nil, label: "Photo", scale: 1,
+          loader: loader, onNatural: nil)
+        precondition(view.currentImage === image.cgImage, "A different path kept the old image")
+        precondition(view.layer!.sublayers!.first!.contents as AnyObject? === image.cgImage)
+      }
+    }
     for kind: UInt32 in [1, 0] {
       view.resetForRecycle(newId: 3 + kind)
       view.frame.size = CGSize(width: 96, height: 96)
@@ -193,9 +215,9 @@ extension MacImageLoader {
     let size = CGSize(width: 40, height: 20)
     let image = try decodeCGImage(Data(contentsOf: source), pixels: size, fit: 0, scale: 1)
     let loader = MacImageLoader(decodedLimit: 2 * image.bytes)
-    let local = loader.cacheKey("asset:sender.png", size, 0)
-    let remote = loader.cacheKey(source.absoluteString, size, 0)
-    let cropped = loader.cacheKey(source.absoluteString, size, 3)
+    let local = CacheKey("sender.png", size, 0, bundled: true)
+    let remote = CacheKey(source.absoluteString, size, 0)
+    let cropped = CacheKey(source.absoluteString, size, 3)
     loader.remember(image, local)
     loader.remember(image, remote)
     loader.loadBundledAsset("sender.png", pixels: size, scale: 1) { result in

@@ -505,7 +505,7 @@ impl Turn<'_> {
         }
         result
     }
-    fn retire_row(&mut self, id: SlotId, retiring_parent: Option<SlotId>) -> Result<(), CoreFault> {
+    fn retire_row(&mut self, id: SlotId, handled_parent: Option<SlotId>) -> Result<(), CoreFault> {
         self.session.scratch.writes.try_reserve(1)?;
         self.session
             .scratch
@@ -523,11 +523,12 @@ impl Turn<'_> {
                 self.replace_keyed(id, Vec::new())?;
             }
         }
-        self.session.unmount_node(id, retiring_parent)
+        self.session.unmount_node(id, handled_parent)
     }
 
     fn apply_edits(&mut self, p: SlotId, edits: Vec<KeyedEdit>) -> Result<(), CoreFault> {
-        for edit in edits {
+        let detached = self.session.detach_leading_rows(p, &edits)?;
+        for (i, edit) in edits.into_iter().enumerate() {
             let c = self.session.keyed.get(p).unwrap();
             let n = c.order.len();
             let mut positions = 0..0;
@@ -619,7 +620,7 @@ impl Turn<'_> {
                     {
                         c.visits += 1;
                     }
-                    self.retire_row(id, None)?;
+                    self.retire_row(id, (i < detached).then_some(p))?;
                     positions = at..n - 1;
                 }
                 KeyedEdit::Move { id, .. } | KeyedEdit::MoveBefore { id, .. } => {

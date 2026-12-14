@@ -315,7 +315,15 @@ grow = [
   [1, "Refuse source actions without a browser transfer implementation (LLP 1263.003 D1)."],
   [1, "Refuse local drop destinations without browser delivery (LLP 1263.003 D1)."],
   [2, "Reject link lift styling until browser drag delivery exists (LLP 1263.003 D1)."],
+  [4, "Emit printable styles with fixed inputs as markup and select the filter writer when an action can change its value"],
   [1, "Refuse picture and file delivery in the browser (LLP 1263.003 D1)."],
+  [4, "Include mounted plan node numbers in live inspection sessions (LLP 1172.025)."],
+  [60, "Read row keys and the mounted shared caller from the same browser occurrence path."],
+  [8, "Select the mounted caller reader only for development publications with shared uses."],
+  [5, "Specialize cold slot writes and caret handling and reuse committed timer keys on wake."],
+  [13, "Read the pinned gesture module when publishing from a packed CLI."],
+  [35, "Install the evaluator and managed compiler when a published plan selects app Rust data."],
+  [5, "Select the verified linker from the same managed compiler as rustc."],
 ]
 
 [[piece]]
@@ -370,6 +378,10 @@ grow = [
   [-1, "Resolve UIKit refusals through the authored property or style binding"],
   [5, "Use UIKit admission when checking a Contract for iOS (LLP 1172.012)."],
   [-4, "Share the requested package target and use AppKit plan admission for macOS checks (LLP 1252 D2)."],
+  [6, "Read development host metadata only for development plans and validate iOS bundle overrides during planning (LLP 1242 D4)."],
+  [10, "Report native source failures with a command to check the affected host (LLP 1258.003 D4)."],
+  [2, "Report every distinct authored call for command refusals from the host as well as the engine."],
+  [-25, "Share packed-core optional part installation across CLI operations."],
 ]
 
 [[piece]]
@@ -452,6 +464,12 @@ grow = [
   [22, "Check grouped defaults against the native paragraph and column settings (LLP 1258.003 D4)."],
   [35, "Bake SVG-only Forma icons into the optional UIKit vector catalogue (LLP 1177.019)."],
   [14, "Check rotation against the gesture presenter’s affine transform (LLP 1172.012)."],
+  [10, "Check UIKit style values with the host template’s scene catalogue (LLP 1242 D2)."],
+  [13, "Share per-node UIKit style admission between per-app and stamped builds (LLP 1242 D2)."],
+  [1, "Check selectable groups in the shared UIKit style classifier. LLP 1172.023.000."],
+  [38, "Classify the clipboard grant, argument count and per-app writer before stamping a UIKit app."],
+  [3, "Report the clipboard grant for a callable write in the iOS build plan (LLP 1172.008)."],
+  [-2, "Use the classified plist, entitlements and privacy declarations when assembling a development bundle (LLP 1242 D3)."],
 ]
 
 [[piece]]
@@ -881,6 +899,10 @@ grow = [
   [63, "Route native link drag actions through the current session and generation (LLP 1263.003 D1)."],
   [160, "Select local UIKit drop interactions and share Apple policy checks (LLP 1263.003 D1)."],
   [217, "Track typed link previews and dispatch them through native hits (LLP 1263.003 D2)."],
+  [-7, "Share scene catalogue flags between stamped and per-app archives (LLP 1242 D2)."],
+  [2, "Count drag offer reads and launch measurements in the total Swift source budget (LLP 1190 C8)."],
+  [-1, "Share back-button identifier ownership and use immutable association keys (LLP 1172.001 E9)."],
+  [-12, "Share per-node UIKit style admission between per-app and stamped builds (LLP 1242 D2)."],
   [98, "Apply link lift outlines and return to the current UIKit controller (LLP 1263.003 D1)."],
   [245, "Offer embedded photos and ordered files from native Apple links (LLP 1263.003 D1)."],
   [23, "Resolve presented editors against the current window and mounted view for keyboard delivery and dismissal (LLP 1263.002 D1–D2)."],
@@ -905,9 +927,12 @@ grow = [
   [144, "Paint selected linear backgrounds with the local native appearance. LLP 1263."],
   [13, "Select the appropriate native presenter for standalone labels and multi-paragraph groups. LLP 1172.023.000."],
   [40, "Map UTF-16 offsets between projected label layouts and the original selectable text. LLP 1172.023.000."],
+  [-6, "Remove the duplicate per-app selection group check. LLP 1172.023.000."],
+  [8, "Check the UIKit selection sources linked into development templates and app builds. LLP 1172.023.000."],
   [41, "Use a native text view for selection and share the component traversal with plan admission. LLP 1263."],
   [40, "Preserve UIKit field delegate decisions and distinguish sidebar Clear from Cancel. LLP 1263."],
   [52, "Read display state and mounted search pane visibility for accessibility, adjustments and announcements. LLP 1263."],
+  [43, "Publish native controls beside the top page once and respect covered navigation. LLP 1263."],
 ]
 
 [[piece]]
@@ -950,6 +975,9 @@ grow = [
     [68, "Serve authored HTTP fixtures by URL prefix and method and retain the requests for test assertions."],
     [130, "Read hostless box measurements from one settled scene and apply authored viewport sizes and comparisons."],
     [5, "Name the page resource when a state wait reads its tail status (LLP 1262)."],
+    [48, "Resolve inlined component calls against the mounted plan node and show their public source locations (LLP 1172.025)."],
+    [8, "Use the same mounted plan node for inspection and provenance lookups (LLP 1172.025)."],
+  [20, "Retain the published caller when resolving a browser selection after source edits."],
 ]
 
 [[piece]]
@@ -1313,7 +1341,9 @@ grow = [
   [61, "Publish link drag listeners and deliver bound actions to the mounted source (LLP 1263.003 D1)."],
   [102, "Recheck the live membership before dispatching a typed drop (LLP 1263.003 D1)."],
   [85, "Publish drag listeners and admit typed local previews without items (LLP 1263.003 D2)."],
+  [1, "Share the admitted text blur radius with link selection and omit the presenter for closed zero-radius choices."],
   [22, "Publish numeric lift geometry and the host background role (LLP 1263.003 D1)."],
+  [5, "Carry each mounted node’s negative tab index in the focus metadata shared by Linux and the terminal."],
   [28, "Publish photo paths and names together on the drag offer (LLP 1263.003 D1)."],
   [79, "Publish independent list edits in native windows with dialogs and context menus (LLP 1250.003 D1)."],
   [102, "Select and resolve live px terms on linked pane and window calculations (LLP 1263.000 D4)."],
@@ -1322,6 +1352,8 @@ grow = [
   [-18, "Install native changes in a single projection and recover discarded bases on demand (LLP 1250.003 D1)."],
   [17, "Retain unrelated dialogs and install resolved menus on accepted splices (LLP 1250.003 D1)."],
   [-3, "Keep the identity and item of each created node in splice order (LLP 1250.003 D1)."],
+  [3, "Carry the mounted plan node in development inspection replies (LLP 1172.025)."],
+  [34, "Prove every eager block row percentage against each fixed parent height on the layout grid (LLP 1190)."],
   [62, "Move native side tables through publication and check storage reuse on install (LLP 1250.003 D1)."],
   [6, "Admit immediate AppKit pivots while retaining the timed scale refusal (LLP 1252 D3)."],
   [27, "Resolve repeated Mac list declarations once per session plan (LLP 1250.003 D1)."],
@@ -1639,6 +1671,11 @@ grow = [[64, "Enroll a distributor root through the bootstrap, preserve trust fl
   [24, "Launch installed Windows pins and report unsupported publication and update operations (LLP 1172.025.001)."],
   [-14, "Share published object names between the directory and HTTPS origin readers."],
   [3, "Check all five published request paths in a local origin fixture on Windows and Unix."],
+  [58, "Check Windows command and DLL image roles and expose the managed compiler from its archive entry (LLP 1214.002 D2)."],
+  [22, "Validate the host Cargo command and executable modes in published compiler packs (LLP 1209.002 D1)."],
+  [40, "Select the portable web gesture module and install command parts through a shared core context."],
+  [82, "Build selected Rust web data offline with the pinned compiler and prebuilt target plan libraries."],
+  [19, "Verify the managed WebAssembly linker for the declared developer host."],
 ]
 
 [[piece]]
@@ -1709,6 +1746,11 @@ grow = [
     [1182, "LLP 1232.001 D1-D5: real capability admission across Metal, Vulkan (incl. F16 SPIR-V and lazily allocated transients), WebGPU ring, and wgpu, plus submission-owned per-pass TimestampQueries on Metal, Vulkan, and opt-in Web."],
     [1543, "LLP 1232.002 D1-D5: cross-executor compute, read-write storage, mip views, ReadBuffer, Metal FILE_VERSION=4 workgroup_size, Vulkan GLCompute/COMPUTE_SHADER hazards/LocalSize preflight, shared binding_kind_compatible, and EXACT_GPU_COMPUTE-gated WebGPU ring compute."],
     [5, "Reconcile LLP 1232.001/1232.002 with LLP 1226.001/1226.002 Vulkan present drawer and zero_compressed_image plus MetalStageSlots workgroup_size in quads manifest."],
+    [99, "LLP 1187.003 D1: optional runtime creation hooks with mandatory Vulkan adapter selection."],
+    [153, "LLP 1187.003 D2: draw shared textures into borrowed color attachments and retire views on completion."],
+    [109, "Select runtime creation and borrowed presentation independently, validate runtime extensions, and allow fence-based completion (LLP 1187.003)."],
+    [7, "Expose the graphics binding to a host that borrows images on an ordinary Vulkan device (LLP 1187.003 D2)."],
+    [-4, "Fill compressed Vulkan uploads by block and remove duplicate swapchain imports."],
 ]
 
 [[piece]]
@@ -2332,6 +2374,7 @@ grow = [
   [18, "Keep the counted order path in the cursor and reuse sibling storage (LLP 1190 C3)."],
   [22, "Reserve complete keyed rows and borrow plain labels from incoming receipts (LLP 1190 C3)."],
   [15, "Reuse row positions and rendered counts when editing child orders (LLP 1190 C3)."],
+  [43, "Check each row and remove consecutive rendered siblings together before retiring their subtrees (LLP 1190 C3)."],
 ]
 
 [[piece]]
@@ -2631,6 +2674,8 @@ grow = [
   [-83, "Move the Flipper One's system interface and key table into its app, which gives the host a keypad's table and the system's keyboard and background (LLP 1231 D4, D8)"],
   [41, "Gate unshown open_modals and modal keydown on live_focus, prune unmounted typed/scroll state, fix nested reveal offsets, commit Wayland configures/pointer_leave, and fix Frame border-radius overflow/dividers."],
   [30, "Let the toolkit draw selected faces during the existing paint walk and read the same pending field value (LLP 1231)."],
+
+  [6, "Exclude the current negative tab index from D-pad and Tab navigation."],
 ]
 
 [[piece]]
@@ -2854,6 +2899,8 @@ grow = [
   [6, "Skip empty layer writes when a Mac label has no box paint (LLP 1252 section 9)."],
   [97, "Use the native reader in place of the static text image. LLP 1263."],
   [6, "Charge Mac label bitmaps by row stride and reuse vacant slots within the pixel budget (LLP 1252 section 9)."],
+  [27, "Reuse recurring Retina previews and bound their cost in each Mac scroll view (LLP 1252 section 9)."],
+  [15, "Match Mac image sources by exact bytes and keep the decode key with each request (LLP 1252 section 8)."],
 ]
 
 [[piece]]
@@ -2871,6 +2918,7 @@ grow = [
   [11, "Update host/terminal vt100 0.18 NonZeroU16 sizing, screen_mut scrollback calls, and mutually exclusive bold/dim SGR test assertions."],
   [169, "Preserve breaking whitespace glyph, byte span, and display column in terminal pre-wrap mode with unit and paint regressions."],
   [541, "Fix terminal VT/OSC 8 escape sanitization, per-cell overlay grid, nowrap/pre swap, split wide-grapheme cleanup, POLLHUP/ERR exit, post-flush ack/arming, authored inert modality, scroll/focus repaint/events, unmounted field pruning, nested reveal, reload/inline/keys/raster edges, and unit tests (extracting src/input.rs)."],
+  [1, "Skip a node with a negative tab index when moving keyboard focus."],
 ]
 
 [[piece]]

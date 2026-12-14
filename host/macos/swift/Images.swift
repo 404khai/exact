@@ -101,6 +101,25 @@ final class MacLoadedImage {
 }
 
 final class MacImageLoader {
+  private struct CacheKey: Hashable {
+    let source: String
+    let bundled: Bool
+    let pixels: CGSize
+    let fit: UInt32
+
+    init(_ source: String, _ pixels: CGSize, _ fit: UInt32, bundled: Bool = false) {
+      self.source = source
+      self.bundled = bundled
+      self.pixels = CGSize(width: ceil(pixels.width), height: ceil(pixels.height))
+      self.fit = fit
+    }
+
+    static func == (a: Self, b: Self) -> Bool {
+      a.bundled == b.bundled && a.fit == b.fit && a.pixels == b.pixels
+        && a.source.utf8.elementsEqual(b.source.utf8)
+    }
+  }
+
   private final class Flight {
     let lock = NSLock()
     var task: URLSessionDataTask?
@@ -111,7 +130,7 @@ final class MacImageLoader {
     var diskFile: URL?
     var waiters:
       [UUID: (
-        pixels: CGSize, fit: UInt32, scale: CGFloat, done: (Result<MacLoadedImage, Error>) -> Void
+        pixels: CGSize, key: CacheKey, scale: CGFloat, done: (Result<MacLoadedImage, Error>) -> Void
       )] = [:]
 
     func start(_ task: URLSessionDataTask) {
@@ -157,18 +176,18 @@ final class MacImageLoader {
   private var flights: [URL: Flight] = [:]
   // The dictionary owns the entries. Reordering a hit never scans other images.
   private final class Entry {
-    let key: NSString
+    let key: CacheKey
     let image: MacLoadedImage
     weak var older: Entry?
     weak var newer: Entry?
 
-    init(_ key: NSString, _ image: MacLoadedImage) {
+    init(_ key: CacheKey, _ image: MacLoadedImage) {
       self.key = key
       self.image = image
     }
   }
 
-  private var decoded: [NSString: Entry] = [:]
+  private var decoded: [CacheKey: Entry] = [:]
   private var oldest: Entry?
   private var newest: Entry?
   private var decodedBytes = 0
@@ -205,12 +224,6 @@ final class MacImageLoader {
     return clean.isEmpty ? "exact-macos" : String(clean.prefix(64))
   }
 
-  private func cacheKey(_ url: String, _ pixels: CGSize, _ fit: UInt32) -> NSString {
-    let w = Int(ceil(pixels.width))
-    let h = Int(ceil(pixels.height))
-    return "\(url):\(w)x\(h):\(fit)" as NSString
-  }
-
   private func unlink(_ entry: Entry) {
     let older = entry.older
     let newer = entry.newer
@@ -226,7 +239,7 @@ final class MacImageLoader {
     if oldest == nil { oldest = entry }
   }
 
-  private func cachedImage(_ key: NSString) -> MacLoadedImage? {
+  private func cachedImage(_ key: CacheKey) -> MacLoadedImage? {
     guard let entry = decoded[key] else { return nil }
     if entry !== newest {
       unlink(entry)
@@ -241,7 +254,7 @@ final class MacImageLoader {
     decodedBytes -= entry.image.bytes
   }
 
-  private func remember(_ img: MacLoadedImage, _ key: NSString) {
+  private func remember(_ img: MacLoadedImage, _ key: CacheKey) {
     if let old = decoded[key] { evict(old) }
     let bytes = img.bytes
     guard bytes <= decodedLimit else { return }
@@ -408,7 +421,7 @@ final class MacImageLoader {
     done: @escaping (Result<MacLoadedImage, Error>) -> Void
   ) -> UUID {
     let url = rewriteURL(rawURL)
-    let key = cacheKey(url.absoluteString, pixels, fit)
+    let key = CacheKey(url.absoluteString, pixels, fit)
     let ticket = UUID()
     if let cached = cachedImage(key) {
       done(.success(cached))
@@ -416,7 +429,7 @@ final class MacImageLoader {
     }
     if let existing = flights[url] {
       existing.lock.lock()
-      existing.waiters[ticket] = (pixels, fit, scale, done)
+      existing.waiters[ticket] = (pixels, key, scale, done)
       let readyData = existing.data
       existing.lock.unlock()
       if readyData != nil {
@@ -425,7 +438,7 @@ final class MacImageLoader {
       return ticket
     }
     let flight = Flight()
-    flight.waiters[ticket] = (pixels, fit, scale, done)
+    flight.waiters[ticket] = (pixels, key, scale, done)
     flights[url] = flight
     diskQueue.async { [weak self, weak flight] in
       guard let self, let flight else { return }
@@ -508,12 +521,12 @@ final class MacImageLoader {
     }
     flight.decoding = true
     flight.lock.unlock()
-    let targetKey = cacheKey(url.absoluteString, first.pixels, first.fit)
+    let targetKey = first.key
     if let cached = cachedImage(targetKey) {
       flight.lock.lock()
       flight.decoding = false
       let matchedIds = flight.waiters.compactMap { id, w in
-        self.cacheKey(url.absoluteString, w.pixels, w.fit) == targetKey ? id : nil
+        w.key == targetKey ? id : nil
       }
       let callbacks = matchedIds.compactMap { flight.waiters.removeValue(forKey: $0) }
       flight.lock.unlock()
@@ -526,7 +539,7 @@ final class MacImageLoader {
       let result: Result<MacLoadedImage, Error>
       do {
         let decodedImg =
-          try Self.decodeCGImage(data, pixels: first.pixels, fit: first.fit, scale: first.scale)
+          try Self.decodeCGImage(data, pixels: first.pixels, fit: targetKey.fit, scale: first.scale)
         result = .success(decodedImg)
         flight.lock.lock()
         let meta = flight.pendingMeta
@@ -555,7 +568,7 @@ final class MacImageLoader {
         flight.lock.lock()
         flight.decoding = false
         let matchedIds = flight.waiters.compactMap { id, w in
-          self.cacheKey(url.absoluteString, w.pixels, w.fit) == targetKey ? id : nil
+          w.key == targetKey ? id : nil
         }
         let callbacks = matchedIds.compactMap { flight.waiters.removeValue(forKey: $0) }
         flight.lock.unlock()
@@ -583,7 +596,7 @@ final class MacImageLoader {
     }
   }
 
-  private var assetWaiters: [NSString: [(Result<MacLoadedImage, Error>) -> Void]] = [:]
+  private var assetWaiters: [CacheKey: [(Result<MacLoadedImage, Error>) -> Void]] = [:]
 
   var hasPendingLoads: Bool { !flights.isEmpty || !assetWaiters.isEmpty }
 
@@ -591,7 +604,7 @@ final class MacImageLoader {
     _ relPath: String, pixels: CGSize, fit: UInt32 = 0, scale: CGFloat,
     done: @escaping (Result<MacLoadedImage, Error>) -> Void
   ) {
-    let key = cacheKey("asset:\(relPath)", pixels, fit)
+    let key = CacheKey(relPath, pixels, fit, bundled: true)
     if let cached = cachedImage(key) {
       done(.success(cached))
       return
@@ -768,7 +781,9 @@ final class SceneImageView: SceneIdentifiedView {
       setAccessibilityLabel(label.isEmpty ? nil : label)
       setAccessibilityRole(.image)
     }
-    let changed = self.source != source || self.kind != kind || self.loader !== loader
+    // Canonically equivalent spellings can identify different image resources.
+    let changed =
+      self.kind != kind || self.loader !== loader || !self.source.utf8.elementsEqual(source.utf8)
     if self.fit != fit {
       self.fit = fit
       updateClip()

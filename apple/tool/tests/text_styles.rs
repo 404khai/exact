@@ -364,6 +364,8 @@ fn selectable_prose_requires_passive_uikit_text_or_a_box() {
         }
         let refused = exact_apple_tool::selection::style_refusals(&plan);
         assert_eq!(refused.is_empty(), accepted, "{source}\n{refused:?}");
+        let stamped = exact_apple_stamp::classify::uikit_style_refusals(&plan);
+        assert_eq!(stamped.is_empty(), accepted, "{source}\n{stamped:?}");
         if !accepted {
             assert_eq!(refused[0].1, "user_select");
         }
