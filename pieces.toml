@@ -874,7 +874,7 @@ grow = [
   [217, "Track typed link previews and dispatch them through native hits (LLP 1263.003 D2)."],
   [98, "Apply link lift outlines and return to the current UIKit controller (LLP 1263.003 D1)."],
   [245, "Offer embedded photos and ordered files from native Apple links (LLP 1263.003 D1)."],
-  [195, "Reveal scene elements inside native scroll views and verify alignment and command selection (LLP 1258.001 D3)."],
+  [166, "Reveal scene elements inside native scroll views and verify shared command delivery for catalogue and plan-specific builds (LLP 1258.001 D3)."],
 ]
 
 [[piece]]

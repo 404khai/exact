@@ -715,6 +715,31 @@ pub unsafe extern "C" fn exact_app_scheme(raw: *mut c_void) -> u8 {
     }
 }
 
+/// Both catalogue sessions and plan-specific products resolve commands in Core.
+/// The engine selects the command set and holds scene-bound work until presentation.
+///
+/// # Safety
+/// The receiver must accept the context for this call without reentering the session.
+#[doc(hidden)]
+pub unsafe fn deliver_host_commands(
+    engine: &mut crate::CoreEngine,
+    shown: Option<exact_scene::Acknowledgement>,
+    context: *mut c_void,
+    receive: Option<unsafe extern "C" fn(*mut c_void, u32, u32)>,
+) -> u32 {
+    let commands = match shown {
+        Some(ack) => engine.take_acknowledged_host_commands(ack),
+        None => engine.take_host_commands(),
+    };
+    let count = commands.len() as u32;
+    if let Some(cb) = receive {
+        for (kind, arg) in commands.into_iter().flat_map(host_command_wire) {
+            cb(context, kind, arg);
+        }
+    }
+    count
+}
+
 /// # Safety
 /// `raw` was returned by `exact_session_create*`. Drains resolved ordered host commands
 /// through host_command_wire on command-only turns (`LLP 1258.001` D3).
@@ -728,26 +753,10 @@ pub unsafe extern "C" fn exact_session_take_host_commands(
         return 0;
     }
     let s = &mut *raw.cast::<Session>();
-    #[cfg(all(exact_core_product, not(exact_core_no_std)))]
-    {
-        let cmds = s
-            .engine()
-            .ok()
-            .map(|loaded| loaded.engine.take_host_commands())
-            .unwrap_or_default();
-        let count = cmds.len() as u32;
-        if let Some(cb) = receive {
-            for (kind, arg) in cmds.into_iter().flat_map(host_command_wire) {
-                cb(context, kind, arg);
-            }
-        }
-        count
-    }
-    #[cfg(not(all(exact_core_product, not(exact_core_no_std))))]
-    {
-        let _ = (s, context, receive);
-        0
-    }
+    let Ok(loaded) = s.engine() else {
+        return 0;
+    };
+    deliver_host_commands(&mut loaded.engine, None, context, receive)
 }
 
 /// # Safety
@@ -763,27 +772,10 @@ pub unsafe extern "C" fn exact_session_acknowledge_host_commands(
         return 0;
     }
     let s = &mut *raw.cast::<Session>();
-    #[cfg(all(exact_core_product, not(exact_core_no_std)))]
-    {
-        let ack = *shown;
-        let cmds = s
-            .engine()
-            .ok()
-            .map(|loaded| loaded.engine.take_acknowledged_host_commands(ack))
-            .unwrap_or_default();
-        let count = cmds.len() as u32;
-        if let Some(cb) = receive {
-            for (kind, arg) in cmds.into_iter().flat_map(host_command_wire) {
-                cb(context, kind, arg);
-            }
-        }
-        count
-    }
-    #[cfg(not(all(exact_core_product, not(exact_core_no_std))))]
-    {
-        let _ = (s, shown, context, receive);
-        0
-    }
+    let Ok(loaded) = s.engine() else {
+        return 0;
+    };
+    deliver_host_commands(&mut loaded.engine, Some(*shown), context, receive)
 }
 
 /// # Safety
@@ -1339,28 +1331,14 @@ macro_rules! window_entries {
             context: *mut c_void,
             receive: Option<unsafe extern "C" fn(*mut c_void, u32, u32)>,
         ) -> u32 {
+            if raw.is_null() {
+                return 0;
+            }
             let s = &mut *raw.cast::<$crate::captured_session::Session<$engine>>();
-            #[cfg(all(exact_core_product, not(exact_core_no_std)))]
-            {
-                let cmds = s
-                    .engine()
-                    .ok()
-                    .map(|loaded| loaded.engine.take_host_commands())
-                    .unwrap_or_default();
-                let count = cmds.len() as u32;
-                if let Some(cb) = receive {
-                    for (kind, arg) in cmds.into_iter().flat_map($crate::window::host_command_wire)
-                    {
-                        cb(context, kind, arg);
-                    }
-                }
-                count
-            }
-            #[cfg(not(all(exact_core_product, not(exact_core_no_std))))]
-            {
-                let _ = (s, context, receive);
-                0
-            }
+            let Ok(loaded) = s.engine() else {
+                return 0;
+            };
+            $crate::window::deliver_host_commands(&mut loaded.engine, None, context, receive)
         }
 
         #[export_name = concat!($prefix, "acknowledge_host_commands")]
@@ -1370,32 +1348,19 @@ macro_rules! window_entries {
             context: *mut c_void,
             receive: Option<unsafe extern "C" fn(*mut c_void, u32, u32)>,
         ) -> u32 {
+            if raw.is_null() || shown.is_null() {
+                return 0;
+            }
             let s = &mut *raw.cast::<$crate::captured_session::Session<$engine>>();
-            #[cfg(all(exact_core_product, not(exact_core_no_std)))]
-            {
-                if shown.is_null() {
-                    return 0;
-                }
-                let ack = *shown;
-                let cmds = s
-                    .engine()
-                    .ok()
-                    .map(|loaded| loaded.engine.take_acknowledged_host_commands(ack))
-                    .unwrap_or_default();
-                let count = cmds.len() as u32;
-                if let Some(cb) = receive {
-                    for (kind, arg) in cmds.into_iter().flat_map($crate::window::host_command_wire)
-                    {
-                        cb(context, kind, arg);
-                    }
-                }
-                count
-            }
-            #[cfg(not(all(exact_core_product, not(exact_core_no_std))))]
-            {
-                let _ = (s, shown, context, receive);
-                0
-            }
+            let Ok(loaded) = s.engine() else {
+                return 0;
+            };
+            $crate::window::deliver_host_commands(
+                &mut loaded.engine,
+                Some(*shown),
+                context,
+                receive,
+            )
         }
 
         #[export_name = concat!($prefix, "app_scheme")]
