@@ -611,7 +611,7 @@ pub unsafe extern "C" fn exact_snapshot_visit_reorders(
 #[no_mangle]
 pub unsafe extern "C" fn exact_snapshot_title(raw: *const c_void, count: *mut usize) -> *const u8 {
     let h = &*raw.cast::<Held>();
-    let title = h.scene.document_title(|| h.ensure_order());
+    let title = h.scene.document_title(|| h.ensure_all());
     *count = title.map_or(0, str::len);
     title.map_or(ptr::null(), str::as_ptr)
 }
@@ -667,7 +667,8 @@ fn only_tied_active_titles_need_reading_order() {
                 );
             }
         }
-        assert_eq!(held.order_ready.get(), tie, "titles {titles:?}");
+        assert_eq!(held.all_ready.get(), tie, "titles {titles:?}");
+        assert!(!held.order_ready.get());
         producer
             .acknowledge(&Acknowledgement::new(1, revision.header.revision, 1))
             .unwrap();
