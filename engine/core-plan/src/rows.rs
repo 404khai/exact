@@ -17,10 +17,13 @@ impl crate::Links {
         {
             return false;
         }
-        // Lowering uses the same declarations. Controls cannot fill a missing alternative.
+        // Host controls cannot supply a missing choice or repair a rotation pair or guard.
         if matches!(
             key,
-            "regions.style-binding.computed" | "style.value-unlinked"
+            "regions.style-binding.computed"
+                | "style.value-unlinked"
+                | "value.style.rotate"
+                | "value.style.rotate_axis"
         ) {
             return false;
         }

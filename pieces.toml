@@ -1327,6 +1327,7 @@ grow = [
   [-3, "Use one check for the rotation fields and gesture axis at a node (LLP 1172.012 E1)."],
   [-3, "Keep the mounted rotation out of the plan-wide policy check (LLP 1172.012 E1)."],
   [1, "Keep rotation exclusive to UIKit when AppKit plays layout transitions (LLP 1172.012 E1)."],
+  [3, "Keep UIKit rotation failures visible when the host provides controls (LLP 1172.012 E1)."],
 ]
 
 [[piece]]

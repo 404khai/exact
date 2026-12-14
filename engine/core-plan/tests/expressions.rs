@@ -1,6 +1,14 @@
 use exact_core_link::{admit, boot};
 use exact_plan::{ActionsId, Plan, SlotsId, Value};
 
+fn uikit_with_controls(plan: &Plan) -> exact_core_plan::Admission {
+    let mut links = exact_core_link::DYNAMIC;
+    links.property_mask |= exact_core_plan::CONTROLS;
+    links
+        .admit_on(exact_core_plan::AdmissionHost::UIKit, plan, |_, _| {})
+        .unwrap()
+}
+
 #[test]
 fn uikit_rotation_keeps_the_angle_and_axis_together() {
     use exact_plan::{builder::PlanBuilder, BindingKind};
@@ -26,6 +34,11 @@ fn uikit_rotation_keeps_the_angle_and_axis_together() {
         row.expr = expr;
         let wire = Plan::decode(&plan.encode()).unwrap();
         assert!(exact_core_link::admit_ios(&wire, false).is_err());
+        let report = uikit_with_controls(&wire);
+        assert!(report
+            .missing
+            .keys()
+            .any(|k| k.starts_with("value.style.rotate")));
         for native in [false, true] {
             assert!(exact_core_link::emit_uikit(&wire, false, false, native, false).is_err());
         }
@@ -175,6 +188,8 @@ fn refuse_rotation(plan: &Plan) {
     let wire = Plan::decode(&plan.encode()).unwrap();
     assert!(exact_core_link::admit_ios(&wire, false).is_err());
     assert!(exact_core_link::emit_uikit(&wire, false, false, true, false).is_err());
+    let report = uikit_with_controls(&wire);
+    assert!(report.missing.contains_key("value.style.rotate"));
 }
 
 #[test]
@@ -483,6 +498,7 @@ fn uikit_accepts_closed_rotation_choices_only() {
     };
     let p = plan(r#"(turned ? "0.25turn 1 2 3" : "-45deg")"#);
     exact_core_link::admit_ios(&p, false).unwrap();
+    assert!(uikit_with_controls(&p).missing.is_empty());
     let product = exact_core_link::emit_uikit(&p, false, false, true, true).unwrap();
     assert!(product.contains("exact_core_plan::paint::BOUND"));
     assert_eq!(product.matches("PaintOp::rotat").count(), 2);
