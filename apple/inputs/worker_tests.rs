@@ -1028,6 +1028,94 @@ fn published_identifiers_come_from_the_taken_worker_revision() {
 }
 
 #[test]
+fn published_identifiers_follow_names_across_display_updates() {
+    extern "C" fn receive(ctx: *mut c_void, _: u32, _: u32, bytes: *const u8, len: usize) {
+        let output = unsafe { &mut *ctx.cast::<Vec<String>>() };
+        output.push(if bytes.is_null() {
+            String::new()
+        } else {
+            String::from_utf8_lossy(unsafe { slice::from_raw_parts(bytes, len) }).into_owned()
+        });
+    }
+    let plan = contract::compile(
+        r#"component App:
+  state count = 0
+  action inc:
+    count = count + 1
+  view:
+    column:
+      button "Next" press=inc testId=(count == 4 ? "" : "next")
+      text(count, testId=(count < 2 ? "café" : count == 2 ? "茶" : ""))
+"#,
+    )
+    .unwrap()
+    .encode();
+    unsafe {
+        let s = exact_worker_create_inputs(
+            plan.as_ptr(),
+            plan.len(),
+            10,
+            390.,
+            700.,
+            16.,
+            Some(measure_fixed),
+            ptr::null_mut(),
+        );
+        let wake = attach_wake(s);
+        let session = &*s.cast::<WorkerSession>();
+        let mut revision = wait_revision(s, &wake);
+        let button = revision
+            .nodes
+            .iter()
+            .find(|n| n.flags & exact_scene::flag::PRESSABLE != 0)
+            .unwrap();
+        let (id, generation) = (button.node, button.generation);
+        let visible = || {
+            let meta = session.meta.0.lock().unwrap();
+            meta.appkit.visible.clone().unwrap()
+        };
+        let first = visible();
+        let mut cursor = ptr::null_mut();
+        for (i, expected) in [
+            vec!["next", "café"],
+            vec![],
+            vec!["茶"],
+            vec![""],
+            vec![""],
+            vec!["next"],
+        ]
+        .iter()
+        .enumerate()
+        {
+            if i != 0 {
+                session.worker.as_ref().unwrap().turns(0).unwrap();
+                let target = Target::new(revision.header.revision, id, generation);
+                let mut queued = false;
+                assert!(exact_worker_press(s, &target, ptr::null(), &mut queued));
+                revision = wait_revision(s, &wake);
+            }
+            let mut names = Vec::<String>::new();
+            let ctx = ptr::from_mut(&mut names).cast();
+            cursor = exact_worker_identifiers(s, cursor, ctx, receive);
+            assert_eq!(&names, expected);
+            if i == 1 {
+                let fresh = exact_worker_identifiers(
+                    s,
+                    ptr::null_mut(),
+                    ptr::from_mut(&mut names).cast(),
+                    receive,
+                );
+                exact_apple_session::identifiers::exact_identifier_cursor_free(fresh.cast());
+                assert_eq!(names, ["next", "café"]);
+                assert!(visible().shares_identifiers(&first));
+            }
+        }
+        exact_apple_session::identifiers::exact_identifier_cursor_free(cursor.cast());
+        exact_worker_free(s);
+    }
+}
+
+#[test]
 fn worker_scroll_nodes_follow_replacements_and_flag_changes() {
     use exact_scene::{flag::SCROLLS, Item, Kind, Node, Producer, Tables};
 

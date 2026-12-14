@@ -23,6 +23,7 @@
 | `1252/transition` | D3 keeps the scaled corner fixed on presented frames, reverses from the displayed pose, runs independent translation and opacity clocks, and stops at the model values on `none`. | `cargo test -p exact-macos --test appkit_hardware mail::collection_sides -- --ignored --test-threads=1` | holds |
 | `1252/collection-sides` | A change to the safe sides of a covering window changes column count while preserving the vertical reading position, zero horizontal travel and the cover’s drawing and hit area (D3). | `cargo test -p exact-macos --test appkit_hardware mail::collection_sides -- --ignored --test-threads=1` | holds |
 | `1252/navigation-scroll` | A named primary scroll view keeps its first row and indicator clear of window chrome once. Its resting position reports zero (D3). | `cargo test -p exact-macos --test navigation_insets appkit_navigation_scroll_keeps_native_range_and_indicator_clearance` | holds |
+| `1252/header-back` | D3 keeps Back disabled in an editor and preserves the toolbar and reading position. | `cargo test -p exact-macos --test appkit_hardware mail::list_navigation_on_ -- --ignored --test-threads=1` | holds |
 | `1252/appkit-safe-area` | A cover window reports the content view’s safe area when the toolbar changes at fixed size (D3). | `cargo test -p exact-macos --test appkit_hardware appkit_reports_title_and_toolbar_bands_at_fixed_size` | holds |
 | `1252/appkit-work-laws-and-input-safety` | The AppKit presenter enforces four structural performance and input invariants: (1) lazy `nextKeyView` rebuild hooked at AppKit's native traversal entry points (`NSWindow.selectKeyView(following:/preceding:)` / `selectNextKeyView` / `selectPreviousKeyView` with `autorecalculatesKeyViewLoop = false` and explicit `initialFirstResponder`, O(N) top-down inert propagation, zero rebuilds on non-Tab key turns); (2) zero per-node `NSTrackingArea`s and zero per-node `resetCursorRects()` overrides (one viewport-level tracking area with `.cursorUpdate` + published-snapshot hit-testing refreshed on mouse move, revision apply, and scroll rest); (3) synchronous owed-`focusout` flush at the single session input funnel before any subsequent key/pointer/IME/paste/shortcut input, plus AppKit field-editor (`currentEditor() as? NSTextView`) `hasMarkedText()` composition & selection fencing; and (4) layer-backed views (`wantsUpdateLayer = true`, zero `draw(_:)` bitmaps on uniform painted boxes) paired with `Revision::replaces` subtree recycling on both scroll and full-dataset swaps, verified by counted work laws at 8× size ratio (`W10`) and W1 seeded negative controls (D3). | `cargo test -p exact-macos --test hostless seeded_macos_swift_source_contract_enforces_perf_and_ownership_laws` | holds |
 | `1252/slice1a-real-macos-bundle-and-floor` | `exact build macos` (preserving `--plan` side-effect-free classification and `operations.toml` output schema) produces an atomic, ad-hoc-signed `aarch64-apple-darwin` `.app` bundle for `apps/hello` (including `no_std` release link proof) and interactive Slice 1a apps (`apps/apple-appearance`, `apps/apple-text`), verified outside the process on macOS (`P16`), with packaged zip size, cold/warm launch (`exact_process_start` to first frame), and memory at rest recorded alongside a minimal AppKit floor binary (`host/macos/bench/floor.swift`, `LLP 1158.003`) before Slice 1b opens (D4, D5). | `cargo test -p exact-macos --test hostless seeded_manifest_and_plist_validation_refuses_bad_bounds_and_escapes_xml` | holds |
@@ -170,6 +171,13 @@ Every structural bottleneck observed in exact2's AppKit host is prevented by des
      and enabled state of a box. Write only the properties that change.
      When recycling, immediately restore the native group role, empty
      name and identifier and enabled state. Reset hidden state too.
+     For controls in plans with choices, clear selection and remove the
+     native value before assigning the next role. An unchecked radio
+     button reports false. A plain button has no value. Remember direct
+     selection and value assignments on the control, including values
+     of a different type. The tab window checks both radio states, a
+     direct assignment and reuse as a plain button. Applying an unchanged
+     choice reads and writes neither native property.
      A default row can then reuse those values without another write.
      Compare identifiers and box and image labels by their exact UTF-8.
      Two canonically equivalent spellings can have different glyphs.
@@ -212,6 +220,24 @@ subtree to keep it out of hit testing. Consult the previous scene when
 restoring visibility. A transform removal restores ordinary placement.
 A literal pivot cannot share the translation channel with another transform
 or a gesture.
+
+#### Back in a native header
+
+When one presented stack can go back, its visible header may name the
+Back control in the route’s `Chrome` row (LLP 1172.023.000 R10).
+Use it to validate the existing toolbar item. A disabled control, an
+inert header or an open dialog blocks the command. A state change alone
+keeps the same item and scroll position, even when another toolbar
+action appears. Check the state again on input so the keyboard and the
+button agree. During text composition the first invocation confirms
+the marked text and stays on the page. That edit can disable Back.
+Refuse another invocation until that field’s edit settles, even if
+focus moves in the meantime.
+
+The control’s identifier invokes native Back. The router still dispatches
+the action. The covered header does not become a content hit target.
+Keep the router’s existing selection for modal routes and for windows
+where several outlets could go back.
 
 #### Opacity keyframes
 
@@ -302,7 +328,11 @@ A primary mouse press captures the nearest enabled listener under the pointer. A
 
 Deliver the latest motion at the next display callback, or on the next main queue turn for a hidden window. Flush any remaining motion before release. Losing key status ends a live drag once. Removal or reuse of the view invalidates capture. Deliver release to a live capture even if a toolbar has covered the point. A button press also requires that the button still owns the hit inside its hit bounds and that the pointer moved at most four points from the start. Apply the same hit check to a drag at its original mouse-down point and to spring loading at the current point (LLP 1263.003 D1 and D2).
 
-`mail::list_pointer_on_appkit` and `mail::list_pointer_on_main` send window events through the worker and direct paths. They drag a seven-point divider beyond its bounds, check the last move before release, resign the window during a drag and distinguish a click from a drag and a replacement. Attach a toolbar between down and up. Check that the button receives the release without a click, the covered divider cannot capture a new press and the system keeps its cursor.
+A layout `pan` selects this same path even when it is the only handler. At the first drag beyond four points, reserve horizontal movement for `pan-x` and vertical movement for `pan-y`. Start a pan only when the other axis dominates, or on either axis for automatic policy and `none`. Keep that decision until release.
+
+Use window positions so moving the target leaves the distance unchanged. Count from mouse down through the first delivery, then from the previous delivery with positive y down. Include a changed mouse-up position before `panrelease`. Estimate points per second from successive mouse samples before combining motion for display. Release at rest after more than 100 ms stationary or on loss of key status. Recheck the owner after each delivery (LLP 1215.003 D3).
+
+`mail::list_pointer_on_appkit` and `mail::list_pointer_on_main` send window events through the worker and direct paths. They move the pan target under capture, check the reserved axis and release speed, and combine pan with pointer and press handlers. They drag a seven-point divider beyond its bounds, check the last move before release, resign the window during a drag and distinguish a click from a drag and a replacement. Attach a toolbar between down and up. Check that the button receives the release without a click, the covered divider cannot capture a new press and the system keeps its cursor.
 
 #### Revealing a selection
 
@@ -972,6 +1002,12 @@ The AppKit tests `mail::scroll_actions_on_appkit` and
 `mail::scroll_actions_on_main` check both owners. They cross the same
 edge twice as the list grows, return to the start, repeat a position
 and page a horizontal strip.
+
+Within one scene update or appearance refresh, reuse the first eight
+system fonts requested by labels, links and button titles. Match the
+size, weight, slant, digit spacing and family. Resolve additional
+faces normally. Release the lookup table at the end of the pass so
+the next update can use the current system settings.
 
 A list can use a bundled face, an installed family or a stack that falls
 back to a system design. The window and worker resolve the same face,

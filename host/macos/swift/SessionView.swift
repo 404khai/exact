@@ -33,6 +33,7 @@ final class SessionView: NSView {
   var menuHostStorage: AnyObject?
   var popoverHostStorage: AnyObject?
   var dialogHostStorage: AnyObject?
+  var glassBackdrops = MacGlassBackdrops()
   let routeRoots = AppRouteRoots()
   var windowUpdates = AppWindowUpdates()
   var openingKeys = AppOpeningKeys()
@@ -123,6 +124,7 @@ final class SessionView: NSView {
     retireMacStatusItems(self)
     cancelAppScrollReports(self)
     fieldStorage = nil
+    glassBackdrops = MacGlassBackdrops()
     cancelAppClock(self)
     callsStorage = nil
     closeAppTransport(self)
@@ -317,6 +319,7 @@ final class SessionView: NSView {
   }
 
   private(set) var textScale: CGFloat = 1
+  let sharing = MacShare()
   let fades = MacFades()
   var layoutViewport = MacLayoutViewport()
   var placementScale: CGFloat = 1
@@ -458,6 +461,8 @@ final class SessionView: NSView {
       window?.appearance = nextAp
       self.appearance = nextAp
       refreshAllAppearances()
+    case 10...15, 53:
+      sharing.apply(self, kind, arg)
     case 16...52, Float.leastNormalMagnitude.bitPattern...:
       reveal.apply(self, arg, kind)
     case 2:

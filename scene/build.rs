@@ -1092,10 +1092,10 @@ extension ExactSceneNode {
         .map(|row| format!("Kind::{}", s(row)))
         .collect::<Vec<_>>();
     let drawn = if drawers.is_empty() {
-        "false".into()
+        "|_| false".into()
     } else {
         format!(
-            "matches!(host, Host::Uikit | Host::Appkit) && matches!(k, {})",
+            "|k| matches!(host, Host::Uikit | Host::Appkit) && matches!(k, {})",
             drawers.join(" | ")
         )
     };
@@ -1106,20 +1106,7 @@ extension ExactSceneNode {
 impl Revision {{
     /// Check a revision for a UIKit catalogue whose plan's canvases all have 2D drawers.
     pub fn presentable_with_canvas(&self, host: Host) -> Refusal {{
-        let kinds = self.nodes.iter().map(|n| {{
-            (Kind::of(n.kind).map(|k| {{
-                let drawn = {drawn};
-                (k.presented(host) || drawn, k.name())
-            }}), n.node)
-        }});
-        let roles = self.roles.iter().map(|r| (Role::of(r.role).map(|v| (v.presented(host), v.name())), r.node));
-        match kinds.chain(roles).find(|(r, _)| !matches!(r, Some((true, _)))) {{
-            None => Ok(()),
-            Some((r, node)) => Err(format!(
-                "{{}} does not present {{}} (node {{node}}); see scene/tables/scene.json",
-                host.name(), r.map_or("a value outside the scene's table", |r| r.1)
-            )),
-        }}
+        self.check_presentation(host, {drawn})
     }}
 }}
 "#

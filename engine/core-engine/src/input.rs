@@ -378,9 +378,7 @@ where
             }
             Event::Back if self.plan.router.is_none() => Verdict::Accepted,
             #[cfg(all(exact_native, not(exact_core_no_std)))]
-            Event::Back if self.view.dialogs.back || self.view.sites.back_guards => {
-                self.dispatch_dialog_back(writes)
-            }
+            Event::Back if self.view.sites.back_guards => self.dispatch_dialog_back(writes),
             Event::Back => self.back(writes),
             Event::DismissModal { .. } if self.plan.router.is_none() => Verdict::Accepted,
             Event::DismissModal { modal_root_visit } => {
@@ -875,7 +873,7 @@ where
         let surface_messages = Self::collect_surface_messages(session);
         self.view.status.changed(false);
         #[cfg(not(exact_core_no_std))]
-        self.collect_host_commands();
+        self.collect_host_commands(Some(id));
         #[cfg(all(
             feature = "development",
             not(exact_core_no_std),
@@ -979,7 +977,7 @@ where
         let surface_messages = Self::collect_surface_messages(session);
         self.view.status.changed(false);
         #[cfg(not(exact_core_no_std))]
-        self.collect_host_commands();
+        self.collect_host_commands(Some(id));
         #[cfg(all(
             feature = "development",
             not(exact_core_no_std),
@@ -1145,7 +1143,7 @@ where
         let surface_messages = Self::collect_surface_messages(session);
         self.view.status.changed(false);
         #[cfg(not(exact_core_no_std))]
-        self.collect_host_commands();
+        self.collect_host_commands(Some(id));
         #[cfg(all(
             feature = "development",
             not(exact_core_no_std),

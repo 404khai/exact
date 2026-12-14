@@ -135,7 +135,8 @@ pub(crate) fn emit_optional_host_links(
     if selected.choice_states {
         swift.push_str(include_str!("../swift/Choices.swift"));
     } else {
-        swift.push_str(r#"@inline(__always) func syncMacChoice(_ view: SceneControlView, _ snapshot: Snapshot) {}
+        swift.push_str(r#"typealias MacChoiceBox = SceneBoxView
+@inline(__always) func syncMacChoice(_ view: SceneControlView, _ snapshot: Snapshot) {}
 @inline(__always) func paintMacChoice(_ view: SceneControlView, _ layer: CALayer, _ pressed: Bool) {}
 "#);
     }
@@ -881,6 +882,30 @@ func snapshotDialogSpec(_ snapshot: Snapshot, _ id: UInt32) -> MacDialogSpec? {
 }
 
 fn emit_chrome_material_and_scope_links(selected: &SelectedPlan, swift: &mut String) {
+    if selected.nav_chrome && selected.field && selected.worker_engine {
+        swift.push_str(
+            r#"@MainActor func prepareAppBackEdit(_ host: SessionView) -> Bool {
+  guard let toolbar = host.toolbarHostStorage as? MacToolbarHost,
+    let snapshot = host.snapshot else { return false }
+  // The field that confirmed the edit can lose focus before the worker replies.
+  if let pending = toolbar.confirmingField {
+    if let node = snapshot.node(pending.id), node.generation == pending.generation,
+      !macFieldSettled(host, node) { return false }
+    toolbar.confirmingField = nil
+  }
+  if let id = host.activeFocusedMacNodeId(), let node = snapshot.node(id) {
+    guard macFieldSettled(host, node) else { return false }
+    if macWorkspaceComposing(host) { toolbar.confirmingField = (id, node.generation) }
+  }
+  return true
+}
+"#,
+        );
+    } else {
+        swift.push_str(
+            "@inline(__always) func prepareAppBackEdit(_ host: SessionView) -> Bool { true }\n",
+        );
+    }
     if selected.nav_chrome && selected.native_hints {
         if selected.scroll && selected.viewport && !selected.origin {
             swift.push_str(
@@ -955,10 +980,11 @@ func syncAppToolbarChrome(
   }
   syncNavigationScroll(host, snapshot, revision, th, whole: whole)
   var candidates = Set(revision.chrome_items.map(\.node))
-  var routesChanged = !revision.entries.isEmpty
+  var routesChanged = !revision.entries.isEmpty || !revision.chrome.isEmpty
   var modalChanged = !revision.dialogs.isEmpty
   for removal in revision.removals {
     switch removal.table {
+    case SceneTable.chrome.rawValue: routesChanged = true
     case SceneTable.chromeitem.rawValue: candidates.insert(UInt32(truncatingIfNeeded: removal.key))
     case SceneTable.entry.rawValue: routesChanged = true
     case SceneTable.dialog.rawValue: modalChanged = true
@@ -985,7 +1011,8 @@ func syncAppToolbarChrome(
       nodeId: id, enabled: enabled)
     return MacToolbarHost.Action(route: row.route, ordinal: row.ordinal, trailing: (row.flags & 1) != 0, item: item)
   }
-  guard updated || whole || routesChanged else { return }
+  let backChanged = th.back.map { changed.contains($0.id) || removed.contains($0.id) } ?? false
+  guard updated || whole || routesChanged || modalChanged || backChanged else { return }
   let entries = snapshot.entries
   let tabbed = entries.contains { entryPresentedStack($0) != 0 }
   var byOutlet: [UInt32: [ExactSceneEntry]] = [:]
@@ -1005,7 +1032,18 @@ func syncAppToolbarChrome(
   }.sorted {
     $0.trailing != $1.trailing ? !$0.trailing : $0.ordinal < $1.ordinal
   }.map(\.item)
-  let showBack = byOutlet.values.contains { $0.count > 1 }
+  let stacks = byOutlet.values.filter { $0.count > 1 }
+  let showBack = !stacks.isEmpty
+  // Only bind an unambiguous presented route. Other stacks and modal
+  // dismissals keep the router's own target selection.
+  if stacks.count == 1, let top = stacks.first?.last,
+    !entries.contains(where: { $0.modal_group != 0 && (!tabbed || entryPresentedStack($0) != 0) }),
+    let chrome: ExactSceneChrome = snapshot.row(top.node, .chrome),
+    chrome.header != 0, chrome.bar != 2, chrome.back != 0 {
+    th.bindBack(chrome, in: snapshot, dialogOpen: appOpenDialogsCount(host) > 0)
+  } else {
+    th.back = nil
+  }
   if items.isEmpty && !showBack {
     th.sync(items: [], showBack: false)
     if win.toolbar === th.toolbar {
@@ -1028,6 +1066,9 @@ func syncAppToolbarChrome(
     }
   }
 }
+func appToolbarBack(_ host: SessionView) -> (id: UInt32, enabled: Bool)? {
+  (host.toolbarHostStorage as? MacToolbarHost)?.back
+}
 func isAppToolbarChromeNode(_ snapshot: Snapshot, _ id: UInt32) -> Bool {
   let row: ExactSceneChromeItem? = snapshot.row(id, .chromeitem)
   return row != nil
@@ -1037,6 +1078,7 @@ func isAppToolbarChromeNode(_ snapshot: Snapshot, _ id: UInt32) -> Bool {
     } else {
         swift.push_str(
             "@inline(__always) func syncAppToolbarChrome(_ host: SessionView, _ snapshot: Snapshot, _ revision: Revision, whole: Bool, changed: Set<UInt32>, removed: [UInt32], reordered: Bool) {}\n\
+             @inline(__always) func appToolbarBack(_ host: SessionView) -> (id: UInt32, enabled: Bool)? { nil }\n\
              @inline(__always) func isAppToolbarChromeNode(_ snapshot: Snapshot, _ id: UInt32) -> Bool { false }\n",
         );
     }
@@ -1048,8 +1090,10 @@ func isAppToolbarChromeNode(_ snapshot: Snapshot, _ id: UInt32) -> Bool {
             "@inline(__always) func isAppBackdropSubview(_ view: NSView) -> Bool { false }\n\
              @inline(__always) func macGlassContent(_ view: NSView) -> NSView? { nil }\n\
              @inline(__always) func macGlassOwner(_ view: NSView) -> UInt32? { nil }\n\
-             @inline(__always) func removeAppMaterialFromBox(_ box: SceneBoxView) {}\n\
-             @inline(__always) func applyAppMaterialOnBox(_ box: SceneBoxView, _ id: UInt32, _ snapshot: Snapshot) {}\n\
+             struct MacGlassBackdrops {}\n\
+             extension SessionView { @inline(__always) func prepareDialogGlass(_ opening: UInt32? = nil) {} }\n\
+             @inline(__always) func removeAppMaterialFromBox(_ box: SceneBoxView, savingFor host: SessionView? = nil) {}\n\
+             @inline(__always) func applyAppMaterialOnBox(_ box: SceneBoxView, _ id: UInt32, _ snapshot: Snapshot, _ host: SessionView, closed: Bool) {}\n\
              @inline(__always) func refreshAppMaterialAppearance(_ box: SceneBoxView, _ ap: NSAppearance?) {}\n",
         );
     }

@@ -209,6 +209,7 @@ extension SessionView {
     syncMacKeyListeners(self, snapshot, revision, touched, removed, !reorderedParents.isEmpty)
     var newlyMountedIds: [UInt32] = []
 
+    var fonts = MacUpdateFonts()
     for id in updates {
       guard let node = snapshot.node(id) else { continue }
       let tier = routeRoots.contains(id) ? SceneTier.view : snapshot.tier(node)
@@ -231,7 +232,7 @@ extension SessionView {
       let prevZ = previous?.layer?.zPosition ?? 0
       let view = ensureView(for: id, node: node, focusChanged: &focusTopologyChanged)
       if previous == nil { newlyMountedIds.append(id) }
-      configureView(view, id: id, node: node, snapshot: snapshot)
+      configureView(view, id: id, node: node, snapshot: snapshot, fonts: &fonts)
       if !whole && (previous !== view || (checkGlass && glass !== macGlassContent(view))) {
         movedParents.insert(id)
       }
@@ -354,6 +355,9 @@ extension SessionView {
   private func retireView(_ id: UInt32) {
     guard let view = views.removeValue(forKey: id) else { return }
     retireMacVideo(view)
+    if macosHasMaterial, let box = view as? SceneBoxView {
+      removeAppMaterialFromBox(box, savingFor: self)
+    }
     view.removeFromSuperview()
   }
 
@@ -550,7 +554,8 @@ extension SessionView {
   }
 
   private func configureView(
-    _ view: NSView, id: UInt32, node: ExactSceneNode, snapshot: Snapshot
+    _ view: NSView, id: UInt32, node: ExactSceneNode, snapshot: Snapshot,
+    fonts: inout MacUpdateFonts
   ) {
     let disabled = (node.flags & SceneFlag.disabled) != 0
     let inert = snapshot.inert(id)
@@ -627,7 +632,7 @@ extension SessionView {
       let font =
         resolveMacCustomFont(
           self, clampInfo.family, fontSizePt, weight, clampInfo.slant, clampInfo.numeric)
-        ?? resolveMacFont(
+        ?? fonts.resolve(
           size: fontSizePt, weight: weight, slant: clampInfo.slant, numeric: clampInfo.numeric,
           family: clampInfo.family)
       let ink: ExactSceneTextColour? = snapshot.row(id, .textcolour)
@@ -686,7 +691,7 @@ extension SessionView {
       let font =
         resolveMacCustomFont(
           self, clampInfo.family, fontSizePt, weight, clampInfo.slant, clampInfo.numeric)
-        ?? resolveMacFont(
+        ?? fonts.resolve(
           size: fontSizePt, weight: weight, slant: clampInfo.slant, numeric: clampInfo.numeric,
           family: clampInfo.family)
       let ink: ExactSceneTextColour? = snapshot.row(id, .textcolour)
@@ -760,12 +765,10 @@ extension SessionView {
       box.needsDisplay = true
 
       // Hide closed `<dialog>` subtrees until opened by `MacDialogHost`.
-      if macosHasDialogs && isClosedAppDialog(self, id, snapshot) {
-        box.isHidden = true
-      }
-
+      let closed = macosHasDialogs && isClosedAppDialog(self, id, snapshot)
+      if closed { box.isHidden = true }
       if macosHasMaterial {
-        applyAppMaterialOnBox(box, id, snapshot)
+        applyAppMaterialOnBox(box, id, snapshot, self, closed: closed)
       }
       applyAppBoxShadow(box, id, snapshot, self)
 
@@ -805,7 +808,7 @@ extension SessionView {
           let size = CGFloat(snapshot.font(owner) ?? Float(NSFont.systemFontSize))
           let ts: ExactSceneTextStyle? = snapshot.row(owner, .textstyle)
           let ink: ExactSceneTextColour? = snapshot.row(owner, .textcolour)
-          let font = resolveMacFont(
+          let font = fonts.resolve(
             size: size, weight: ts?.weight ?? 0, slant: 0, numeric: 0, family: 0)
           let hasBackdrop =
             macosHasMaterial && control.subviews.first.map(isAppBackdropSubview) == true
@@ -950,10 +953,11 @@ extension SessionView {
   func refreshAppearances<IDs: Sequence>(in ids: IDs) where IDs.Element == UInt32 {
     guard let snapshot else { return }
     let ap = window?.appearance ?? appearance
+    var fonts = MacUpdateFonts()
     for id in ids {
       guard let view = views[id] else { continue }
       if let linkText = view as? SceneLinkTextView, let node = snapshot.node(id) {
-        configureView(linkText, id: id, node: node, snapshot: snapshot)
+        configureView(linkText, id: id, node: node, snapshot: snapshot, fonts: &fonts)
         linkText.textView.needsDisplay = true
         linkText.needsDisplay = true
       } else if let box = view as? SceneBoxView {
@@ -974,14 +978,14 @@ extension SessionView {
           resolveMacCustomFont(
             self, clampInfo.family, fontSizePt, ts?.weight ?? headingRow?.weight ?? 0,
             clampInfo.slant, clampInfo.numeric)
-          ?? resolveMacFont(
+          ?? fonts.resolve(
             size: fontSizePt,
             weight: ts?.weight ?? headingRow?.weight ?? 0,
             slant: clampInfo.slant, numeric: clampInfo.numeric, family: clampInfo.family)
         textView.refreshAppearance(
           font: font, decoration: clampInfo.decoration, spacing: clampInfo.spacing)
       } else if let node = snapshot.node(id) {
-        configureView(view, id: id, node: node, snapshot: snapshot)
+        configureView(view, id: id, node: node, snapshot: snapshot, fonts: &fonts)
         view.needsDisplay = true
       }
     }
@@ -1001,5 +1005,35 @@ private func mapAppKitRole(_ role: SceneRole, pressable: Bool) -> NSAccessibilit
   case .link: return .link
   case .main, .region, .group, .dialog: return .group
   default: return pressable ? .button : .group
+  }
+}
+
+// Keep only the first few system faces for this update. Custom faces belong to the window.
+struct MacUpdateFonts {
+  private struct Face {
+    let size: CGFloat
+    let weight, slant, numeric, family: UInt32
+    let font: NSFont
+  }
+
+  private var faces: [Face] = []
+
+  mutating func resolve(
+    size: CGFloat, weight: UInt32, slant: UInt32, numeric: UInt32, family: UInt32 = 0,
+    using lookup: (CGFloat, UInt32, UInt32, UInt32, UInt32) -> NSFont = resolveMacFont
+  ) -> NSFont {
+    for face in faces
+    where face.size == size && face.weight == weight
+      && face.family == family && face.numeric == numeric && face.slant == slant
+    {
+      return face.font
+    }
+    let font = lookup(size, weight, slant, numeric, family)
+    if faces.count < 8 {
+      faces.append(
+        Face(size: size, weight: weight, slant: slant, numeric: numeric, family: family, font: font)
+      )
+    }
+    return font
   }
 }
