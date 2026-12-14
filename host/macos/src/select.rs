@@ -71,6 +71,7 @@ pub struct SelectedPlan {
     pub material: bool,
     pub box_shadow: bool,
     pub transform: bool,
+    pub fades: bool,
     pub transitions: bool,
     pub layout_transitions: bool,
     pub hover: bool,
@@ -312,6 +313,7 @@ pub fn select_for_plan(plan: &Plan, config: &MacosAppConfig, release: bool) -> S
     let hrefs = selection::hrefs(plan);
     let material = exact_core_link::plan_uses_material(plan);
     let box_shadow = exact_core_link::plan_uses_box_shadow(plan);
+    let fades = exact_core_link::plan_uses_animations(plan);
     let uses_timing = |id: exact_schema::StyleId| {
         plan.bindings.iter().any(|b| {
             b.kind == exact_plan::BindingKind::Style
@@ -393,6 +395,7 @@ pub fn select_for_plan(plan: &Plan, config: &MacosAppConfig, release: bool) -> S
         || hrefs
         || material
         || box_shadow
+        || fades
         || transform
         || webview
         || video
@@ -597,6 +600,7 @@ pub fn select_for_plan(plan: &Plan, config: &MacosAppConfig, release: bool) -> S
         material,
         box_shadow,
         transform,
+        fades,
         transitions,
         layout_transitions,
         hover,
@@ -701,6 +705,7 @@ pub(crate) fn dynamic_dev_selection(minimum_os: &str) -> SelectedPlan {
         material: true,
         box_shadow: true,
         transform: true,
+        fades: true,
         transitions: true,
         layout_transitions: true,
         hover: true,

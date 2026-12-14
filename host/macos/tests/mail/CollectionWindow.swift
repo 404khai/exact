@@ -113,6 +113,43 @@ extension ExactMacAppDelegate {
         let policy: ExactSceneTransform = host.snapshot?.row(fid, .transform),
         policy.layout_timing.duration > 0
       else { fatalError("missing fluid layout timing") }
+      let reduced = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+      guard let tray = view("tray")?.layer,
+        let fade = host.testIds.first(where: { $0.value == "fade" })
+      else { fatalError("missing fade control") }
+      func ghost() -> CALayer? {
+        tray.sublayers?.first { $0.name == "exact.exit" }
+      }
+      precondition(host.performAccessiblePress(fade.key))
+      wait("appearing badge") { view("badge")?.layer != nil }
+      guard let badge = view("badge"), let face = badge.layer,
+        let remove = host.testIds.first(where: { $0.value == "removeBadge" })
+      else { fatalError("missing badge") }
+      let opacityKey = "exact.keyframe.0.opacity"
+      // Check both final fills with Reduce Motion regardless of the
+      // preference on this Mac. Only an explicitly different end needs a hold.
+      guard let snapshot = host.snapshot,
+        let bid = host.testIds.first(where: { $0.value == "badge" })?.key
+      else { fatalError("missing badge identity") }
+      let wire = stringBytes {
+        exact_snapshot_side_text(snapshot.raw, SceneTable.keyframeanim.rawValue, UInt64(bid), $0)
+      }
+      guard let spec = MotionWire.decode(wire), let appear = spec.enter.first,
+        let vanish = spec.exit.first
+      else { fatalError("missing badge tracks") }
+      let sample = CALayer()
+      sample.opacity = 0.8
+      host.fades.play(appear, sample, opacityKey, 0, true, false, 1)
+      precondition(sample.animation(forKey: opacityKey) == nil, "redundant final fill")
+      host.fades.play(vanish, sample, opacityKey, 0, true, false, 1)
+      let hold = sample.animation(forKey: opacityKey) as? CABasicAnimation
+      precondition(hold?.fromValue as? Float == 0 && hold?.toValue as? Float == 0)
+      let entry = face.animation(forKey: opacityKey) as? CAKeyframeAnimation
+      guard reduced ? entry == nil : abs((entry?.duration ?? 0) - 0.2) < 0.001
+      else { fatalError("missing opacity animation on entry") }
+      root.timeOffset += 0.05
+      present()
+      let sampled = face.presentation()?.opacity
       let initial = fluid.bounds.width
       let saved = host.additionalSafeAreaInsets
       var shifted = saved
@@ -132,7 +169,51 @@ extension ExactMacAppDelegate {
       }
       let start = park.frame
       let target = lake.frame
-      let reduced = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+      guard let liveOpacity = face.presentation()?.opacity else { fatalError("no visible badge") }
+      if !reduced {
+        guard let sampled, abs(sampled - liveOpacity) < 0.01,
+          liveOpacity > 0.2, liveOpacity < 0.4, badge === view("badge"),
+          face.animation(forKey: opacityKey)?.beginTime == entry?.beginTime
+        else { fatalError("entry restarted or jumped during reflow") }
+      }
+      guard let stripe = view("stripe"), stripe.convert(stripe.bounds, to: badge).minY == 0 else {
+        fatalError("missing top stripe")
+      }
+      let livePosition = face.position
+      precondition(host.performAccessiblePress(remove.key))
+      wait("departing badge") { view("badge") == nil && view("removeBadge") == nil }
+      precondition(badge.superview == nil && host.views[remove.key] == nil)
+      present()
+      if reduced {
+        precondition(ghost() == nil)
+      } else {
+        guard let exit = ghost(), exit.position == livePosition,
+          let image = exit.contents as! CGImage?,
+          let red = NSBitmapImageRep(cgImage: image).colorAt(
+            x: image.width * 4 / 5, y: image.height / 6)?.usingColorSpace(.deviceRGB),
+          red.redComponent > 0.8, red.greenComponent < 0.2,
+          let green = NSBitmapImageRep(cgImage: image).colorAt(
+            x: image.width * 4 / 5, y: image.height * 5 / 6)?.usingColorSpace(.deviceRGB),
+          green.alphaComponent > 0.95, green.greenComponent > 0.3, green.redComponent < 0.2,
+          let from = exit.presentation()?.opacity, abs(from - liveOpacity) < 0.02
+        else { fatalError("missing snapshot or opacity jumped on exit") }
+        root.timeOffset += 0.15
+        present()
+        guard let halfway = exit.presentation()?.opacity, halfway > 0, halfway < from
+        else { fatalError("no intermediate exit") }
+        let paused = root.timeOffset
+        let base = root.beginTime
+        root.beginTime = CACurrentMediaTime() - paused
+        root.timeOffset = 0
+        root.speed = 1
+        wait("exit cleanup") {
+          present()
+          return ghost() == nil
+        }
+        root.speed = 0
+        root.beginTime = base
+        root.timeOffset = paused + 0.25
+      }
       let layoutKey = "exact.layout.position.x"
       precondition(start.minX < target.minX && card.animation(forKey: layoutKey) == nil)
       precondition(host.performAccessiblePress(reorder.key))
@@ -287,6 +368,14 @@ extension ExactMacAppDelegate {
         return row?.scale_timing.duration == 0 && idle() && pivot.bounds.width == 120
           && slide.animation(forKey: "exact.transform.translation.x") == nil
       }
+      precondition(host.performAccessiblePress(fade.key))
+      wait("immediate badge") { view("badge")?.layer != nil }
+      present()
+      precondition(view("badge")?.layer?.animation(forKey: opacityKey) == nil)
+      precondition(host.performAccessiblePress(fade.key))
+      wait("immediate removal") { view("badge") == nil }
+      present()
+      precondition(ghost() == nil)
       precondition(park.bounds.width == 60 && card.animation(forKey: layoutKey) == nil)
       precondition(card.animation(forKey: "exact.layout.bounds.size.width") == nil)
       checkCover(0.5)

@@ -9,6 +9,20 @@ pub(crate) fn emit_desktop_links(selected: &SelectedPlan, header: &mut String, s
     emit_video_and_world_links(selected, swift);
     emit_form_control_links(selected, swift);
     emit_box_shadow_links(selected, swift);
+    if selected.fades {
+        swift.push_str(exact_scene::MOTION_SWIFT);
+        swift.push_str(include_str!("../../../apple/motion/KeyframeTracks.swift"));
+        swift.push_str(include_str!("../swift/Fades.swift"));
+    } else {
+        swift.push_str(
+            r#"
+struct MacFades {
+  @inline(__always) func retire(_ host: SessionView, _ snapshot: Snapshot, _ removed: [UInt32], _ whole: Bool, _ recycled: (UInt32) -> Bool) {}
+  @inline(__always) func apply(_ host: SessionView, _ snapshot: Snapshot, _ updates: [UInt32]) {}
+}
+"#,
+        );
+    }
     if selected.transform {
         swift.push_str(include_str!("../swift/Transform.swift"));
     } else {
