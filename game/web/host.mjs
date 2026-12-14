@@ -13,7 +13,7 @@ export async function open(canvas, options = {}) {
   const pending = new Map(), held = new Set(), contacts = new Map(), abort = new AbortController();
   const buttons = BRIDGE && new Set();
   const sends = BRIDGE && new Map();
-  let sequence = 0, failed = false, suspended = false, facts, media, closing;
+  let sequence = 0, failed = false, suspended = false, facts, media, closing, onFrame;
   const mountClose = EMBED && { ready: false };
   const report = reason => options.onError ? options.onError(reason) : console.error(reason);
   const request = (type, data = {}, transfer = []) => new Promise((resolve, reject) => {
@@ -29,7 +29,6 @@ export async function open(canvas, options = {}) {
     finally { acknowledge?.(); }
     report(reason);
   };
-  let onFrame;
   worker.onmessage = ({ data }) => {
     try { data = record(data.type, data); } catch (error) { failure(String(error)); return; }
     if (FRAME_RATE && data.type === 'frameStats') return closing || failed || onFrame?.(data.value);
@@ -118,9 +117,6 @@ export async function open(canvas, options = {}) {
   /* PAGE_STORE_STARTED */
   if (ASSETS) Object.assign(canvas.dataset, { first: started.first, uploads: started.uploads });
   /* PAGE_DEVICES_GAMEPAD */
-  // Defer the context to the next frame. Escape the diagnostic's semicolon
-  // so withoutSound sees only the statement's final delimiter.
-  const sound = SOUND && started.sound ? import('./sound.mjs').then(m => gate.closed ? null : gate.heard = m.page(request, listen, !!options.held, gate), error => void (gate.closed || report(`the game's sound did not load (${error.message})\x3b fix: serve sound.mjs beside host.mjs, then reload the game`))) : null;
   const resized = () => {
     const next = size(); if (JSON.stringify(next) === JSON.stringify(facts) || !next.width || !next.height) return;
     facts = next; request('resize', { facts: next }).catch(failure);
@@ -153,7 +149,7 @@ export async function open(canvas, options = {}) {
     const changed = down ? !buttons.has(name) && buttons.add(name) : buttons.delete(name);
     return !changed || [...held].some(c => keys[c] === name) ? Promise.resolve() : request('input', { kind: { name: down ? 'Pressed' : 'Released', 0: name }, at: performance.now() });
   });
-  return {
+  const game = {
     ...(BRIDGE ? {
       press: name => action(name, true), release: name => action(name, false),
       send: (topic, value) => {
@@ -198,4 +194,8 @@ export async function open(canvas, options = {}) {
       });
     },
   };
+  const sound = SOUND && started.sound ? import('./sound.mjs').then(m => gate.closed ? null : gate.heard = m.page(request, listen, !!options.held, gate, game.settings?.()), error => void (gate.closed || report(`the game's sound did not load (${error.message})\x3b fix: serve sound.mjs beside host.mjs, then reload the game`))) : null;
+  const saveVolume = SOUND && game.volume;
+  if (SOUND && sound) game.volume = (name, level) => Promise.all([sound, !gate.closed && saveVolume?.(name, level)]).then(([s]) => s ? s.volume(name, level) : saveVolume && !gate.closed ? undefined : fail('sound unavailable or closed\x3b fix: reopen the game'));
+  return game;
 }

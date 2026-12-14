@@ -6,7 +6,7 @@ use exact_game_core::{PointerPhase as Phase, Sim, ViewId};
 use exact_game_durable::Store;
 pub use exact_game_session::Held;
 use exact_game_session::{At, Bindings, DeviceEvent, Pad, PointerButton};
-use exact_game_session::{Reader, Session, Turn, Unread};
+use exact_game_session::{PlayerSettings, Reader, Session, Turn, Unread};
 use exact_gpu_device::Frame;
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender};
@@ -298,6 +298,8 @@ impl On {
 pub trait Consume {
     /// Reads what it has not; returns a note the host reports.
     fn take(&mut self, sim: &Sim, unread: Unread<'_>) -> Option<String>;
+    /// A committed player setting in thousandths, on attachment and on change.
+    fn volume(&mut self, _bus: u64, _level: u16) {}
     /// The window left the foreground (true) or came back.
     fn suspend(&mut self, on: bool);
     /// What a held run writes with its other outputs, at its end.
@@ -474,16 +476,20 @@ impl World {
     pub fn volume(&mut self, bus: u64, level: u16) -> Result<(), String> {
         let mut settings = self.session.settings();
         settings.set_volume(bus, level)?;
-        self.session.restore_settings(settings)?;
-        self.persist_settings(false)
+        self.persist_settings(Some(&settings))?;
+        self.session.restore_volumes(settings);
+        if let Some((_, consumer)) = &mut self.consumer {
+            consumer.volume(bus, level);
+        }
+        Ok(())
     }
 
     /// Removes the kept world, preserving committed settings; refuses a failed write.
     pub fn forget(&mut self) -> Result<(), String> {
-        self.persist_settings(true)
+        self.persist_settings(None)
     }
 
-    fn persist_settings(&mut self, forget: bool) -> Result<(), String> {
+    fn persist_settings(&mut self, next: Option<&PlayerSettings>) -> Result<(), String> {
         let Some(store) = &mut self.store else {
             return Ok(());
         };
@@ -492,18 +498,10 @@ impl World {
             Some(blob) => held::kept_parts(blob)?,
             None => (&[][..], &[][..]),
         };
-        let current = self.session.settings().encode();
-        let blob = if forget {
-            held::envelope(
-                &[],
-                if previous.is_some() {
-                    settings
-                } else {
-                    &current
-                },
-            )
-        } else {
-            held::envelope(save, &current)
+        let blob = match next {
+            Some(next) => held::envelope(save, &next.encode()),
+            None if previous.is_some() => held::envelope(&[], settings),
+            None => held::envelope(&[], &self.session.settings().encode()),
         };
         store.put(start::SAVE, &blob).map_err(|e| e.to_string())
     }
@@ -552,7 +550,10 @@ impl World {
 
     /// Installs what the loop hands each turn's deliveries to, as `reader`, which
     /// is its alone. A world given none makes no reader and keeps nothing.
-    pub fn consume(&mut self, reader: Reader, consumer: Consumer) {
+    pub fn consume(&mut self, reader: Reader, mut consumer: Consumer) {
+        for volume in self.session.volumes() {
+            consumer.volume(volume.bus, volume.level);
+        }
         self.consumer = Some((reader, consumer));
     }
 
@@ -671,7 +672,7 @@ impl World {
             Event::Pad(index, pad) => DeviceEvent::Pad(index, pad),
             Event::Rebind(bindings) => {
                 self.session.rebind(bindings)?;
-                return self.persist_settings(false);
+                return self.persist_settings(Some(&self.session.settings()));
             }
             _ => return Ok(()),
         };
