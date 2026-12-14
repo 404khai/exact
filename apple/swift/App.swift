@@ -359,6 +359,7 @@ final class ScreenController: LaunchScreen {
           // UIKit can place controls next to the page, including on the
           // enclosing split. The session publishes the page itself.
           var bars: [Any] = []
+          var visitedSplitParents = Set<ObjectIdentifier>()
           func visible(_ view: UIView) -> Bool {
             !view.isHidden && !view.accessibilityElementsHidden && view.alpha > 0.01
           }
@@ -395,6 +396,8 @@ final class ScreenController: LaunchScreen {
             let columns = split.children.compactMap(\.viewIfLoaded)
             var branch = root
             while branch !== container, let parent = branch.superview {
+              // Beyond a shared parent both columns reach the same controls.
+              guard visitedSplitParents.insert(ObjectIdentifier(parent)).inserted else { break }
               for sibling in parent.subviews where sibling !== branch && visible(sibling) {
                 if !columns.contains(where: { $0.isDescendant(of: sibling) }) {
                   bars.append(sibling)
