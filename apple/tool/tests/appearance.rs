@@ -78,7 +78,7 @@ fn authored_appearance_matches_native_controls_and_refuses_mutations() -> Result
                     failures.len()
                 );
                 if expected.is_empty() {
-                    assert_eq!(row["comparisons"], 108, "{row}");
+                    assert_eq!(row["comparisons"], 114, "{row}");
                     assert!(failures.is_empty(), "{row}");
                 } else {
                     assert!(
@@ -236,8 +236,8 @@ typealias SceneScrollBase = SceneTapScroll
 func bindLinkDestination(_: SessionView, _: UIView) {}
 @MainActor func makePolicyPan(_ policy: UInt32, in host: SessionView, node: UInt32) -> ScrollPolicyPan {
     if policy & 4 != 0 {
-        return LayoutPan { [weak host] release, point in
-            if !release { host?.moves.append(point.x) }
+        return LayoutPan { [weak host] sample in
+            if case .move(let point) = sample { host?.moves.append(point.x) }
         }
     }
     return ScrollPolicyPan(target: nil, action: nil)

@@ -124,6 +124,9 @@ Every structural bottleneck observed in exact2's AppKit host is prevented by des
    - Set `window.autorecalculatesKeyViewLoop = false` and set `window.initialFirstResponder = sessionView` at attach time so AppKit never builds an implicit loop on first key.
    - Invalidate the cached order when controls move, appear, disappear or change focus eligibility. Compare focus and editing flags and crossings between empty and positive sizes on changed nodes. When an ancestor gains or loses `inert`, refresh its descendants even through layout-only groups. The scene publishes the flag on the ancestor and each native control holds its own enabled state. Text, colour and highlight edits alone keep the cached order.
    - `list_fields_on_appkit` and `list_fields_on_main` check the links in both directions and the editor AppKit selects. Each eligibility change defers a single rebuild until traversal. An ordinary letter key leaves the order intact.
+   - Space presses the focused control. Return and keypad Enter activate a link. For a button or pressable, read the nearest ancestor's `-exact-return-presses` from the displayed scene, including groups with no native view. Under `descendants`, activate it as for Space. Under `none` or with no declaration, leave Return to the responder chain. A modified key remains available to the shortcut or key handler. Link the ancestor lookup only for plans that use the property.
+   - Select the native `KeyboardHints` rank reader when the plan uses `tabindex`. Keep negative ranks out of the key-view loop without changing explicit focus, click handling or accessibility order. Visit positive ranks first, in ascending order with ties in reading order. Follow with zero and implicit stops in reading order. Sort only the positive ranks. Adding, changing or removing a rank invalidates the loop for its next traversal. From a focused negative rank, resume at the next eligible stop in reading order in the requested direction. Leave native validation to AppKit.
+   - The navigation exercises change ranks on the same controls and restore natural order. A click on a focused Back control with `tabindex=-1` removes it while the mounted inbox retains the same list, row and native offset. The field exercises skip a negative rank with Tab and Shift-Tab and focus the same editor explicitly.
    - Keep the platform focus ring unless the control declares `outline="none"` or `outline-style="none"`. Apply `suppressFocusRing` to the wrapper and its native focus target, including the document view of a text area. Restore the normal ring when a recycled view loses the flag. Tab traversal and focus events are independent of this visual choice.
    - Rebuild the closed `nextKeyView` cycle only for sequential focus traversal. Prepare it when an editor receives `insertTab:` or `insertBacktab:` because AppKit checks the next valid view before calling the window. The window also prepares the cycle for `selectKeyView(following:)`, `selectKeyView(preceding:)`, `selectNextKeyView(_:)` and `selectPreviousKeyView(_:)`, covering Full Keyboard Access and VoiceOver traversal. Fieldbook checks the first Tab from title to tags. The mail composer checks both directions between To and Cc.
    - Walk the snapshot's modal-aware reading order (`exact_snapshot_order`, `scene/src/read.rs:316` — which already handles open modal sheets escaping inert ancestors!) once top-down, carrying `inert`/`hidden` in O(N) with zero ancestor re-walks.
@@ -201,6 +204,16 @@ Every structural bottleneck observed in exact2's AppKit host is prevented by des
      when recycling. The direct and worker keyboard windows inspect the
      AppKit tree before hiding the list, after scrolling it while hidden
      and after restoring it. Only the current rows return, in order.
+   - A rounded scroll area clips at its padding edge. Store the radius
+     and four border widths with its mask. The scene can configure the
+     mask while the frame is still empty. Fit the path to the placed
+     bounds during layout and update its scale on window and display
+     changes. A change of radius or border also changes the path. Reuse
+     it when the content moves inside an unchanged viewport. Use that
+     path for pointer hits and remove the mask when the style disappears
+     or the view is recycled. The navigation window checks three sizes,
+     corner hits and reuse. Both `scroll_actions` windows inspect the
+     rounded strip before and after scrolling.
    - **Responsive scrolling + `scroll_quiet` safety (Slice 1b):** `SceneScrollView: NSScrollView` sets `isCompatibleWithResponsiveScrolling = true` and **never** reads `exact_snapshot_*` FFI from any `draw(_:)` or `prepareContent(in:)` background tile call (every text/shape view snapshots immutable Swift/CoreText data on the main thread during `apply`). Wheel routing latches on the first movement with a per-event fallback for phase-less mice; scroll reports coalesce once per `CFRunLoopActivity.beforeWaiting`, cache `(revision, bounds, lo, hi)` from `exact_session_scroll_quiet` (unmasked by D1.3!), clamp rubber-band overscroll offsets, and flush final settled offsets on `NSScrollView.didEndLiveScrollNotification` and scrollbar knob-drag end. A mounted list reports its first nonempty viewport and subsequent viewport size changes even at offset zero, so the initial item count cannot leave a tall window partly empty.
    - **AppKit defaults (`plist.rs` & `App.swift`):** Default `window.isRestorable = false` unless restoration is requested, and support `NSAutoFillRequiresTextContentTypeForOneTimeCodeOnMac` (setting explicit `NSTextContentType` when authored; treated as a hypothesis to verify on hardware during Slice 1b focus benchmarks).
 
@@ -210,7 +223,7 @@ For a selectable paragraph (LLP 1263.001 D2), one read-only `NSTextView` draws t
 
 Paint a linear background (LLP 1263.001 D2) on the box's native fill during `updateLayer`. Use the box's effective appearance and corner geometry. Resize in the existing display pass. Clear the layer on reuse or removal. Sample a rendered box at three heights on both delivery paths.
 
-#### Scale and translation
+#### Scale, rotation and translation
 
 Core resolves the pivot against the layout box and includes the correction
 in the scene translation. AppKit places the view in its parent using the
@@ -221,6 +234,8 @@ same placement pass without measuring the contents again. In a split
 outlet, add the horizontal transform to the column origin. Read the
 logical width from the bounds so repeated updates never accumulate
 a previous offset.
+
+A literal rotation around the z axis turns the view around its layout centre. AppKit rotates around the frame origin, so placement adds the difference between the original and rotated half-size. Split columns and transitions use the same offset. The transformed view supplies native hit testing.
 
 A negative uniform scale turns both axes by half a turn. Hide a zero-scale
 subtree to keep it out of hit testing. Consult the previous scene when
@@ -382,6 +397,45 @@ the native offsets after pagination, repeated keys in both directions,
 a missing key, unequal top and bottom padding, signed restoration and
 horizontal element alignment with both a margin and padding.
 
+#### Padding a virtual list
+
+AppKit supports top and bottom padding on virtual lists (LLP 1258.003 D4).
+Read the resolved top padding from the first child's origin. The leading
+spacer and the first row start at the same position. Track that position
+even when the document height stays the same, since the bottom padding
+can change by the opposite amount.
+
+Keep the top and bottom attached. Inside the top padding keep the native
+position. In the rows, add the change in top padding to the reading row's
+movement. Defer this adjustment during a gesture. For a primary scroll
+view at rest, navigation already accounts for leading padding when it
+updates the safe area.
+
+The two Mac scroll action tests swap 24 points of padding between the
+ends, reveal a distant key and remove the padding. Check the position
+and signed offset in every scroll callback. The navigation inset test
+combines a live padding change with a keyed edit and checks that primary
+navigation applies the change once.
+
+#### Loading rows above the reader
+
+When a keyed edit moves the first visible row, keep the same part of
+that row in view. Publish the cumulative movement and logical count
+together from the direct session or the displayed worker frame.
+Subtract the previous reading for the same view and node generation.
+This accounts for several edits between frames and applies a repeated
+placement only once. Use the clip's position before resizing the
+document, even if the total height stays the same.
+
+While a gesture runs, accumulate the change and apply it to the final
+native position on release. Keep a reader at the start there to show
+the new first row. Discard pending movement on replacement or reuse.
+
+Both Mac scroll action tests insert 15 rows above a partially visible
+message, load another page from `reachstart` and check the first
+reported key and offset. The navigation inset test moves the live clip
+between updates and trims rows at constant height.
+
 #### Jumping to the end of a list
 
 An estimated row can be shorter than the first layout of that row.
@@ -389,9 +443,10 @@ Report the end of a list gesture even when there is no scrollend
 listener, so the engine can distinguish a held position from a
 released jump (LLP 1172.002 E7).
 
-When the document grows under a clip at its old end, compare the
-logical row count with the previous extent. Read the count from the
-displayed worker frame or the direct session. Keep the end for the
+Record the logical row count from the displayed worker frame or the
+direct session at each scroll view placement. Different counts can
+produce the same estimated height. When the document grows under a
+clip at its old end, keep the end if the previous placement had the
 same positive count. A new page leaves the reader at the previous
 position. During a live gesture, defer the correction until release.
 A movement away, a different count, replacement or recycling cancels it.
@@ -442,10 +497,14 @@ When a gesture settles, use the snap areas of that scroll view in the
 accepted scene (LLP 1253.000 D1). Clamp each interval to the native
 range. Keep an offset inside an interval and otherwise choose the
 nearest endpoint, breaking ties toward the lower offset. Proximity
-snapping reaches up to one third of the port length. Leave an axis
-without targets alone. The worker and main-thread scroll action tests
+snapping reaches up to one third of the visible length left after
+`scroll-padding`. The target already includes `scroll-margin`. Read the
+clip’s current bounds and content insets. Deduct the part of the safe
+area paid by document padding from the visible space on each side.
+The normalized leading edge already accounts for the content inset.
+Leave an axis without targets alone. The worker and main-thread scroll action tests
 check separate strips, ties, removed and resized targets, intervals
-wider than the port and proximity.
+wider than the port, changes to spacing and proximity.
 
 #### Navigation scrolling
 
@@ -1508,6 +1567,13 @@ If the clip turns within this interval, the distance between reports
 can be small even at high speed. Core uses the previous lead on the
 first step back within the limits of LLP 1190 C10. This lets AppKit
 recycle the rows leaving the window before the next large step.
+
+If the worker queue fills, keep the unaccepted position in the window's
+pending reports. Retry after draining the worker, including a wake that
+brings no new scene (LLP 1250.001 D2). A later movement replaces the
+pending one. Check the session, publication generation, view and node
+generation before retrying. Across revisions, resample only live motion.
+A completed offset still uses the worker's reserved capacity.
 
 The first movement can outrun the initial window. In a 758-point
 viewport with 36-point rows, the usual 43 rows end at 1,548 points.

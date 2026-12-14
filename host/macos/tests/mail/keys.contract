@@ -14,6 +14,26 @@ component App:
   state secondary = ""
   state ran = ""
   state captureLog = ""
+  state deliveries = ""
+  state activations = ""
+  state activate = true
+  action activateButton:
+    activations = activations + "P"
+  action listen(k: string):
+    activations = activations + "K"
+  action useSpace:
+    activate = false
+  state draft = "Note"
+  state canSend = true
+  action send:
+    deliveries = deliveries + "S"
+  action draftKey(k: string, e: KeyboardEvent):
+    if k == "Enter":
+      if e.metaKey:
+        deliveries = deliveries + "K"
+      else:
+        deliveries = deliveries + "R"
+        canSend = false
   action outerKey(k: string):
     captureLog = captureLog + "O"
   action commandKey(k: string, e: KeyboardEvent):
@@ -101,12 +121,16 @@ component App:
         input(type="checkbox", checked=false, aria-label="Read", width=22, height=22, testId="mark")
         input type="checkbox" switch checked=false aria-label="Flag" testId="flag" width=50 height=28
         input(type="range", value=10, min=0, max=100, aria-label="Size", testId="size", width=88, height=24)
-        textarea(value="Note", aria-label="Notes", testId="notes", width=86, height=30)
+        textarea(bind=draft, keydown=draftKey, aria-label="Notes", testId="notes", width=86, height=30)
         button press=flip testId="details":
           text "Details"
         column:
           text "Mailbox" testId="caption"
           text "Decoration" aria-hidden=true testId="decoration"
+      row height=30:
+        button -exact-menu="menu(Message)" aria-label="Send" aria-keyshortcuts="Meta+Enter" press=send disabled=(!canSend):
+          text "Send"
+        text(deliveries, testId="deliveries")
       text(log, testId="log")
       if filtering:
         input(autofocus=true, bind=query, keydown=onEditorKey, testId="query-field", aria-label="Filter", width=180, height=30)
@@ -121,6 +145,19 @@ component App:
       text(ran, testId="ran")
       text(command, testId="command")
       text(captureLog, testId="capture-log")
+      row keydown=listen height=32:
+        button press=activateButton testId="plain-button":
+          text "Plain"
+        row -exact-return-presses=(activate ? "descendants" : "none"):
+          column:
+            button press=activateButton testId="return-button":
+              text "Accept"
+          column -exact-return-presses="none":
+            button press=activateButton testId="space-button":
+              text "Skip"
+        button press=useSpace testId="use-space":
+          text (activate ? "Both" : "Space") testId="mode"
+        text(activations, testId="activations")
       row:
         column aria-hidden=paused:
           list virtualized=true listStyle="none" width=320 height=180 estimated-item-height=40 testId="messages" aria-label=(reversed ? "Search results" : "Inbox"):

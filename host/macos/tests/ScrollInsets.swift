@@ -18,7 +18,7 @@ final class SceneBoxView: NSView {
   let pointerTarget = MacPointerTarget()
   let hitSlop = NSEdgeInsets()
 }
-let macCoreOffMain = false
+let macCoreOffMain = true
 typealias ExactSceneNode = (
   flags: UInt32, generation: UInt32, frame: CGRect, x: CGFloat, y: CGFloat
 )
@@ -66,8 +66,12 @@ func queryAppScrollQuiet(
   hi = .infinity
   return true
 }
-func appListRowCount(_ raw: UnsafeMutableRawPointer, _ id: UInt32) -> Int {
-  Unmanaged<SessionView>.fromOpaque(raw).takeUnretainedValue().rowCount
+func appListPlacement(
+  _ raw: UnsafeMutableRawPointer, _ id: UInt32, _ shift: UnsafeMutablePointer<Double>?
+) -> Int {
+  let host = Unmanaged<SessionView>.fromOpaque(raw).takeUnretainedValue()
+  shift?.pointee = host.anchorShift
+  return host.rowCount
 }
 func setAppScrollInteractive(_ raw: UnsafeMutableRawPointer, _ active: Bool) {}
 func postAppNativeEvent(
@@ -79,6 +83,7 @@ func postAppScrolled(
   _ target: inout ExactSceneTarget, _ offset: Double, _ maximum: Double, _ completed: Bool
 ) -> Bool {
   let host = Unmanaged<SessionView>.fromOpaque(raw).takeUnretainedValue()
+  if host.full { return false }
   if target.node == 5 || target.node == 8 { host.changes.append(offset) }
   if completed { host.ends.append(offset) }
   return true
@@ -88,7 +93,9 @@ struct AppEditorIdle {
   mutating func activity() { inputs += 1 }
 }
 final class SessionView {
+  var full = false
   var rowCount = 0
+  var anchorShift = 0.0
   var editorIdle = AppEditorIdle()
   var rowRecycleAllowed = false
   var scrollReportsStorage: AnyObject?
@@ -207,6 +214,41 @@ extension MacWheelState {
 class RecordingScrollView: NSScrollView {
   var wheels: [NSEvent] = []
   override func scrollWheel(with event: NSEvent) { wheels.append(event) }
+}
+
+@MainActor private func checkRoundedScrollClip(_ root: NSView) {
+  let scroll = SceneScrollView(nodeId: 101)
+  let border = NSEdgeInsets(top: 2, left: 3, bottom: 4, right: 5)
+  scroll.applyRoundedClip(radius: 16, border: border)
+  root.addSubview(scroll)
+  defer { scroll.removeFromSuperview() }
+  func hit(_ x: CGFloat, _ y: CGFloat) -> Bool {
+    scroll.hitTest(scroll.convert(CGPoint(x: x, y: y), to: root)) != nil
+  }
+  guard let mask = scroll.layer?.mask as? CAShapeLayer else { fatalError("missing scroll clip") }
+  for size in [NSMakeSize(180, 120), NSMakeSize(300, 180), NSMakeSize(94, 72)] {
+    scroll.frame = NSRect(origin: CGPoint(x: 31, y: 26), size: size)
+    root.layoutSubtreeIfNeeded()
+    let inset = NSMakeRect(3, 2, size.width - 8, size.height - 6)
+    guard mask.frame == scroll.bounds, let path = mask.path, path.boundingBox == inset else {
+      fatalError("scroll clip missed placement at \(size)")
+    }
+    precondition(mask.contentsScale == root.window!.backingScaleFactor)
+    precondition(hit(size.width / 2, size.height / 2))
+    guard !hit(4, 3), !hit(1, 32) else { fatalError("clipped scroll area captured a hit") }
+    scroll.updateExtent(NSMakeSize(size.width, 800))
+    scroll.contentView.scrollToPosition(NSMakePoint(0, 64))
+    scroll.applyRoundedClip(radius: 16, border: border)
+    scroll.needsLayout = true
+    root.layoutSubtreeIfNeeded()
+    precondition(mask.path === path, "stationary clip rebuilt while scrolling")
+  }
+  scroll.applyRoundedClip(radius: 1, border: border)
+  precondition(hit(4, 3) && !hit(1, 32))
+  scroll.applyRoundedClip(radius: 2, border: NSEdgeInsets())
+  precondition(hit(1, 32))
+  scroll.resetForRecycle(oldId: 101, newId: 102, host: nil)
+  precondition(scroll.layer?.mask == nil && hit(1, 1))
 }
 
 @MainActor private func checkNestedWheels(in root: NSView) {
@@ -367,6 +409,19 @@ class RecordingScrollView: NSScrollView {
   precondition(list.mainAxis().offset == 750, "appending rows moved the reader")
   grow(1200)
   precondition(list.mainAxis().offset == 750, "late measurement overrode a reversal")
+  host.rowCount = 60
+  grow(1200)
+  move(1000)
+  grow(1300)
+  precondition(list.mainAxis().offset == 1100, "equal-height replacement lost the measured end")
+  list.isLiveScrolling = true
+  grow(1400)
+  host.rowCount = 50
+  grow(1400)
+  host.rowCount = 60
+  grow(1400)
+  list.finishScrollSettle()
+  precondition(list.mainAxis().offset == 1100, "returning to the old count revived a canceled jump")
   enum Change { case none, reverse, append, replace }
   for change in [Change.none, .reverse, .append, .replace] {
     let start = list.mainAxis().maximum
@@ -392,6 +447,59 @@ class RecordingScrollView: NSScrollView {
     list.finishScrollSettle()
     precondition(list.mainAxis().offset == expected, "wrong position after \(change)")
   }
+  grow(2480)
+  move(300)
+  list.isLiveScrolling = true
+  host.anchorShift = 120
+  grow(2600)
+  grow(2600)
+  precondition(list.mainAxis().offset == 300, "a keyed edit interrupted a gesture")
+  move(280)
+  host.anchorShift += 40
+  grow(2640)
+  list.finishScrollSettle()
+  precondition(list.mainAxis().offset == 440, "lost live motion or counted a placement twice")
+  host.anchorShift -= 80
+  grow(2640)
+  precondition(list.mainAxis().offset == 360, "a trim at constant height lost the reading row")
+  list.isLiveScrolling = true
+  host.anchorShift += 80
+  grow(2800)
+  host.snapshot?.generation += 1
+  list.finishScrollSettle()
+  precondition(list.mainAxis().offset == 360, "a replacement inherited the old correction")
+  host.snapshot?.childIds[8] = [111]
+  func padding(_ top: CGFloat) {
+    host.snapshot?.frames[111] = NSMakeRect(0, top, 320, 40)
+    grow(2800)
+  }
+  padding(24)
+  padding(48)
+  precondition(list.mainAxis().offset == 384, "equal extent hid a change in top padding")
+  list.isLiveScrolling = true
+  padding(68)
+  move(354)
+  host.anchorShift += 80
+  padding(88)
+  precondition(list.mainAxis().offset == 354, "padding interrupted a gesture")
+  list.finishScrollSettle()
+  precondition(list.mainAxis().offset == 474, "lost padding or keyed movement at release")
+  move(12)
+  padding(104)
+  precondition(list.mainAxis().offset == 12, "scrolling within the padding selected a row")
+  move(list.mainAxis().maximum)
+  padding(124)
+  precondition(list.mainAxis().offset == list.mainAxis().maximum, "moved a pinned end")
+  move(300)
+  func primaryPadding(_ top: CGFloat) {
+    list.setNavigationInsets(
+      primary: true, creditLimit: NSEdgeInsets(),
+      padding: NSEdgeInsets(top: top, left: 0, bottom: 0, right: 0))
+  }
+  primaryPadding(124)
+  padding(144)
+  primaryPadding(144)
+  precondition(list.mainAxis().offset == 320, "navigation counted list padding twice")
 }
 
 MainActor.assumeIsolated {
@@ -405,6 +513,7 @@ MainActor.assumeIsolated {
   let root = NSView(frame: frame)
   window.contentView = root
   window.setFrame(window.frameRect(forContentRect: frame), display: false)
+  checkRoundedScrollClip(root)
   let scroll = SceneScrollView(nodeId: 3, frame: root.bounds)
   let host = SessionView()
   scroll.host = host
@@ -815,6 +924,40 @@ MainActor.assumeIsolated {
   other.revealPosition(CGPoint(x: 0, y: 90))
   host.flushMacScrollReports()
   precondition(host.changes == [90], "a scroll listener must see the reveal")
+  host.changes.removeAll()
+  let beforeBlock = other.lastReportedOffset
+  host.full = true
+  nc.post(name: start, object: other)
+  other.contentView.scrollToPosition(CGPoint(x: 0, y: 150))
+  host.flushMacScrollReports()
+  precondition(other.lastReportedOffset == beforeBlock && host.changes.isEmpty)
+  guard host.scrollReports.pending[5]?.offset == 150 else {
+    fatalError("lost scroll under worker pressure")
+  }
+  precondition(host.scrollReports.observer == nil && host.scrollReports.needsFlushAfterDrain)
+  other.contentView.scrollToPosition(CGPoint(x: 0, y: 180))
+  host.flushMacScrollReports()
+  host.full = false
+  flushAppScrollReports(host)
+  flushAppScrollReports(host)
+  precondition(host.changes == [180] && other.lastReportedOffset == 180)
+  precondition(host.scrollReports.pending.isEmpty && !host.scrollReports.needsFlushAfterDrain)
+  host.full = true
+  other.contentView.scrollToPosition(CGPoint(x: 0, y: 220))
+  host.flushMacScrollReports()
+  host.full = false
+  host.snapshot?.header.revision += 1
+  flushAppScrollReports(host)
+  precondition(host.changes == [180, 220], "a surviving list lost its scroll")
+  host.full = true
+  other.contentView.scrollToPosition(CGPoint(x: 0, y: 250))
+  host.flushMacScrollReports()
+  host.full = false
+  host.snapshot?.header.generation += 1
+  host.snapshot?.generation += 1
+  flushAppScrollReports(host)
+  precondition(host.changes == [180, 220], "a replacement inherited an earlier scroll")
+  nc.post(name: end, object: other)
   let following = SceneScrollView(nodeId: 8, frame: root.bounds)
   following.host = host
   host.views[8] = following

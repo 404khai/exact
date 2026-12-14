@@ -416,7 +416,7 @@ impl<const SELECT: u32> Sites<SELECT> {
         }
         #[cfg(exact_native)]
         if let Some(emit) = native_links.and_then(|t| t.snap) {
-            for (_slot, node, snap, frame, parent) in snap_nodes {
+            for (slot, node, snap, frame, parent) in snap_nodes {
                 let port = (snap >> 4 != 0)
                     .then(|| {
                         let (mut dx, mut dy) = (frame[0], frame[1]);
@@ -425,7 +425,6 @@ impl<const SELECT: u32> Sites<SELECT> {
                             let Some(parent_row) = reader.get(parent_id) else {
                                 break;
                             };
-                            let parent_frame = core.host_frame(&parent_row);
                             let scrolls = self
                                 .site(core, parent_id)
                                 .is_some_and(|(k, _)| k.flags() & exact_scene::flag::SCROLLS != 0);
@@ -433,13 +432,9 @@ impl<const SELECT: u32> Sites<SELECT> {
                                 let owner = numbers.held(parent_id)?;
                                 let owner_type =
                                     core.reader_extended(parent_id).map_or(0, |e| e.snap & 0x0f);
-                                return Some((
-                                    owner,
-                                    owner_type,
-                                    [dx, dy],
-                                    [parent_frame[2], parent_frame[3]],
-                                ));
+                                return Some((owner, owner_type, [dx, dy]));
                             }
+                            let parent_frame = core.host_frame(&parent_row);
                             dx += parent_frame[0];
                             dy += parent_frame[1];
                             at = parent_row.layout.and_then(|l| l.parent);
@@ -447,7 +442,7 @@ impl<const SELECT: u32> Sites<SELECT> {
                         None
                     })
                     .flatten();
-                emit(node, snap, frame, port, &mut tables.sides);
+                emit(core, slot, node, snap, frame, port, &mut tables.sides);
             }
         }
         #[cfg(exact_native)]
@@ -1285,9 +1280,10 @@ impl<const SELECT: u32> Sites<SELECT> {
         }
         #[cfg(exact_native)]
         if let Some(carried) = row.properties.carried() {
-            if let Some(exact_core::scene_delta::columns::Value::Str(help)) =
-                carried.get(PropId::Title as u16)
-            {
+            use exact_core::scene_delta::columns::Value;
+            #[cfg(exact_host_appkit)]
+            crate::carried::keyboard_hints(carried.as_ref(), node, sides);
+            if let Some(Value::Str(help)) = carried.get(PropId::Title as u16) {
                 let help = help.try_string().map_err(fault)?;
                 if !help.is_empty() {
                     insert(sides, exact_scene::AdvisoryTitle::new(node), help);
@@ -1295,7 +1291,7 @@ impl<const SELECT: u32> Sites<SELECT> {
             }
             let text = |id: PropId| {
                 match carried.get(id as u16) {
-                    Some(exact_core::scene_delta::columns::Value::Str(s)) => s.try_string().ok(),
+                    Some(Value::Str(s)) => s.try_string().ok(),
                     _ => None,
                 }
                 .unwrap_or_default()

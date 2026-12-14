@@ -376,6 +376,7 @@ final class SessionView: NSView {
       drainAppHostCommands(self, session)
       let err = sessionError()
       if err.isEmpty {
+        if macCoreOffMain && !retired { flushAppScrollReports(self) }
         refreshNavigationInsets(self)
       } else {
         presentRefusal(err)
@@ -409,7 +410,7 @@ final class SessionView: NSView {
       rearmAppClock(self)
       // A measured list can publish a larger window once this revision is acknowledged.
       flushMacButtonSizes(self)
-      flushAppViewports(self)
+      flushAppScrollReports(self)
       // Refresh hover/cursor AFTER `exact_session_acknowledge` so hover events never re-enter
       // `take()` while a revision is still in flight under the one-in-flight rule.
       if let window, window.isKeyWindow {

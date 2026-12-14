@@ -385,7 +385,15 @@ mod rows {
 
     pub type Dialog = fn(&Properties) -> Result<u32, String>;
     pub type Part = fn(&Properties) -> Result<(Option<u32>, bool), String>;
-    pub type Snap = fn(u32, u8, [f32; 4], Option<(u32, u8, [f32; 2], [f32; 2])>, &mut Sides);
+    pub type Snap = fn(
+        &exact_core::CoreSession,
+        exact_core::SlotId,
+        u32,
+        u8,
+        [f32; 4],
+        Option<(u32, u8, [f32; 2])>,
+        &mut Sides,
+    );
 
     pub(super) fn closedby(props: &Properties) -> Result<u32, String> {
         closedby_value(
@@ -551,20 +559,26 @@ mod rows {
     }
 
     pub(super) fn snap(
+        core: &exact_core::CoreSession,
+        slot: exact_core::SlotId,
         node: u32,
         snap: u8,
         frame: [f32; 4],
-        port: Option<(u32, u8, [f32; 2], [f32; 2])>,
+        port: Option<(u32, u8, [f32; 2])>,
         sides: &mut Sides,
     ) {
         let (x, y, mandatory) = exact_core::style_ir::literal::scroll_snap_type_axes(snap & 0x0f);
         if x || y {
+            let [top, right, bottom, left] =
+                super::scroll_edges(core, slot, false).map(|v| v as f32 / 64.);
             let row = exact_scene::SnapPort::new(
                 node,
                 u32::from(x) | u32::from(y) << 1,
                 u32::from(mandatory),
-                frame[2],
-                frame[3],
+                top,
+                right,
+                bottom,
+                left,
             );
             exact_scene::SnapPort::of_mut(sides).insert(row.key(), (row, String::new()));
         }
@@ -572,41 +586,69 @@ mod rows {
         if align == 0 {
             return;
         }
-        let Some((owner, owner_type, [dx, dy], [port_w, port_h])) = port else {
+        let Some((owner, owner_type, [dx, dy])) = port else {
             return;
         };
         let (px, py, _) = exact_core::style_ir::literal::scroll_snap_type_axes(owner_type);
-        let axis = |vertical: bool| -> (f32, f32, u32) {
-            let mode = exact_core::style_ir::literal::scroll_snap_align_along(align, vertical);
-            if mode == 0 {
-                return (0., 0., 0);
+        let axis = |enabled: bool, vertical: bool| {
+            if enabled {
+                u32::from(exact_core::style_ir::literal::scroll_snap_align_along(
+                    align, vertical,
+                ))
+            } else {
+                0
             }
-            let (lo, size, port) = if vertical {
-                (dy, frame[3], port_h)
-            } else {
-                (dx, frame[2], port_w)
-            };
-            let hi = lo + size;
-            let position = if size > port {
-                lo
-            } else {
-                match mode {
-                    1 => lo,
-                    3 => (lo + hi - port) / 2.,
-                    2 => hi - port,
-                    _ => lo,
-                }
-            };
-            (position, if size > port { hi - port } else { position }, 1)
         };
-        let (x1, x2, xon) = axis(false);
-        let (y1, y2, yon) = axis(true);
-        let axes = u32::from(px) * xon | u32::from(py) * yon << 1;
-        if axes != 0 {
-            let row = exact_scene::SnapArea::new(node, owner, axes, x1, x2, y1, y2);
+        let (x_align, y_align) = (axis(px, false), axis(py, true));
+        if x_align != 0 || y_align != 0 {
+            let [top, right, bottom, left] =
+                super::scroll_edges(core, slot, true).map(|v| v as f32 / 64.);
+            let row = exact_scene::SnapArea::new(
+                node,
+                owner,
+                x_align,
+                y_align,
+                dx - left,
+                dy - top,
+                (frame[2] + left + right).max(0.),
+                (frame[3] + top + bottom).max(0.),
+            );
             exact_scene::SnapArea::of_mut(sides).insert(row.key(), (row, String::new()));
         }
     }
+}
+
+/// Resolve scroll spacing for both reveal and snap, in 1/64 points.
+/// Percentages use the settled scrollport, before native insets.
+pub fn scroll_edges(
+    core: &exact_core::CoreSession,
+    slot: exact_core::SlotId,
+    margin: bool,
+) -> [i32; 4] {
+    use exact_core::style_ir::StylePropId as P;
+    let Some(style) = core.computed_style(slot) else {
+        return [0; 4];
+    };
+    let props = if margin {
+        P::SCROLL_MARGIN
+    } else {
+        P::SCROLL_PADDING
+    };
+    let mut edges = [0; 4];
+    let mut port = None;
+    for (i, prop) in props.into_iter().enumerate() {
+        let Some(value) = style.extension(prop) else {
+            continue;
+        };
+        let Some(port) = port.get_or_insert_with(|| core.scroll_port(slot)) else {
+            continue;
+        };
+        let basis = if i % 2 == 0 { port.height } else { port.width };
+        if let Ok(Some(length)) = value.length((basis * 64.).round() as i32) {
+            edges[i] = if margin { length } else { length.max(0) };
+        }
+    }
+    edges
 }
 
 /// Whether `node_type` is a `<scroll>` or `<list>` node eligible for pull-to-refresh.

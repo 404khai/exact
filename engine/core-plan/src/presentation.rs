@@ -2,6 +2,7 @@
 //! opacity and dimensions come from the mounted row, including in keyed lists.
 pub use crate::paint::rotates;
 use crate::sites::{enclosing, literal_prop};
+use crate::AdmissionHost;
 use exact_motion::{Easing, Property, TimingFunction, Transition, TransitionProperty, Transitions};
 use exact_plan::{
     BindingKind, BindingsId, BindingsRow, EventKind, NodesId, NodesRow, Opcode, Plan, StrId,
@@ -40,8 +41,8 @@ pub fn hears_pan(plan: &Plan) -> bool {
 }
 
 pub(crate) struct RotationChecks {
-    pub binding: fn(&Plan, &BindingsRow) -> bool,
-    pub node: fn(&Plan, &NodesRow) -> bool,
+    pub binding: fn(&Plan, &BindingsRow, AdmissionHost) -> bool,
+    pub node: fn(&Plan, &NodesRow, AdmissionHost) -> bool,
     pub photo: Option<fn(&Plan, NodesId) -> Option<(NodesId, BindingsId)>>,
 }
 
@@ -52,8 +53,19 @@ impl crate::paint::PaintUnit {
         self.rotation = Some(
             &const {
                 RotationChecks {
-                    binding: |p, b| rotation_choices::<CHOICES>(p, b, false).is_some(),
-                    node: rotation_on_node::<CHOICES>,
+                    binding: |p, b, host| {
+                        if host == AdmissionHost::AppKit {
+                            planar_rotation(p, b).is_some()
+                        } else {
+                            rotation_choices::<CHOICES>(p, b, false).is_some()
+                        }
+                    },
+                    node: |p, node, host| match host {
+                        AdmissionHost::AppKit | AdmissionHost::AndroidCanvas => {
+                            paired_rotations(p, node, |_, _| true)
+                        }
+                        _ => rotation_on_node::<CHOICES>(p, node),
+                    },
                     photo: if PHOTO {
                         Some(photo_rotation::<CHOICES>)
                     } else {
@@ -71,9 +83,12 @@ impl crate::paint::PaintUnit {
     }
 }
 
-/// Repeated literals pair in declaration order. Each mounted node has only one
-/// choice index for rotation, so a computed declaration must stand alone.
-pub fn rotation_on_node<const CHOICES: bool>(p: &Plan, node: &NodesRow) -> bool {
+/// Repeated literals pair in declaration order, including on planar hosts.
+fn paired_rotations(
+    p: &Plan,
+    node: &NodesRow,
+    mut accepts: impl FnMut(usize, &BindingsRow) -> bool,
+) -> bool {
     let fields = |style| {
         node.bindings
             .iter()
@@ -81,18 +96,25 @@ pub fn rotation_on_node<const CHOICES: bool>(p: &Plan, node: &NodesRow) -> bool 
             .filter(move |b| b.kind == BindingKind::Style && b.id == style as u16)
     };
     let mut axes = fields(StyleId::RotateAxis);
+    fields(StyleId::Rotate).enumerate().all(|(index, angle)| {
+        axes.next()
+            .is_some_and(|axis| p.code(axis.expr) == p.code(angle.expr))
+            && accepts(index, &angle)
+    }) && axes.next().is_none()
+}
+
+/// Each UIKit mount has one choice index for rotation, so a computed
+/// declaration must stand alone. The gesture presenter needs a planar pose.
+pub fn rotation_on_node<const CHOICES: bool>(p: &Plan, node: &NodesRow) -> bool {
     let Some(gesture) = gesture_owner::<false>(p, node) else {
         return false;
     };
     let mut computed = false;
-    fields(StyleId::Rotate).enumerate().all(|(index, angle)| {
-        computed |= CHOICES && crate::literal_value(p, &angle).is_none();
-        axes.next()
-            .is_some_and(|axis| p.code(axis.expr) == p.code(angle.expr))
-            && (!computed || (index == 0 && crate::code::scalar_choice(p, node.arm, &angle)))
-            && (gesture == Gesture::Absent
-                || rotation_choices::<CHOICES>(p, &angle, true).is_some())
-    }) && axes.next().is_none()
+    paired_rotations(p, node, |index, angle| {
+        computed |= CHOICES && crate::literal_value(p, angle).is_none();
+        (!computed || (index == 0 && crate::code::scalar_choice(p, node.arm, angle)))
+            && (gesture == Gesture::Absent || rotation_choices::<CHOICES>(p, angle, true).is_some())
+    })
 }
 
 /// These declarations need a plan-wide presentation policy. Each mounted
@@ -116,8 +138,17 @@ pub fn resolves_policy(b: &BindingsRow) -> bool {
     }
 }
 
-/// The gesture presenter owns an affine transform and accepts rotation around z.
-pub fn planar_rotation(([x, y, z], angle): ([f32; 3], f32)) -> Option<f32> {
+/// Signed degrees for a literal rotation on AppKit or the Android canvas.
+pub fn planar_rotation(plan: &Plan, binding: &BindingsRow) -> Option<f32> {
+    if !rotates(binding) {
+        return None;
+    }
+    let value = crate::literal_value(plan, binding)?;
+    planar_degrees(crate::paint::rotation(&value)?)
+}
+
+/// Affine presenters turn a negative z axis into the opposite angle.
+pub fn planar_degrees(([x, y, z], angle): ([f32; 3], f32)) -> Option<f32> {
     (x == 0. && y == 0.).then_some(if z < 0. { -angle } else { angle })
 }
 
@@ -268,7 +299,7 @@ fn rotation_choices<const CHOICES: bool>(
         }
         let rotation = crate::paint::rotation(&value)?;
         moves |= rotation.1 != 0.;
-        (!planar || planar_rotation(rotation).is_some()).then_some(())
+        (!planar || planar_degrees(rotation).is_some()).then_some(())
     };
     if let Some(value) = crate::literal_value(plan, b) {
         check(value)?;
@@ -294,15 +325,58 @@ pub fn carries(plan: &Plan, binding: &BindingsRow) -> bool {
             || (resolves_policy(binding) && Presentation::default().style(plan, binding).is_some()))
 }
 
+fn layout_policy(plan: &Plan, binding: &BindingsRow) -> Option<Presentation> {
+    if binding.kind != BindingKind::Style || binding.id != StyleId::LayoutTransition as u16 {
+        return None;
+    }
+    let mut policy = Presentation::default();
+    policy.style(plan, binding)?;
+    Some(policy)
+}
+
+/// A layout declaration that can move a box selects the Android presenter.
+pub fn uses_layout_motion(plan: &Plan) -> bool {
+    plan.bindings
+        .iter()
+        .any(|b| layout_policy(plan, &b).is_some_and(|p| p.transitions & 16 != 0))
+}
+
+pub(crate) fn android_motion_refusal(
+    plan: &Plan,
+    b: &BindingsRow,
+    painted_leaf: bool,
+) -> Option<&'static str> {
+    if b.kind != BindingKind::Style {
+        return None;
+    }
+    let style = StyleId::from_bit(b.id.into())?;
+    match style {
+        StyleId::LayoutTransition => layout_policy(plan, b)
+            .is_none_or(|p| !painted_leaf && p.transitions & 16 != 0)
+            .then_some("value.style.layout_transition"),
+        StyleId::Rotate | StyleId::RotateAxis => {
+            if planar_rotation(plan, b).is_some_and(|angle| angle % 360. == 0. || painted_leaf) {
+                return None;
+            }
+            Some(if style == StyleId::Rotate {
+                "value.style.rotate"
+            } else {
+                "value.style.rotate_axis"
+            })
+        }
+        _ => None,
+    }
+}
+
 /// AppKit plays layout, scale, opacity, translation and background color on native layers.
 pub(crate) fn transition_supported(
     plan: &Plan,
     binding: &BindingsRow,
-    host: crate::AdmissionHost,
+    host: AdmissionHost,
 ) -> bool {
     let mut policy = Presentation::default();
     policy.style(plan, binding).is_some()
-        && (host != crate::AdmissionHost::AppKit || policy.transitions & !(64 | 16 | 0b111) == 0)
+        && (host != AdmissionHost::AppKit || policy.transitions & !(64 | 16 | 0b111) == 0)
 }
 
 fn drag(plan: &Plan, handle: NodesId, photo: bool) -> Option<(NodesId, u32)> {
@@ -425,11 +499,13 @@ pub fn resolve(plan: &Plan) -> Policies {
                 .any(|id| plan.handler(id).event == event)
         };
         if hears(EventKind::Pan) {
-            row.touch |= if hears(EventKind::Panrelease) {
-                4 | 8
-            } else {
-                4
-            };
+            row.touch |= 4;
+            if hears(EventKind::Panrelease) {
+                row.touch |= 8;
+            }
+            if hears(EventKind::Pancancel) {
+                row.touch |= 16;
+            }
         }
         if selection {
             row.selection = crate::style_selection::selection_boundary(plan, &node);

@@ -848,6 +848,79 @@ fn worker_shutdown_polls_engine_retire_step_to_completion() {
     assert_eq!(observed.load(Ordering::SeqCst), 4);
 }
 
+fn motion(generation: u32, revision: u64, offset: f64) -> Event {
+    let target = exact_scene::Target::new(revision, 7, 1);
+    let (record, value) = scroll_observation(1, generation, target, offset, 900., false);
+    Event::Observed { record, value }
+}
+
+#[test]
+fn scroll_coalesce_keeps_publication_generations_apart() {
+    let h = harness(4, true, Seed::None);
+    h.worker.post(Event::Back).unwrap();
+    h.entered.recv_timeout(Duration::from_secs(2)).unwrap();
+    let first = h.worker.post_scroll_coalesced(motion(2, 5, 10.)).unwrap();
+    let newer = h.worker.post_scroll_coalesced(motion(2, 6, 20.)).unwrap();
+    let stale = h.worker.post_scroll_coalesced(motion(1, 5, 30.)).unwrap();
+    let older = h.worker.post_scroll_coalesced(motion(1, 4, 35.));
+    let full = h.worker.post_scroll_coalesced(motion(3, 7, 40.));
+    h.worker.acknowledge(ack(6)).unwrap();
+    h.release.send(()).unwrap();
+    barrier(&h.worker);
+    assert_eq!(newer, first);
+    assert_ne!(stale, newer, "a stale generation replaced live motion");
+    assert_eq!(older, Err(Verdict::QueueFull));
+    assert_eq!(full, Err(Verdict::QueueFull));
+    assert_eq!(
+        h.log.try_iter().collect::<Vec<_>>(),
+        [
+            "Back".into(),
+            format!("{:?}", motion(2, 6, 20.)),
+            format!("{:?}", motion(1, 5, 30.)),
+            "ack 6".into()
+        ]
+    );
+}
+
+#[test]
+fn scroll_coalesce_refused_time_keeps_the_last_accepted_sample() {
+    let (release, wait) = channel();
+    let (tx, log) = channel();
+    let times = Mutex::new([10., 11., f64::NAN].into_iter());
+    let worker = Worker::start_with_clock(
+        2,
+        move || {
+            wait.recv_timeout(Duration::from_secs(2)).unwrap();
+            Probe {
+                log: tx,
+                _log_rx: None,
+                entered: channel().0,
+                release: channel().1,
+                slow: false,
+                retry_due: false,
+                queued: None,
+                revisions: channel().1,
+                _local: std::rc::Rc::new(()),
+            }
+        },
+        || {},
+        move || times.lock().unwrap().next().unwrap(),
+        |probe, event, at| probe.record(format!("{at} {event:?}")),
+    )
+    .unwrap();
+    let first = worker.post_scroll_coalesced(motion(1, 1, 10.)).unwrap();
+    let newer = worker.post_scroll_coalesced(motion(1, 2, 20.)).unwrap();
+    let refused = worker.post_scroll_coalesced(motion(1, 3, 300.));
+    release.send(()).unwrap();
+    barrier(&worker);
+    assert_eq!(newer, first);
+    assert_eq!(refused, Err(Verdict::AppRefused));
+    assert_eq!(
+        log.try_iter().collect::<Vec<_>>(),
+        [format!("11 {:?}", motion(1, 2, 20.))]
+    );
+}
+
 #[test]
 fn scroll_coalesce_merges_only_contiguous_tail_and_reserves_settlement() {
     let h = harness(7, true, Seed::None);
@@ -979,6 +1052,47 @@ fn scroll_coalesce_bounds_the_completion_reserve_and_keeps_room_to_acknowledge()
     let log: Vec<_> = h.log.try_iter().collect();
     assert_eq!(log.len(), 6, "{log:?}");
     assert_eq!(log[5], "ack 1");
+}
+
+#[test]
+fn scroll_backpressure_wakes_after_a_quiet_turn() {
+    let h = harness(3, true, Seed::None);
+    h.worker.post(Event::Back).unwrap();
+    h.entered.recv_timeout(Duration::from_secs(2)).unwrap();
+    h.worker
+        .post_reserving_slot(Event::Press { node: 5 })
+        .unwrap();
+    let motion = || {
+        let (record, value) =
+            scroll_observation(1, 1, exact_scene::Target::new(1, 7, 1), 60., 90., false);
+        Event::Observed { record, value }
+    };
+    let refused = h.worker.post_scroll_or_wake(motion());
+    let acked = h.worker.acknowledge(ack(7));
+    h.release.send(()).unwrap();
+    assert_eq!(refused, Err(Verdict::QueueFull));
+    assert!(acked.is_ok());
+    barrier(&h.worker);
+    assert_eq!(h.wakes.try_iter().count(), 1, "missing retry wake");
+    assert!(h.worker.drain().revision.unwrap().is_none());
+    h.worker.post_scroll_coalesced(motion()).unwrap();
+    barrier(&h.worker);
+    let log: Vec<_> = h.log.try_iter().collect();
+    assert_eq!(log.len(), 4, "{log:?}");
+    assert_eq!(log[2], "ack 7");
+    assert!(log[3].contains(&format!("{:?}", b"60/90")));
+    assert!(h.wakes.try_recv().is_err());
+
+    // A queue with only a settlement slot can never accept this motion.
+    let small = harness(1, false, Seed::None);
+    assert_eq!(
+        small.worker.post_scroll_or_wake(motion()),
+        Err(Verdict::QueueFull)
+    );
+    assert!(
+        small.worker.is_settled(),
+        "waiting forever for an input slot"
+    );
 }
 
 #[test]

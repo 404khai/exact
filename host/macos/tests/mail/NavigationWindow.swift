@@ -229,6 +229,73 @@ extension ExactMacAppDelegate {
       previous = current
     }
     backToInbox(from: "badge")
+    if !window.isKeyWindow { window.becomeKey() }
+    func conversation() {
+      precondition(host.performAccessiblePress(find("open-30")!))
+      until("inline Back") { mounted("inline-back") != nil && list.isHiddenOrHasHiddenAncestor }
+    }
+    conversation()
+    guard let back = mounted("inline-back") as? SceneControlView, window.makeFirstResponder(back)
+    else {
+      fatalError("explicit focus on Back refused")
+    }
+    host.rebuildKeyViewLoopIfNeeded()
+    let location = back.convert(NSPoint(x: back.bounds.midX, y: back.bounds.midY), to: nil)
+    guard host.contentHit(at: location) === back else { fatalError("Back is covered") }
+    func backEvent(_ type: NSEvent.EventType) -> NSEvent {
+      NSEvent.mouseEvent(
+        with: type, location: location, modifierFlags: [],
+        timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
+        context: nil, eventNumber: 1, clickCount: 1, pressure: type == .leftMouseDown ? 1 : 0)!
+    }
+    back.mouseDown(with: backEvent(.leftMouseDown))
+    back.mouseUp(with: backEvent(.leftMouseUp))
+    until("click Back") { find("inline-back") == nil && !list.isHiddenOrHasHiddenAncestor }
+    guard host.views[rows] === list, find("open-30") != nil, abs(list.mainAxis().offset - 1200) < 1,
+      window.firstResponder === host
+    else {
+      fatalError(
+        "Back left offset \(list.mainAxis().offset), responder \(String(describing: window.firstResponder))"
+      )
+    }
+
+    conversation()
+    guard let order = mounted("reorder"), let first = mounted("first"), let last = mounted("last"),
+      let inline = mounted("inline-back")
+    else { fatalError("missing Tab controls") }
+    func checkOrder(_ ranked: Bool) {
+      host.rebuildKeyViewLoopIfNeeded()
+      let expected = ranked ? [first, order, last] : [order, first, last]
+      if ranked { precondition(host.nextKeyView === first) }
+      for (left, right) in zip(expected, expected.dropFirst()) {
+        guard left.nextKeyView === right && right.previousKeyView === left else {
+          fatalError("wrong Tab order with ranked=\(ranked)")
+        }
+      }
+      precondition(window.makeFirstResponder(inline))
+      window.selectKeyView(following: inline)
+      guard window.firstResponder === first else { fatalError("Tab stuck on Back") }
+      precondition(window.makeFirstResponder(inline))
+      window.selectKeyView(preceding: inline)
+      guard window.firstResponder === order else { fatalError("Shift-Tab stuck on Back") }
+      precondition(window.makeFirstResponder(inline))
+      window.selectNextKeyView(nil)
+      guard window.firstResponder === first else { fatalError("next stuck on Back") }
+      precondition(window.makeFirstResponder(inline))
+      window.selectPreviousKeyView(nil)
+      guard window.firstResponder === order else { fatalError("previous stuck on Back") }
+    }
+    checkOrder(false)
+    for ranked in [true, false] {
+      let before = host.keyLoopRebuildCount
+      precondition(host.performAccessiblePress(find("reorder")!))
+      until("tab ranks") {
+        find("order").flatMap { host.snapshot?.text($0) } == (ranked ? "Ranked" : "Natural")
+      }
+      precondition(host.keyLoopRebuildCount == before)
+      checkOrder(ranked)
+      precondition(host.keyLoopRebuildCount == before + 1)
+    }
     print("Checked list navigation, window cover, toolbar clearance, overlay hits and Back")
   }
 }

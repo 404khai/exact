@@ -327,6 +327,10 @@ grow = [
   [35, "Install the evaluator and managed compiler when a published plan selects app Rust data."],
   [5, "Select the verified linker from the same managed compiler as rustc."],
   [109, "Deliver layout pan movement and release through DOM pointer events and share velocity sampling with height drags."],
+  [3, "Select the authored cancellation handler for an interrupted browser layout pan."],
+  [285, "Admit sandboxed web previews and deliver frame-scoped load and readiness events from the declared origin (LLP 1241)."],
+  [52, "Follow resized tooltip anchors and resolve declared shortcuts for collapsed controls (LLP 1172.011)."],
+  [63, "Publish and resolve a late game delivery through its declared app-local manifest (LLP 1183.011 B4)."],
 ]
 
 [[piece]]
@@ -387,6 +391,7 @@ grow = [
   [-25, "Share packed-core optional part installation across CLI operations."],
   [1, "Preview typed record-copy repairs with the project import policy (LLP 1249)."],
   [42, "Serve live web edits on Windows, report unavailable session commands and normalize source paths across developer hosts (LLP 1209.002 D1)."],
+  [3, "Include authored manifest diagnostics in the Exact 2 migration checklist (LLP 1209.008 D4)."],
 ]
 
 [[piece]]
@@ -443,6 +448,7 @@ grow = [
   [40, "Generate image-free SVG headers and pin scene IDs for scroll edges and motion across Apple catalogues (LLP 1236.000 D3)."],
   [8, "Share entry coverage with the Android Back preview (LLP 1212.003 D3)."],
   [56, "Index changed scene listings together and retain matching child links at both ends (LLP 1172.023.000 R6)."],
+  [62, "Keep only the active projected header eligible for document titles and test competing covers. LLP 1172.023.000 R8."],
 ]
 
 [[piece]]
@@ -1009,6 +1015,12 @@ grow = [
   [3, "Ignore document metadata when checking for a stable native menu anchor. LLP 1172.007."],
   [-20, "Share paint layer retirement and corner geometry across changes to a rotated border (LLP 1172.012 E1)."],
   [-76, "Pass the gesture row to one session-owned registration path and share its commit callback (LLP 1172.012 E1)."],
+  [-1, "Pass changes to title eligibility in one flag and keep focus order independent. LLP 1172.023.000 R8."],
+  [5, "Let AppKit retry a full scroll queue without refusing the window (LLP 1250.001 D2)."],
+  [80, "Share snap selection, index the active targets, and read the current visible bounds. LLP 1172.002 E7."],
+  [13, "Publish the logical list count and keyed displacement together to AppKit (LLP 1252 D3)."],
+  [2, "Apply authored snap padding inside current visible bounds. LLP 1172.002 E7."],
+  [-8, "Share caption sizing across Apple session constructors. LLP 1258.003 D1."],
 ]
 
 [[piece]]
@@ -1564,6 +1576,15 @@ grow = [
   [42, "Route element reveals to UIKit while retaining virtual list seeks and their order (LLP 1258.001 D3)."],
   [24, "Resolve relative UIKit scroll commands in order against the projected scene (LLP 1172.002 E7 and LLP 1258.001 D3)."],
   [11, "Share slot and item scope with display guards and group the native presenter checks (LLP 1172.012 E1)."],
+  [9, "Share rotation pairing across UIKit, AppKit and Android canvas while checking each native presenter (LLP 1172.012 E1, LLP 1258.003)."],
+  [-5, "Share queue admission and clock validation for scroll observations and ordinary events (LLP 1250.001 D2)."],
+  [10, "Wake a waiting scroll presenter when the next input fits after a quiet turn (LLP 1250.001 D2)."],
+  [-21, "Publish scroll target bounds and alignment without predicting native insets. LLP 1172.002 E7."],
+  [40, "Track the reading row across keyed edits and report the resulting Mac page position (LLP 1172.002 E7)."],
+  [39, "Share spacing resolution for reveal and snap, and publish resolved target margins and port padding. LLP 1172.002 E7."],
+  [8, "Admit Mac vertical list padding and keep scroll reports in document coordinates (LLP 1172.002 E7 and LLP 1258.003 D4)."],
+  [5, "Publish signed Tab ranks with the AppKit scene (LLP 1172.015 E11)."],
+  [23, "Publish Return policy alongside the signed Tab rank in the AppKit scene (LLP 1172.015 E11)."],
 ]
 
 [[piece]]
@@ -2261,6 +2282,7 @@ grow = [
     [1, "Share the timestamp-ordered input iterator and clear pending releases only after a successful load (LLP 1183.008 F5)."],
     [-6, "Queue the device callback with its captured input so delivery needs no payload downcast (LLP 1183.008 F5)."],
     [22, "Expose pipeline hints after first frame commit and omit warmup from games without the export."],
+  [1, "Expose available development frame reports on the mounted game handle (LLP 1183.011 B4)."],
 ]
 
 [[piece]]
@@ -2576,6 +2598,7 @@ grow = [
   [14, "Compute the inherited line length separately from font size and validate its expression id (LLP 1172.004 E3)."],
   [43, "Check each row and remove consecutive rendered siblings together before retiring their subtrees (LLP 1190 C3)."],
   [106, "Share sorted pages of host numbers and scroll offsets across staged revisions (LLP 1190 C9.2)."],
+  [18, "Share space between live values and free links and verify pool growth, refusal and reuse across the full slot range (LLP 1190 C1)."],
 ]
 
 [[piece]]
@@ -2756,6 +2779,11 @@ grow = [
   [274, "Harden Android dynamic colour invalidation, top-down AccentColorText/field/Glass/platform-accent contrast, in-place scope replacement, button-symbol tinting, and literal-only fail-closed guards (LLP 1095, LLP 1115.001)."],
   [192, "Project incoming visits and captured column bounds into the Android Back preview and fence commits (LLP 1212.003 D3)."],
   [-38, "Read coverage from the scene entry index without building synthetic revisions (LLP 1212.003 D3)."],
+  [17, "Validate displayed Android presses after preceding edits through the shared native input path (LLP 1246.000 D3)."],
+  [6, "Preserve planar angles through Android paint, hit testing and press feedback (LLP 1258.003)."],
+  [6, "Carry both control points of a cubic scale transition to Android motion (LLP 1215.005.001)."],
+  [44, "Borrow Android text on measurement hits and retain recent labels in the bounded session table (LLP 1172.001 E13)."],
+  [294, "Sample committed layout boxes for painting, touch and accessibility in apps that select Android layout motion (LLP 1172.012 E4)."],
 ]
 
 [[piece]]
@@ -3110,6 +3138,15 @@ grow = [
   [27, "Reuse recurring Retina previews and bound their cost in each Mac scroll view (LLP 1252 section 9)."],
   [15, "Match Mac image sources by exact bytes and keep the decode key with each request (LLP 1252 section 8)."],
   [-1, "Replace the unused Mac paint mask with the last drawn bounds and resize the clip after placement (LLP 1252 section 11)."],
+  [31, "Keep Mac scroll clips aligned with their viewport through placement, hit testing and resize (LLP 1252 D3)."],
+  [-1, "Refresh the Mac list row count even when the estimated height stays the same (LLP 1252 D3)."],
+  [8, "Retry unaccepted positions on surviving Mac scroll views after a worker drain (LLP 1252 section 10)."],
+  [-49, "Use shared snap selection with the current clip range and clearance. LLP 1172.002 E7."],
+  [41, "Preserve the reading row as earlier messages load and settle live gestures (LLP 1252 D3)."],
+  [14, "Keep the reading row when padding moves the rows at the same document height (LLP 1252 D3)."],
+  [9, "Share modified key dispatch across AppKit window delivery and replay and recognize keypad Enter (LLP 1253.001 D1, LLP 1258.001 D2.1)."],
+  [63, "Select the signed Tab rank reader and invalidate and order the Mac key-view loop (LLP 1252 D3)."],
+  [28, "Select and resolve the nearest Return policy for Mac buttons (LLP 1252 D3)."],
 ]
 
 [[piece]]

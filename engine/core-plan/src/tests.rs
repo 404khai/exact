@@ -475,10 +475,12 @@ component App:
             .filter(|f| exact_core_eval::calls::handler(*f).is_some())
             .map(|f| format!("stdlib.{}", f.name())),
     );
-    keys.insert("handlers.event.pan".into());
+    let pan = ["handlers.event.pan", "handlers.event.pancancel"];
+    keys.extend(pan.map(String::from));
     for host in [
         AdmissionHost::AppKit,
         AdmissionHost::UIKit,
+        AdmissionHost::AndroidCanvas,
         AdmissionHost::Portable,
     ] {
         let lookup = DYNAMIC.target_lookup::<UNREAD_ROWS>(host);
@@ -491,28 +493,32 @@ component App:
             classified.count(k.clone(), 1, supported);
         }
         let mut expected = positive.clone();
-        if host == AdmissionHost::Portable {
+        let apple = matches!(host, AdmissionHost::UIKit | AdmissionHost::AppKit);
+        if !apple {
             assert!(matches!(lookup("style.transition"), Some(Lower::Metadata)));
             assert!(expected.remove("style.background_image"));
             assert!(lookup("style.background_image").is_none());
-            assert!(expected.remove("style.layout_transition"));
-            assert!(lookup("style.layout_transition").is_none());
         } else {
-            expected.insert("handlers.event.pan".into());
-            for key in ["style.transition", "style.layout_transition"] {
-                assert!(matches!(lookup(key), Some(Lower::Paint(_))), "{key}");
-            }
+            expected.extend(pan.map(String::from));
+            assert!(matches!(lookup("style.transition"), Some(Lower::Paint(_))));
         }
-        if host == AdmissionHost::UIKit {
-            assert!(matches!(lookup("style.rotate"), Some(Lower::Paint(_))));
-            assert!(matches!(lookup("style.rotate_axis"), Some(Lower::Metadata)));
-        } else {
+        if host == AdmissionHost::Portable {
             for key in [
+                "style.layout_transition",
                 "style.rotate",
                 "style.rotate_axis",
-                "style.press_haptic",
-                "style.filter",
             ] {
+                assert!(expected.remove(key), "{key}");
+                assert!(lookup(key).is_none(), "{key}");
+            }
+        } else {
+            for key in ["style.layout_transition", "style.rotate"] {
+                assert!(matches!(lookup(key), Some(Lower::Paint(_))), "{key}");
+            }
+            assert!(matches!(lookup("style.rotate_axis"), Some(Lower::Metadata)));
+        }
+        if host != AdmissionHost::UIKit {
+            for key in ["style.press_haptic", "style.filter"] {
                 assert!(expected.remove(key), "{key}");
                 assert!(lookup(key).is_none(), "{key}");
             }
@@ -520,7 +526,7 @@ component App:
         if host != AdmissionHost::AppKit {
             assert!(expected.remove("style.caret_color"));
         }
-        if host == AdmissionHost::Portable {
+        if !apple {
             for edge in ["top", "right", "bottom", "left"] {
                 assert!(expected.remove(&format!("style.scroll_margin_{edge}")));
                 assert!(expected.remove(&format!("style.scroll_padding_{edge}")));

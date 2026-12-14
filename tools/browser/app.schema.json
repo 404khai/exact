@@ -325,7 +325,21 @@
         "dismiss_on_keydown": {"type":"boolean"},
         "placement": {"enum":["above","below"]},
         "viewport_inset": {"type":"integer","minimum":0,"maximum":65535},
-        "show_shortcuts": {"type":"boolean"}
+        "show_shortcuts": {"type":"boolean"},
+        "focus_delay_ms": {"type":"integer","minimum":0,"maximum":65535},
+        "hover_delay_ms": {"type":"integer","minimum":0,"maximum":65535},
+        "pointer_center_max_width": {"type":"integer","minimum":0,"maximum":65535},
+        "follow_on_resize": {"type":"boolean"}
+      },
+      "x-ios-impact": "metadata-only"
+    },
+    "web_previews": {
+      "type": "object",
+      "description": "The dedicated origin for sandboxed web previews with bound URLs or origin-checked readiness messages.",
+      "required": ["origin"],
+      "additionalProperties": false,
+      "properties": {
+        "origin": {"type": "string", "minLength": 1}
       },
       "x-ios-impact": "metadata-only"
     },
@@ -335,7 +349,8 @@
       "additionalProperties": false,
       "properties": {
         "in_editors": {"type":"array","items":{"type":"string","minLength":1},"uniqueItems":true},
-        "repeat": {"type":"array","items":{"type":"string","minLength":1},"uniqueItems":true}
+        "repeat": {"type":"array","items":{"type":"string","minLength":1},"uniqueItems":true},
+        "when_hidden": {"description":"Button IDs eligible for their own shortcuts while hidden in the active scope.","type":"array","items":{"type":"string","minLength":1},"uniqueItems":true}
       },
       "x-ios-impact": "metadata-only"
     },
@@ -401,7 +416,8 @@
         "required": ["dir"],
         "additionalProperties": false,
         "properties": {
-          "dir": { "type": "string", "minLength": 1 }
+          "dir": { "type": "string", "minLength": 1 },
+          "wait_for_bundle": { "type": "boolean", "description": "Publish the UI from the declared bridge manifest while its listed runtime files are being built." }
         }
       },
       "description": "Built game directories inside the app, keyed by Contract canvas surface name.",

@@ -2521,11 +2521,19 @@
           ]
         ],
         [
-          "width",
+          "padding_top",
           "f32"
         ],
         [
-          "height",
+          "padding_right",
+          "f32"
+        ],
+        [
+          "padding_bottom",
+          "f32"
+        ],
+        [
+          "padding_left",
           "f32"
         ]
       ]
@@ -2548,27 +2556,35 @@
           "u32"
         ],
         [
-          "axes",
+          "x_align",
           "u32",
           [
-            1,
+            0,
             3
           ]
         ],
         [
-          "x_from",
+          "y_align",
+          "u32",
+          [
+            0,
+            3
+          ]
+        ],
+        [
+          "x",
           "f32"
         ],
         [
-          "x_to",
+          "y",
           "f32"
         ],
         [
-          "y_from",
+          "width",
           "f32"
         ],
         [
-          "y_to",
+          "height",
           "f32"
         ]
       ]
@@ -4083,6 +4099,35 @@
       }
     },
     {
+      "name": "KeyboardHints",
+      "rows": "keyboard_hints",
+      "feature": "native",
+      "key": [
+        "node"
+      ],
+      "fields": [
+        [
+          "node",
+          "u32"
+        ],
+        [
+          "activation",
+          "u32",
+          [
+            0,
+            2
+          ]
+        ],
+        [
+          "rank",
+          "i64"
+        ]
+      ],
+      "rules": {
+        "activation": "Return on a focused descendant inherits at 0, follows the platform at 1 and presses like Space at 2."
+      }
+    },
+    {
       "name": "ColourRoles",
       "rows": "colour_roles",
       "sparse_extension": true,
@@ -4790,8 +4835,8 @@
       "strikethroughStyle"
     ]
   },
-  "native_version": 92,
-  "admission_version": 93,
+  "native_version": 102,
+  "admission_version": 103,
   "field_traits": {
     "content": [
       [
@@ -5232,6 +5277,10 @@
     [
       "local-drop-previewed",
       36
+    ],
+    [
+      "pan-cancel",
+      37
     ]
   ],
   "native_field_events": [],
@@ -5403,8 +5452,8 @@
   },
   "vector_version": 147,
   "typography_vector_version": 148,
-  "native_vector_version": 177,
-  "admission_vector_version": 178,
+  "native_vector_version": 187,
+  "admission_vector_version": 188,
   "vector_kinds": [
     {
       "name": "Svg",

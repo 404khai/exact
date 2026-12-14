@@ -271,6 +271,55 @@ fn worker_windows_only_buffer_opening_keys_when_the_plan_can_use_them() {
 }
 
 #[test]
+fn tab_ranks_link_only_for_plans_with_a_tab_index() {
+    let config = MacosAppConfig::defaults_for("Order");
+    for (attr, ranked) in [
+        ("", false),
+        (r#"outline="none""#, false),
+        ("tabindex=-1", true),
+        ("tabindex=3", true),
+        ("tabindex=(first ? 1 : 0)", true),
+    ] {
+        let plan = contract::compile(&format!(
+            "component App:\n  state first = true\n  view:\n    button {attr}:\n      text \"Go\"\n"
+        ))
+        .unwrap();
+        let selected = select_for_plan(&plan, &config, true);
+        let (_, swift) = emit_links(&selected);
+        assert_eq!(swift.contains("ExactSceneKeyboardHints"), ranked, "{attr}");
+        assert!(!ranked || selected.native_hints);
+        exact_core_link::emit_appkit(&plan, false, false, selected.native_hints, false)
+            .unwrap_or_else(|error| panic!("{attr}: {error}"));
+    }
+}
+
+#[test]
+fn return_presses_links_only_for_plans_with_a_policy() {
+    let config = MacosAppConfig::defaults_for("Keys");
+    for (attr, policy) in [
+        ("", false),
+        ("tabindex=1", false),
+        (r#"-exact-return-presses="none""#, true),
+        (r#"-exact-return-presses="descendants""#, true),
+        (
+            r#"-exact-return-presses=(first ? "none" : "descendants")"#,
+            true,
+        ),
+    ] {
+        let plan = contract::compile(&format!(
+            "component App:\n  state first = true\n  view:\n    column {attr}:\n      button:\n        text \"Go\"\n"
+        ))
+        .unwrap();
+        let selected = select_for_plan(&plan, &config, true);
+        let (_, swift) = emit_links(&selected);
+        assert_eq!(swift.contains("row.activation"), policy, "{attr}");
+        assert!(!policy || selected.native_hints);
+        exact_core_link::emit_appkit(&plan, false, false, selected.native_hints, false)
+            .unwrap_or_else(|error| panic!("{attr}: {error}"));
+    }
+}
+
+#[test]
 fn only_authored_mac_focus_rings_select_the_override() {
     let config = MacosAppConfig::defaults_for("Focus");
     for (node, expected) in [
@@ -520,8 +569,8 @@ fn only_virtualized_local_lists_select_the_worker_without_a_store() {
         assert_eq!(shaped.worker_engine, worker);
         let (header, swift) = emit_links(&shaped);
         for source in [header, swift] {
-            assert!(source.contains("list_row_count"));
-            assert_eq!(source.contains("exact_worker_list_row_count"), worker);
+            assert!(source.contains("list_placement"));
+            assert_eq!(source.contains("exact_worker_list_placement"), worker);
             assert_eq!(source.contains("exact_worker_font_ref"), worker);
             assert_eq!(source.contains("exact_session_font_ref"), !worker);
         }
@@ -707,7 +756,7 @@ fn only_virtualized_local_lists_select_the_worker_without_a_store() {
     let ordinary = contract::compile(&source.replace("virtualized=true ", "")).unwrap();
     let ordinary = select_for_plan(&ordinary, &opt, true);
     assert!(!ordinary.worker_engine);
-    assert!(!emit_links(&ordinary).0.contains("list_row_count"));
+    assert!(!emit_links(&ordinary).0.contains("list_placement"));
 }
 
 #[test]

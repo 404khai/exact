@@ -253,6 +253,43 @@ mod native_projection {
         }
     }
 
+    #[cfg(exact_host_appkit)]
+    #[test]
+    fn appkit_rotation_keeps_the_signed_axis_on_every_mounted_box() {
+        let plan = compile(
+            r#"component App:
+  view:
+    column:
+      for name in ["First", "Second"] key=name:
+        text name testId=name rotate="0 0 -1 90deg"
+      view testId="shared" gesture="pan" rotate="0 0 -1 90deg"
+      text "Still" testId="still" rotate="none"
+"#,
+        );
+        let host = HostInputs {
+            viewport: exact_engine_api::DEFAULT_VIEWPORT,
+            platform: Box::new(FixedMeasure),
+            column: StyleColumn::Web,
+        };
+        let mut engine = CoreEngine::new(plan, 1, host).unwrap();
+        let mut scene = Snapshot::default();
+        engine.open("/").unwrap();
+        apply_next(&mut engine, &mut scene);
+        for label in ["First", "Second", "shared"] {
+            let node = find_by_test_id(&mut engine, label);
+            let (row, _) = scene
+                .row::<exact_scene::Transform>(node)
+                .unwrap_or_else(|| panic!("missing box transform on {label}"));
+            assert_eq!(
+                [row.axis_x, row.axis_y, row.axis_z, row.angle],
+                [0., 0., -1., 90.]
+            );
+            assert!(scene.row::<exact_scene::Gesture>(node).is_none());
+        }
+        let still = find_by_test_id(&mut engine, "still");
+        assert!(scene.row::<exact_scene::Transform>(still).is_none());
+    }
+
     #[cfg(not(exact_host_appkit))]
     mod rotations {
         use super::*;

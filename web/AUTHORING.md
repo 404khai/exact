@@ -81,6 +81,10 @@ Put the game’s built directory inside the app and declare the name used by the
 
 The directory must contain the game builder’s `bridge.json`, `embed.mjs` and the files listed in the manifest. The publisher copies those files together under a content address. Changing any listed file changes the import URL. A standalone live page runs the app-local bundle as supplied.
 
+To open an editor during a game build, add `"wait_for_bundle": true` beside `dir`. Put the game’s declared `bridge.json` in that directory before publishing the editor. When the game finishes, publish the app again to a fresh output directory and serve that publication at the same origin. An open editor picks up the completed game without a reload. Deploy the content-addressed files before their `worlds/ready/` entry. Changing the manifest’s input shapes or file list requires reloading the editor.
+
+A whole-game page may combine `devices: true` and `embed` in `page.mjs`. The game receives its device bindings while the Contract page retains its shortcuts and HUD. In a development build, listen for the bubbling `exactgameframe` event on the backing canvas to read a supported game’s frame report in `event.detail`.
+
 ```contract
 type Count = {
   count: number,
@@ -187,3 +191,30 @@ Use a Contract `keyframes` declaration and the `animation` shorthand on a standa
 - `content-visibility` (`visible` or `auto`) and `contain-intrinsic-height` (`none` or `auto <n>px`) are written to the web as authored and read by no other host: a native list is the platform's and lays out only what it shows. While a browser skips a row, the row is clipped to its box and sized by the declared length, so a row that paints outside itself, or whose real height differs from the declaration, differs between the web and a native host; the author who writes them answers for that.
 
 The [element and style reference](ELEMENTS-AND-STYLES.md) lists the HTML and CSS emitted for each Contract spelling. Some properties, values and interactions have further limits. For build errors, see the [refusal codes](README.md#refusals).
+
+## Preview another app
+
+A fixed preview needs only its URL, sandbox and title.
+
+```contract
+iframe src="https://preview.example.org/" sandbox="allow-scripts" title="Phone preview" width=320 height=480
+```
+
+For a bound URL or readiness messages, set `web_previews.origin` in `app.json` to the preview server's exact origin, for example `"http://localhost:4911"`. Serve the editor on a different port. Use HTTPS in deployment. An HTTP preview that retains its origin also needs an HTTP editor.
+
+```contract
+iframe src=previewUrl sandbox="allow-scripts allow-same-origin" title="Phone preview" load=loaded message=ready
+```
+
+The preview document replies through the port the editor sends on load. Compare the sender with the configured editor origin and parent window.
+
+```js
+window.addEventListener("message", event => {
+  if (event.origin === editorOrigin && event.source === parent &&
+      event.data === "exact-preview-connect" && event.ports[0]) {
+    event.ports[0].postMessage("ready");
+  }
+});
+```
+
+The Contract `ready` action receives the string from that frame. Navigating to a new URL or removing a frame retires its previous document.

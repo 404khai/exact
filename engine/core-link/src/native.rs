@@ -78,17 +78,21 @@ pub(super) fn require_presenters(
     if scene.is_none() && super::plan_uses_gradient(p) {
         return Err("linear backgrounds require a native LinearGradient presenter".into());
     }
-    // A hostless session can use iOS metrics without linking a UIKit presenter.
-    let uikit =
-        scene.is_some() && native_target.is_some_and(|target| target.host == AdmissionHost::UIKit);
-    if !uikit
+    // The metric column alone cannot supply a transform presenter.
+    let canvas = native_target.is_some_and(|target| target.host == AdmissionHost::AndroidCanvas);
+    let apple_scene = scene.is_some()
+        && native_target.is_some_and(|target| {
+            matches!(target.host, AdmissionHost::UIKit | AdmissionHost::AppKit)
+        });
+    if !apple_scene
+        && !canvas
         && p.bindings
             .iter()
             .any(|b| exact_core_plan::presentation::rotates(&b))
     {
-        return Err("Select the native UIKit transform presenter or remove `rotate`.".into());
+        return Err("Select the native UIKit transform presenter, use a literal z rotation on AppKit or an Android canvas leaf, or remove `rotate`.".into());
     }
-    if native_target.is_none() {
+    if native_target.is_none() || canvas {
         if super::plan_uses_refresh(p) {
             return Err(
                 "pull-to-refresh (`refresh=` / `refreshing=`) requires a native Table::Refresh presenter"

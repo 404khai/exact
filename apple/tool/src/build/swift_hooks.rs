@@ -282,6 +282,7 @@ pub(super) struct SwiftHooks {
     pub custom_fonts: bool,
     pub hover: bool,
     pub visual_effects: bool,
+    pub snap: bool,
     pub document_head: bool,
     pub test_identifiers: bool,
     pub scene_content: bool,
@@ -654,7 +655,7 @@ impl SwiftHooks {
         }
         if !self.document_head {
             out.push_str("  @inline(__always) func presentDocumentTitle() {}\n");
-            out.push_str("  @inline(__always) func updateDocumentTitle(whole: Bool, rootsChanged: Bool, reordered: [UInt32], revision: Revision) {}\n");
+            out.push_str("  @inline(__always) func updateDocumentTitle(contextChanged: Bool, revision: Revision) {}\n");
         }
         if !self.accessibility {
             out.push_str("  @inline(__always) func presentAccess(_ view: UIView, _ id: UInt32, inert: @autoclosure () -> Bool? = nil) {}\n");

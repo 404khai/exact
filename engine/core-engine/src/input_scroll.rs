@@ -41,15 +41,15 @@ where
         Ok(())
     }
 
-    /// Count logical items, including rows outside the mounted window.
+    /// Publish the logical count and keyed displacement from the same list.
     #[cfg(exact_host_appkit)]
-    pub fn list_row_count(&self, node: u32) -> Option<usize> {
+    pub fn list_placement(&self, node: u32) -> Option<(usize, f64)> {
         if const { SELECT & exact_core_plan::WINDOWS == 0 } {
             return None;
         }
         let session = self.session.as_ref()?;
         let id = self.view.numbers.resolve(&session.reader(), node)?;
-        session.list_total_count(id)
+        session.list_placement(id)
     }
 
     pub(crate) fn horizontal_scroll(style: &exact_core::style_ir::ComputedStyle) -> bool {
@@ -163,6 +163,8 @@ where
                     _ if matches!(motion, ScrollMotion::End) => WindowTarget::End,
                     _ => WindowTarget::Anchor,
                 };
+                #[cfg(exact_host_appkit)]
+                let placement = native.and_then(|_| session.list_placement(id));
                 let mut maximum = maximum;
                 if remeasures && reaches {
                     // Measure the current rows before clamping a jump to a stale extent.
@@ -183,6 +185,22 @@ where
                     // The index settles a window of real rows. The host can travel
                     // farther when it reserves space below the last one.
                     let shown = native.unwrap_or(current);
+                    // A reach action can move the reading row before the scroll
+                    // listener runs. Preserve the host's extra trailing travel.
+                    #[cfg(exact_host_appkit)]
+                    let shown = match placement.and_then(|(_, before)| {
+                        let (_, after) = self.session.as_ref()?.list_placement(id)?;
+                        (after != before).then_some(after - before)
+                    }) {
+                        Some(shift) => {
+                            let maximum = (shown.maximum + current.maximum - maximum).max(0.);
+                            ScrollPosition {
+                                offset: (shown.offset + shift).clamp(0., maximum),
+                                maximum,
+                            }
+                        }
+                        None => shown,
+                    };
                     if shown.offset != current.offset {
                         self.session
                             .as_mut()

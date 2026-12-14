@@ -1364,20 +1364,24 @@ fn reorder_reads_applied_credit_only_with_scroll_padding() {
             source = source.replace(r#"reorderFor="cards""#, "");
         }
         let plan = contract::compile(&source).unwrap();
-        let mut out = String::new();
-        SwiftHooks {
-            owner: super::owner_policy(&plan),
-            gestures,
-            scroll,
-            viewport,
-            ..Default::default()
+        for snap in [false, true] {
+            let mut out = String::new();
+            SwiftHooks {
+                owner: super::owner_policy(&plan),
+                gestures,
+                snap,
+                scroll,
+                viewport,
+                ..Default::default()
+            }
+            .emit(&mut out);
+            let active = scroll && viewport && padding && (snap || (gestures && handle));
+            assert_eq!(out.contains("struct SnapAreas {"), snap);
+            assert_eq!(out.contains("func reorderCredit("), gestures || snap);
+            assert_eq!(out.contains("scrollInsets.applied["), active);
+            assert_eq!(out.contains("let edges: UIEdgeInsets"), active);
+            assert_eq!(out.contains("struct ReorderClearance:"), scroll && viewport);
         }
-        .emit(&mut out);
-        let active = gestures && scroll && viewport && padding && handle;
-        assert_eq!(out.contains("func reorderCredit("), gestures);
-        assert_eq!(out.contains("scrollInsets.applied["), active);
-        assert_eq!(out.contains("let edges: UIEdgeInsets"), active);
-        assert_eq!(out.contains("struct ReorderClearance:"), scroll && viewport);
     }
 }
 

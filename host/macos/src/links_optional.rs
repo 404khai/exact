@@ -23,11 +23,11 @@ pub(crate) fn emit_optional_host_links(
                 captured.prefix()
             };
             header.push_str(&format!(
-                "size_t {prefix}list_row_count(void *, uint32_t);\n"
+                "size_t {prefix}list_placement(void *, uint32_t, double *);\n"
             ));
-            swift.push_str(&format!("let appListRowCount = {prefix}list_row_count\n"));
+            swift.push_str(&format!("let appListPlacement = {prefix}list_placement\n"));
         } else {
-            swift.push_str("func appListRowCount(_ session: UnsafeMutableRawPointer, _ node: UInt32) -> Int { 0 }\n");
+            swift.push_str("func appListPlacement(_ session: UnsafeMutableRawPointer, _ node: UInt32, _ shift: UnsafeMutablePointer<Double>?) -> Int { 0 }\n");
         }
     }
     if selected.archive_plan.images && selected.symbol_paint {
@@ -139,6 +139,46 @@ pub(crate) fn emit_optional_host_links(
 @inline(__always) func syncMacChoice(_ view: SceneControlView, _ snapshot: Snapshot) {}
 @inline(__always) func paintMacChoice(_ view: SceneControlView, _ layer: CALayer, _ pressed: Bool) {}
 "#);
+    }
+    if selected.tab_indices {
+        swift.push_str(
+            r#"let macHasTabRanks = true
+func macTabRank(_ snapshot: Snapshot, _ id: UInt32) -> Int64 {
+  let row: ExactSceneKeyboardHints? = snapshot.row(id, .keyboardhints)
+  return row?.rank ?? 0
+}
+func macTabRanksChanged(_ revision: Revision) -> Bool {
+  !revision.keyboard_hints.isEmpty || revision.removals.contains { $0.table == SceneTable.keyboardhints.rawValue }
+}
+"#,
+        );
+    } else {
+        swift.push_str(
+            r#"let macHasTabRanks = false
+@inline(__always) func macTabRank(_ snapshot: Snapshot, _ id: UInt32) -> Int64 { 0 }
+@inline(__always) func macTabRanksChanged(_ revision: Revision) -> Bool { false }
+"#,
+        );
+    }
+    if selected.return_presses {
+        swift.push_str(
+            r#"func macReturnPresses(_ control: SceneControlView) -> Bool {
+  guard let snapshot = control.enclosingSessionView()?.snapshot else { return false }
+  var node = control.nodeId
+  while let parent = UInt32(exactly: snapshot.parent(node)) {
+    if let row: ExactSceneKeyboardHints = snapshot.row(parent, .keyboardhints), row.activation != 0 {
+      return row.activation == 2
+    }
+    node = parent
+  }
+  return false
+}
+"#,
+        );
+    } else {
+        swift.push_str(
+            "@inline(__always) func macReturnPresses(_ control: SceneControlView) -> Bool { false }\n",
+        );
     }
     if selected.tooltips {
         swift.push_str(
@@ -440,13 +480,6 @@ func forwardBoxWheelToScrollOwner(_ box: NSView, _ event: NSEvent) -> Bool {
   }
   return false
 }
-func flushAppViewports(_ host: SessionView) {
-  guard let reports = host.scrollReportsStorage as? MacScrollReports,
-    reports.viewportPending, !reports.measuringViewport else { return }
-  reports.measuringViewport = true
-  defer { reports.measuringViewport = false }
-  host.flushMacScrollReports()
-}
 func cancelAppScrollReports(_ host: SessionView) {
   (host.scrollReportsStorage as? MacScrollReports)?.cancel()
 }
@@ -499,7 +532,7 @@ func adoptAppRecycledViews(_ host: SessionView, _ detached: MacRecycledViews) {
 @inline(__always) func configureMacScrollView(_ view: NSView, _ id: UInt32, _ snapshot: Snapshot, _ host: SessionView, _ testId: String?, _ axHidden: Bool) -> Bool { false }
 @inline(__always) func resetRecycledMacScroll(_ view: NSView, oldId: UInt32, newId: UInt32, host: SessionView) {}
 @inline(__always) func forwardBoxWheelToScrollOwner(_ box: NSView, _ event: NSEvent) -> Bool { false }
-@inline(__always) func flushAppViewports(_ host: SessionView) {}
+@inline(__always) func flushAppScrollReports(_ host: SessionView) {}
 @inline(__always) func cancelAppScrollReports(_ host: SessionView) {}
 @inline(__always) func appScrollQuietHits(_ host: SessionView) -> Int { 0 }
 @inline(__always) func appScrollPostedCount(_ host: SessionView) -> Int { 0 }

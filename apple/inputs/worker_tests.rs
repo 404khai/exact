@@ -1154,6 +1154,15 @@ fn worker_scroll_nodes_follow_replacements_and_flag_changes() {
 
 #[test]
 fn malformed_range_cannot_replace_pending_worker_scroll() {
+    held_scroll(false);
+}
+
+#[test]
+fn a_full_scroll_queue_is_not_a_session_error() {
+    held_scroll(true);
+}
+
+fn held_scroll(fill_queue: bool) {
     let bytes = contract::compile(
         r#"component App
   state reading = ""
@@ -1217,6 +1226,39 @@ fn malformed_range_cannot_replace_pending_worker_scroll() {
                 false,
             )
         };
+        if fill_queue {
+            let w = (*raw.cast::<WorkerSession>()).worker.as_ref().unwrap();
+            // The acknowledgement occupies one slot, and settlement needs another.
+            for _ in 2..WORKER_QUEUE_CAPACITY {
+                w.resize(Viewport {
+                    width: 410.,
+                    height: 700.,
+                    font: 16.,
+                })
+                .unwrap();
+            }
+            let before = *hold;
+            let admitted = report(45., 90.);
+            let error = (*raw.cast::<WorkerSession>()).error.clone();
+            drop(hold);
+            let s = &mut *raw.cast::<WorkerSession>();
+            s.worker.as_ref().unwrap().turns(0).unwrap();
+            let wakes = *wake.count.lock().unwrap() - before;
+            s.drain_mailbox();
+            assert_eq!(admitted, !cfg!(exact_host_appkit));
+            assert!(
+                error.is_empty(),
+                "transient pressure refused the window: {error}"
+            );
+            if cfg!(exact_host_appkit) {
+                assert!(wakes >= 2, "missing wake after the held resize");
+                assert!(report(60., 90.));
+                let seen = wait_revision(raw, &wake);
+                assert!(revision_texts(&seen).iter().any(|t| t == "60/90"));
+            }
+            exact_worker_free(raw);
+            return;
+        }
         let accepted = report(60., 90.);
         let invalid = [
             report(70., -1.),

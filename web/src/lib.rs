@@ -72,6 +72,7 @@ pub use output_measure::Measure;
 mod paint_edit;
 mod paint_ranges;
 pub(crate) mod plan;
+mod preview;
 pub(crate) mod projection;
 pub(crate) mod provenance;
 #[cfg(test)]
@@ -504,7 +505,7 @@ fn prepare_inner(
         {
             editable_inputs.insert(name);
         }
-        let name = name.to_string_lossy().into_owned();
+        let name = provenance::key(name).into_owned();
         if let std::collections::btree_map::Entry::Vacant(input) = inputs.entry(name) {
             let bytes = match compiled_text.get(path) {
                 Some(text) => text.as_bytes().to_vec(),
@@ -518,7 +519,7 @@ fn prepare_inner(
         if !compiled_text.contains_key(path.as_path()) {
             editable_inputs.remove(name);
         }
-        let name = name.to_string_lossy().into_owned();
+        let name = provenance::key(name).into_owned();
         if let std::collections::btree_map::Entry::Vacant(input) = inputs.entry(name) {
             let bytes = provenance::read_input(path, input.key())?;
             input.insert(bytes);
@@ -681,11 +682,14 @@ fn prepare_inner(
     motion::Motion::init(&app, &mut plan, census, &mut assets, &mut external_inputs)
         .map_err(|why| refusal(INPUT, why, motion::WASM_FIX))?;
     media::Media::init(&mut plan, census);
-    editable_inputs.retain(|name| !external_inputs.contains_key(name.to_string_lossy().as_ref()));
+    editable_inputs.retain(|name| !external_inputs.contains_key(provenance::key(name).as_ref()));
     inputs.extend(external_inputs);
     let literal_mode =
         !options.development && options.fragment.is_none() && window_mode::bare(&plan).is_some();
     let style_candidate = resource::has_live_style(&plan);
+    let standalone = options.fragment.is_none() && census.embed.is_none();
+    let previews = preview::Previews::admit(&plan, manifest, map, &app, standalone)?;
+    let preview_head = previews.document_head(&mut assets);
     let drag = height_drag::admit(&plan, map, &app, snapshot.is_some())?;
     admission::admit(
         &plan,
@@ -1200,6 +1204,7 @@ fn prepare_inner(
         } else {
             String::new()
         };
+        page.host_head.push_str(&preview_head);
         let viewport_meta = viewport_meta.as_ref().map_err(Clone::clone)?;
         if let Some(scripts) = &mut census.edit_scripts {
             scripts.route(

@@ -1288,7 +1288,10 @@ pub(super) fn present<const SELECT: u32>(
     if let Some(enabled) = presentation.selection {
         side(sides, exact_scene::TextSelection::new(node, enabled.into()));
     }
-    if SELECT & exact_core_plan::CARRIED != 0 || presentation.depth != 0 {
+    // AppKit has no gesture presenter. Its box keeps the authored transform.
+    if !cfg!(exact_host_appkit)
+        && (SELECT & exact_core_plan::CARRIED != 0 || presentation.depth != 0)
+    {
         record_gesture(sides, node, row, style, paint, presentation);
     }
     if SELECT & exact_core_plan::STYLED != 0 && kind.flags() & exact_scene::flag::SCROLLS != 0 {
@@ -1384,7 +1387,7 @@ fn record_gesture(
     let rotate = paint
         .and_then(|p| p.rotation)
         .map(exact_core_plan::paint::Rotation::transform)
-        .and_then(exact_core_plan::presentation::planar_rotation)
+        .and_then(exact_core_plan::presentation::planar_degrees)
         .map_or(0., |angle| {
             mask |= 1 << 2;
             angle

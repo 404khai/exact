@@ -13,13 +13,13 @@ fn uikit_with_controls(plan: &Plan) -> exact_core_plan::Admission {
 fn uikit_rotation_needs_a_presenter_even_with_controls() {
     use exact_core_plan::{AdmissionHost, StyleColumn, CONTROLS};
     let plan = contract::compile("component App:\n  view:\n    view rotate=\"45deg\"\n").unwrap();
-    for host in [AdmissionHost::Portable, AdmissionHost::AppKit] {
-        let mut links = exact_core_link::dynamic(StyleColumn::Web);
-        links.property_mask |= CONTROLS;
-        let report = links.admit_on(host, &plan, |_, _| {}).unwrap();
-        for key in ["style.rotate", "style.rotate_axis"] {
-            assert_eq!(report.missing.get(key), Some(&1), "{key}");
-        }
+    let mut links = exact_core_link::dynamic(StyleColumn::Web);
+    links.property_mask |= CONTROLS;
+    let report = links
+        .admit_on(AdmissionHost::Portable, &plan, |_, _| {})
+        .unwrap();
+    for key in ["style.rotate", "style.rotate_axis"] {
+        assert_eq!(report.missing.get(key), Some(&1), "{key}");
     }
     if AdmissionHost::CURRENT == AdmissionHost::Portable {
         let err = exact_core_link::boot_at_with_facts(
@@ -33,6 +33,70 @@ fn uikit_rotation_needs_a_presenter_even_with_controls() {
         )
         .err();
         assert!(err.is_some_and(|s| s.contains("style.rotate_axis")));
+    }
+}
+
+#[test]
+fn appkit_and_android_rotation_keep_their_literal_boundaries() {
+    use exact_core_plan::{AdmissionHost, StyleColumn, CONTROLS};
+    use AdmissionHost::{AndroidCanvas, AppKit};
+    for (node, mac, canvas) in [
+        (r#"view rotate="45deg""#, true, true),
+        (r#"text "Turn" rotate="0 0 -1 90deg""#, true, true),
+        (r#"view rotate="none""#, true, true),
+        (r#"view rotate="x 45deg""#, false, false),
+        (r#"view rotate="y 45deg""#, false, false),
+        (r#"view rotate=(on ? "45deg" : "none")"#, false, false),
+        ("column rotate=\"1turn\":\n      text \"Child\"", true, true),
+        (
+            "column rotate=\"30deg\":\n      text \"Child\"",
+            true,
+            false,
+        ),
+        (r#"input aria-label="Name" rotate="30deg""#, true, false),
+    ] {
+        let source = format!("component App:\n  state on = false\n  view:\n    {node}\n");
+        let plan = contract::compile(&source).unwrap();
+        exact_core_link::admit_ios(&plan, false).unwrap();
+        for (host, valid) in [(AppKit, mac), (AndroidCanvas, canvas)] {
+            for controls in [0, CONTROLS] {
+                let mut links = exact_core_link::dynamic(StyleColumn::Web);
+                links.property_mask |= controls;
+                let report = links.admit_on(host, &plan, |_, _| {}).unwrap();
+                assert_eq!(
+                    report.missing.is_empty(),
+                    valid,
+                    "{node} {:?}",
+                    report.missing
+                );
+                for key in ["value.style.rotate", "value.style.rotate_axis"] {
+                    assert_eq!(report.missing.contains_key(key), !valid, "{key} {node}");
+                }
+            }
+        }
+        for scene in [false, true] {
+            let product = exact_core_link::emit_appkit(&plan, false, false, true, scene);
+            assert_eq!(product.is_ok(), mac, "{node} {product:?}");
+            if let Ok(product) = product {
+                assert!(product.contains(".with_rotation::<false, false>()"));
+                let op = if node.contains("none") {
+                    "clear_rotation"
+                } else {
+                    "rotation"
+                };
+                assert_eq!(
+                    product.matches(&format!("PaintOp::{op}(")).count(),
+                    1,
+                    "{node}"
+                );
+            }
+        }
+        assert!(exact_core_link::emit_appkit(&plan, false, false, false, false).is_err());
+        if AdmissionHost::CURRENT == AndroidCanvas && cfg!(exact_native) {
+            let emitted = exact_core_link::emit(&plan);
+            assert_eq!(emitted.is_ok(), canvas, "{node} {emitted:?}");
+            assert!(exact_core_link::emit_terminal(&plan).is_err());
+        }
     }
 }
 
@@ -77,6 +141,18 @@ fn uikit_rotation_keeps_the_angle_and_axis_together() {
         row.expr = expr;
         let wire = Plan::decode(&plan.encode()).unwrap();
         assert!(exact_core_link::admit_ios(&wire, false).is_err());
+        assert!(exact_core_link::emit_appkit(&wire, false, false, true, false).is_err());
+        let canvas = exact_core_link::DYNAMIC
+            .admit_on(
+                exact_core_plan::AdmissionHost::AndroidCanvas,
+                &wire,
+                |_, _| {},
+            )
+            .unwrap();
+        assert!(canvas
+            .missing
+            .keys()
+            .any(|k| k.starts_with("value.style.rotate")));
         let report = uikit_with_controls(&wire);
         assert!(report
             .missing
@@ -1163,7 +1239,12 @@ fn uikit_accepts_closed_rotation_choices_only() {
         for flags in [0, exact_core_plan::CONTROLS] {
             links.property_mask |= flags;
             let admission = links.admit_on(host, &p, |_, _| {}).unwrap();
-            for key in ["style.rotate", "style.rotate_axis"] {
+            let keys = if host == AdmissionHost::AppKit {
+                ["value.style.rotate", "value.style.rotate_axis"]
+            } else {
+                ["style.rotate", "style.rotate_axis"]
+            };
+            for key in keys {
                 assert_eq!(admission.missing.get(key), Some(&1), "{key} {flags}");
             }
         }

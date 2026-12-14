@@ -10,7 +10,7 @@ extension ExactMacAppDelegate {
       while !ready() {
         if Date() > deadline {
           fatalError(
-            "waiting for \(label), received \(text("log")) / \(text("editor-log")) / \(text("query")) / \(text("command")) / \(text("capture-log")), responder \(String(describing: window.firstResponder))"
+            "waiting for \(label), received \(text("log")) / \(text("editor-log")) / \(text("query")) / \(text("command")) / \(text("capture-log")) / \(text("deliveries")), responder \(String(describing: window.firstResponder))"
           )
         }
         RunLoop.main.run(until: Date().addingTimeInterval(0.01))
@@ -334,6 +334,62 @@ extension ExactMacAppDelegate {
         press("show", "palette", "Open")
       }
     }
+    guard let draft = (host.views[find("notes")!] as? SceneTextAreaScroll)?.textArea,
+      window.makeFirstResponder(draft)
+    else { fatalError("cannot focus composer") }
+    func delivered(_ result: String) {
+      until("composer \(result)") {
+        text("deliveries").count >= result.count
+      }
+      guard text("deliveries") == result, window.firstResponder === draft else {
+        fatalError("expected composer \(result), received \(text("deliveries"))")
+      }
+    }
+    precondition(window.performKeyEquivalent(with: stroke("\r", 36, .command)))
+    delivered("S")
+    precondition(NSApp.mainMenu?.performKeyEquivalent(with: stroke("\r", 36, .command)) == true)
+    delivered("SS")
+    guard window.performKeyEquivalent(with: stroke("\u{3}", 76, [.command, .numericPad])) else {
+      fatalError("composer shortcut missed keypad Enter")
+    }
+    delivered("SSS")
+    type("\r", 36, .command)
+    delivered("SSSS")
+    precondition(draft.string == "Note")
+    type("\r", 36)
+    delivered("SSSSR")
+    precondition(draft.string.contains("\n"))
+    type("\r", 36, .command)
+    delivered("SSSSRK")
+    func focusButton(_ name: String) {
+      guard let id = find(name), let control = host.views[id] as? SceneControlView,
+        window.makeFirstResponder(control)
+      else { fatalError("cannot focus \(name)") }
+    }
+    func checkKey(
+      _ value: String, _ code: UInt16, _ expected: String,
+      _ flags: NSEvent.ModifierFlags = []
+    ) {
+      type(value, code, flags)
+      until("button key \(expected)") { text("activations").count >= expected.count }
+      precondition(
+        text("activations") == expected,
+        "button received \(text("activations")), expected \(expected)")
+    }
+    focusButton("plain-button")
+    checkKey("\r", 36, "K")
+    checkKey("\u{3}", 76, "KK", .numericPad)
+    checkKey(" ", 49, "KKP")
+    focusButton("space-button")
+    checkKey("\r", 36, "KKPK")
+    focusButton("return-button")
+    checkKey("\r", 36, "KKPKP")
+    checkKey("\u{3}", 76, "KKPKPP", .numericPad)
+    checkKey("\r", 36, "KKPKPPK", .shift)
+    press("use-space", "mode", "Space")
+    focusButton("return-button")
+    checkKey("\r", 36, "KKPKPPKK")
+    checkKey(" ", 49, "KKPKPPKKP")
     print("Checked key owners \(expected), worker=\(macCoreOffMain)")
   }
 }

@@ -39,6 +39,23 @@ extension ExactMacAppDelegate {
     func midpoint(_ view: NSView) -> NSPoint {
       view.convert(NSPoint(x: view.bounds.midX, y: view.bounds.midY), to: host)
     }
+    func checkRotation(_ name: String, _ direction: CGFloat) {
+      guard let id = find(name), let view = host.views[id], let snapshot = host.snapshot else {
+        fatalError("missing rotated control")
+      }
+      let (parent, layout, _) = host.placement(id, in: snapshot)
+      let mid = CGPoint(x: view.bounds.midX, y: view.bounds.midY)
+      let centre = view.convert(mid, to: parent)
+      let tip = view.convert(CGPoint(x: mid.x + 15, y: mid.y), to: parent)
+      guard abs(centre.x - layout.midX) < 0.5, abs(centre.y - layout.midY) < 0.5,
+        abs(tip.x - centre.x) < 0.5, abs(tip.y - centre.y - direction * 15) < 0.5,
+        view.hitTest(tip) != nil, !placeMacView(view, layout, id, snapshot)
+      else {
+        fatalError("wrong rotated centre or hit geometry for \(name): \(centre) \(tip) \(layout)")
+      }
+    }
+    checkRotation("thumb", 1)
+    checkRotation("slider", -1)
     let origin = midpoint(thumb)
     let t = floor(ProcessInfo.processInfo.systemUptime)
     send(.leftMouseDown, origin.x, y: origin.y, at: t)
@@ -52,6 +69,7 @@ extension ExactMacAppDelegate {
     send(.leftMouseUp, origin.x + 20, y: origin.y + 8, at: t + 0.140625)
     until("window deltas and last sample speed") { text("pan-state") == "20/8/MMR/160/64" }
 
+    checkRotation("thumb", 1)
     let slider = host.views[find("slider")!]!
     let s = midpoint(slider)
     send(.leftMouseDown, s.x, y: s.y)
@@ -73,7 +91,7 @@ extension ExactMacAppDelegate {
     send(.leftMouseDragged, next.x - 8, y: next.y, at: t + 0.0625)
     window.resignKey()
     send(.leftMouseUp, next.x - 14, y: next.y, at: t + 0.125)
-    until("cancel at rest once") { text("pan-state") == "24/2/MMRCMMRMR/0/0" }
+    until("interruption calls cancel once") { text("pan-state") == "24/2/MMRCMMRMK/0/0" }
     window.becomeKey()
 
     host.updatePointerTarget(windowPoint: point(283))
@@ -122,19 +140,19 @@ extension ExactMacAppDelegate {
     send(.leftMouseDragged, center.x + 15, y: center.y, at: t + 0.0625)
     send(.leftMouseUp, center.x + 15, y: center.y, at: t + 0.25)
     until("pointer drag and pan with a pause before release") {
-      text("edges") == "DUDMU/1" && text("pan-state") == "39/2/MMRCMMRMRMR/0/0"
+      text("edges") == "DUDMU/1" && text("pan-state") == "39/2/MMRCMMRMKMR/0/0"
     }
     send(.leftMouseDown, center.x, y: center.y)
     send(.leftMouseDragged, center.x + 7, y: center.y)
     until("pan before replacement") {
-      text("edges") == "DUDMUDM/1" && text("pan-state") == "46/2/MMRCMMRMRMRM/0/0"
+      text("edges") == "DUDMUDM/1" && text("pan-state") == "46/2/MMRCMMRMKMRM/0/0"
     }
     _ = host.performAccessiblePress(find("replace")!)
     until("replacement") { find("other") != nil }
     send(.leftMouseUp, center.x, y: center.y)
     _ = host.performAccessiblePress(find("other")!)
     until("only the explicit press and no stale release") {
-      text("edges") == "DUDMUDM/2" && text("pan-state") == "46/2/MMRCMMRMRMRM/0/0"
+      text("edges") == "DUDMUDM/2" && text("pan-state") == "46/2/MMRCMMRMKMRM/0/0"
     }
 
     // The toolbar can take the hit between mouse down and mouse up.

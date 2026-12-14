@@ -475,6 +475,8 @@ impl Lowerer<'_> {
         // @ref LLP 1121 D8 — the state parts, folded or recorded.
         let target = if native_button {
             Some(crate::states::StateTarget::NativeButton)
+        } else if matches!(control, Some("select" | "checkbox" | "range")) {
+            Some(crate::states::StateTarget::NativeFocusOutline)
         } else if control.is_some() || t.node_type == NodeType::Control {
             Some(crate::states::StateTarget::NativeControl)
         } else if self.row_depth == 1 {
@@ -888,6 +890,7 @@ impl Lowerer<'_> {
             }
         }
         crate::attrs::check_owner_clearance(expanded)?;
+        crate::attrs::check_layout_pan(expanded)?;
         // @ref LLP 1057.003 C6 — a transform drag needs both halves:
         // the page's geometry and the release. A handle with one is
         // never admitted by any host, so it would sit inert, unsaid.

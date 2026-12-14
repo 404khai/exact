@@ -86,12 +86,18 @@ pub(crate) fn named(field: Field) -> Option<&'static str> {
     SUPPORT.iter().find(own)?.0.strip_prefix("prop.")
 }
 
-/// Both Apple hosts read per-mount gates for property and layout transitions.
-pub(crate) fn lookup_for(key: &str, uikit: bool, appkit: bool) -> Option<Lower> {
+/// Both Apple hosts read property transitions. Android canvas also presents
+/// layout transitions and planar rotations on painted leaves.
+pub(crate) fn lookup_for(key: &str, uikit: bool, host: crate::AdmissionHost) -> Option<Lower> {
+    let apple = uikit || host == crate::AdmissionHost::AppKit;
     match key {
-        "style.transition" if !uikit && !appkit => Some(Metadata),
-        "style.layout_transition" | "style.background_image" if !uikit && !appkit => None,
-        "style.rotate" | "style.rotate_axis" if !uikit => None,
+        "style.transition" if !apple => Some(Metadata),
+        "style.background_image" if !apple => None,
+        "style.layout_transition" | "style.rotate" | "style.rotate_axis"
+            if !apple && host != crate::AdmissionHost::AndroidCanvas =>
+        {
+            None
+        }
         _ => lookup(key),
     }
 }

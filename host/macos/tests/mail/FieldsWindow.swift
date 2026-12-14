@@ -267,7 +267,7 @@ extension ExactMacAppDelegate {
       if phase != 3 && phase != 9 { expected.append(query) }
       if phase != 5 { expected.append(size) }
       expected.append(field)
-      if phase != 7 { expected.append(area) }
+      if phase != 6 && phase != 7 { expected.append(area) }
       expected.append(secure)
       for (index, pair) in zip(expected, expected.dropFirst()).enumerated() {
         guard pair.0.nextKeyView === pair.1, pair.1.previousKeyView === pair.0 else {
@@ -297,9 +297,20 @@ extension ExactMacAppDelegate {
         }
         guard findEditor === prepared, findEditor.insertionPointColor == .textInsertionPointColor
         else { fatalError("the shared editor retained another field's caret") }
-      } else if phase == 7 {
+      } else if phase == 6 || phase == 7 {
         window.selectKeyView(following: field)
         guard secure.currentEditor() != nil else { fatalError("Tab missed secure field") }
+        if phase == 6 {
+          window.selectKeyView(preceding: secure)
+          guard field.currentEditor() != nil else { fatalError("Shift-Tab entered the note") }
+          precondition(
+            window.makeFirstResponder(area), "cannot focus a negative tabindex explicitly")
+          window.selectKeyView(following: area)
+          guard secure.currentEditor() != nil else { fatalError("Tab stuck in note") }
+          precondition(window.makeFirstResponder(area))
+          window.selectKeyView(preceding: area)
+          guard field.currentEditor() != nil else { fatalError("Shift-Tab stuck in note") }
+        }
       } else {
         window.selectKeyView(following: field)
         guard window.firstResponder === area else { fatalError("Tab missed note") }
@@ -655,6 +666,8 @@ extension ExactMacAppDelegate {
     // The app replaces the recipients. Before AppKit takes that revision, the
     // user begins an address in the same field.
     if macCoreOffMain {
+      // Drain prior focus changes so the next publication belongs to the reset.
+      until("settle reopened draft") { macEditsSettled(host) }
       guard let session = host.session, let snapshot = host.snapshot, let id = find("reset"),
         let button = snapshot.node(id)
       else { fatalError("missing reset command") }
@@ -669,7 +682,9 @@ extension ExactMacAppDelegate {
           reset = Revision(raw)
           break
         }
-        precondition(Date() < deadline, "missing recipient reset")
+        guard Date() < deadline else {
+          fatalError("missing recipient reset \(host.sessionError())")
+        }
         Thread.sleep(forTimeInterval: 0.001)
       }
       entered.insertText(green, replacementRange: entered.selectedRange())

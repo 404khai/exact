@@ -32,12 +32,12 @@ pub use fonts::{
     plan_uses_select, serialize_custom_font_stacks,
 };
 pub use predicates::{
-    plan_uses_accent_color, plan_uses_color_scheme, plan_uses_colour_roles, plan_uses_dialogs,
-    plan_uses_element_scroll, plan_uses_field_commands, plan_uses_host_commands, plan_uses_hrefs,
-    plan_uses_images, plan_uses_material, plan_uses_native_tab_bar, plan_uses_native_views,
-    plan_uses_open_window, plan_uses_paragraphs, plan_uses_refresh, plan_uses_scroll_edge,
-    plan_uses_set_scheme, plan_uses_standalone_translate, plan_uses_vectors, plan_uses_video,
-    plan_uses_window_commands, refresh_sites,
+    plan_uses_accent_color, plan_uses_android_transforms, plan_uses_color_scheme,
+    plan_uses_colour_roles, plan_uses_dialogs, plan_uses_element_scroll, plan_uses_field_commands,
+    plan_uses_host_commands, plan_uses_hrefs, plan_uses_images, plan_uses_material,
+    plan_uses_native_tab_bar, plan_uses_native_views, plan_uses_open_window, plan_uses_paragraphs,
+    plan_uses_refresh, plan_uses_scroll_edge, plan_uses_set_scheme, plan_uses_standalone_translate,
+    plan_uses_vectors, plan_uses_video, plan_uses_window_commands, refresh_sites,
 };
 pub use style::paint_values::{
     animation_bindings, plan_uses_animations, plan_uses_box_shadow, plan_uses_foreground_blur,
@@ -411,28 +411,39 @@ fn driver(p: &Plan, flex: bool, grid: bool, buttons: bool, tier2: bool) -> &'sta
 
 pub(crate) use exact_core_plan::literal_value;
 
+// The Android build uses the general emitters. Its compiled configuration
+// selects the canvas tables. An explicit terminal or Apple target takes precedence.
+fn emit_current(p: &Plan, images: bool, tier2: bool) -> Result<String, String> {
+    let canvas = (cfg!(exact_native) && AdmissionHost::CURRENT == AdmissionHost::AndroidCanvas)
+        .then_some(NativeTarget {
+            host: AdmissionHost::AndroidCanvas,
+            scene_admission: None,
+        });
+    emit_for(p, false, images, tier2, canvas, false).map(|(src, _)| src)
+}
+
 /// A Rust expression for the plan's runtime links. Matching the complete
 /// wire body prevents a different plan's operand from selecting stale code.
 pub fn emit(p: &Plan) -> Result<String, String> {
-    emit_for(p, false, exact_core_plan::IMAGE_NODES, false, None, false).map(|(src, _)| src)
+    emit_current(p, exact_core_plan::IMAGE_NODES, false)
 }
 
 /// Emit product-scoped runtime links for a host whose scene catalogue carries
 /// image nodes and sources (`exact_canvas_images`), even when the build tool
 /// itself is compiled without that cfg.
 pub fn emit_images(p: &Plan) -> Result<String, String> {
-    emit_for(p, false, true, false, None, false).map(|(src, _)| src)
+    emit_current(p, true, false)
 }
 
 /// Emit product-scoped Tier-2 runtime links selecting `driver_*_tier2` for `p`'s exact
 /// solver set (`LLP 1236.000` D1, `P9`, `P18`).
 pub fn emit_tier2(p: &Plan) -> Result<String, String> {
-    emit_for(p, false, exact_core_plan::IMAGE_NODES, true, None, false).map(|(src, _)| src)
+    emit_current(p, exact_core_plan::IMAGE_NODES, true)
 }
 
 /// Emit product-scoped Tier-2 runtime links with image nodes enabled (`LLP 1236.000` D1).
 pub fn emit_images_tier2(p: &Plan) -> Result<String, String> {
-    emit_for(p, false, true, true, None, false).map(|(src, _)| src)
+    emit_current(p, true, true)
 }
 
 /// Emit product-scoped terminal [`Links`] for `p` (LLP 1211): selects
@@ -798,7 +809,8 @@ fn emit_for(
     if plan_uses_host_commands(p)
         || (host == AdmissionHost::UIKit && plan_uses_element_scroll(p))
         || (host == AdmissionHost::AppKit && admission.used.contains_key("command.scrollIntoView"))
-        || (host != AdmissionHost::Portable && admission.used.contains_key("command.share"))
+        || (matches!(host, AdmissionHost::UIKit | AdmissionHost::AppKit)
+            && admission.used.contains_key("command.share"))
     {
         property_mask |= exact_core_plan::HOST_COMMANDS;
     }

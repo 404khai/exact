@@ -233,7 +233,7 @@ impl Links {
         let appkit = host == AdmissionHost::AppKit;
         let uikit = native_tables::uikit_scene(host, self.style_column);
         move |key| {
-            support::lookup_for(key, uikit, appkit)
+            support::lookup_for(key, uikit, host)
                 .filter(|rule| {
                     (host == AdmissionHost::UIKit || !matches!(rule, Lower::Paint(id) if matches!(exact_schema::StyleId::from_bit(u32::from(*id)), Some(exact_schema::StyleId::PressHaptic | exact_schema::StyleId::Filter))))
                         && (appkit || uikit || !matches!(rule, Lower::Style(p) if p.scroll_spacing()))
@@ -245,7 +245,7 @@ impl Links {
                         && self.property_mask & CLIPBOARD_WRITER != 0)
                         .then_some(Lower::Metadata)
                 })
-                .or_else(|| ((uikit || appkit) && key == "handlers.event.pan").then_some(Lower::Metadata))
+                .or_else(|| ((uikit || appkit) && matches!(key, "handlers.event.pan" | "handlers.event.pancancel")).then_some(Lower::Metadata))
                 .or_else(|| {
                     (appkit && matches!(key,
                         "handlers.event.pointerdown" | "handlers.event.pointermove" | "handlers.event.pointerup"))
@@ -253,7 +253,7 @@ impl Links {
                 })
                 .or_else(|| {
                     (SELECT & self.property_mask & HOST_COMMANDS != 0
-                        && ((host != AdmissionHost::Portable && key == "command.share")
+                        && ((matches!(host, AdmissionHost::UIKit | AdmissionHost::AppKit) && key == "command.share")
                             || ((appkit || uikit) && key == "command.scrollIntoView")
                             || (uikit && key == "command.scrollBy")
                             || (appkit && key.strip_prefix("command.").is_some_and(appkit_command))))

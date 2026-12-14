@@ -424,6 +424,8 @@ pub(super) fn inspect_selected<const DATA: bool, const SELECT: u32>(
     #[cfg(not(exact_core_no_std))]
     let uikit = native_tables::uikit_scene(host, links.style_column);
     #[cfg(not(exact_core_no_std))]
+    let apple = uikit || host == AdmissionHost::AppKit;
+    #[cfg(not(exact_core_no_std))]
     let rotations = styles.and_then(|unit| unit.paint?.rotation);
     let mut refused_layout = 0;
     let binding_gap = |paint: bool, closed: bool| {
@@ -475,14 +477,15 @@ pub(super) fn inspect_selected<const DATA: bool, const SELECT: u32>(
         }
         let rule = *rule;
         #[cfg(not(exact_core_no_std))]
-        if uikit
+        // Android checks the angle on the node because only a painted leaf can move.
+        if (apple || host == AdmissionHost::AndroidCanvas)
             && presentation::rotates(&b)
-            && !rotations.is_some_and(|check| (check.binding)(p, &b))
+            && rotations.is_none_or(|check| apple && !(check.binding)(p, &b, host))
         {
             mapped(format!("value.{key}"), 1);
         }
         #[cfg(not(exact_core_no_std))]
-        if (uikit || host == AdmissionHost::AppKit)
+        if apple
             && matches!(key.as_str(), "style.transition" | "style.layout_transition")
             && !presentation::transition_supported(p, &b, host)
         {
@@ -815,6 +818,15 @@ pub(super) fn inspect_selected<const DATA: bool, const SELECT: u32>(
         .and_then(|s| Some((s.offsets?, s.parse, Default::default())));
     let filters = host == AdmissionHost::UIKit
         && rules.contains_key(&(BindingKind::Style, exact_schema::StyleId::Filter as u16));
+    #[cfg(not(exact_core_no_std))]
+    let android_motion = host == AdmissionHost::AndroidCanvas
+        && [
+            exact_schema::StyleId::Rotate,
+            exact_schema::StyleId::RotateAxis,
+            exact_schema::StyleId::LayoutTransition,
+        ]
+        .iter()
+        .any(|style| rules.contains_key(&(BindingKind::Style, *style as u16)));
     for (i, n) in p.nodes.iter().enumerate() {
         if filters {
             for id in n.bindings.iter().filter(|id| {
@@ -1034,6 +1046,10 @@ pub(super) fn inspect_selected<const DATA: bool, const SELECT: u32>(
         });
         #[cfg(not(exact_core_no_std))]
         let mut rotation = None;
+        #[cfg(not(exact_core_no_std))]
+        let painted_leaf = android_motion
+            && children[i] == 0
+            && matches!(name, Some("Text" | "Image" | "View" | "Pressable"));
         for id in n.bindings.iter() {
             let b = p.binding(id);
             let location = AdmissionSite::NodeBinding(exact_plan::NodesId(i as u32), id);
@@ -1044,6 +1060,13 @@ pub(super) fn inspect_selected<const DATA: bool, const SELECT: u32>(
                 let key = String::from("value.style.background_image");
                 site(location, &key);
                 mapped(key, 1);
+            }
+            #[cfg(not(exact_core_no_std))]
+            if android_motion {
+                if let Some(key) = presentation::android_motion_refusal(p, &b, painted_leaf) {
+                    site(AdmissionSite::Binding(id), key);
+                    mapped(key.into(), 1);
+                }
             }
             #[cfg(not(exact_core_no_std))]
             if let Some(check) = rotations.filter(|_| {
@@ -1066,10 +1089,11 @@ pub(super) fn inspect_selected<const DATA: bool, const SELECT: u32>(
                 }
             }
             #[cfg(not(exact_core_no_std))]
-            if uikit
+            if (apple || android_motion)
                 && presentation::rotates(&b)
-                && rotations
-                    .is_some_and(|check| !*rotation.get_or_insert_with(|| (check.node)(p, &n)))
+                && rotations.is_some_and(|check| {
+                    !*rotation.get_or_insert_with(|| (check.node)(p, &n, host))
+                })
             {
                 let key = format!("value.{}", bindings[id.0 as usize].name);
                 site(location, &key);
@@ -1078,7 +1102,7 @@ pub(super) fn inspect_selected<const DATA: bool, const SELECT: u32>(
             #[cfg(not(exact_core_no_std))]
             if b.kind == BindingKind::Style && b.id == exact_schema::StyleId::TransformOrigin as u16
             {
-                if !(host == AdmissionHost::AppKit || uikit)
+                if !apple
                     || !styles
                         .and_then(|unit| unit.paint?.scale_origin)
                         .is_some_and(|check| check(p, &n, &b))

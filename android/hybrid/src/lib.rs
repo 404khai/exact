@@ -31,6 +31,8 @@ pub mod http;
 #[cfg(target_os = "android")]
 mod jni;
 mod jni_measure;
+#[cfg(any(test, exact_layout_motion))]
+mod layout_motion;
 #[cfg(exact_native)]
 mod material;
 mod measure;
@@ -516,12 +518,43 @@ impl Session {
         if let Some(handled) = self.try_press_dialog(revision, node, generation, now_ms) {
             return handled;
         }
-        if self.engine_mut().post(Event::Press { node }) != Verdict::Queued {
+        let event = Event::Press { node };
+        #[cfg(exact_native)]
+        {
+            self.run_displayed(revision, generation, event.into(), now_ms)
+        }
+        #[cfg(not(exact_native))]
+        {
+            if self.engine_mut().post(event) != Verdict::Queued {
+                return false;
+            }
+            let v = self.run_engine();
+            self.pump_loader(now_ms);
+            matches!(v, Verdict::Accepted | Verdict::Idle | Verdict::Dropped)
+        }
+    }
+
+    #[cfg(exact_native)]
+    fn run_displayed(
+        &mut self,
+        revision: u64,
+        generation: u32,
+        input: exact_engine_api::ShownInput,
+        now_ms: u64,
+    ) -> bool {
+        if exact_engine_api::ShownInputs::post_shown(
+            &mut self.engine,
+            self.shown_identity,
+            revision,
+            generation,
+            input,
+        ) != Verdict::Queued
+        {
             return false;
         }
-        let v = self.run_engine();
+        let v = self.drain_engine();
         self.pump_loader(now_ms);
-        matches!(v, Verdict::Accepted | Verdict::Idle | Verdict::Dropped)
+        matches!(v, Verdict::Accepted | Verdict::Idle)
     }
 
     /// Post and run a text edit against a displayed input node.
@@ -561,21 +594,8 @@ impl Session {
         }
         #[cfg(exact_native)]
         {
-            let identity = self.shown_identity;
             let input = exact_engine_api::ShownInput::text(node, value, secure_at_capture);
-            if exact_engine_api::ShownInputs::post_shown(
-                &mut self.engine,
-                identity,
-                revision,
-                generation,
-                input,
-            ) != Verdict::Queued
-            {
-                return false;
-            }
-            let v = self.drain_engine();
-            self.pump_loader(now_ms);
-            matches!(v, Verdict::Accepted | Verdict::Idle)
+            self.run_displayed(revision, generation, input, now_ms)
         }
         #[cfg(not(exact_native))]
         {
