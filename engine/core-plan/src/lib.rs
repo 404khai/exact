@@ -48,13 +48,45 @@ pub fn appkit_command(name: &str) -> bool {
     matches!(name, "hideWindow" | "setWindowOpacity" | "exitFullscreen")
 }
 
+/// The UIKit entry points that can commit a clipboard write. Contract inlines calls
+/// between actions. Compiled component action arguments retain their target row.
+pub fn clipboard_writer_required(plan: &Plan) -> bool {
+    if !plan.strings.iter().any(|s| s == "copyText") || plan.module_named("copyText").is_some() {
+        return false;
+    }
+    let mut seen = alloc::collections::BTreeSet::new();
+    let mut scan = code::Scan::default();
+    let mut actions = plan
+        .handlers
+        .iter()
+        .map(|h| h.action)
+        .chain(plan.component_use_actions.iter().map(|a| a.target))
+        .chain(plan.module_events.iter().map(|e| e.action))
+        .chain(plan.timers.iter().map(|t| t.action))
+        .chain(plan.tools.iter().map(|t| t.action))
+        .chain(plan.sequences.iter().filter_map(|s| s.ended))
+        .chain(plan.mutations.iter().filter_map(|m| m.then));
+    actions.any(|action| {
+        if !seen.insert(action) {
+            return false;
+        }
+        let (bytes, _) = plan.read_code(plan.code(plan.action(action).body));
+        let mut writes = false;
+        scan.walk(bytes, |ins| {
+            writes |= ins.op == Opcode::Command
+                && ins.string.is_some_and(|id| plan.str(id) == "copyText");
+        });
+        writes
+    })
+}
+
 #[cfg(not(exact_core_no_std))]
 mod queries;
 #[cfg(not(exact_core_no_std))]
 pub use queries::{
-    any_command, app_source_names, app_sources, back_guards_required, clipboard_writer_required,
-    dialog_commands_required, haptic_commands_required, has_app_sources, list_seek_required,
-    needs_dialogs, never_wakes, root_font_command_required, surface_resource_reads,
+    any_command, app_source_names, app_sources, back_guards_required, dialog_commands_required,
+    haptic_commands_required, has_app_sources, list_seek_required, needs_dialogs, never_wakes,
+    root_font_command_required, surface_resource_reads,
 };
 mod regions;
 mod sites;
