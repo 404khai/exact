@@ -265,6 +265,7 @@ grow = [
   [14, "Select the list or adaptive columns at publication and omit unused split inertness and embedding support (LLP 1172.007.000 D3)."],
   [31, "Reuse formatted Markdown on keyed resource rows through direct list props (LLP 1264.002 D4)."],
   [9, "Resolve computed symbols through the plan icon table when publishing static and live SVGs."],
+  [2, "Refuse link transfers until browser delivery is available (LLP 1263.003 D1)."],
 ]
 
 [[piece]]
@@ -788,6 +789,7 @@ grow = [
   [36, "Retain the applied padding deductions for UIKit reorder edges only when the plan needs both (LLP 1245.000 S3)."],
   [2, "Carry the first insertion position through the existing snapshot visitor (LLP 1215.004)."],
   [64, "Check that Apple title lookup requests reading order only for a tie among the deepest active titles (LLP 1172.001 E5)."],
+  [115, "Offer text and HTML at lift, keep the typed id local and share hit checks with spring navigation (LLP 1263.003 D1)."],
 ]
 
 [[piece]]
@@ -1146,6 +1148,8 @@ grow = [
   [28, "Initialize state slots in the enclosing arm of each repeated or conditional view during static publication."],
   [4, "Use the presenter to admit vertical virtual list padding with shared UIKit metrics (LLP 1263.003 D2)."],
   [7, "Publish the settled first slot of an empty reorder list (LLP 1215.004)."],
+  [55, "Read native dialog descendants at published row positions and check nested titles and stale positions (LLP 1258.001 D2.2)."],
+  [32, "Carry a live draggable link offer in the native scene (LLP 1263.003 D1)."],
 ]
 
 [[piece]]

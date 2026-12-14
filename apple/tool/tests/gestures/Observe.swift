@@ -198,7 +198,7 @@ final class Observe: XCTestCase {
   func testSpringLoadedDrop() {
     continueAfterFailure = false
     let app = XCUIApplication(bundleIdentifier: "org.exact.skeleton.spring-links-core.release")
-    for name in ["Plain", "Collections"] {
+    for (name, card) in [("Plain", false), ("Collections", false), ("Collections", true)] {
       app.launch()
       defer { app.terminate() }
       let field = app.textFields["Source"]
@@ -207,15 +207,19 @@ final class Observe: XCTestCase {
       XCTAssertEqual(field.frame.minY, sourceEdge + 16, accuracy: 0.5)
       XCTAssertEqual(field.value as? String, "Landmark")
 
-      // Select the word and keep the same drag alive through any navigation.
-      let word = field.coordinate(withNormalizedOffset: .zero)
-        .withOffset(CGVector(dx: 34, dy: field.frame.height / 2))
-      word.doubleTap()
+      let start: XCUICoordinate
+      if card {
+        start = app.links["Card"].coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+      } else {
+        start = field.coordinate(withNormalizedOffset: .zero)
+          .withOffset(CGVector(dx: 34, dy: field.frame.height / 2))
+        start.doubleTap()
+      }
       let link = app.links[name]
       XCTAssertTrue(link.isHittable)
       let center = link.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
       let held = center.screenPoint
-      word.press(forDuration: 0.8, thenDragTo: center, withVelocity: 280, thenHoldForDuration: 2.5)
+      start.press(forDuration: 0.8, thenDragTo: center, withVelocity: 280, thenHoldForDuration: 2.5)
 
       let destination = app.textFields["Destination"]
       if name == "Plain" {
@@ -228,8 +232,9 @@ final class Observe: XCTestCase {
           "Spring-loaded drop, source bar ends at \(sourceEdge), detail bar ends at \(detailEdge), field begins at \(destination.frame.minY)"
         )
         XCTAssertEqual(destination.frame.minY, detailEdge, accuracy: 0.5)
-        XCTAssertTrue(app.staticTexts["Received Landmark"].waitForExistence(timeout: 5))
-        XCTAssertEqual(destination.value as? String, "Landmark")
+        let expected = card ? "Sierra" : "Landmark"
+        XCTAssertTrue(app.staticTexts["Received \(expected)"].waitForExistence(timeout: 5))
+        XCTAssertEqual(destination.value as? String, expected)
         XCTAssertTrue(destination.frame.contains(held))
       }
     }
