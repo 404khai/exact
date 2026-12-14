@@ -1,6 +1,7 @@
 //! The carrier built from an app's data crate: a generated `main` over [`crate::serve`],
 //! compiled against this tree, and kept by the digest of its inputs, so that a second
 //! session of an unchanged app starts it without building.
+use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::ffi::{OsStr, OsString};
 use std::path::{Path, PathBuf};
@@ -30,7 +31,10 @@ fn build(app: &Path, drawing: bool) -> Result<PathBuf, String> {
         .canonicalize()
         .map_err(|e| e.to_string())?;
     let cwd = std::env::current_dir().map_err(|e| e.to_string())?;
-    let env: BTreeMap<OsString, OsString> = std::env::vars_os().collect();
+    let vars = std::env::vars_os();
+    #[cfg(windows)]
+    let vars = vars.map(|(name, value)| (name.to_ascii_uppercase(), value));
+    let env: BTreeMap<OsString, OsString> = vars.collect();
     let digest = carrier_digest(
         &data,
         &package,
@@ -260,7 +264,7 @@ fn carrier_digest(
     env: &BTreeMap<OsString, OsString>,
     toolchain: Option<(u64, Option<std::time::SystemTime>)>,
 ) -> Result<String, String> {
-    let mut hash = Sha256::new();
+    let mut hash = CacheKey::default();
     hash.frame(b"exact-carrier-v2");
     hash.frame(&[u8::from(drawing)]);
     hash.frame(package.as_bytes());
@@ -292,7 +296,7 @@ fn carrier_digest(
         }
     }
     hash_cargo_configs(&mut hash, cwd, data, env)?;
-    Ok(hex(&hash.finalize()))
+    Ok(hash.finish())
 }
 
 fn carrier_build_environment(name: &OsStr) -> bool {
@@ -342,7 +346,7 @@ fn carrier_build_environment(name: &OsStr) -> bool {
 }
 
 fn hash_cargo_configs(
-    hash: &mut Sha256,
+    hash: &mut CacheKey,
     cwd: &Path,
     data: &Path,
     env: &BTreeMap<OsString, OsString>,
@@ -350,12 +354,9 @@ fn hash_cargo_configs(
     hash.frame(b"cargo-configs");
     let cargo_home = env
         .get(OsStr::new("CARGO_HOME"))
-        .map(PathBuf::from)
-        .or_else(|| {
-            env.get(OsStr::new("HOME"))
-                .map(|path| PathBuf::from(path).join(".cargo"))
-        })
-        .map(|path| cwd.join(path));
+        .filter(|path| !path.is_empty())
+        .map(|path| cwd.join(path))
+        .or_else(|| std::env::home_dir().map(|home| home.join(".cargo")));
     let mut seen = BTreeSet::new();
     let mut dirs = Vec::new();
     let mut push_dir = |tag: &'static str, dir: PathBuf| {
@@ -393,7 +394,7 @@ fn hash_cargo_configs(
     Ok(())
 }
 
-fn hash_crate_graph(hash: &mut Sha256, roots: &[PathBuf]) -> Result<(), String> {
+fn hash_crate_graph(hash: &mut CacheKey, roots: &[PathBuf]) -> Result<(), String> {
     let mut visited = BTreeSet::new();
     let mut queue = VecDeque::new();
     for root in roots {
@@ -432,7 +433,7 @@ fn hash_crate_graph(hash: &mut Sha256, roots: &[PathBuf]) -> Result<(), String> 
 fn hash_dir(
     dir: &Path,
     root: &Path,
-    hash: &mut Sha256,
+    hash: &mut CacheKey,
     ancestors: &mut BTreeSet<PathBuf>,
 ) -> Result<(), String> {
     let mut entries = Vec::new();
@@ -514,197 +515,18 @@ fn manifest_path_deps(manifest: &str) -> Result<Vec<PathBuf>, String> {
     Ok(paths)
 }
 
-struct Sha256 {
-    state: [u32; 8],
-    buffer: [u8; 64],
-    filled: usize,
-    bytes: u64,
-}
+#[derive(Default)]
+struct CacheKey(Sha256);
 
-impl Sha256 {
-    const INIT: [u32; 8] = [
-        0x6a09_e667,
-        0xbb67_ae85,
-        0x3c6e_f372,
-        0xa54f_f53a,
-        0x510e_527f,
-        0x9b05_688c,
-        0x1f83_d9ab,
-        0x5be0_cd19,
-    ];
-    const K: [u32; 64] = [
-        0x428a_2f98,
-        0x7137_4491,
-        0xb5c0_fbcf,
-        0xe9b5_dba5,
-        0x3956_c25b,
-        0x59f1_11f1,
-        0x923f_82a4,
-        0xab1c_5ed5,
-        0xd807_aa98,
-        0x1283_5b01,
-        0x2431_85be,
-        0x550c_7dc3,
-        0x72be_5d74,
-        0x80de_b1fe,
-        0x9bdc_06a7,
-        0xc19b_f174,
-        0xe49b_69c1,
-        0xefbe_4786,
-        0x0fc1_9dc6,
-        0x240c_a1cc,
-        0x2de9_2c6f,
-        0x4a74_84aa,
-        0x5cb0_a9dc,
-        0x76f9_88da,
-        0x983e_5152,
-        0xa831_c66d,
-        0xb003_27c8,
-        0xbf59_7fc7,
-        0xc6e0_0bf3,
-        0xd5a7_9147,
-        0x06ca_6351,
-        0x1429_2967,
-        0x27b7_0a85,
-        0x2e1b_2138,
-        0x4d2c_6dfc,
-        0x5338_0d13,
-        0x650a_7354,
-        0x766a_0abb,
-        0x81c2_c92e,
-        0x9272_2c85,
-        0xa2bf_e8a1,
-        0xa81a_664b,
-        0xc24b_8b70,
-        0xc76c_51a3,
-        0xd192_e819,
-        0xd699_0624,
-        0xf40e_3585,
-        0x106a_a070,
-        0x19a4_c116,
-        0x1e37_6c08,
-        0x2748_774c,
-        0x34b0_bcb5,
-        0x391c_0cb3,
-        0x4ed8_aa4a,
-        0x5b9c_ca4f,
-        0x682e_6ff3,
-        0x748f_82ee,
-        0x78a5_636f,
-        0x84c8_7814,
-        0x8cc7_0208,
-        0x90be_fffa,
-        0xa450_6ceb,
-        0xbef9_a3f7,
-        0xc671_78f2,
-    ];
-
-    fn new() -> Self {
-        Self {
-            state: Self::INIT,
-            buffer: [0; 64],
-            filled: 0,
-            bytes: 0,
-        }
-    }
-
+impl CacheKey {
     fn frame(&mut self, bytes: &[u8]) {
-        self.update(&(bytes.len() as u64).to_le_bytes());
-        self.update(bytes);
+        self.0.update((bytes.len() as u64).to_le_bytes());
+        self.0.update(bytes);
     }
 
-    fn update(&mut self, mut input: &[u8]) {
-        self.bytes += input.len() as u64;
-        if self.filled > 0 {
-            let take = (64 - self.filled).min(input.len());
-            self.buffer[self.filled..self.filled + take].copy_from_slice(&input[..take]);
-            self.filled += take;
-            input = &input[take..];
-            if self.filled == 64 {
-                let block = self.buffer;
-                self.compress(&block);
-                self.filled = 0;
-            }
-        }
-        let mut chunks = input.chunks_exact(64);
-        for chunk in &mut chunks {
-            self.compress(chunk.try_into().unwrap());
-        }
-        let rest = chunks.remainder();
-        if !rest.is_empty() {
-            self.buffer[..rest.len()].copy_from_slice(rest);
-            self.filled = rest.len();
-        }
+    fn finish(self) -> String {
+        format!("{:x}", self.0.finalize())
     }
-
-    fn finalize(mut self) -> [u8; 32] {
-        let bits = self.bytes * 8;
-        self.update(&[0x80]);
-        if self.filled > 56 {
-            self.buffer[self.filled..].fill(0);
-            let block = self.buffer;
-            self.compress(&block);
-            self.filled = 0;
-        }
-        self.buffer[self.filled..56].fill(0);
-        self.buffer[56..64].copy_from_slice(&bits.to_be_bytes());
-        let block = self.buffer;
-        self.compress(&block);
-        let mut out = [0u8; 32];
-        for (slot, word) in out.chunks_exact_mut(4).zip(self.state) {
-            slot.copy_from_slice(&word.to_be_bytes());
-        }
-        out
-    }
-
-    fn compress(&mut self, block: &[u8; 64]) {
-        let mut w = [0u32; 64];
-        for (dst, chunk) in w[..16].iter_mut().zip(block.chunks_exact(4)) {
-            *dst = u32::from_be_bytes(chunk.try_into().unwrap());
-        }
-        for i in 16..64 {
-            let s0 = w[i - 15].rotate_right(7) ^ w[i - 15].rotate_right(18) ^ (w[i - 15] >> 3);
-            let s1 = w[i - 2].rotate_right(17) ^ w[i - 2].rotate_right(19) ^ (w[i - 2] >> 10);
-            w[i] = w[i - 16]
-                .wrapping_add(s0)
-                .wrapping_add(w[i - 7])
-                .wrapping_add(s1);
-        }
-        let [mut a, mut b, mut c, mut d, mut e, mut f, mut g, mut h] = self.state;
-        for i in 0..64 {
-            let s1 = e.rotate_right(6) ^ e.rotate_right(11) ^ e.rotate_right(25);
-            let ch = (e & f) ^ ((!e) & g);
-            let t1 = h
-                .wrapping_add(s1)
-                .wrapping_add(ch)
-                .wrapping_add(Self::K[i])
-                .wrapping_add(w[i]);
-            let s0 = a.rotate_right(2) ^ a.rotate_right(13) ^ a.rotate_right(22);
-            let maj = (a & b) ^ (a & c) ^ (b & c);
-            let t2 = s0.wrapping_add(maj);
-            h = g;
-            g = f;
-            f = e;
-            e = d.wrapping_add(t1);
-            d = c;
-            c = b;
-            b = a;
-            a = t1.wrapping_add(t2);
-        }
-        for (dst, add) in self.state.iter_mut().zip([a, b, c, d, e, f, g, h]) {
-            *dst = dst.wrapping_add(add);
-        }
-    }
-}
-
-fn hex(bytes: &[u8; 32]) -> String {
-    const DIGITS: &[u8; 16] = b"0123456789abcdef";
-    let mut out = String::with_capacity(64);
-    for &byte in bytes {
-        out.push(DIGITS[(byte >> 4) as usize] as char);
-        out.push(DIGITS[(byte & 0xf) as usize] as char);
-    }
-    out
 }
 
 #[cfg(test)]

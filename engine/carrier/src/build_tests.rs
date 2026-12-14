@@ -143,25 +143,21 @@ impl Drop for Fixture {
 }
 
 #[test]
-fn sha256_matches_standard_vectors() {
-    for (input, expected) in [
-        (
-            b"".as_slice(),
-            "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-        ),
-        (
-            b"abc".as_slice(),
-            "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
-        ),
-        (
-            b"abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq".as_slice(),
-            "248d6a61d20638b8e5c026930c3e6039a33ce45964ff2167f6ecedd419db06c1",
-        ),
+fn cache_key_preserves_length_framing_across_blocks() {
+    let mut hash = CacheKey::default();
+    for bytes in [
+        b"exact-carrier-v2".as_slice(),
+        &[],
+        &[1; 55],
+        &[2; 64],
+        &[3; 65],
     ] {
-        let mut h = Sha256::new();
-        h.update(input);
-        assert_eq!(hex(&h.finalize()), expected);
+        hash.frame(bytes);
     }
+    assert_eq!(
+        hash.finish(),
+        "ec87c5daa99a5d5cf2d728072ca971bc34b6cf395cfca15badf49854a9c57a2c"
+    );
 }
 
 #[test]
@@ -212,6 +208,18 @@ fn carrier_inputs_use_cargos_paths_with_literal_and_escaped_names() {
     let generated = patches(manifest, tree).unwrap();
     let actual = manifest_path_deps(&generated).unwrap();
     assert_eq!(actual, [tree.join("vendor/a")], "{generated}");
+}
+
+#[test]
+fn an_empty_cargo_home_does_not_use_the_working_directory_as_cargo_home() {
+    let f = Fixture::new("cargo-home");
+    let empty = [("CARGO_HOME", "")];
+    let explicit = [("CARGO_HOME", ".")];
+    let default_before = f.digest(&empty).unwrap();
+    let local_before = f.digest(&explicit).unwrap();
+    fs::write(f.cwd.join("config.toml"), "[build]\njobs = 2\n").unwrap();
+    assert_eq!(f.digest(&empty).unwrap(), default_before);
+    assert_ne!(f.digest(&explicit).unwrap(), local_before);
 }
 
 #[test]
