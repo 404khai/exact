@@ -700,7 +700,8 @@ pub(super) fn inspect_selected<const DATA: bool, const SELECT: u32>(
                         && !matches!(rule, Lower::Property(_) | Lower::Column(..))
                         && !(matches!(rule, Lower::Metadata)
                             && b.kind == BindingKind::Style
-                            && (theme::contextual(links)
+                            && (b.id == exact_schema::StyleId::RotateAxis as u16
+                                || theme::contextual(links)
                                 || (SELECT & COMPONENTS != 0 && !p.component_defs.is_empty())))
                         && !(matches!(rule, Lower::ControlType) && theme::contextual(links))
                         && exact_core_eval::supported_opcode(op)

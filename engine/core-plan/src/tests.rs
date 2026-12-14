@@ -435,12 +435,12 @@ component App:
             .filter(|f| exact_core_eval::calls::handler(*f).is_some())
             .map(|f| format!("stdlib.{}", f.name())),
     );
-    let ios_paint = [
+    let ios_styles = [
         "style.layout_transition",
         "style.rotate",
         "style.rotate_axis",
     ];
-    for key in ios_paint {
+    for key in ios_styles {
         assert!(positive.remove(key));
     }
     keys.insert("handlers.event.pan".into());
@@ -461,14 +461,15 @@ component App:
         let mut expected = positive.clone();
         if host == AdmissionHost::UIKit {
             expected.insert("handlers.event.pan".into());
-            expected.extend(ios_paint.map(String::from));
+            expected.extend(ios_styles.map(String::from));
             assert!(matches!(lookup("style.transition"), Some(Lower::Paint(_))));
-            for key in ios_paint {
+            assert!(matches!(lookup("style.rotate_axis"), Some(Lower::Metadata)));
+            for key in ["style.rotate", "style.layout_transition"] {
                 assert!(matches!(lookup(key), Some(Lower::Paint(_))), "{key}");
             }
         } else {
             assert!(matches!(lookup("style.transition"), Some(Lower::Metadata)));
-            for key in ios_paint {
+            for key in ios_styles {
                 assert!(lookup(key).is_none(), "{key}");
             }
             assert!(expected.remove("style.press_haptic"));

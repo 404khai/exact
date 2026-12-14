@@ -1023,8 +1023,9 @@ fn style_entries(
                         (F::ForegroundBlur, V::Points(bits)) => format!("foreground_blur({bits})"),
                         (F::PressHaptic, V::Fit(n)) => format!("press_haptic({n})"),
                         (F::Scale, V::Points(n)) => format!("scale({n})"),
-                        (F::Rotate, V::Degrees(n)) => format!("rotate({n})"),
-                        (F::RotateAxis, V::Axis(axis)) => format!("rotate_axis({axis:?})"),
+                        (F::Rotate, V::Rotation(axis, degrees)) => {
+                            format!("rotation({axis:?}, {degrees})")
+                        }
                         (F::Transition, V::Fit(i)) => format!("skip_transition({})", i != 0),
                         (F::TransformOrigin, V::Origin(pair, axes)) => {
                             format!("transform_origin({pair:?}, {axes})")

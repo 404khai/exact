@@ -188,7 +188,8 @@ fn uikit_rotation_checks_item_access_at_each_use() {
 "#,
     )
     .unwrap();
-    exact_core_link::emit_uikit(&p, false, false, true, false).unwrap();
+    let product = exact_core_link::emit_uikit(&p, false, false, true, false).unwrap();
+    assert!(product.contains("exact_core_plan::paint::BOUND"));
     let angles = |node| {
         p.node(NodesId(node))
             .bindings
@@ -308,12 +309,24 @@ fn uikit_accepts_closed_rotation_choices_only() {
     let p = plan(r#"(turned ? "0.25turn 1 2 3" : "-45deg")"#);
     exact_core_link::admit_ios(&p, false).unwrap();
     let product = exact_core_link::emit_uikit(&p, false, false, true, true).unwrap();
-    for angle in [90_f32, -45.] {
-        assert!(product.contains(&format!("PaintOp::rotate({})", angle.to_bits())));
-    }
-    for axis in [[1_f32, 2., 3.], [0., 0., 1.]] {
+    assert!(product.contains("exact_core_plan::paint::BOUND"));
+    assert_eq!(product.matches("PaintOp::rotat").count(), 2);
+    for (axis, angle) in [([1_f32, 2., 3.], 90_f32), ([0., 0., 1.], -45.)] {
         let bits = axis.map(f32::to_bits);
-        assert!(product.contains(&format!("PaintOp::rotate_axis({bits:?})")));
+        assert!(product.contains(&format!("PaintOp::rotation({bits:?}, {})", angle.to_bits())));
+    }
+    let numeric = plan("(turned ? -22.5 : 45)");
+    let product = exact_core_link::emit_uikit(&numeric, false, false, true, false).unwrap();
+    for angle in [-22.5_f64, 45.] {
+        let guard = format!("n.to_bits() == {}", angle.to_bits());
+        let arm = format!(
+            "PaintOp::rotation([0, 0, {}], {})",
+            1_f32.to_bits(),
+            (angle as f32).to_bits()
+        );
+        assert!(product
+            .lines()
+            .any(|line| line.contains(&guard) && line.contains(&arm)));
     }
     assert!(exact_core_link::emit_uikit(&p, false, false, false, false)
         .unwrap_err()
@@ -369,6 +382,39 @@ fn uikit_accepts_closed_rotation_choices_only() {
         }
         assert!(exact_core_link::emit_uikit(&p, false, false, true, true).is_err());
     }
+}
+
+#[cfg(all(exact_native, not(exact_host_appkit)))]
+#[test]
+fn uikit_rotation_keeps_one_choice_per_mounted_row() {
+    use exact_schema::StyleId::{Rotate, RotateAxis};
+    let p = contract::compile(
+        r#"component App:
+  state turned = false
+  action toggle:
+    turned = !turned
+  view:
+    column:
+      text "Arrow" rotate=(turned ? "x 45deg" : "none")
+      for name in ["Left", "Right"] key=name:
+        text name rotate=(turned == (name == "Left") ? "y 90deg" : "none")
+"#,
+    )
+    .unwrap();
+    let mut s = boot(&p, 1, Default::default(), exact_core_plan::StyleColumn::Ios).unwrap();
+    let choices = |s: &exact_core_plan::Session| {
+        [1, 2, 3].map(|i| {
+            let row = s.reader().node_at(i).unwrap();
+            assert_eq!(row.properties.style_choice(RotateAxis as u16), None);
+            row.properties.style_choice(Rotate as u16).unwrap()
+        })
+    };
+    let first = choices(&s);
+    assert_ne!(first[1], first[2]);
+    s.action(ActionsId(0), &[]).unwrap();
+    let next = choices(&s);
+    assert_ne!(next[0], first[0]);
+    assert_eq!([next[1], next[2]], [first[2], first[1]]);
 }
 
 #[test]

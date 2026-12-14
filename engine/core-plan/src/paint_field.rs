@@ -20,7 +20,6 @@ pub enum PaintField {
     TranslateZ,
     Scale,
     Rotate,
-    RotateAxis,
     Transition,
     TransformOrigin,
     ColorScheme,
@@ -98,8 +97,6 @@ pub fn field(name: &str) -> Option<PaintField> {
         Some(PaintField::TranslateZ)
     } else if name == "rotate" {
         Some(PaintField::Rotate)
-    } else if name == "rotate_axis" {
-        Some(PaintField::RotateAxis)
     } else if name == "transform_origin" {
         Some(PaintField::TransformOrigin)
     } else if matches!(name, "transition" | "layout_transition") {
