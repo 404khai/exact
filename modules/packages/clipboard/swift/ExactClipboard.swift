@@ -182,12 +182,12 @@ public final class ExactClipboardSession: ExactClipboardCoreSlice {
     -> String
   {
     try admit("writeHtml", context, needsActivation: false)
-    let raw = Array(args.html.utf8)
+    let raw = args.html.utf8
     if raw.count > Self.maxClipboardBytes {
       throw Self.tooLarge("clipboard HTML")
     }
     let clean: String
-    switch exactClipboardSanitize(raw, with: exact_clipboard_sanitize_html) {
+    switch exactClipboardSanitize(Array(raw), with: exact_clipboard_sanitize_html) {
     case .success(let bytes):
       clean = String(decoding: bytes, as: UTF8.self)
     case .failure(let refusal) where refusal.code == "PAYLOAD_TOO_LARGE":

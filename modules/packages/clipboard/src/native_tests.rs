@@ -225,10 +225,26 @@ fn oversized_reads_and_writes_are_refused_and_change_nothing() {
     host.max_bytes = 8;
     let read = host.read_text(&mut door, &mut coords, 1, true, true);
     assert!(matches!(&read, Err(DoorError::Custom { code, .. }) if code == "PAYLOAD_TOO_LARGE"));
-    let write = host.write_text(&mut door, &mut coords, 1, true, "0123456789abc");
-    assert!(matches!(&write, Err(DoorError::Custom { code, .. }) if code == "PAYLOAD_TOO_LARGE"));
+    hold_pasteboard(&mut door, &mut coords);
+    let trace = door.trace().len();
+    let over = "ééééx";
+    for write in [
+        host.write_text(&mut door, &mut coords, 1, true, over),
+        host.write_html(&mut door, &mut coords, 1, true, over),
+    ] {
+        assert!(
+            matches!(&write, Err(DoorError::Custom { code, .. }) if code == "PAYLOAD_TOO_LARGE"),
+            "{write:?}"
+        );
+    }
     let image = host.write_sanitized_png_spill(&mut door, &mut coords, 1, true, png(b"p"), 9);
     assert!(matches!(&image, Err(DoorError::Custom { code, .. }) if code == "PAYLOAD_TOO_LARGE"));
+    assert_eq!(door.trace().len(), trace);
+    assert_eq!(host.pending_count(), 0);
+    assert!(matches!(
+        host.write_text(&mut door, &mut coords, 1, true, "éééé"),
+        Ok(HostReply::Pending { .. })
+    ));
     assert_eq!(host.edge().read_text().as_deref(), Some("0123456789"));
     assert!(host.edge().spill_paths().is_empty());
     host.destroy(&mut door, &mut coords);

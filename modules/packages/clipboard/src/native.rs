@@ -302,6 +302,16 @@ impl<E: ClipboardEdge> ClipboardNativeHost<E> {
         )
     }
 
+    fn check_write_size(&self, kind: &str, bytes: usize) -> Result<(), DoorError> {
+        if bytes > self.max_bytes {
+            return Err(DoorError::Custom {
+                code: "PAYLOAD_TOO_LARGE".into(),
+                message: format!("clipboard {kind} exceeds {} byte cap", self.max_bytes),
+            });
+        }
+        Ok(())
+    }
+
     /// Writes plain text, enforcing the 64 MiB payload cap.
     pub fn write_text(
         &mut self,
@@ -311,6 +321,7 @@ impl<E: ClipboardEdge> ClipboardNativeHost<E> {
         foreground: bool,
         text: &str,
     ) -> Result<HostReply, DoorError> {
+        self.check_write_size("text", text.len())?;
         let op = Op::WriteText(text.into());
         self.call(door, coords, owner, CallOrigin::App, false, foreground, op)
     }
@@ -324,6 +335,7 @@ impl<E: ClipboardEdge> ClipboardNativeHost<E> {
         foreground: bool,
         raw_html: &str,
     ) -> Result<HostReply, DoorError> {
+        self.check_write_size("HTML", raw_html.len())?;
         let op = Op::WriteHtml(raw_html.into());
         self.call(door, coords, owner, CallOrigin::App, false, foreground, op)
     }
@@ -342,12 +354,7 @@ impl<E: ClipboardEdge> ClipboardNativeHost<E> {
         raw_png: P,
         expires_at_ms: u64,
     ) -> Result<HostReply, DoorError> {
-        if raw_png.as_ref().len() > self.max_bytes {
-            return Err(DoorError::Custom {
-                code: "PAYLOAD_TOO_LARGE".into(),
-                message: format!("clipboard PNG exceeds {} byte cap", self.max_bytes),
-            });
-        }
+        self.check_write_size("PNG", raw_png.as_ref().len())?;
         let op = Op::WritePng {
             png: raw_png.into(),
             expires_at_ms,
@@ -464,7 +471,6 @@ impl<E: ClipboardEdge> ClipboardNativeHost<E> {
                 Some(text) if text.len() > max => Err(too_large("clipboard text")),
                 text => Ok(json!({ "text": text })),
             },
-            Op::WriteText(text) if text.len() > max => Err(too_large("clipboard text")),
             Op::WriteText(text) => self
                 .edge
                 .write_text(&text)
