@@ -434,6 +434,17 @@ fn write_if_changed(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
     fs::write(path, bytes)
 }
 
+// Cargo publishes the same artifact name for every manifest using this crate name.
+fn lock_artifact(cache: &Path) -> std::io::Result<fs::File> {
+    let lock = fs::File::options()
+        .write(true)
+        .truncate(false)
+        .create(true)
+        .open(cache.join(".lock"))?;
+    lock.lock()?;
+    Ok(lock)
+}
+
 pub fn build(
     app: &Path,
     package: &str,
@@ -502,13 +513,7 @@ strip = true
     );
     let cache = target.join("exact-web-bake").join(&crate_name);
     fs::create_dir_all(&cache).map_err(build_error)?;
-    // Cargo publishes the same artifact name for every manifest using this crate name.
-    let lock = fs::File::options()
-        .append(true)
-        .create(true)
-        .open(cache.join(".lock"))
-        .map_err(build_error)?;
-    lock.lock().map_err(build_error)?;
+    let _lock = lock_artifact(&cache).map_err(build_error)?;
     let directory = cache.join(format!("{:x}", Sha256::digest(manifest.as_bytes())));
     fs::create_dir_all(&directory).map_err(build_error)?;
     write_if_changed(&directory.join("Cargo.toml"), manifest.as_bytes()).map_err(build_error)?;
@@ -557,4 +562,20 @@ strip = true
         .join(format!("{crate_name}.wasm"));
     work.built();
     fs::read(path).map_err(build_error)
+}
+
+#[test]
+fn seeded_artifact_lock_excludes_a_second_build_until_release() {
+    let cache = tempfile::tempdir().unwrap();
+    let guard = lock_artifact(cache.path()).unwrap();
+    let contender = fs::File::options()
+        .write(true)
+        .open(cache.path().join(".lock"))
+        .unwrap();
+    assert!(matches!(
+        contender.try_lock(),
+        Err(std::fs::TryLockError::WouldBlock)
+    ));
+    drop(guard);
+    contender.try_lock().unwrap();
 }
