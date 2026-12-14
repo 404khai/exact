@@ -276,7 +276,9 @@ final class Snapshot {
     func children(_ id: UInt32) -> [UInt32] { childrenMap[id] ?? [] }
     func role(_ id: UInt32) -> SceneRole { .none }
     func name(_ id: UInt32) -> String { "" }
-    func text(_ id: UInt32) -> String { "" }
+    var reader: ExactSceneText?
+    var readerText = "One mountain"
+    func text(_ id: UInt32) -> String { id == reader?.node ? readerText : "" }
     func font(_ id: UInt32) -> Float? { nil }
     func inert(_ id: UInt32) -> Bool { false }
     func acceptsTarget(_ id: UInt32, generation: UInt32) -> Bool {
@@ -287,6 +289,7 @@ final class Snapshot {
         nodesMap[id].map { NativeTarget(target: ExactSceneTarget(revision: 1, node: id, generation: $0.generation)) }
     }
     func row<T>(_ id: UInt32, _ table: SceneTable) -> T? {
+        if table == .text, id == reader?.node { return reader as? T }
         if table == .lineargradient, id == gradient?.node { return gradient as? T }
         if table == .effect { return effects[id] as? T }
         if table == .transform, id == transform?.node { return transform as? T }
@@ -358,6 +361,7 @@ final class SessionView: UIView {
     func accessibleContent(_ root: UInt32?, forAutomation: Bool = false) -> [Any] { [] }
     func refuse(_ message: String) {}
     func notifyExternalHrefCompleted(_ destination: String, _ opened: Bool) {}
+    func textStyle(_ id: UInt32) -> ExactSceneTextStyle? { nil }
     func platformFont(_ id: UInt32) -> UIFont { .preferredFont(forTextStyle: .body) }
     func styleText(_ label: UILabel, _ id: UInt32) {}
     func packedControlColour(_ light: UInt32, _ dark: UInt32) -> UIColor { packedColour(light, dark) }
@@ -484,6 +488,45 @@ final class SessionView: UIView {
         applyNativeAppearance(base + 7)
 
         return (btn, field, link, underBtn, hoverLabel, blockedBox, restoredBtn)
+    }
+
+    private func checkParagraph(_ s: Snapshot, _ check: (Bool, String) -> Void) {
+        let id: UInt32 = 90
+        let frame = CGRect(x: 0, y: 0, width: 200, height: 60)
+        var row = ExactSceneText()
+        row.node = id
+        s.reader = row
+        check(selectableParagraphType(self, id, UILabel.self) == UILabel.self, "plain label replaced")
+        row.selectable = 1
+        s.reader = row
+        check(selectableParagraphType(self, id, UILabel.self) == SelectableParagraph.self, "selection missing")
+        let reader = SelectableParagraph(frame: frame, textContainer: nil)
+        s.add(id, parent: -1, kind: .text, flags: 0, frame: frame)
+        views[id] = reader
+        addSubview(reader)
+        defer {
+            reader.removeFromSuperview()
+            s.reader = nil
+            views.removeValue(forKey: id)
+        }
+        style(id)
+        check(!reader.isEditable && reader.isSelectable && !reader.isScrollEnabled, "unexpected editor or scroll owner")
+        check(reader.contentInsetAdjustmentBehavior == .never && reader.textContainerInset == .zero
+              && reader.textContainer.lineFragmentPadding == 0, "reader inset its own lines")
+        reader.selectedRange = NSRange(location: 4, length: 8)
+        style(id)
+        check(reader.selectedTextRange.flatMap { reader.text(in: $0) } == "mountain", "restyle dropped the selected word")
+        reader.isAccessibilityElement = false
+        reader.accessibilityTraits = []
+        resetRecycledParagraph(self, reader)
+        check(reader.isAccessibilityElement && reader.accessibilityTraits.contains(.staticText),
+              "recycled paragraph lost its accessibility element")
+        check(reader.selectedRange.length == 0, "recycled selection")
+        reader.selectedRange = NSRange(location: 4, length: 8)
+        s.readerText = "Two lakes"
+        style(id)
+        check(reader.text == "Two lakes" && reader.selectedRange.length == 0 && reader.frame == frame,
+              "replacing text kept the old range or moved the reader")
     }
 
     private func checkGradient(_ s: Snapshot, _ check: (Bool, String) -> Void) {
@@ -674,6 +717,7 @@ final class SessionView: UIView {
             return
         }
 
+        checkParagraph(s, check)
         checkGradient(s, check)
         checkScalePivot(s, check)
         checkScrollHits(window, s, check)
@@ -815,6 +859,10 @@ final class SessionView: UIView {
             root().join("apple/swift/App.swift").display().to_string(),
             root()
                 .join("apple/swift/ScrollTouch.swift")
+                .display()
+                .to_string(),
+            root()
+                .join("apple/selection/SelectableParagraph.swift")
                 .display()
                 .to_string(),
             root().join("apple/swift/Style.swift").display().to_string(),

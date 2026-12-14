@@ -1347,7 +1347,10 @@ impl<const SELECT: u32> Sites<SELECT> {
                     text = hyphens.shown(text.into()).into_owned();
                 }
             }
-            insert(sides, Text::new(node), text);
+            let record = Text::new(node);
+            #[cfg(exact_native)]
+            let record = crate::submit::text_record(self, site, record);
+            insert(sides, record, text);
         }
         #[cfg(exact_tier2_text)]
         if kind == Kind::Text {

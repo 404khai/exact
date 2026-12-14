@@ -100,6 +100,89 @@ private final class RecycledBox: SceneBoxView {
     [row(11, .text), replacement, row(22, .text)], [(10, 10), (11, 22)])
 }
 
+private final class LabelLayer: CALayer {
+  var writes = 0
+  override var backgroundColor: CGColor? { didSet { writes += 1 } }
+  override var cornerRadius: CGFloat { didSet { writes += 1 } }
+  override var borderWidth: CGFloat { didSet { writes += 1 } }
+  override var borderColor: CGColor? { didSet { writes += 1 } }
+}
+
+@MainActor private func checkLabelPaint() {
+  let label = SceneTextView(frame: NSRect(x: 0, y: 0, width: 72, height: 24))
+  let layer = LabelLayer()
+  label.layer = layer
+  func bind(_ paint: ExactScenePaint?) {
+    label.configure(
+      text: "Row", font: .systemFont(ofSize: 13), lightInk: 0, darkInk: 0, hasInk: false,
+      alignment: .left, decoration: 0, spacing: 0, lineHeight: nil, clamp: 1, ellipsis: false,
+      whitespace: 0, paint: paint)
+  }
+  func checkClear() {
+    precondition(layer.backgroundColor == nil && layer.cornerRadius == 0)
+    precondition(layer.borderWidth == 0 && layer.borderColor == nil)
+  }
+  var badge = ExactScenePaint()
+  badge.background_dark = 0xff00_00ff
+  badge.background_light = badge.background_dark
+  badge.top_dark = 0x0000_ffff
+  badge.top_light = badge.top_dark
+  badge.top = 2
+  badge.top_left_x = 5
+  for reuse in [false, true] {
+    bind(badge)
+    label.updateLayer()
+    precondition(layer.backgroundColor != nil && layer.cornerRadius == 5)
+    precondition(layer.borderWidth == 2 && layer.borderColor != nil)
+    bind(nil)
+    // The next row may arrive before AppKit draws the pending change.
+    if reuse { label.resetForRecycle() } else { label.updateLayer() }
+    checkClear()
+  }
+  layer.writes = 0
+  bind(nil)
+  label.updateLayer()
+  precondition(layer.contents != nil)
+  label.resetForRecycle()
+  precondition(layer.contents == nil && label.accessibilityLabel() == "")
+  guard layer.writes == 0 else {
+    fatalError("plain label wrote box paint \(layer.writes) times")
+  }
+}
+
+@MainActor private func checkRowImageBudget() {
+  let view = SceneTextView(frame: .zero)
+  let cache = MacRowImages()
+  let space = CGColorSpaceCreateDeviceRGB()
+  let ink = NSColor.black.cgColor
+  func lookup(_ index: Int, hit: Bool) {
+    view.configure(
+      text: String(index), font: .systemFont(ofSize: 13), lightInk: 0, darkInk: 0, hasInk: false,
+      alignment: .left, decoration: 0, spacing: 0, lineHeight: nil, clamp: 1, ellipsis: false,
+      whitespace: 0)
+    // Padding takes half of each row. Count the full stride.
+    let height = index == 64 ? 128 : 64
+    let size = CGSize(width: 64, height: height)
+    var drew = false
+    let image = cache.image(view.label!, ink, size, 1, space) {
+      drew = true
+      return CGContext(
+        data: nil, width: 64, height: height, bitsPerComponent: 8, bytesPerRow: 512,
+        space: space, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)?.makeImage()
+    }
+    guard let image, image.bytesPerRow == 512, drew != hit else {
+      fatalError("bitmap \(index) expected hit \(hit), drew \(drew)")
+    }
+  }
+  // Fill 2 MiB, reuse the oldest and replace the next two with one 64 KiB image.
+  for index in 0..<64 { lookup(index, hit: false) }
+  lookup(0, hit: true)
+  lookup(64, hit: false)
+  for index in [0, 3, 64] { lookup(index, hit: true) }
+  // Looking up 1 first could evict 2 and mask an undercharged insertion.
+  for index in [2, 1] { lookup(index, hit: false) }
+}
+
 @MainActor private func checkRowReset(_ host: SessionView) {
   let old = UInt32.max
   let box = RecycledBox(nodeId: old)
@@ -315,6 +398,8 @@ extension ExactMacAppDelegate {
     host.views[id] = strip
     checkRowMatches(host)
     checkRowReset(host)
+    checkLabelPaint()
+    checkRowImageBudget()
     print("Checked scroll callbacks, pagination, key repeat, list alignment and element reveal")
   }
 }
