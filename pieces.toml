@@ -709,6 +709,7 @@ grow = [
   [9, "Check every enclosing UIKit list before a height handle takes the pan (LLP 1215.003)."],
   [56, "Present authored alerts and announce grouped error text at the requested priority (LLP 1209.005)."],
   [36, "Retain the applied padding deductions for UIKit reorder edges only when the plan needs both (LLP 1245.000 S3)."],
+  [43, "Share touched-list arbitration and select incremental UIKit input only for a layout pan (LLP 1215.003)."],
 ]
 
 [[piece]]

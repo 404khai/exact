@@ -272,62 +272,18 @@ extension SessionView {
 // A pan must fail before the nearest scroller starts on a permitted axis.
 // Taps, custom gestures and controls are independent of scroll arbitration.
 @MainActor
-final class ScrollPolicyPan: UIPanGestureRecognizer, UIGestureRecognizerDelegate {
+class ScrollPolicyPan: UIPanGestureRecognizer, UIGestureRecognizerDelegate {
   var policy: UInt32 = 0
-  var deliver: ((Bool, CGPoint) -> Void)?
-  private var previous: CGPoint?
-  private var contact: CGPoint?
-
-  func touchDown(_ point: CGPoint) {
-    if contact == nil { contact = point }
-  }
-
-  override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent) {
-    if deliver != nil, let first = touches.first { touchDown(first.location(in: nil)) }
-    super.touchesBegan(touches, with: event)
-  }
-
-  override func reset() {
-    super.reset()
-    contact = nil
-    previous = nil
-  }
-
-  func retire() {
-    contact = nil
-    previous = nil
-    deliver = nil
-  }
-
-  @objc func changed() {
-    // Translation omits the distance travelled before UIKit recognized the pan.
-    let point = contact == nil ? translation(in: nil) : location(in: nil)
-    track(state, translation: point, velocity: velocity(in: nil))
-  }
-
-  // Window points stay stable even when
-  // the handler moves the view under the finger. Flush the last delta before lift.
-  func track(_ phase: UIGestureRecognizer.State, translation point: CGPoint, velocity: CGPoint) {
-    if phase == .began { previous = contact ?? .zero }
-    guard let last = previous else { return }
-    let cancelled = phase == .cancelled || phase == .failed
-    let finished = cancelled || phase == .ended
-    previous = finished ? nil : point
-    if !cancelled && point != last {
-      deliver?(false, CGPoint(x: point.x - last.x, y: point.y - last.y))
-    }
-    if finished && policy & 8 != 0 {
-      deliver?(true, cancelled ? .zero : velocity)
-    }
-  }
 
   func accepts(_ direction: CGPoint) -> Bool {
     switch policy & 3 {
     case 2: return abs(direction.y) > abs(direction.x)
     case 3: return abs(direction.x) > abs(direction.y)
-    default: return policy != 0
+    default: return policy & 3 == 1
     }
   }
+
+  func retire() {}
 
   override func canPrevent(_ other: UIGestureRecognizer) -> Bool {
     guard let scroll = other.view as? UIScrollView else { return false }
@@ -344,24 +300,9 @@ final class ScrollPolicyPan: UIPanGestureRecognizer, UIGestureRecognizerDelegate
   }
 
   func gestureRecognizer(
-    _ gestureRecognizer: UIGestureRecognizer, shouldRequireFailureOf other: UIGestureRecognizer
-  ) -> Bool {
-    guard deliver != nil else { return false }
-    if other is UIScreenEdgePanGestureRecognizer { return true }
-    guard let child = other as? ScrollPolicyPan, child.deliver != nil,
-      let parent = view, let descendant = child.view
-    else { return false }
-    return descendant !== parent && descendant.isDescendant(of: parent)
-  }
-
-  func gestureRecognizer(
     _ gestureRecognizer: UIGestureRecognizer,
     shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer
-  ) -> Bool {
-    !canPrevent(other)
-      && (deliver == nil
-        || !(other is ScrollPolicyPan || other is UIScreenEdgePanGestureRecognizer))
-  }
+  ) -> Bool { !canPrevent(other) }
 }
 
 @MainActor
@@ -402,17 +343,10 @@ private final class PresentationPolicy {
     row = next
     view = target
     if let target, row.touch_action != 0, pan == nil {
-      let gate = ScrollPolicyPan(target: nil, action: nil)
+      let gate = makePolicyPan(row.touch_action, in: host, node: row.node)
       gate.delegate = gate
       gate.policy = row.touch_action
       gate.cancelsTouchesInView = row.touch_action & 4 != 0
-      if gate.cancelsTouchesInView {
-        #if !os(tvOS)
-          gate.maximumNumberOfTouches = 1
-        #endif
-        connectPan(gate, to: host, node: row.node)
-        gate.addTarget(gate, action: #selector(ScrollPolicyPan.changed))
-      }
       target.addGestureRecognizer(gate)
       pan = gate
     }

@@ -55,19 +55,20 @@ pub fn is_gesture_commit(event: exact_plan::EventKind) -> bool {
     )
 }
 
-pub(super) fn emit_pan(out: &mut String, commits: bool) {
-    out.push_str("@MainActor func connectPan(_ pan: ScrollPolicyPan, to host: SessionView, node: UInt32) {\n");
-    if commits {
+pub(super) fn emit_pan(out: &mut String, layout_pan: bool) {
+    out.push_str("@MainActor func makePolicyPan(_ policy: UInt32, in host: SessionView, node: UInt32) -> ScrollPolicyPan {\n");
+    if layout_pan {
         out.push_str(
-            r#"  guard let generation = host.snapshot?.node(node)?.generation else { return }
-  pan.deliver = { [weak host] release, point in
-    guard let host, let target = host.snapshot?.nativeTarget(node),
-          target.target.generation == generation else { return }
-    host.nativeInput(target, release ? .panrelease : .pan,
-                     value: "\(point.x),\(point.y)", reportError: false)
+            r#"  if policy & 4 != 0, let generation = host.snapshot?.node(node)?.generation {
+    return LayoutPan { [weak host] release, point in
+      guard let host, let target = host.snapshot?.nativeTarget(node),
+            target.target.generation == generation else { return }
+      host.nativeInput(target, release ? .panrelease : .pan,
+                       value: "\(point.x),\(point.y)", reportError: false)
+    }
   }
 "#,
         );
     }
-    out.push_str("}\n");
+    out.push_str("  return ScrollPolicyPan(target: nil, action: nil)\n}\n");
 }

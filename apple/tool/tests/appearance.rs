@@ -227,6 +227,9 @@ const uint8_t *exact_snapshot_side_text(const void *s, uint32_t t, uint64_t k, s
     let probe_swift = r#"import UIKit
 
 typealias SceneScrollBase = SceneTapScroll
+@MainActor func makePolicyPan(_: UInt32, in host: SessionView, node: UInt32) -> ScrollPolicyPan {
+    ScrollPolicyPan(target: nil, action: nil)
+}
 func syncBoxShadowTransformHook(_: SessionView, _: UInt32, _: CATransform3D) {}
 
 func nativeSearchField(_ view: UIView?) -> Bool { false }
