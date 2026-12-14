@@ -758,11 +758,11 @@ private func decodeLenPrefixed3(_ raw: String) -> (String, String, String) {
         }
         swift.push_str(
             r#"func showAppPopover(
-  _ host: SessionView, _ dialogId: UInt32, _ invokerId: UInt32, _ content: NSView, _ anchor: NSView,
+  _ host: SessionView, _ dialogId: UInt32, _ content: NSView, _ anchor: NSView,
   onClose: @escaping (UInt32) -> Void
 ) {
   (host.popoverHostStorage as? MacPopoverHost)?.show(
-    nodeId: dialogId, invokerId: invokerId, contentView: content,
+    nodeId: dialogId, contentView: content,
     relativeTo: anchor.bounds, of: anchor, onClose: onClose)
 }
 func closeAppPopover(_ host: SessionView, _ dialogId: UInt32) {
@@ -859,7 +859,7 @@ func snapshotDialogSpec(_ snapshot: Snapshot, _ id: UInt32) -> MacDialogSpec? {
     } else {
         swift.push_str(
             r#"@inline(__always) func showAppPopover(
-  _ host: SessionView, _ dialogId: UInt32, _ invokerId: UInt32, _ content: NSView, _ anchor: NSView,
+  _ host: SessionView, _ dialogId: UInt32, _ content: NSView, _ anchor: NSView,
   onClose: @escaping (UInt32) -> Void
 ) {}
 @inline(__always) func closeAppPopover(_ host: SessionView, _ dialogId: UInt32) {}
