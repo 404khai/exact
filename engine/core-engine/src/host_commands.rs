@@ -169,7 +169,6 @@ where
 
     // Read only the target and its scroll ancestors, from the same scene as the command.
     fn reveal_insets(&mut self, target: exact_core::SlotId) {
-        use exact_core::style_ir::StylePropId as P;
         let Some(session) = self.session.as_ref() else {
             return;
         };
@@ -185,25 +184,7 @@ where
             if !margin && !matches!(self.view.sites.site(core, slot), Some((Kind::Scroll, _))) {
                 continue;
             }
-            let Some(style) = core.computed_style(slot) else {
-                continue;
-            };
-            let props = if margin {
-                P::SCROLL_MARGIN
-            } else {
-                P::SCROLL_PADDING
-            };
-            let mut edges = [0; 4];
-            for (i, prop) in props.into_iter().enumerate() {
-                let Some(value) = style.extension(prop) else {
-                    continue;
-                };
-                let port = layout.scroll_port(core.layout_extended(slot));
-                let basis = if i % 2 == 0 { port.height } else { port.width };
-                if let Ok(Some(length)) = value.length((basis * 64.).round() as i32) {
-                    edges[i] = if margin { length } else { length.max(0) };
-                }
-            }
+            let edges = exact_core_plan::native_tables::scroll_edges(core, slot, margin);
             if edges != [0; 4] {
                 if let Some(node) = self.view.numbers.held(slot).or_else(|| reader.number(slot)) {
                     self.window

@@ -992,6 +992,8 @@ grow = [
   [-1, "Pass changes to title eligibility in one flag and keep focus order independent. LLP 1172.023.000 R8."],
   [5, "Let AppKit retry a full scroll queue without refusing the window (LLP 1250.001 D2)."],
   [80, "Share snap selection, index the active targets, and read the current visible bounds. LLP 1172.002 E7."],
+  [13, "Publish the logical list count and keyed displacement together to AppKit (LLP 1252 D3)."],
+  [2, "Apply authored snap padding inside current visible bounds. LLP 1172.002 E7."],
 ]
 
 [[piece]]
@@ -1517,6 +1519,9 @@ grow = [
   [2, "Publish the two resolved text box ordinals for native typography (LLP 1172.001 E11)."],
   [10, "Wake a waiting scroll presenter when the next input fits after a quiet turn (LLP 1250.001 D2)."],
   [-21, "Publish scroll target bounds and alignment without predicting native insets. LLP 1172.002 E7."],
+  [40, "Track the reading row across keyed edits and report the resulting Mac page position (LLP 1172.002 E7)."],
+  [39, "Share spacing resolution for reveal and snap, and publish resolved target margins and port padding. LLP 1172.002 E7."],
+  [8, "Admit Mac vertical list padding and keep scroll reports in document coordinates (LLP 1172.002 E7 and LLP 1258.003 D4)."],
 ]
 
 [[piece]]
@@ -3069,6 +3074,8 @@ grow = [
   [-1, "Refresh the Mac list row count even when the estimated height stays the same (LLP 1252 D3)."],
   [8, "Retry unaccepted positions on surviving Mac scroll views after a worker drain (LLP 1252 section 10)."],
   [-49, "Use shared snap selection with the current clip range and clearance. LLP 1172.002 E7."],
+  [41, "Preserve the reading row as earlier messages load and settle live gestures (LLP 1252 D3)."],
+  [14, "Keep the reading row when padding moves the rows at the same document height (LLP 1252 D3)."],
 ]
 
 [[piece]]

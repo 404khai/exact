@@ -189,6 +189,9 @@ fn exercise_scroll_actions(worker: bool) {
         dir.join("app.contract"),
         r#"component App
   state count = 80
+  state older = 0
+  state inset = 0
+  state landing = "-"
   state starts = 0
   state moves = 0
   state position = "-"
@@ -203,11 +206,20 @@ fn exercise_scroll_actions(worker: bool) {
     scrollIntoView("inbox", `r${next}`, block="nearest", behavior="instant")
   action started
     starts = starts + 1
+    if older == 15
+      older = older + 15
+  action prepend
+    older = older + 15
+  action pad
+    inset = inset == 48 ? 0 : inset + 24
   action more(batch: number)
     count = count + batch
   action moved(label: string, x: number, y: number, e: ScrollEvent)
     moves = moves + 1
-    position = `${label}:${x}:${y}:${e.firstVisibleKey ?? "-"}:${e.firstVisibleOffset}`
+    let here = `${label}:${x}:${y}:${e.firstVisibleKey ?? "-"}:${e.firstVisibleOffset}`
+    position = here
+    if older == 30 && landing == "-"
+      landing = here
   action seek(rowId: string, place: number)
     if place == 0
       scrollIntoView("inbox", rowId, block="nearest", behavior="instant")
@@ -226,11 +238,18 @@ fn exercise_scroll_actions(worker: bool) {
   view
     column width="100%" height="100%" keydown=step
       text `${starts}:${count}:${moves}:${position}` testId="status"
-      list id="inbox" virtualized=true listStyle="none" width=320 height=200 scroll-padding-top=12 scroll-padding-bottom=28 estimated-item-height=40 testId="rows" reach-margin="0px" reachstart=started reachend=more(10) scroll=moved("row")
-        for i in range(count) key=`r${i}`
+      list id="inbox" virtualized=true listStyle="none" width=320 height=200 flex-shrink=0 box-sizing="border-box" padding-top=inset padding-bottom=(inset == 0 ? 0 : 72 - inset) scroll-padding-top=12 scroll-padding-bottom=28 estimated-item-height=40 testId="rows" reach-margin="40px" reachstart=started reachend=more(10) scroll=moved("row")
+        for i in range(count + older) key=`r${i - older}`
           row width="100%" height=40
-            text `Row ${i}` testId=`item-${i}`
+            text `Row ${i - older}` testId=`item-${i - older}`
       text `${selected}` testId="selection"
+      button "Earlier messages" press=prepend testId="prepend"
+      text `${older}` testId="older"
+      row
+        text landing testId="landing"
+        button "Adjust padding" press=pad testId="pad"
+        text `${inset}` testId="inset"
+        text position testId="reading"
       text page testId="page"
       scroll width=240 height=60 border-radius=12 overflow-x="auto" overflow-y="hidden" scroll=paged testId="strip" scroll-padding-right=20
         row width=720 height=40 flex-shrink=0
@@ -257,14 +276,14 @@ fn exercise_scroll_actions(worker: bool) {
           else
             column width=200 height=40
           column width=200 height=40 scroll-snap-align="start"
-      scroll width=200 height=40 overflow-x="auto" overflow-y="hidden" scroll-snap-type="x mandatory" testId="other-pages"
+      scroll width=200 height=40 overflow-x="auto" overflow-y="hidden" scroll-snap-type="x mandatory" scroll-padding-left=(stage == 0 ? 0 : 5) scroll-padding-right=8 testId="other-pages"
         row width=800 height=40 flex-shrink=0
           column width=(stage == 0 ? 180 : 190) height=40
-          column width=(stage == 3 ? 370 : 200) height=40 scroll-snap-align="start"
-      scroll width=40 height=60 flex-shrink=0 scroll-snap-type=(stage == 3 ? "y proximity" : "y mandatory") testId="chapters"
+          column width=(stage == 3 ? 370 : 200) height=40 scroll-margin-left=3 scroll-margin-right=(stage == 2 ? 7 : 2) scroll-snap-align="start"
+      scroll width=40 height=60 flex-shrink=0 scroll-snap-type=(stage == 3 ? "y proximity" : "y mandatory") scroll-padding-top="10%" scroll-padding-bottom=2 testId="chapters"
         column width=40 height=320 flex-shrink=0
           column height=140
-          column height=20 scroll-snap-align=(stage == 0 ? "start" : stage == 1 ? "center" : "end")
+          column height=20 scroll-margin-top=3 scroll-margin-bottom=-1 scroll-snap-align=(stage == 0 ? "start" : stage == 1 ? "center" : "end")
 "#,
     ).unwrap();
     fs::write(

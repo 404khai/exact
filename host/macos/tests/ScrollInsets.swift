@@ -66,8 +66,12 @@ func queryAppScrollQuiet(
   hi = .infinity
   return true
 }
-func appListRowCount(_ raw: UnsafeMutableRawPointer, _ id: UInt32) -> Int {
-  Unmanaged<SessionView>.fromOpaque(raw).takeUnretainedValue().rowCount
+func appListPlacement(
+  _ raw: UnsafeMutableRawPointer, _ id: UInt32, _ shift: UnsafeMutablePointer<Double>?
+) -> Int {
+  let host = Unmanaged<SessionView>.fromOpaque(raw).takeUnretainedValue()
+  shift?.pointee = host.anchorShift
+  return host.rowCount
 }
 func setAppScrollInteractive(_ raw: UnsafeMutableRawPointer, _ active: Bool) {}
 func postAppNativeEvent(
@@ -91,6 +95,7 @@ struct AppEditorIdle {
 final class SessionView {
   var full = false
   var rowCount = 0
+  var anchorShift = 0.0
   var editorIdle = AppEditorIdle()
   var rowRecycleAllowed = false
   var scrollReportsStorage: AnyObject?
@@ -442,6 +447,59 @@ class RecordingScrollView: NSScrollView {
     list.finishScrollSettle()
     precondition(list.mainAxis().offset == expected, "wrong position after \(change)")
   }
+  grow(2480)
+  move(300)
+  list.isLiveScrolling = true
+  host.anchorShift = 120
+  grow(2600)
+  grow(2600)
+  precondition(list.mainAxis().offset == 300, "a keyed edit interrupted a gesture")
+  move(280)
+  host.anchorShift += 40
+  grow(2640)
+  list.finishScrollSettle()
+  precondition(list.mainAxis().offset == 440, "lost live motion or counted a placement twice")
+  host.anchorShift -= 80
+  grow(2640)
+  precondition(list.mainAxis().offset == 360, "a trim at constant height lost the reading row")
+  list.isLiveScrolling = true
+  host.anchorShift += 80
+  grow(2800)
+  host.snapshot?.generation += 1
+  list.finishScrollSettle()
+  precondition(list.mainAxis().offset == 360, "a replacement inherited the old correction")
+  host.snapshot?.childIds[8] = [111]
+  func padding(_ top: CGFloat) {
+    host.snapshot?.frames[111] = NSMakeRect(0, top, 320, 40)
+    grow(2800)
+  }
+  padding(24)
+  padding(48)
+  precondition(list.mainAxis().offset == 384, "equal extent hid a change in top padding")
+  list.isLiveScrolling = true
+  padding(68)
+  move(354)
+  host.anchorShift += 80
+  padding(88)
+  precondition(list.mainAxis().offset == 354, "padding interrupted a gesture")
+  list.finishScrollSettle()
+  precondition(list.mainAxis().offset == 474, "lost padding or keyed movement at release")
+  move(12)
+  padding(104)
+  precondition(list.mainAxis().offset == 12, "scrolling within the padding selected a row")
+  move(list.mainAxis().maximum)
+  padding(124)
+  precondition(list.mainAxis().offset == list.mainAxis().maximum, "moved a pinned end")
+  move(300)
+  func primaryPadding(_ top: CGFloat) {
+    list.setNavigationInsets(
+      primary: true, creditLimit: NSEdgeInsets(),
+      padding: NSEdgeInsets(top: top, left: 0, bottom: 0, right: 0))
+  }
+  primaryPadding(124)
+  padding(144)
+  primaryPadding(144)
+  precondition(list.mainAxis().offset == 320, "navigation counted list padding twice")
 }
 
 MainActor.assumeIsolated {

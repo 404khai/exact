@@ -394,6 +394,45 @@ the native offsets after pagination, repeated keys in both directions,
 a missing key, unequal top and bottom padding, signed restoration and
 horizontal element alignment with both a margin and padding.
 
+#### Padding a virtual list
+
+AppKit supports top and bottom padding on virtual lists (LLP 1258.003 D4).
+Read the resolved top padding from the first child's origin. The leading
+spacer and the first row start at the same position. Track that position
+even when the document height stays the same, since the bottom padding
+can change by the opposite amount.
+
+Keep the top and bottom attached. Inside the top padding keep the native
+position. In the rows, add the change in top padding to the reading row's
+movement. Defer this adjustment during a gesture. For a primary scroll
+view at rest, navigation already accounts for leading padding when it
+updates the safe area.
+
+The two Mac scroll action tests swap 24 points of padding between the
+ends, reveal a distant key and remove the padding. Check the position
+and signed offset in every scroll callback. The navigation inset test
+combines a live padding change with a keyed edit and checks that primary
+navigation applies the change once.
+
+#### Loading rows above the reader
+
+When a keyed edit moves the first visible row, keep the same part of
+that row in view. Publish the cumulative movement and logical count
+together from the direct session or the displayed worker frame.
+Subtract the previous reading for the same view and node generation.
+This accounts for several edits between frames and applies a repeated
+placement only once. Use the clip's position before resizing the
+document, even if the total height stays the same.
+
+While a gesture runs, accumulate the change and apply it to the final
+native position on release. Keep a reader at the start there to show
+the new first row. Discard pending movement on replacement or reuse.
+
+Both Mac scroll action tests insert 15 rows above a partially visible
+message, load another page from `reachstart` and check the first
+reported key and offset. The navigation inset test moves the live clip
+between updates and trims rows at constant height.
+
 #### Jumping to the end of a list
 
 An estimated row can be shorter than the first layout of that row.
@@ -455,13 +494,14 @@ When a gesture settles, use the snap areas of that scroll view in the
 accepted scene (LLP 1253.000 D1). Clamp each interval to the native
 range. Keep an offset inside an interval and otherwise choose the
 nearest endpoint, breaking ties toward the lower offset. Proximity
-snapping reaches up to one third of the visible port length. Read the
+snapping reaches up to one third of the visible length left after
+`scroll-padding`. The target already includes `scroll-margin`. Read the
 clip’s current bounds and content insets. Deduct the part of the safe
 area paid by document padding from the visible space on each side.
 The normalized leading edge already accounts for the content inset.
 Leave an axis without targets alone. The worker and main-thread scroll action tests
 check separate strips, ties, removed and resized targets, intervals
-wider than the port and proximity.
+wider than the port, changes to spacing and proximity.
 
 #### Navigation scrolling
 

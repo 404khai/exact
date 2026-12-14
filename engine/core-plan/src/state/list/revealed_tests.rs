@@ -39,6 +39,41 @@ fn mounted_rows(s: &Session, id: SlotId) -> Vec<usize> {
         .collect()
 }
 
+#[cfg(exact_host_appkit)]
+#[test]
+fn mac_reading_row_tracks_keyed_edits_between_scroll_reports() {
+    let mut s = boot(
+        r#"component App
+  state rows = range(80)
+  action replace(items: number[])
+    rows = items
+  view
+    list listStyle="none" virtualized=true estimated-item-height=20 height=100 width=120 testId="list"
+      for i in rows key=i
+        view height=20
+"#,
+    );
+    let id = s.target("list").unwrap();
+    let replace = |s: &mut Session, range: core::ops::Range<i32>| {
+        let items = Value::list(range.map(|i| Value::Number(i.into())).collect());
+        s.action(exact_plan::ActionsId(0), &[items]).unwrap();
+        drain(s);
+    };
+    settle(&mut s, id, 0.);
+    replace(&mut s, -2..80);
+    assert_eq!(s.list_placement(id), Some((82, 0.)));
+    settle(&mut s, id, 413.);
+    replace(&mut s, -5..80);
+    replace(&mut s, -5..84);
+    assert_eq!(s.list_placement(id), Some((89, 60.)));
+    replace(&mut s, -3..86);
+    assert_eq!(s.list_placement(id), Some((89, 20.)));
+    assert_eq!(s.window_position(id).unwrap().0, 433.);
+    settle(&mut s, id, 433.);
+    replace(&mut s, 300..400);
+    assert_eq!(s.list_placement(id), Some((100, 20.)));
+}
+
 #[test]
 fn first_clip_step_has_a_bounded_reserve_at_either_mac_list_edge() {
     let source = r#"component App
@@ -834,12 +869,18 @@ fn virtual_window_keeps_the_top_and_visible_row_when_padding_changes() {
     assert_eq!((port.height, port.padding), (96., [24., 0., 36., 0.]));
     settle(&mut s, id, 10.);
     assert_eq!(s.window_position(id), Some((10., 924.)));
+    assert!(s.first_visible_row(id, 10., 14.).is_none());
+    assert_eq!(s.first_visible_row(id, 10., 15.).unwrap().1, -14.);
 
     settle(&mut s, id, 144.);
     s.action(exact_plan::ActionsId(0), &[]).unwrap();
     drain(&mut s);
+    assert_eq!(s.unmeasured_window_offset(id), Some(144.));
     settle(&mut s, id, 144.);
+    assert_eq!(s.unmeasured_window_offset(id), None);
     assert_eq!(s.window_position(id), Some((168., 948.)));
+    assert_eq!(s.first_visible_row(id, 173., 96.).unwrap().1, 5.);
+    assert!(s.first_visible_row(id, 1008., 96.).is_none());
 
     settle(&mut s, id, 948.);
     assert_eq!(s.window_position(id), Some((948., 948.)));

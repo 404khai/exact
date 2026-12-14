@@ -520,8 +520,8 @@ fn only_virtualized_local_lists_select_the_worker_without_a_store() {
         assert_eq!(shaped.worker_engine, worker);
         let (header, swift) = emit_links(&shaped);
         for source in [header, swift] {
-            assert!(source.contains("list_row_count"));
-            assert_eq!(source.contains("exact_worker_list_row_count"), worker);
+            assert!(source.contains("list_placement"));
+            assert_eq!(source.contains("exact_worker_list_placement"), worker);
             assert_eq!(source.contains("exact_worker_font_ref"), worker);
             assert_eq!(source.contains("exact_session_font_ref"), !worker);
         }
@@ -707,7 +707,7 @@ fn only_virtualized_local_lists_select_the_worker_without_a_store() {
     let ordinary = contract::compile(&source.replace("virtualized=true ", "")).unwrap();
     let ordinary = select_for_plan(&ordinary, &opt, true);
     assert!(!ordinary.worker_engine);
-    assert!(!emit_links(&ordinary).0.contains("list_row_count"));
+    assert!(!emit_links(&ordinary).0.contains("list_placement"));
 }
 
 #[test]

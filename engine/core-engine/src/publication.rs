@@ -416,7 +416,7 @@ impl<const SELECT: u32> Sites<SELECT> {
         }
         #[cfg(exact_native)]
         if let Some(emit) = native_links.and_then(|t| t.snap) {
-            for (_slot, node, snap, frame, parent) in snap_nodes {
+            for (slot, node, snap, frame, parent) in snap_nodes {
                 let port = (snap >> 4 != 0)
                     .then(|| {
                         let (mut dx, mut dy) = (frame[0], frame[1]);
@@ -442,7 +442,7 @@ impl<const SELECT: u32> Sites<SELECT> {
                         None
                     })
                     .flatten();
-                emit(node, snap, frame, port, &mut tables.sides);
+                emit(core, slot, node, snap, frame, port, &mut tables.sides);
             }
         }
         #[cfg(exact_native)]

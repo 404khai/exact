@@ -608,10 +608,15 @@ fn uikit_carries_literal_rotation_and_rejects_unresolved_angles() {
     let links = exact_core_link::DYNAMIC;
     assert!(exact_core_link::admit_ios(&plan, false).is_ok());
     assert!(exact_core_link::emit_uikit(&plan, false, false, true, false).is_ok());
-    for host in [AdmissionHost::Portable, AdmissionHost::AppKit] {
-        let report = links.admit_on(host, &plan, |_, _| {}).unwrap();
-        assert!(report.missing.contains_key("style.rotate"));
-    }
+    let portable = links
+        .admit_on(AdmissionHost::Portable, &plan, |_, _| {})
+        .unwrap();
+    assert!(portable.missing.contains_key("style.rotate"));
+    let mac = links
+        .admit_on(AdmissionHost::AppKit, &plan, |_, _| {})
+        .unwrap();
+    assert!(!mac.missing.contains_key("style.rotate"));
+    assert!(mac.missing.contains_key("value.style.rotate_axis"));
     let gesture = |rotate| {
         contract::compile(&format!(
             "component App:\n  view:\n    view gesture=\"pan\" rotate=\"{rotate}\"\n"

@@ -1059,6 +1059,41 @@ fn ios_distinguishes_a_photo_handle_from_a_release_only_gesture() {
 }
 
 #[test]
+fn macos_check_accepts_vertical_padding_on_virtual_lists() {
+    let source = r#"component App
+  view
+    main width="100%" height="100%" viewport-fit="cover"
+      list virtualized=true listStyle="none" width="100%" height=200 estimated-item-height=40 padding-top="max(12px, env(safe-area-inset-top))" padding-bottom=16
+        for i in range(80) key=i
+          text `Row ${i}` height=40
+"#;
+    let check = |source: &str| {
+        run(
+            "exact check macos --strict",
+            &[("app.contract", source.as_bytes())],
+        )
+        .0
+    };
+    let vertical = check(source);
+    assert_eq!(vertical.verdict, Verdict::Pass, "{:?}", vertical.findings);
+    let horizontal = check(&source.replace("padding-bottom=16", "padding-right=16"));
+    assert_eq!(
+        horizontal.verdict,
+        Verdict::Findings,
+        "{:?}",
+        horizontal.findings
+    );
+    assert!(
+        horizontal
+            .findings
+            .iter()
+            .any(|f| f.message.contains("list.window-insets")),
+        "{:?}",
+        horizontal.findings
+    );
+}
+
+#[test]
 fn macos_check_recognizes_native_scroll_padding_and_margins() {
     let files: Files = &[(
         "app.contract",

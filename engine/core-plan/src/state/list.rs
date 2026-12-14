@@ -79,6 +79,10 @@ pub(crate) struct List {
     /// The last accepted host position. A keyed edit can correct the anchor
     /// before the host reports another position.
     observed_offset: f64,
+    /// Cumulative displacement of the reading row across keyed edits. The
+    /// presenter may skip intermediate edits or place the same frame twice.
+    #[cfg(exact_host_appkit)]
+    anchor_shift: f64,
     start_armed: bool,
     edge_armed: bool,
     /// A mounted row was rendered again since its height was last measured: the extent
@@ -503,6 +507,8 @@ impl List {
             port: None,
             offset: 0.,
             observed_offset: 0.,
+            #[cfg(exact_host_appkit)]
+            anchor_shift: 0.,
             start_armed: true,
             edge_armed: true,
             remeasure: false,
@@ -780,9 +786,14 @@ impl List {
                             (count != 0)
                                 .then(|| new_start + i.saturating_sub(old_start).min(count - 1))
                         };
-                        list.offset = index
+                        let offset = index
                             .restore_anchor(anchor, port, resolve)
                             .map_err(corrupt)?;
+                        #[cfg(exact_host_appkit)]
+                        if old_start != new_start && count > 0 {
+                            list.anchor_shift += offset - list.offset;
+                        }
+                        list.offset = offset;
                     }
                     Ok((ran, visits))
                 };
@@ -1004,9 +1015,19 @@ impl List {
                         .chain((0..old).rev())
                         .find_map(|i| index.position(&self.row(i).identity))
                 };
-                self.offset = index
-                    .restore_anchor(&anchor, port, resolve)
+                let mut shifted = false;
+                let offset = index
+                    .restore_anchor(&anchor, port, |old| {
+                        let next = resolve(old);
+                        shifted = next.is_some_and(|new| new != old);
+                        next
+                    })
                     .map_err(corrupt)?;
+                #[cfg(exact_host_appkit)]
+                if shifted {
+                    self.anchor_shift += offset - self.offset;
+                }
+                self.offset = offset;
             }
         }
         let keys = items.len() as u64;
