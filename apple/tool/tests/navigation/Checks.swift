@@ -415,10 +415,7 @@ final class NavigationChecks {
       finish()
       return
     }
-    if stage == 0 {
-      insetScroll = scroll
-      scroll.contentOffset.y = 220
-    }
+    if stage == 0 { insetScroll = scroll }
     let safe = scroll.safeAreaInsets
     let applied = scroll.contentInset
     let adjusted = scroll.adjustedContentInset
@@ -435,7 +432,15 @@ final class NavigationChecks {
       scroll === insetScroll && scroll.contentInsetAdjustmentBehavior == .automatic
         && scroll.automaticallyAdjustsScrollIndicatorInsets, "scroll identity or adjustment")
     let changes: [(CGFloat, CGFloat)] = [(28, 17), (12, 5), (0, 0)]
-    guard stage < changes.count else {
+    // Sample both sides of the large-title collapse. A synchronous read
+    // inside the jump can pair the old credit with the new native inset.
+    if stage == 0 {
+      scroll.contentOffset.y = 220
+      stage += 1
+      DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { self.next() }
+      return
+    }
+    guard stage <= changes.count else {
       #if SCROLL && VIEWPORT
         heldPull(host, scroll)
       #else
@@ -444,7 +449,7 @@ final class NavigationChecks {
       finish()
       return
     }
-    let (top, bottom) = changes[stage]
+    let (top, bottom) = changes[stage - 1]
     root.additionalSafeAreaInsets = UIEdgeInsets(top: top, left: 0, bottom: bottom, right: 0)
     stage += 1
     DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { self.next() }

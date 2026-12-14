@@ -761,17 +761,21 @@ fn window_padding_tracks_insets_without_a_new_scene() -> Result<()> {
                 let stages = row["geometry"]
                     .as_array()
                     .ok_or("missing window readings")?;
-                assert_eq!(stages.len(), 4, "{row}");
+                assert_eq!(stages.len(), 5, "{row}");
                 let number = |i: usize, key: &str| stages[i][key].as_f64().unwrap();
-                for (i, (top, bottom)) in [(0., 0.), (28., 17.), (12., 5.), (0., 0.)]
+                for (i, (top, bottom)) in [(0., 0.), (0., 0.), (28., 17.), (12., 5.), (0., 0.)]
                     .into_iter()
                     .enumerate()
                 {
                     assert_eq!(number(i, "revision"), number(0, "revision"), "{row}");
-                    assert!(
-                        (number(i, "marker") - number(0, "marker")).abs() <= 0.5,
-                        "{row}"
-                    );
+                    if i == 1 {
+                        assert!(number(i, "offset") > number(0, "offset") + 100., "{row}");
+                    } else if i > 1 {
+                        assert!(
+                            (number(i, "marker") - number(1, "marker")).abs() <= 0.5,
+                            "{row}"
+                        );
+                    }
                     for (edge, extra, native, paid) in [
                         ("top", top, "nativeTop", "paidTop"),
                         ("bottom", bottom, "nativeBottom", "paidBottom"),
