@@ -62,7 +62,8 @@ final class SessionView: UIView {
   var navigation = [UInt32: UINavigationController]()
   var views = [UInt32: UIView]()
   func hostViewController() -> UIViewController? { owner }
-  func splitColumnNav(_ id: UInt32, _ col: UInt32) -> UINavigationController? { nil }
+  var secondary: UINavigationController?
+  func splitColumnNav(_ id: UInt32, _ col: UInt32) -> UINavigationController? { secondary }
   func take() {}
   func reportContentOwner(
     _ view: UIView, rect: CGRect, node: UInt32, generation: UInt32, session: UnsafeMutableRawPointer
@@ -247,6 +248,29 @@ enum Probe {
     host.layoutEntries()
     precondition(resultParent(host, 21) === results && results.superview === host)
     precondition(results.layer.zPosition == 0, "compact rank leaked into detail")
+    let split = UISplitViewController(style: .doubleColumn)
+    let page = UIViewController()
+    let secondary = UINavigationController(rootViewController: page)
+    let primary = host.navigation[1]!
+    host.secondary = secondary
+    host.controllers[detail.visit] = page
+    split.addChild(primary)
+    split.addChild(secondary)
+    page.view.frame = CGRect(x: 0, y: 0, width: 670, height: 600)
+    host.layoutEntries()
+    precondition(
+      results.superview === page.view && results.frame == page.view.bounds,
+      "results kept the proposed sidebar width")
+    precondition(!secondary.view.accessibilityElementsHidden, "result ancestor hidden")
+    precondition(coveredSearchRoots(host) == [40], "covered detail returned under results")
+    page.view.frame.size.width = 410
+    precondition(results.frame == page.view.bounds, "results missed a native column resize")
+    primary.removeFromParent()
+    host.layoutEntries()
+    precondition(
+      results.superview === host && results.frame.minX == 320,
+      "separate columns lost their projected bounds")
+    precondition(resultParent(host, 21) === results, "column change replaced results")
     print("Search replacement passed")
   }
 }
