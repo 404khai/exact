@@ -629,6 +629,10 @@ pub(crate) fn attach_effect_hosts(
     uses_transform: bool,
     sources: &mut Vec<PathBuf>,
 ) -> (bool, bool, bool) {
+    if !canvas && (resident || exact_core_link::plan_uses_gradient(plan)) {
+        sources.push(crate::root().join("apple/gradient/NativeGradient.swift"));
+        sources.push(crate::root().join("apple/gradient/UIKitGradient.swift"));
+    }
     let box_shadow = !canvas && (resident || exact_core_link::plan_uses_box_shadow(plan));
     let transform = !canvas && (resident || uses_transform);
     let scroll_edge =

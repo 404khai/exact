@@ -9,6 +9,20 @@ pub(crate) fn emit_desktop_links(selected: &SelectedPlan, header: &mut String, s
     emit_video_and_world_links(selected, swift);
     emit_form_control_links(selected, swift);
     emit_box_shadow_links(selected, swift);
+    if selected.gradient && selected.native_hints {
+        swift.push_str(include_str!("../../../apple/gradient/NativeGradient.swift"));
+    } else {
+        swift.push_str(
+            r#"
+struct NativeGradient {
+  @inline(__always) static func current(_ view: AnyObject) -> NativeGradient? { nil }
+  @inline(__always) static func clear(_ view: AnyObject) {}
+  @inline(__always) static func configure(_ view: AnyObject, _ snapshot: Snapshot, _ id: UInt32) {}
+  @inline(__always) func paint(_ owner: CALayer, dark: Bool) {}
+}
+"#,
+        );
+    }
     if selected.share {
         swift.push_str(include_str!("../../../apple/swift/ShareRequest.swift"));
         swift.push_str(include_str!("../swift/Share.swift"));

@@ -265,6 +265,7 @@ final class Snapshot {
     var childrenMap: [UInt32: [UInt32]] = [:]
     var effects: [UInt32: ExactSceneEffect] = [:]
     var orderList: [UInt32] = []
+    var gradient: ExactSceneLinearGradient?
     var transform: ExactSceneTransform?
     func tier(_ node: ExactSceneNode) -> SceneTier { .view }
 
@@ -286,6 +287,7 @@ final class Snapshot {
         nodesMap[id].map { NativeTarget(target: ExactSceneTarget(revision: 1, node: id, generation: $0.generation)) }
     }
     func row<T>(_ id: UInt32, _ table: SceneTable) -> T? {
+        if table == .lineargradient, id == gradient?.node { return gradient as? T }
         if table == .effect { return effects[id] as? T }
         if table == .transform, id == transform?.node { return transform as? T }
         return nil
@@ -484,6 +486,59 @@ final class SessionView: UIView {
         return (btn, field, link, underBtn, hoverLabel, blockedBox, restoredBtn)
     }
 
+    private func checkGradient(_ s: Snapshot, _ check: (Bool, String) -> Void) {
+        let id: UInt32 = 89
+        let box = SceneBox(frame: CGRect(x: 0, y: 0, width: 64, height: 80))
+        s.add(id, parent: -1, kind: .box, flags: 0, frame: box.frame)
+        views[id] = box
+        let parent = UIView(frame: box.frame)
+        addSubview(parent)
+        parent.addSubview(box)
+        defer {
+            views.removeValue(forKey: id)
+            parent.removeFromSuperview()
+        }
+        var row = ExactSceneLinearGradient()
+        row.node = id
+        row.start_x = 0.5
+        row.end_x = 0.5
+        row.start_y = 1
+        row.light.count = 3
+        row.light.stops.0 = ExactSceneGradientStop(at: 0, rgba: 204)
+        row.light.stops.1 = ExactSceneGradientStop(at: 0.5, rgba: 0)
+        row.light.stops.2 = ExactSceneGradientStop(at: 1, rgba: 0)
+        row.dark = row.light
+        row.dark.stops.0.rgba = 255
+        s.gradient = row
+        parent.overrideUserInterfaceStyle = .light
+        style(id)
+        guard let gradient = box.layer.sublayers?.first as? CAGradientLayer else {
+            check(false, "missing gradient layer")
+            return
+        }
+        check(gradient.frame == box.bounds && gradient.startPoint.y == 1 && gradient.endPoint.y == 0,
+              "the gradient reversed or missed the box")
+        check(gradient.locations == [0,0.5,1], "the transparent half lost its stop")
+        let colors = gradient.colors as? [CGColor]
+        check(abs((colors?.first?.alpha ?? 0) - 0.8) < 0.01 && colors?.last?.alpha == 0,
+              "the alpha ramp changed")
+        parent.overrideUserInterfaceStyle = .dark
+        if #available(iOS 17, *) {
+            parent.updateTraitsIfNeeded()
+            box.updateTraitsIfNeeded()
+        }
+        check(box.traitCollection.userInterfaceStyle == .dark, "the box did not inherit dark mode")
+        check((gradient.colors as? [CGColor])?.first?.alpha == 1, "the gradient missed inherited appearance")
+        box.bounds.size.width = 120
+        style(id)
+        check(box.layer.sublayers?.count == 1 && gradient.frame == box.bounds,
+              "resize replaced the gradient or left it behind")
+        check((gradient.colors as? [CGColor])?.first?.alpha == 1, "the gradient ignored the local appearance")
+        s.gradient = nil
+        style(id)
+        check(gradient.superlayer == nil, "none retained the gradient")
+    }
+
     private func checkScalePivot(_ s: Snapshot, _ check: (Bool, String) -> Void) {
         let id: UInt32 = 88
         let box = UIView(frame: CGRect(x: 0, y: 0, width: 240, height: 80))
@@ -619,6 +674,7 @@ final class SessionView: UIView {
             return
         }
 
+        checkGradient(s, check)
         checkScalePivot(s, check)
         checkScrollHits(window, s, check)
 
@@ -762,6 +818,14 @@ final class SessionView: UIView {
                 .display()
                 .to_string(),
             root().join("apple/swift/Style.swift").display().to_string(),
+            root()
+                .join("apple/gradient/NativeGradient.swift")
+                .display()
+                .to_string(),
+            root()
+                .join("apple/gradient/UIKitGradient.swift")
+                .display()
+                .to_string(),
             root()
                 .join("apple/swift/NativeAppearance.swift")
                 .display()

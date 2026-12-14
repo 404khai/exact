@@ -18,6 +18,7 @@ pub enum Declaration {
     EmptyShadow,
     Palette(crate::paint::Palette),
     Shadows(crate::paint::ShadowList),
+    Gradient(Option<crate::paint::Gradient>),
     EmptyAnim(bool),
     KeyframeAnims(crate::paint::AnimList),
     Paint(crate::paint::PaintOp),
@@ -666,6 +667,7 @@ impl Declaration {
             Declaration::Paint(_)
             | Declaration::PlaceholderColour(_)
             | Declaration::Palette(_)
+            | Declaration::Gradient(_)
             | Declaration::Shadows(_)
             | Declaration::EmptyShadow
             | Declaration::KeyframeAnims(_)
