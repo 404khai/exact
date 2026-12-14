@@ -80,6 +80,10 @@ gzip's depend on the zlib a Bun is built with, so gzip is printed and not held.
 These are contributions to the line limits in `build.mjs`. The build column
 includes the comments counted when each allowance was set. The host and
 worker also have a combined limit, checked again in [the embed tests](tests/embed.test.mjs).
+The combined limit starts at 488 lines. It includes another 2 for suspension
+and gesture retries, 5 for device bindings, 17 for startup and frame pacing,
+2 for input timestamps, 2 for GPU features, 1 for gamepad polling, 2 for
+pointer capture, 3 for text and 19 for render scale.
 
 | What the lines cover | Rust | Shipped JS | Build script |
 |---|---:|---:|---:|
