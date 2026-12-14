@@ -461,6 +461,7 @@ component App:
             ));
         } else {
             if host == AdmissionHost::AppKit {
+                expected.insert("handlers.event.pan".into());
                 assert!(matches!(lookup("style.transition"), Some(Lower::Paint(_))));
                 assert!(matches!(
                     lookup("style.layout_transition"),

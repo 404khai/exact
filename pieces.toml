@@ -416,6 +416,11 @@ grow = [
   [13, "Share the incoming node index across validation and store only changed parent links (LLP 1172.023.000 R6)."],
   [32, "Borrow the native projection for complete comparisons and keep a queued walk’s base (LLP 1172.023.000 R7)."],
   [33, "Check the smaller set of keys when removing node rows after validation (LLP 1172.023.000 R6)."],
+  [-1, "Share presentation checks and look up diagnostic names only on refusal (LLP 1172.023.000 R1 and R7)."],
+  [24, "Look up row roots in the projected index and keep moved views out of recycling (LLP 1251.000 D2)."],
+  [26, "Share cycle checks across nested list rows and name a live node on refusal (LLP 1172.023.000 R6)."],
+  [27, "Share one membership check across side tables for consecutive node removals (LLP 1172.023.000 R6)."],
+  [-8, "Pack whole and incremental scenes directly from borrowed rows and child lists (LLP 1172.023.000 R7)."],
 ]
 
 [[piece]]
@@ -884,6 +889,14 @@ grow = [
   [34, "Keep Mac geometry changes with the worker frame they produce (LLP 1252 D3)."],
   [17, "Share Apple keyframe timing and interpolation with AppKit (LLP 1172.012 E4)."],
   [25, "Encode the ordered sharing request for both AppKit presenters. LLP 1258.001 D3."],
+  [349, "Share pictures in UIKit from the owning controller and reuse the Apple request decoder. LLP 1263.001 D3."],
+  [372, "Present a flat navigation menu with UIKit and check the supported shape. LLP 1245.000 S4."],
+  [70, "Keep native grouped rows in mixed UIKit text products. LLP 1258.003 D4."],
+  [59, "Reuse unchanged AppKit worker identifiers and store changed names together (LLP 1250.001 D3)."],
+  [1, "Select native dialog commands and Back guards before opening each app window. LLP 1172.023.000 section 9."],
+  [66, "Give the visible Back button sole ownership of the route guard and reflect disabled changes. LLP 1172.007 E7."],
+  [3, "Prune retired Back bindings only on navigation changes and removals. LLP 1172.007 E7."],
+  [408, "Admit and present route-owned link menus with current checkmarks. LLP 1245.000 S4."],
 ]
 
 [[piece]]
@@ -1306,6 +1319,17 @@ grow = [
   [2, "Allow membership checks to choose entry and exit animations (LLP 1190)."],
   [81, "Resolve sharing sources on the acknowledged scene in the existing command drain. LLP 1258.001 D3."],
   [47, "Resolve box math against the host body and restore its root on rollback (LLP 1186.000 S13.1)."],
+  [6, "Keep root font commit and rollback with the CSS math resolver (LLP 1186.000 S13.1)."],
+  [-1, "Select sharing on both Apple hosts in the existing command drain. LLP 1263.001 D3."],
+  [-6, "Borrow published row positions when pairing native list changes (LLP 1250.003 D1)."],
+  [167, "Bind native menu actions to the current route and test reused ids. LLP 1245.000 S4."],
+  [144, "Select a measured label per paragraph and test inherited changes. LLP 1258.003 D4."],
+  [1, "Admit string conversion in a closed display guard. LLP 1190 C7."],
+  [6, "Distinguish a disabled route Back control from an absent one and share guard selection. LLP 1172.023.000 section 9."],
+  [75, "Publish ranges of created list rows in preorder and check edits across moved subtrees (LLP 1250.003 D1)."],
+  [-5, "Borrow staged items when publishing native changes (LLP 1250.003 D1)."],
+  [275, "Validate menu ownership in each mounted entry and publish nested invocations. LLP 1245.000 S4."],
+  [-4, "Borrow host node numbers for in-place edits and dialog targets (LLP 1250.003 D1)."],
 ]
 
 [[piece]]
@@ -2799,6 +2823,11 @@ grow = [
   [58, "Keep table cells, nested items and numbering distinct when pasting HTML into the Mac editor (LLP 1253.000 D6)."],
   [119, "Capture scene pictures and anchor the native sharing picker in the input window. LLP 1258.001 D3."],
   [47, "Keep standard Mac Edit shortcuts in order with typing across worker focus changes (LLP 1258.001 D2.1)."],
+  [-34, "Use the common Apple request decoder for the Mac picker. LLP 1263.001 D3."],
+  [33, "Reuse matching system fonts while updating Mac labels, links and buttons (LLP 1252 section 8)."],
+  [59, "Recognize layout pans and deliver window deltas and release speed on Mac pointer capture (LLP 1215.003 D3 and LLP 1252)."],
+  [2, "Keep the UIKit menu reader out of AppKit archives. LLP 1245.000 S4."],
+  [29, "Clear recycled Mac choice state without querying unchanged controls (LLP 1252 D3)."],
 ]
 
 [[piece]]

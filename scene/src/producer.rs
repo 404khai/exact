@@ -125,25 +125,26 @@ impl Producer {
         Some(made)
     }
 
-    /// The projection owns the only base tables after this delta. Validate the
-    /// encoded change before installing it. A later whole walk borrows that base.
+    /// Borrow the staged items only for encoding. Validate the resulting
+    /// revision before moving the same items and rows into the projection,
+    /// which owns the sole base for subsequent comparisons.
     #[cfg(any(exact_native, test))]
-    pub fn publish_projected_delta<P: AsRef<Tables>>(
+    pub fn publish_projected_delta<P: AsRef<Tables>, D>(
         &mut self,
         projection: &mut P,
-        items: &[&Item],
-        rows: Sides,
-        removals: Vec<Removal>,
-        attach_replaces: impl FnOnce(&Tables, &mut Revision),
-        install: impl FnOnce(&mut P, Sides, &[Removal]) -> Refusal,
+        mut staged: D,
+        parts: impl FnOnce(&mut D) -> (Vec<&Item>, Sides, Vec<Removal>),
+        attach_replaces: impl FnOnce(&P, &mut Revision),
+        install: impl FnOnce(&mut P, D, Sides, &[Removal]) -> Refusal,
     ) -> Refused<Option<Revision>> {
-        let held = projection.as_ref();
-        let Some(mut made) = self.encode_delta(&held.roots, items, &rows, removals)? else {
+        let (items, rows, removals) = parts(&mut staged);
+        let roots = &projection.as_ref().roots;
+        let Some(mut made) = self.encode_delta(roots, &items, &rows, removals)? else {
             return Ok(None);
         };
-        attach_replaces(held, &mut made);
+        attach_replaces(projection, &mut made);
         self.walked.apply(&made)?;
-        install(projection, rows, &made.removals)?;
+        install(projection, staged, rows, &made.removals)?;
         Ok(self.commit_delta(made, None))
     }
 
@@ -309,11 +310,14 @@ impl Producer {
         let revision = (self.revision.checked_add(1))
             .ok_or("revision sequence exhausted; restart the session")?;
         let (session, generation, schema) = (self.session, self.generation, SCHEMA);
-        let nothing = Tables::default();
-        let (base, last) = held.unwrap_or((0, &nothing));
+        let base = held.map_or(0, |(n, _)| n);
         let whole = u32::from(held.is_none());
         let header =
             Header { session, revision, base, schema, generation, whole, ..<_>::default() };
+        let Some((_, last)) = held else {
+            let items: Vec<_> = tables.items.iter().collect();
+            return encode(header, &tables.roots, &items, &tables.sides, Vec::new());
+        };
         let (old, new) = (placed(last), placed(tables));
         let gone = |i: &&Item| {
             new.get(&i.node.node).is_none_or(|n| n.0.node.generation != i.node.generation)

@@ -230,11 +230,10 @@ fn sharing_requires_an_appkit_picker_only_when_used() {
     .unwrap();
     admit_plan(&plan, app.path(), false).unwrap();
     let plain = contract::compile("component App:\n  view:\n    text \"Hi\"\n").unwrap();
-    for emit in [exact_core_link::emit_uikit, exact_core_link::emit_native] {
-        assert!(emit(&plan, true, true, true, true)
-            .unwrap_err()
-            .contains("command.share"));
-    }
+    exact_core_link::emit_uikit(&plan, true, true, true, true).unwrap();
+    assert!(exact_core_link::emit_native(&plan, true, true, true, true)
+        .unwrap_err()
+        .contains("command.share"));
     let config = MacosAppConfig::defaults_for("Share");
     for release in [false, true] {
         for (plan, expected) in [(&plan, true), (&plain, false)] {

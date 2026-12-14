@@ -245,7 +245,7 @@ fn every_refusal_after_decoding_leaves_snapshot_untouched() {
             r.texts[0].text_count = 2;
             r
         }),
-        ("E12_duplicate_side_key", "has two rows", {
+        ("E12_duplicate_side_key", "Text 6 has two rows", {
             let mut r = valid_mutating_delta();
             let dup = r.texts[0];
             r.texts.push(dup);

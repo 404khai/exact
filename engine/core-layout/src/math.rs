@@ -763,6 +763,20 @@ impl CoreLayoutDriver {
         self.update_env(&env)
     }
 
+    pub(crate) fn commit_math(&mut self) {
+        if let Some(math) = &mut self.math {
+            math.before = None;
+        }
+    }
+
+    pub(crate) fn rollback_math(&mut self) {
+        if let Some(math) = &mut self.math {
+            if let Some(root) = math.before.take() {
+                math.root = root;
+            }
+        }
+    }
+
     pub(crate) fn update_root_font(&mut self, root: BodyFont) -> Result<bool, CoreFault> {
         let Some(math) = &mut self.math else {
             return Ok(false);
