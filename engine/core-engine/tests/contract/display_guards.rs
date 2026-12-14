@@ -65,6 +65,46 @@ fn display_length_guard_reflows_siblings_when_a_list_empties_and_refills() {
 }
 
 #[test]
+fn display_length_guard_counts_items_in_a_nonempty_list() {
+    super::check_display_swap(
+        r#"component App:
+  state items = [1]
+  action toggle:
+    items = (items.length == 1 ? [1, 2] : [1])
+  view:
+    column:
+      view height=24 display=(items.length > 1 ? "flex" : "none")
+      button "Toggle" press=toggle
+"#,
+        &[0.],
+        &[24.],
+    );
+}
+
+#[test]
+fn display_length_guard_counts_utf16_units_when_numbers_share_the_keywords() {
+    let plan = contract::compile(
+        r#"component App:
+  state query = "𝄞"
+  action toggle:
+    query = (query == "𝄞" ? "é" : "𝄞")
+  view:
+    view display="block":
+      view height=24 display=(query.length > 1 ? "flex" : "none"):
+        text query display="block"
+      button "Toggle" display=(query.length > 0 ? "flex" : "none") press=toggle
+"#,
+    )
+    .unwrap();
+    let mut builder = exact_plan::builder::PlanBuilder::from_plan(plan);
+    for word in ["flex", "none"] {
+        builder.theme_token(word, "", "12", 2, &[]);
+    }
+    let plan = builder.finish().unwrap();
+    super::check_display_plan([&plan, &plan], &[24.], &[0.]);
+}
+
+#[test]
 fn display_length_guard_reflows_siblings_when_a_query_clears_and_refills() {
     super::check_display_swap(
         r#"component App:
