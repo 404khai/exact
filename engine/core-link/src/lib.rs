@@ -12,8 +12,8 @@ use exact_plan::{Plan, Value};
 use std::{collections::BTreeSet, fmt::Write};
 
 use exact_core_plan::{
-    grid_column_count, grid_guard_in_scope, grid_template_id, grid_templates, paint,
-    root_font_command_required, style_operand, theme_fixed_literal, THEME,
+    grid_column_count, grid_guard_in_scope, grid_template_id, grid_templates, paint, style_operand,
+    theme_fixed_literal, THEME,
 };
 mod development;
 mod fonts;

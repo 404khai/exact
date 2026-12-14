@@ -967,7 +967,7 @@ fn a_dynamic_duplicate_style_requires_ordered_winners() {
 }
 
 #[test]
-fn root_font_command_refuses_math_with_a_fixed_rem_basis() {
+fn root_font_command_accepts_calculated_rem_lengths() {
     let source = r#"component App:
   action resize:
     setRootFontSize(20)
@@ -975,7 +975,8 @@ fn root_font_command_refuses_math_with_a_fixed_rem_basis() {
     view width="min(2rem, 100px)"
 "#;
     let missing = |s: &str| admit(&compile(s)).unwrap().missing;
-    assert!(missing(source).contains_key("value.style.width"));
+    assert!(missing(source).is_empty());
+    exact_core_link::emit_native(&compile(source), false, false, true, true).unwrap();
     assert!(missing(&source.replace("2rem", "50vw")).is_empty());
     assert!(missing(&source.replace("  action resize:\n    setRootFontSize(20)\n", "")).is_empty());
 }
