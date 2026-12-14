@@ -1868,6 +1868,11 @@
       "name": "ClipRect",
       "rows": "clips",
       "presented": true,
+      "raises": {
+        "uikit": "View",
+        "painted": "Nothing",
+        "android": "Nothing"
+      },
       "key": [
         "node"
       ],
