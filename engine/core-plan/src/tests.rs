@@ -468,7 +468,11 @@ component App:
                 assert!(matches!(lookup(key), Some(Lower::Paint(_))), "{key}");
             }
         } else {
-            assert!(matches!(lookup("style.transition"), Some(Lower::Metadata)));
+            if host == AdmissionHost::AppKit {
+                assert!(matches!(lookup("style.transition"), Some(Lower::Paint(_))));
+            } else {
+                assert!(matches!(lookup("style.transition"), Some(Lower::Metadata)));
+            }
             for key in ios_styles {
                 assert!(lookup(key).is_none(), "{key}");
             }

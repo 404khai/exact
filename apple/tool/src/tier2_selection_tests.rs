@@ -543,9 +543,11 @@ fn uikit_scale_origin_selects_the_transform_presenter() {
     let emitted = exact_core_link::emit_uikit(&plan, false, false, true, true).unwrap();
     assert!(exact_core_link::emit_native(&plan, false, false, true, true).is_err());
     assert!(exact_core_link::emit(&plan).is_err());
-    assert!(exact_core_link::emit_appkit(&plan, false, false, true, true).is_err());
+    let mac = exact_core_link::emit_appkit(&plan, false, false, true, true).unwrap();
     let arguments = [0, 50_f32.to_bits()];
     assert!(emitted.contains(&format!("PaintOp::transform_origin({arguments:?}, 3)")));
+
+    assert!(mac.contains(&format!("PaintOp::transform_origin({arguments:?}, 3)")));
 
     for replacement in [
         r#"(wide ? "left" : "right")"#,
@@ -555,6 +557,10 @@ fn uikit_scale_origin_selects_the_transform_presenter() {
         r#""right" gesture="swipe(both, knee=28, commit=56, resistance=0.2)""#,
     ] {
         let bad = contract::compile(&source.replace(r#""left center""#, replacement)).unwrap();
+        assert!(
+            exact_core_link::emit_appkit(&bad, false, false, true, true).is_err(),
+            "{replacement}"
+        );
         let refused = vec![(0, "transform_origin")];
         assert!(
             exact_core_link::admit_ios(&bad, false).is_err(),

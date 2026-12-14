@@ -86,11 +86,10 @@ pub(crate) fn named(field: Field) -> Option<&'static str> {
     SUPPORT.iter().find(own)?.0.strip_prefix("prop.")
 }
 
-/// UIKit reads rotation and transition gates from each mount. Other hosts
-/// keep only the metadata for ordinary transitions.
-pub(crate) fn lookup_for(key: &str, uikit: bool) -> Option<Lower> {
+/// Both Apple hosts read per-mount gates. Rotation and layout transitions use UIKit.
+pub(crate) fn lookup_for(key: &str, uikit: bool, appkit: bool) -> Option<Lower> {
     match key {
-        "style.transition" if !uikit => Some(Metadata),
+        "style.transition" if !uikit && !appkit => Some(Metadata),
         "style.layout_transition" | "style.rotate" | "style.rotate_axis" if !uikit => None,
         _ => lookup(key),
     }
