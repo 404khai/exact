@@ -340,3 +340,19 @@ fn mapped_class_conditions_keep_the_authored_guard() {
         assert_eq!(&source[start..end], "!(flag)");
     }
 }
+
+#[test]
+fn style_candidates_keep_byte_offsets_through_unicode_and_crlf() {
+    let scratch = Scratch::new("style-ranges");
+    let path = scratch.0.join("app.contract");
+    const SOURCE: &str = "component App\n  state busy = true\n  view\n    column\n      text \"Café 🍎\"\n      button \"Pick\" appearance=\"none\" disabled=busy\n        :disabled\n          opacity=0.5";
+    for source in [SOURCE.to_owned(), SOURCE.replace('\n', "\r\n")] {
+        fs::write(&path, &source).unwrap();
+        let (_, _, _, table) = capture(&path);
+        let row = table["rows"].as_object().unwrap().values().next().unwrap();
+        let candidates = row["candidates"].as_array().unwrap();
+        let at = candidates.iter().find(|at| at["line"] == 8).unwrap();
+        assert_eq!(at["start"], source.find("opacity=0.5").unwrap());
+        assert_eq!(at["end"], source.len());
+    }
+}
