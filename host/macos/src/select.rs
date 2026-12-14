@@ -61,6 +61,7 @@ pub struct SelectedPlan {
     pub context_menus: bool,
     pub multi_window: bool,
     pub host_commands: bool,
+    pub share: bool,
     pub reveal: bool,
     pub window_commands: bool,
     pub nav_chrome: bool,
@@ -283,7 +284,8 @@ pub fn select_for_plan(plan: &Plan, config: &MacosAppConfig, release: bool) -> S
     let typography =
         selection::typography(plan) || exact_core_link::plan_uses_font_typography(plan);
     let reveal = exact_core_plan::any_command(plan, |name, _| name == "scrollIntoView");
-    let host_commands = exact_core_link::plan_uses_host_commands(plan) || reveal;
+    let share = exact_core_plan::any_command(plan, |name, _| name == "share");
+    let host_commands = exact_core_link::plan_uses_host_commands(plan) || reveal || share;
     let multi_window = exact_core_link::plan_uses_open_window(plan)
         || !plan.route_windows.is_empty()
         || plan_uses_window_links(plan);
@@ -590,6 +592,7 @@ pub fn select_for_plan(plan: &Plan, config: &MacosAppConfig, release: bool) -> S
         context_menus,
         multi_window,
         host_commands,
+        share,
         reveal,
         window_commands: exact_core_link::plan_uses_window_commands(plan),
         nav_chrome,
@@ -695,6 +698,7 @@ pub(crate) fn dynamic_dev_selection(minimum_os: &str) -> SelectedPlan {
         context_menus: true,
         multi_window: true,
         host_commands: true,
+        share: true,
         reveal: true,
         window_commands: true,
         nav_chrome: true,

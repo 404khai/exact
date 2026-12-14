@@ -235,7 +235,7 @@ pub struct CoreEngine<
 
 pub use data::SurfaceMessage;
 #[cfg(not(exact_core_no_std))]
-pub use state::{HostCommand, RevealPosition};
+pub use state::{HostCommand, RevealPosition, ShareRequest};
 
 /// Opt-in virtualized list row-pair matcher callback (`LLP 1251.000`, P9).
 /// Installed only by Apple list constructors so `CoreEngine` never statically references
@@ -1104,7 +1104,7 @@ where
         // any visible state. Mount it before testing whether a scene is due.
         #[cfg(all(exact_host_appkit, not(exact_core_no_std)))]
         if !self.view.status.in_flight() {
-            self.collect_host_commands();
+            self.collect_host_commands(None);
         }
         #[cfg(all(exact_native, not(exact_core_no_std)))]
         let dialog_ready = self.has_pending_dialog_commands() && !self.view.status.in_flight();

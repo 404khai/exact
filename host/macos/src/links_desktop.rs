@@ -9,6 +9,17 @@ pub(crate) fn emit_desktop_links(selected: &SelectedPlan, header: &mut String, s
     emit_video_and_world_links(selected, swift);
     emit_form_control_links(selected, swift);
     emit_box_shadow_links(selected, swift);
+    if selected.share {
+        swift.push_str(include_str!("../swift/Share.swift"));
+    } else {
+        swift.push_str(
+            r#"
+struct MacShare {
+  @inline(__always) func apply(_: SessionView, _: UInt32, _: UInt32) {}
+}
+"#,
+        );
+    }
     if selected.fades {
         swift.push_str(exact_scene::MOTION_SWIFT);
         swift.push_str(include_str!("../../../apple/motion/KeyframeTracks.swift"));
