@@ -1342,6 +1342,7 @@ grow = [
   [47, "Follow forwarded children through each reachable outlet regardless of declaration order (LLP 1190)."],
   [8, "Select the component frame index with the region link and reuse it when lowering calls (LLP 1190)."],
   [27, "Check grid and list guards in their enclosing arms without linking unused component frames (LLP 1190)."],
+  [4, "Link item alignment and pass it to the existing grid solver (LLP 1190 C7)."],
 ]
 
 [[piece]]
@@ -2320,6 +2321,7 @@ grow = [
   [22, "Carry the linked calculation and its finite px term in one size operand (LLP 1263.000 D4)."],
   [6, "Compare captured arguments through the same frame traversal that resolves props and actions (LLP 1190)."],
   [5, "Let display admission inspect the dependency order of inputs outside local initializer cycles (LLP 1190)."],
+  [13, "Validate item alignment and track changes in computed layout (LLP 1190 C7)."],
 ]
 
 [[piece]]
