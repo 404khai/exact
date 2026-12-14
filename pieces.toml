@@ -1316,6 +1316,7 @@ grow = [
   [-6, "Borrow published row positions when pairing native list changes (LLP 1250.003 D1)."],
   [167, "Bind native menu actions to the current route and test reused ids. LLP 1245.000 S4."],
   [144, "Select a measured label per paragraph and test inherited changes. LLP 1258.003 D4."],
+  [1, "Admit string conversion in a closed display guard. LLP 1190 C7."],
 ]
 
 [[piece]]
