@@ -409,6 +409,7 @@ pub(super) fn inspect_selected<const DATA: bool, const SELECT: u32>(
     };
     let mut has_block = false;
     let display_scope = styles.and_then(|unit| unit.display_scope);
+    let mut filled = alloc::collections::BTreeSet::new();
     let mut scope = DisplayScope {
         plan: p,
         order: &order,
@@ -419,7 +420,7 @@ pub(super) fn inspect_selected<const DATA: bool, const SELECT: u32>(
             && (!p.component_slots.is_empty()
                 || (SELECT & BOUND_STYLE != 0 && display_scope.is_some()))
         {
-            lists::window_arms(p, theme::contextual(links))
+            lists::window_arms(p, theme::contextual(links), &mut filled)
         } else {
             Vec::new()
         },
@@ -1267,10 +1268,7 @@ pub(super) fn inspect_selected<const DATA: bool, const SELECT: u32>(
             else {
                 continue;
             };
-            if p.component_use_frames
-                .iter()
-                .any(|f| f.slot_arm.is_some() && p.component_use(f.use_id).def == slot.def)
-            {
+            if filled.contains(&slot.def) {
                 site(AdmissionSite::Node(list), "list.window-slot");
                 a.count("list.window-slot".into(), 1, false);
             }

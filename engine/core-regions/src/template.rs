@@ -14,7 +14,7 @@ use exact_plan::{BindingsId, NodesId, Opcode, Plan, RegionKind, SlotsId, Value};
 
 mod components;
 use components::use_frames;
-pub use components::{component_scope, component_scopes, ComponentScope};
+pub use components::{component_fills, component_scope, component_scopes, ComponentScope};
 
 type Body = Vec<Step>;
 pub struct Template {
@@ -583,7 +583,7 @@ impl Template {
         }) {
             return Err("regions.arm-shape");
         }
-        let frame = use_frames(p);
+        let frames = use_frames(p);
         let sites = tree.descendants_with_uses(
             |i| {
                 let a = p.regions[i as usize].arms;
@@ -594,7 +594,11 @@ impl Template {
                     return (None, None);
                 };
                 let def_arm = Some(p.component_def(u.def).arm.0);
-                let slot_arm = frame(use_idx as usize).and_then(|uf| uf.slot_arm.map(|a| a.0));
+                let slot_arm = frames
+                    .get(use_idx as usize)
+                    .copied()
+                    .flatten()
+                    .and_then(|uf| uf.slot_arm.map(|a| a.0));
                 (def_arm, slot_arm)
             },
         )?;
@@ -677,8 +681,8 @@ impl Template {
 // A stateless fill reads its caller's enclosing items and match payloads.
 fn fill_callers(p: &Plan) -> Vec<bool> {
     let mut marked = Vec::new();
-    for frame in &p.component_use_frames {
-        let Some(start) = frame.slot_arm.and(p.component_use(frame.use_id).arm) else {
+    for (caller, _) in component_fills(p) {
+        let Some(start) = caller.arm else {
             continue;
         };
         if marked.is_empty() {

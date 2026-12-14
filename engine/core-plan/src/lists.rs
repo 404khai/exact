@@ -378,8 +378,9 @@ fn local_values(p: &Plan, site: NodesId, b: &BindingsRow, allows: impl Fn(&Value
         | Opcode::DropLocal => scoped = false,
         Opcode::LoadBound | Opcode::LoadItem | Opcode::LoadIndex => {
             // List geometry requires an item in the row's own arm chain.
-            scoped &= crate::display_scope::guard_payload::<true, false>(
+            scoped &= crate::display_scope::guard_payload::<true>(
                 p,
+                None,
                 p.node(site).arm,
                 i.operand as usize,
                 i.op,
@@ -698,7 +699,11 @@ pub(crate) fn window_regions(
 
 // Rows replay their nested arms and any fills supplied there. A component
 // called in a row starts a new call, so its own outlets have a live slot link.
-pub(super) fn window_arms(p: &Plan, contextual: bool) -> Vec<Option<NodesId>> {
+pub(super) fn window_arms(
+    p: &Plan,
+    contextual: bool,
+    filled: &mut alloc::collections::BTreeSet<exact_plan::ComponentDefsId>,
+) -> Vec<Option<NodesId>> {
     let mut pending: Vec<_> = window_regions(p, contextual)
         .flat_map(|(i, list)| p.regions[i as usize].arms.iter().map(move |a| (a, list)))
         .collect();
@@ -711,8 +716,9 @@ pub(super) fn window_arms(p: &Plan, contextual: bool) -> Vec<Option<NodesId>> {
             children[parent.0 as usize].extend(r.arms.iter());
         }
     }
-    for f in p.component_use_frames.iter() {
-        if let (Some(parent), Some(fill)) = (p.component_use(f.use_id).arm, f.slot_arm) {
+    for (caller, fill) in exact_core_regions::template::component_fills(p) {
+        filled.insert(caller.def);
+        if let Some(parent) = caller.arm {
             children[parent.0 as usize].push(fill);
         }
     }

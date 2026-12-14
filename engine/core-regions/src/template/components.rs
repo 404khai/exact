@@ -6,7 +6,7 @@ use super::*;
 pub struct ComponentScope {
     pub captured: bool,
     pub needs_call: bool,
-    slot_arm: Option<u32>,
+    pub slot_arm: Option<exact_plan::ArmsId>,
 }
 
 pub fn component_scope(p: &Plan, id: exact_plan::ComponentUsesId) -> ComponentScope {
@@ -24,16 +24,16 @@ pub fn component_scopes(
     for frame in &p.component_def_frames {
         defs[frame.def.0 as usize] = true;
     }
-    let frame = use_frames(p);
+    let frames = use_frames(p);
     p.component_uses.iter().enumerate().map(move |(i, caller)| {
-        let scope = call_scope(caller, frame(i), || defs[caller.def.0 as usize]);
+        let scope = call_scope(caller, frames.get(i).copied().flatten(), || {
+            defs[caller.def.0 as usize]
+        });
         (caller, scope)
     })
 }
 
-pub(super) fn use_frames<'p>(
-    p: &'p Plan,
-) -> impl Fn(usize) -> Option<&'p exact_plan::ComponentUseFramesRow> {
+pub(super) fn use_frames(p: &Plan) -> Vec<Option<&exact_plan::ComponentUseFramesRow>> {
     let mut uses = Vec::new();
     if !p.component_use_frames.is_empty() {
         uses.resize(p.component_uses.len(), None);
@@ -42,7 +42,22 @@ pub(super) fn use_frames<'p>(
             uses[frame.use_id.0 as usize] = Some(frame);
         }
     }
-    move |i| uses.get(i).copied().flatten()
+    uses
+}
+
+/// Only the first frame of a call can supply its children.
+pub fn component_fills(
+    p: &Plan,
+) -> impl Iterator<Item = (&exact_plan::ComponentUsesRow, exact_plan::ArmsId)> {
+    let frames = if p.component_use_frames.iter().any(|f| f.slot_arm.is_some()) {
+        use_frames(p)
+    } else {
+        Vec::new()
+    };
+    frames
+        .into_iter()
+        .flatten()
+        .filter_map(move |frame| Some((p.component_use(frame.use_id), frame.slot_arm?)))
 }
 
 fn call_scope(
@@ -51,7 +66,7 @@ fn call_scope(
     def_framed: impl FnOnce() -> bool,
 ) -> ComponentScope {
     let captured = frame.is_some() || def_framed();
-    let slot_arm = frame.and_then(|f| f.slot_arm.map(|a| a.0));
+    let slot_arm = frame.and_then(|f| f.slot_arm);
     ComponentScope {
         captured,
         needs_call: slot_arm.is_some() || !captured && caller.args.len != 0,
@@ -133,7 +148,7 @@ impl Forest {
             ComponentLink::Call(SlotLink {
                 def: u.def.0,
                 use_id,
-                slot_arm: scope.slot_arm,
+                slot_arm: scope.slot_arm.map(|a| a.0),
                 context: caller.context,
                 caller: slots,
             })

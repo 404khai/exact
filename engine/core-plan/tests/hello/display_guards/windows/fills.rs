@@ -22,6 +22,22 @@ component Panel:
           children
 "#;
 
+// A decoded call uses its first frame even if a later frame names a fill.
+fn without_children(
+    wire: &exact_plan::Plan,
+    skip: impl Fn(exact_plan::ComponentUsesId) -> bool,
+) -> exact_plan::Plan {
+    let mut result = wire.clone();
+    for frame in &wire.component_use_frames {
+        if frame.slot_arm.is_some() && skip(frame.use_id) {
+            let mut empty = frame.clone();
+            empty.slot_arm = None;
+            result.component_use_frames.insert(0, empty);
+        }
+    }
+    exact_plan::Plan::decode(&result.encode()).unwrap()
+}
+
 #[test]
 fn display_window_cannot_drop_a_callers_slot_fill() {
     use exact_core_plan::{StyleColumn, CONTROLS, WINDOWS};
@@ -62,6 +78,9 @@ fn display_window_cannot_drop_a_callers_slot_fill() {
     ] {
         assert!(error.contains("eager list"), "{error}");
     }
+    let empty = without_children(&wire, |_| true);
+    exact_core_link::emit(&empty).unwrap();
+    boot(&empty, 1, Default::default(), StyleColumn::Web).unwrap();
 }
 
 fn share_fill(plan: &mut exact_plan::Plan, fill: exact_plan::ArmsId) -> exact_plan::Plan {
@@ -107,6 +126,15 @@ fn display_guard_checks_the_item_from_every_caller_of_a_shared_fill() {
         let Some(remaining) = remaining else {
             reject_display(&wire);
             assert!(exact_core_link::emit(&wire).is_err());
+            let mut outside = without_children(&wire, |id| wire.component_use(id).arm.is_none());
+            exact_core_link::emit(&outside).unwrap();
+            let space = Constraints::new(320 * 64, 640 * 64);
+            let mut live = boot(&outside, 1, space, StyleColumn::Web).unwrap();
+            let button = live.target("apply").unwrap();
+            live.action(exact_plan::ActionsId(0), &[]).unwrap();
+            assert_eq!(live.reader().get(button).unwrap().layout.unwrap().rect.y, 0);
+            outside.component_use_frames.reverse();
+            reject_display(&exact_plan::Plan::decode(&outside.encode()).unwrap());
             continue;
         };
         exact_core_link::emit(&wire).unwrap();
@@ -212,6 +240,10 @@ component Wrapper:
     let gaps = admit(&wire).unwrap().missing;
     assert_eq!(gaps.get("list.window-slot"), Some(&1), "{gaps:?}");
     assert!(exact_core_link::emit(&wire).is_err());
+    let no_wrapper_fill = without_children(&wire, |id| {
+        wire.str(wire.component_def(wire.component_use(id).def).name) == "Wrapper"
+    });
+    exact_core_link::emit(&no_wrapper_fill).unwrap();
 }
 
 #[test]
