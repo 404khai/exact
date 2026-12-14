@@ -1301,6 +1301,7 @@ grow = [
   [27, "Resolve repeated Mac list declarations once per session plan (LLP 1250.003 D1)."],
   [7, "Remove departing nodes from the projection in one batch (LLP 1250.003 D1)."],
   [6, "Classify Mac transition gates as paint and refuse unsupported timing lists (LLP 1252 D3)."],
+  [94, "Link a returned position calculation and evaluate its live term inside sums and comparisons (LLP 1263.000 D4)."],
 ]
 
 [[piece]]
@@ -2281,6 +2282,7 @@ grow = [
   [13, "Validate item alignment and track changes in computed layout (LLP 1190 C7)."],
   [5, "Read parent links directly and check that keyed traversal skips layout output (LLP 1190 C3)."],
   [72, "Reuse a completed keyed style calculation after checking its inputs in one tree walk (LLP 1190 C4)."],
+  [11, "Accept finite linked position calculations on the four physical edges (LLP 1263.000 D4)."],
 ]
 
 [[piece]]

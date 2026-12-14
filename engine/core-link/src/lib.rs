@@ -878,7 +878,7 @@ fn style_entries(
     let mut insets = false;
     let mut font_math = false;
     let mut box_math = false;
-    let mut math_ids: Vec<u32> = Vec::new();
+    let mut math_ids: Vec<(u32, Option<style::math::Combine>)> = Vec::new();
     let mut math_roots: Vec<u16> = Vec::new();
     let mut math_ops: Vec<exact_core_layout::math::MathOp> = Vec::new();
     let mut metrics = BTreeSet::new();
@@ -919,26 +919,31 @@ fn style_entries(
             styled = true;
             continue;
         }
-        let mut link_math = |orig_id, insets: &mut bool| {
+        let mut link_math = |orig_id, combine: Option<style::math::Combine>, insets: &mut bool| {
             if b.id == exact_kernel_style::StyleId::FontSize as u16 {
                 font_math = true;
                 *insets = true;
             } else {
                 box_math = true;
             }
-            let local_id = if let Some(pos) = math_ids.iter().position(|&id| id == orig_id) {
-                (pos + 1) as u32
-            } else {
-                let dim = style::math::dimension(orig_id)?;
-                let start = math_ops.len();
-                let root = style::math::lower_dimension(&dim, &mut math_ops)?;
-                if style::math::reads_env(&math_ops[start..]) {
-                    *insets = true;
-                }
-                math_ids.push(orig_id);
-                math_roots.push(root);
-                math_ids.len() as u32
-            };
+            let local_id =
+                if let Some(pos) = math_ids.iter().position(|&id| id == (orig_id, combine)) {
+                    (pos + 1) as u32
+                } else {
+                    let dim = style::math::dimension(orig_id)?;
+                    let start = math_ops.len();
+                    let root = style::math::lower_dimension(&dim, &mut math_ops)?;
+                    if style::math::reads_env(&math_ops[start..]) {
+                        *insets = true;
+                    }
+                    let root = match combine {
+                        Some(op) => op.apply(&mut math_ops, root)?,
+                        None => root,
+                    };
+                    math_ids.push((orig_id, combine));
+                    math_roots.push(root);
+                    math_ids.len() as u32
+                };
             Some(local_id)
         };
         let mut render_decl = |d: Declaration| -> Option<String> {
@@ -961,7 +966,7 @@ fn style_entries(
                     format!("Set(Inset(exact_core::style_ir::{v:?}))")
                 }
                 Declaration::Set(StyleValue::Math(orig_id)) => {
-                    let local_id = link_math(orig_id, &mut insets)?;
+                    let local_id = link_math(orig_id, None, &mut insets)?;
                     format!("Set(Math({local_id}))")
                 }
                 Declaration::Set(v) => format!("Set({v:?})"),
@@ -1162,11 +1167,19 @@ fn style_entries(
                     computed = true;
                     open_scalar = true;
                     style::open_padding(p, &b, parse_fn, &mut arm)?;
-                    if let Some((prefix, subtract, id)) = style::open_size(p, &b, parse_fn) {
+                    for style::LengthTemplate {
+                        prefix,
+                        suffix,
+                        subtract,
+                        combine,
+                        id,
+                    } in style::open_lengths(p, &b, parse_fn)?
+                    {
                         table_choices.insert(exact_plan::BindingsId(index as u32));
-                        let root = u16::try_from(link_math(id, &mut insets)?).ok()?;
+                        let root =
+                            u16::try_from(link_math(id, Some(combine), &mut insets)?).ok()?;
                         sizes.insert(format!(
-                            "if b.id == {} && b.written == {} {{ if let Some(px) = exact_core_plan::math_px(v, {prefix:?}, {subtract}) {{ return Some(Set(MathPx({root}, px))); }} }}",
+                            "if b.id == {} && b.written == {} {{ if let Some(px) = exact_core_plan::math_px(v, {prefix:?}, {suffix:?}, {subtract}) {{ return Some(Set(MathPx({root}, px))); }} }}",
                             b.id, b.written
                         ));
                     }
@@ -1390,7 +1403,7 @@ fn style_entries(
             .map(style::math::format_op)
             .collect::<Vec<_>>()
             .join(", ");
-        out.insert_str(0, &format!("{{ const MATH_TABLE: &exact_core_layout::math::MathTable = &{{ use exact_core_layout::math::{{MathOp as Op, ViewportAxis as Axis}}; exact_core_layout::math::MathTable {{ roots: &{math_roots:?}, ops: &[{ops}] }} }}; "));
+        out.insert_str(0, &format!("{{ const MATH_TABLE: &exact_core_layout::math::MathTable = &{{ #[allow(unused_imports)] use exact_core_layout::math::{{MathOp as Op, ViewportAxis as Axis}}; exact_core_layout::math::MathTable {{ roots: &{math_roots:?}, ops: &[{ops}] }} }}; "));
     }
     let math = if box_math {
         "Some(|d| exact_core_layout::with_math(d, |id, env, signed, intern| exact_core_layout::math::eval_table(MATH_TABLE, id, env, signed, intern)))"
