@@ -1306,12 +1306,26 @@ fn pan_reports_incremental_window_points_and_one_release() {
     );
 }
 
+#[test]
+fn outgoing_video_pauses_without_losing_its_frame() {
+    let (view, _) = include_str!("../../video/VideoView.swift")
+        .split_once("extension SessionView {")
+        .unwrap();
+    let clip = include_bytes!("../../../host/macos/tests/mail/clip.mp4");
+    let probe = include_str!("VideoRetirement.swift").replace("CLIP_BYTES", &format!("{clip:?}"));
+    check_simulator_probe(&format!("{view}\n{probe}"), "video retirement passed");
+}
+
 fn check_gesture_probe(source: &str, probe: &str, success: &str) {
-    let tmp = tempfile::tempdir().unwrap();
-    let harness = tmp.path().join("List.swift");
-    let bin = tmp.path().join("list");
     let scroll = include_str!("../../swift/GestureScroll.swift");
-    fs::write(&harness, format!("{scroll}\n{source}\n{probe}")).unwrap();
+    check_simulator_probe(&format!("{scroll}\n{source}\n{probe}"), success);
+}
+
+fn check_simulator_probe(source: &str, success: &str) {
+    let tmp = tempfile::tempdir().unwrap();
+    let harness = tmp.path().join("Probe.swift");
+    let bin = tmp.path().join("probe");
+    fs::write(&harness, source).unwrap();
     let out = Command::new("xcrun")
         .args([
             "swiftc",

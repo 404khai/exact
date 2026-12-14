@@ -921,6 +921,7 @@ grow = [
   [40, "Preserve UIKit field delegate decisions and distinguish sidebar Clear from Cancel. LLP 1263."],
   [52, "Read display state and mounted search pane visibility for accessibility, adjustments and announcements. LLP 1263."],
   [43, "Publish native controls beside the top page once and respect covered navigation. LLP 1263."],
+  [5, "Pause outgoing video and keep the last frame until UIKit releases the departing view. LLP 1042."],
 ]
 
 [[piece]]

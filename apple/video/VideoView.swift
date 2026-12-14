@@ -170,7 +170,7 @@ final class SceneVideoView: UIView {
     updateVideoLayout()
   }
 
-  func stop() {
+  func stop(keepingDisplay: Bool = false) {
     if let obs = foregroundObserver {
       NotificationCenter.default.removeObserver(obs)
       foregroundObserver = nil
@@ -178,9 +178,14 @@ final class SceneVideoView: UIView {
     clearItemObservers()
     currentItemObserver?.invalidate()
     currentItemObserver = nil
+    player?.pause()
+    // Disabling the looper can remove the frame UIKit still shows during dismissal.
+    if keepingDisplay {
+      isPaused = true
+      return
+    }
     looper?.disableLooping()
     looper = nil
-    player?.pause()
     player?.removeAllItems()
     player = nil
     playerLayer.player = nil
@@ -387,8 +392,8 @@ extension SessionView {
     (views[id] as? SceneVideoView)?.clipCorners(from: layer, hasClipRect: hasClipRect)
   }
 
-  func retireVideoView(_ view: UIView) {
-    (view as? SceneVideoView)?.stop()
+  func retireVideoView(_ view: UIView, keepingDisplay: Bool) {
+    (view as? SceneVideoView)?.stop(keepingDisplay: keepingDisplay)
   }
 
   func resetRecycledVideoView(_ view: UIView) {
