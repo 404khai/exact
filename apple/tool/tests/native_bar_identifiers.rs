@@ -346,6 +346,10 @@ final class SessionView: UIView {
   }
 }
 
+// The identifier fixture has no painted boxes. Match the generated fallback.
+@MainActor
+func projectChromeBadge(_ host: SessionView, _ id: UInt32, _ item: UIBarButtonItem) {}
+
 @MainActor
 func updateTabBarTestIdentifierHook(_ view: SessionView, _ id: UInt32, _ identifier: String?) {
   view.updateTabBarTestIdentifier(id, identifier)
