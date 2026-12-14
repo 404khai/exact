@@ -367,6 +367,7 @@ impl TurnGuard<'_> {
                 session: self.session,
                 baked: None,
                 fault: None,
+                style_run: None,
             };
             let result = action(&mut turn).await;
             turn.fault.map_or(result, Err)

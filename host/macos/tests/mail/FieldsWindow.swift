@@ -553,6 +553,32 @@ extension ExactMacAppDelegate {
       fatalError("blur failed to remember only the unfinished recipient")
     }
     guard window.makeFirstResponder(host) else { fatalError("leave copies after review") }
+    until("clear copies") { text("saved-copies") == "" }
+    let typed = "海@example.test"
+    func composeRecipient(updates: [String], expected: String) {
+      guard window.makeFirstResponder(copies), let editor = copies.currentEditor() as? NSTextView
+      else { fatalError("compose recipient") }
+      mark(editor, typed)
+      let range = editor.markedRange()
+      for value in updates {
+        guard host.deliverFieldText(nodeId: find("copies")!, value: value) else {
+          fatalError("update recipients during composition")
+        }
+        until("refresh copies") { text("saved-copies") == value }
+        guard editor.markedRange() == range,
+          (editor.string as NSString).substring(with: range) == typed
+        else { fatalError("refresh interrupted recipient composition") }
+      }
+      guard window.makeFirstResponder(host) else { fatalError("leave composing recipient") }
+      guard copies.objectValue as? [String] == [expected] else {
+        fatalError("expected \(expected) after blur, got \(String(describing: copies.objectValue))")
+      }
+      until("commit composed recipient") {
+        text("saved-copies") == expected && text("events")?.last == "B"
+      }
+    }
+    composeRecipient(updates: ["withdrawn@example.test", ""], expected: typed)
+    composeRecipient(updates: ["kept@example.test"], expected: "kept@example.test")
     guard !draft.subviews.contains(where: { $0 is NSTextField }) else {
       fatalError("a draft without a placeholder mounted a label")
     }

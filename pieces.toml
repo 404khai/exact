@@ -2265,6 +2265,7 @@ grow = [
   [14, "Remeasure mounted text within a layout turn when the backing scale changes (LLP 1190 C4)."],
   [14, "Invalidate a native height anchor when its insets change at the same frame (LLP 1215.003)."],
   [11, "Keep off-grid box lengths in the point representation through layout (LLP 1190)."],
+  [46, "Resolve each changed run of keyed style declarations once before the next field or child (LLP 1190 C4)."],
 ]
 
 [[piece]]
