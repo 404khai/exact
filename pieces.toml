@@ -440,6 +440,7 @@ grow = [
   [35, "Bake SVG-only Forma icons into the optional UIKit vector catalogue (LLP 1177.019)."],
   [14, "Check rotation against the gesture presenter’s affine transform (LLP 1172.012)."],
   [10, "Check UIKit style values with the host template’s scene catalogue (LLP 1242 D2)."],
+  [13, "Share per-node UIKit style admission between per-app and stamped builds (LLP 1242 D2)."],
 ]
 
 [[piece]]
@@ -867,6 +868,7 @@ grow = [
   [-7, "Share scene catalogue flags between stamped and per-app archives (LLP 1242 D2)."],
   [2, "Count drag offer reads and launch measurements in the total Swift source budget (LLP 1190 C8)."],
   [-1, "Share back-button identifier ownership and use immutable association keys (LLP 1172.001 E9)."],
+  [-12, "Share per-node UIKit style admission between per-app and stamped builds (LLP 1242 D2)."],
 ]
 
 [[piece]]

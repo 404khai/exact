@@ -860,10 +860,32 @@ pub fn vector_sites(plan: &Plan) -> BTreeSet<u32> {
         .collect()
 }
 
-fn has_heading(plan: &Plan, node: &exact_plan::NodesRow) -> bool {
+pub fn has_heading(plan: &Plan, node: &exact_plan::NodesRow) -> bool {
     node.bindings.iter().map(|id| plan.binding(id)).any(|b| {
         b.kind == BindingKind::Prop && u32::from(b.id) == exact_scene::UIKIT_HEADING_PROPERTY
     })
+}
+
+/// UIKit styles carried by both per-app and stampable presenters.
+pub fn uikit_node_style(
+    plan: &Plan,
+    node: &exact_plan::NodesRow,
+    binding: &exact_plan::BindingsRow,
+    gesture: bool,
+    tier2: bool,
+) -> (&'static str, bool) {
+    let id = binding.id.into();
+    let (name, carried, heading_only, _) =
+        exact_scene_images::uikit_style(id).expect("plan style row");
+    let carried = carried
+        || crate::gesture::presentation_style(plan, binding, gesture)
+        || exact_core_plan::presentation::scale_origin(plan, node, binding)
+        || exact_scene::uikit_style(id).is_some_and(|r| r.1)
+        || native_row_default(plan, binding, tier2)
+        || exact_core_plan::plain_text_style(plan, node, binding) == Some(true)
+        || exact_core_plan::visibility::carried(plan, node, binding)
+        || (heading_only && has_heading(plan, node));
+    (name, carried)
 }
 
 pub fn uikit_style_refusals(plan: &Plan) -> Vec<(u32, &'static str)> {
@@ -879,15 +901,8 @@ pub fn uikit_style_refusals(plan: &Plan) -> Vec<(u32, &'static str)> {
                 .map(|id| plan.binding(id))
                 .filter(|b| b.kind == BindingKind::Style)
                 .filter_map(move |b| {
-                    let (name, carried, heading_only, _) =
-                        exact_scene_images::uikit_style(b.id.into()).expect("plan style row");
-                    let carried = carried
-                        || crate::gesture::presentation_style(plan, &b, gesture)
-                        || exact_core_plan::presentation::scale_origin(plan, &n, &b)
-                        || exact_scene::uikit_style(b.id.into()).is_some_and(|r| r.1)
-                        || native_row_default(plan, &b, false);
-                    (!carried && !(heading_only && has_heading(plan, &n)))
-                        .then_some((i as u32, name))
+                    let (name, carried) = uikit_node_style(plan, &n, &b, gesture, false);
+                    (!carried).then_some((i as u32, name))
                 })
         })
         .chain(exact_core_plan::presentation::invalid_handles(plan))
