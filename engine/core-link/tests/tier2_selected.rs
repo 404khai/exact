@@ -579,9 +579,48 @@ component App
 }
 
 #[test]
+fn physical_edges_select_only_returned_window_and_local_calculations() {
+    let plan = contract::compile(
+        r#"
+fn header(gap: number) -> string = `max(${gap}px, var(--exact-safe-area-inset-top, 0px))`
+component App:
+  state gap = 16
+  state label = ""
+  view:
+    view position="absolute" right=`min(${gap}px, env(safe-area-inset-right))` bottom=header(gap) top=(`calc(env(safe-area-inset-bottom) + ${gap}px)` == label ? gap : 0)
+"#,
+    ).unwrap();
+    let links = exact_core_link::emit_tier2(&plan).unwrap();
+    assert!(
+        links.contains("Op::Min(") && links.contains("Op::Max("),
+        "{links}"
+    );
+    assert!(
+        links.contains("Op::LocalInset(0)") && links.contains("Op::Env(1,"),
+        "{links}"
+    );
+    assert_eq!(links.matches("Op::InputPx").count(), 2);
+    assert!(!links.contains("Op::Env(2,"));
+}
+
+#[test]
+fn a_partial_position_calculation_does_not_select_a_reader() {
+    let source = r#"
+component App:
+  state gap = 12
+  state suffix = ""
+  view:
+    view position="absolute" top=`calc(env(safe-area-inset-top) + ${gap}px)${suffix}`
+"#;
+    let links = exact_core_link::emit_tier2(&contract::compile(source).unwrap()).unwrap();
+    assert!(!links.contains("Op::InputPx"));
+    assert!(!links.contains("enable_insets"));
+}
+
+#[test]
 fn pull_offset_accepts_one_finite_css_number_only() {
     let term = |text: &str| {
-        exact_core_plan::math_px(&exact_plan::Value::str(text), "calc(50cqh - ", true)
+        exact_core_plan::math_px(&exact_plan::Value::str(text), "calc(50cqh - ", "px)", true)
             .map(f64::from_le_bytes)
     };
     assert_eq!(term("calc(50cqh - 0px)").map(f64::to_bits), Some(0));

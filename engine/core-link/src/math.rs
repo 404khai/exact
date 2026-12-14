@@ -12,6 +12,31 @@ use exact_kernel_style::style::{
 };
 use std::sync::{LazyLock, Mutex, Once};
 
+/// Combine the statically linked reading with one live length. Operand roots
+/// are adjacent in the math table, including when the first one has children.
+#[derive(Clone, Copy, PartialEq)]
+pub(crate) enum Combine {
+    Sum,
+    Min,
+    Max,
+}
+
+impl Combine {
+    pub(crate) fn apply(self, ops: &mut Vec<MathOp>, fixed: u16) -> Option<u16> {
+        if usize::from(fixed) + 1 != ops.len() {
+            return None;
+        }
+        ops.push(MathOp::InputPx);
+        let root = u16::try_from(ops.len()).ok()?;
+        ops.push(match self {
+            Self::Sum => MathOp::Sum(fixed, 2),
+            Self::Min => MathOp::Min(fixed, 2),
+            Self::Max => MathOp::Max(fixed, 2),
+        });
+        Some(root)
+    }
+}
+
 static SEGMENTS_LINKED: Once = Once::new();
 
 pub(super) fn link_segments() {
@@ -238,6 +263,7 @@ fn emit_sub_into(ops: &mut Vec<MathOp>, sub_ops: &[MathOp], sub_root: u16) -> Op
     let op = *sub_ops.get(usize::from(sub_root))?;
     match op {
         Op::Auto
+        | Op::InputPx
         | Op::Points(_)
         | Op::Percent(_)
         | Op::Number(_)
@@ -381,6 +407,7 @@ pub(crate) fn format_op(op: MathOp) -> String {
     let f64_lit = |v: f64| format!("f64::from_bits(0x{:016x})", v.to_bits());
     match op {
         Op::Auto => "Op::Auto".into(),
+        Op::InputPx => "Op::InputPx".into(),
         Op::Points(v) => format!("Op::Points({})", f32_lit(v)),
         Op::Percent(v) => format!("Op::Percent({})", f32_lit(v)),
         Op::Number(v) => format!("Op::Number({})", f64_lit(v)),

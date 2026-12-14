@@ -160,8 +160,10 @@ impl StylePropId {
     fn accepts(self, v: StyleValue) -> bool {
         use StyleValue::*;
         if let MathPx(id, bits) = v {
-            return matches!(self, Self::WIDTH | Self::HEIGHT)
-                && id != 0
+            return matches!(
+                self,
+                Self::WIDTH | Self::HEIGHT | Self::TOP | Self::RIGHT | Self::BOTTOM | Self::LEFT
+            ) && id != 0
                 && f64::from_le_bytes(bits).is_finite();
         }
         if let LengthRamp(id) = v {
@@ -413,7 +415,7 @@ pub enum StyleValue {
     AutoRatio([u32; 2]),
     /// A host-interned CSS math or environment expression (`min()`, `max()`, `clamp()`, `env()`).
     Math(u32),
-    /// A linked size calculation plus a finite offset in px (little-endian f64).
+    /// A linked size or position calculation with one finite px input (little-endian f64).
     MathPx(u16, [u8; 8]),
     /// Root-font-relative length (`rem`), stored as `f32` bits.
     Rem(u32),

@@ -902,49 +902,118 @@ pub(super) fn guards(
     Some(std::iter::once((false, guard)).chain(alias))
 }
 
-/// Link the fixed part of a size ending in one interpolated px term.
-/// The generated parser checks both delimiters on the evaluated value.
-pub(super) fn open_size<'a>(
+/// A product needs the host reading even if a conditional overlay is absent
+/// at boot. Keep the numeric expression in Contract and link its surrounding
+/// CSS once. Match both delimiters again when the actual value arrives.
+pub(super) struct LengthTemplate<'a> {
+    pub prefix: &'a str,
+    pub suffix: &'a str,
+    pub subtract: bool,
+    pub combine: math::Combine,
+    pub id: u32,
+}
+
+pub(super) fn open_lengths<'a>(
     plan: &'a Plan,
     binding: &BindingsRow,
     parse: fn(&Plan, &BindingsRow, &Value) -> Option<Declaration>,
-) -> Option<(&'a str, bool, u32)> {
-    use exact_kernel_style::StyleId::{Height, Width};
+) -> Option<Vec<LengthTemplate<'a>>> {
+    use exact_kernel_style::StyleId::{Bottom, Height, Left, Right, Top, Width};
     use exact_plan::{Opcode, StrId};
-    if binding.id != Width as u16 && binding.id != Height as u16 {
-        return None;
+    let mut out = Vec::new();
+    if ![Width, Height, Top, Right, Bottom, Left]
+        .iter()
+        .any(|id| *id as u16 == binding.id)
+    {
+        return Some(out);
     }
-    let mut reader = exact_plan::bytes::Reader::new(plan.code(binding.expr));
-    let (Opcode::Str, args) = exact_core_eval::instruction(&mut reader).ok()? else {
-        return None;
-    };
-    let prefix = plan.str(StrId(args[0] as u32));
-    let subtract = prefix.ends_with(" - ");
-    let base = prefix.strip_suffix(if subtract { " - " } else { " + " })?;
-    if !base.starts_with("calc(") {
-        return None;
-    }
+    let code = plan.code(binding.expr);
+    let mut reader = exact_plan::bytes::Reader::new(code);
+    let mut prefix = None;
     while !reader.is_empty() {
-        if exact_core_eval::instruction(&mut reader).ok()?.0 == Opcode::Concat {
-            break;
+        let (op, args) = exact_core_eval::instruction(&mut reader).ok()?;
+        if op == Opcode::Str {
+            let text = plan.str(StrId(args[0] as u32));
+            if text.starts_with("calc(") || matches!(text, "min(" | "max(") {
+                prefix = Some(text);
+            }
+        }
+        if op != Opcode::Concat {
+            continue;
+        }
+        let Some(head) = prefix.take() else { continue };
+        let mut tail = exact_plan::bytes::Reader::new(&code[reader.position()..]);
+        let (Opcode::Str, args) = exact_core_eval::instruction(&mut tail).ok()? else {
+            continue;
+        };
+        if exact_core_eval::instruction(&mut tail).ok()?.0 != Opcode::Concat
+            || !returns(code, reader.position() + tail.position())
+        {
+            continue;
+        }
+        let suffix = plan.str(StrId(args[0] as u32));
+        if let Some(term) = length_template(head, suffix, |s| parse(plan, binding, &Value::str(s)))
+        {
+            out.push(term);
         }
     }
-    let (Opcode::Str, suffix) = exact_core_eval::instruction(&mut reader).ok()? else {
-        return None;
-    };
-    if plan.str(StrId(suffix[0] as u32)) != "px)"
-        || exact_core_eval::instruction(&mut reader).ok()?.0 != Opcode::Concat
-        || exact_core_eval::instruction(&mut reader).ok()?.0 != Opcode::Return
-        || !reader.is_empty()
-    {
-        return None;
+    Some(out)
+}
+
+// A helper drops its locals and a branch may jump over its alternative.
+// Never select a host reader from a predicate or a partial concatenation.
+fn returns(code: &[u8], mut at: usize) -> bool {
+    use exact_plan::Opcode;
+    while let Some(rest) = code.get(at..) {
+        let mut reader = exact_plan::bytes::Reader::new(rest);
+        let Ok((op, args)) = exact_core_eval::instruction(&mut reader) else {
+            return false;
+        };
+        match op {
+            Opcode::Return => return true,
+            Opcode::DropLocal => at += reader.position(),
+            Opcode::Jump if args[0] > at as u64 => at = args[0] as usize,
+            _ => return false,
+        }
     }
-    let Declaration::Set(StyleValue::Math(id)) =
-        parse(plan, binding, &Value::str(&format!("{base})")))?
-    else {
-        return None;
+    false
+}
+
+fn length_template<'a>(
+    prefix: &'a str,
+    suffix: &'a str,
+    parse: impl FnOnce(&str) -> Option<Declaration>,
+) -> Option<LengthTemplate<'a>> {
+    use exact_kernel_style::style::{env::Edge, Dimension};
+    use math::Combine;
+    let subtract = prefix.ends_with(" - ");
+    let (combine, fixed) = if prefix.starts_with("calc(") && suffix == "px)" {
+        let base = prefix.strip_suffix(if subtract { " - " } else { " + " })?;
+        (Combine::Sum, format!("{base})"))
+    } else {
+        let combine = match prefix {
+            "min(" => Combine::Min,
+            "max(" => Combine::Max,
+            _ => return None,
+        };
+        let other = suffix.strip_prefix("px,")?.strip_suffix(')')?.trim();
+        (combine, other.to_owned())
     };
-    Some((prefix, subtract, id))
+    let id = match parse(&fixed)? {
+        Declaration::Set(StyleValue::Math(id)) => id,
+        Declaration::Set(StyleValue::Inset(inset)) => math::intern(Dimension::Env(
+            *Edge::ALL.get(usize::from(inset.edge))?,
+            inset.adjustment as f32 / 64.,
+        )),
+        _ => return None,
+    };
+    Some(LengthTemplate {
+        prefix,
+        suffix,
+        subtract,
+        combine,
+        id,
+    })
 }
 
 /// A class choice can return a literal inset on one arm and compute a

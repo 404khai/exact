@@ -24,7 +24,7 @@ pub type MathResolver =
 /// immutable even when one expression combines both kinds of inset.
 pub struct MathEnv<'a> {
     document: &'a LayoutEnv,
-    add_px: f64,
+    input_px: f64,
     font: Option<(f32, f32, &'a Cell<FontCalculation>)>,
     local: [i32; 5],
     container: [Option<i32>; 2],
@@ -35,7 +35,7 @@ impl<'a> From<&'a LayoutEnv> for MathEnv<'a> {
     fn from(document: &'a LayoutEnv) -> Self {
         Self {
             document,
-            add_px: 0.,
+            input_px: 0.,
             font: None,
             local: [0; 5],
             container: [None; 2],
@@ -148,6 +148,8 @@ pub enum ViewportAxis {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum MathOp {
     Auto,
+    /// One finite px value supplied by the mounted binding.
+    InputPx,
     Points(f32),
     Percent(f32),
     Number(f64),
@@ -252,6 +254,7 @@ fn pick_f64(a: f64, b: f64, max: bool) -> f64 {
 fn eval_scalar(ops: &[MathOp], idx: u16, env: &MathEnv<'_>) -> Option<f64> {
     let op = *ops.get(usize::from(idx))?;
     match op {
+        MathOp::InputPx => Some(env.input_px),
         MathOp::Px(v) | MathOp::Number(v) => Some(v),
         MathOp::Points(v) => Some(f64::from(v)),
         MathOp::Rem(v) => Some(env.rem(v)),
@@ -364,6 +367,7 @@ fn linear_px(px: f64) -> CalcValue {
 fn eval_calc(ops: &[MathOp], idx: u16, env: &MathEnv<'_>) -> Option<CalcValue> {
     let op = *ops.get(usize::from(idx))?;
     match op {
+        MathOp::InputPx => Some(linear_px(env.input_px)),
         MathOp::Px(v) => Some(linear_px(v)),
         MathOp::Points(v) => Some(linear_px(f64::from(v))),
         MathOp::Percent(p) => Some(CalcValue::Linear(CalcExpression {
@@ -483,9 +487,6 @@ pub fn eval_ops<'a>(
 ) -> Option<LengthValue> {
     let env = &env.into();
     let op = *ops.get(usize::from(root))?;
-    if env.add_px != 0. {
-        return expression(ops, root, env, signed, intern_calc);
-    }
     match op {
         MathOp::Auto => Some(LengthValue::Auto),
         MathOp::Points(v) => clamp_px(v, signed),
@@ -551,7 +552,7 @@ pub fn eval_ops<'a>(
     }
 }
 
-// Include the last term before narrowing a length or clamping a size.
+// Evaluate all terms before narrowing a length or clamping a size.
 fn expression(
     ops: &[MathOp],
     root: u16,
@@ -561,14 +562,9 @@ fn expression(
 ) -> Option<LengthValue> {
     let calc = eval_calc(ops, root, env)?;
     if !calc.reads_basis() {
-        let v = narrow_px(eval_scalar(ops, root, env)? + env.add_px);
+        let v = narrow_px(eval_scalar(ops, root, env)?);
         return clamp_px(v, signed);
     }
-    let calc = if env.add_px == 0. {
-        calc
-    } else {
-        CalcValue::binary(CalcOperator::Add, calc, linear_px(env.add_px)).ok()?
-    };
     let val = if signed {
         calc
     } else {
@@ -638,7 +634,7 @@ impl CoreLayoutDriver {
 
     pub(super) fn resolve_before_extension(
         &mut self,
-        (id, add_px): (u32, f64),
+        (id, input_px): (u32, f64),
         signed: bool,
         initial: LengthValue,
         padding: Option<usize>,
@@ -684,7 +680,7 @@ impl CoreLayoutDriver {
             .and_then(|s| self.observations.as_ref()?.queries.get(&s).map(|q| q.size))
             .unwrap_or_default();
         let input = MathEnv {
-            add_px,
+            input_px,
             container,
             document: &env,
             font: None,

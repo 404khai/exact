@@ -307,6 +307,56 @@ fn adaptive_grid_uses_available_width_and_centers_capped_cards() {
 }
 
 #[test]
+fn mounted_notice_keeps_both_position_calculations_after_a_window_change() {
+    const LINKS: Links = include!(concat!(env!("OUT_DIR"), "/notice-inset.with.rs"));
+    let plan = Plan::decode(include_bytes!(concat!(
+        env!("OUT_DIR"),
+        "/notice-inset.plan"
+    )))
+    .unwrap();
+    fn check(mut engine: impl EnvViewport) {
+        engine.open("/").unwrap();
+        let mut scene = Snapshot::default();
+        drain_scene(&mut engine, &mut scene);
+        let mut sample = ViewportSample::from_viewport(VIEWPORT);
+        sample.safe_area.top = 47.;
+        sample.safe_area.left = 9.;
+        for (action, x, y) in [
+            ("show", -16., 16.),
+            ("insets", -7., 63.),
+            ("switch", -7., 47.),
+            ("resize", -7., 16.),
+            ("shift", 16.375, 12.),
+            ("switch", 16.375, 4.625),
+        ] {
+            if matches!(action, "insets" | "resize") {
+                if action == "resize" {
+                    sample.safe_area.top = 12.;
+                }
+                assert_eq!(engine.resize_with_sample(sample), Verdict::Accepted);
+            } else {
+                let node = find(&mut engine, action);
+                assert_eq!(engine.post(Event::Press { node }), Verdict::Queued);
+                assert_eq!(engine.run(), Verdict::Accepted, "{action}");
+            }
+            drain_scene(&mut engine, &mut scene);
+            let notice = scene.item(find(&mut engine, "notice")).unwrap().node;
+            assert_eq!((notice.x, notice.y), (x, y), "{action}");
+        }
+    }
+    check(CoreEngine::new(&plan, 7, measured()).unwrap());
+    check(
+        CoreEngine::<
+            { LINKS.data.is_some() },
+            { edits(&LINKS) },
+            { routes(&LINKS) },
+            { LINKS.selection() },
+        >::product(&plan, 7, measured(), LINKS)
+        .unwrap(),
+    );
+}
+
+#[test]
 fn pull_offset_keeps_live_host_inputs_in_a_mounted_product() {
     const LINKS: Links = include!(concat!(env!("OUT_DIR"), "/photo-pull.with.rs"));
     let plan = Plan::decode(include_bytes!(concat!(env!("OUT_DIR"), "/photo-pull.plan"))).unwrap();
