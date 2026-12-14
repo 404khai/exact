@@ -285,7 +285,7 @@ mod tests {
             let guidance = "build simulator core";
             let error = preflight().unwrap_err().to_string();
             assert!(error.contains(guidance), "{error}");
-            let error = super::super::resident::admit(&plan, &map, app, app)
+            let error = super::super::resident::admit(&plan, &map, app, app, None)
                 .err()
                 .unwrap()
                 .to_string();

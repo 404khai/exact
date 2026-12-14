@@ -36,7 +36,8 @@ impl Resident {
         )?;
         haptics::Patterns::for_plan(app, &manifest.json, &plan)?;
         let mut admission = Admission::default();
-        inspect(&plan, &map, app, None, &mut admission)?;
+        let canvas = crate::selection::resident_canvas(&plan, app, None)?;
+        inspect(&plan, &map, app, canvas, &mut admission);
         let names = Self::app_sources(&plan.encode())?;
         let worker = if names.is_empty() {
             None
@@ -201,10 +202,12 @@ pub(super) fn admit(
     plan: &exact_plan::Plan,
     map: &contract::SourceMap,
     source_app: &Path,
-    target: &Path,
+    data_app: &Path,
+    worker_target: Option<&Path>,
 ) -> Result<(crate::selection::CanvasSelection, Vec<u8>)> {
     let mut admission = Admission::default();
-    let qualified = inspect(plan, map, source_app, Some(target), &mut admission)?;
+    let canvas = crate::selection::resident_canvas(plan, data_app, worker_target)?;
+    let qualified = inspect(plan, map, source_app, canvas, &mut admission);
     admission.finish()?;
     Ok(qualified)
 }
@@ -213,10 +216,9 @@ fn inspect(
     plan: &exact_plan::Plan,
     map: &contract::SourceMap,
     source_app: &Path,
-    target: Option<&Path>,
+    mut canvas: crate::selection::CanvasSelection,
     admission: &mut Admission,
-) -> Result<(crate::selection::CanvasSelection, Vec<u8>)> {
-    let mut canvas = crate::selection::resident_canvas(plan, source_app, target)?;
+) -> (crate::selection::CanvasSelection, Vec<u8>) {
     let located = |node, finding: &str| {
         let message = finding.replace('\n', " ");
         if let Some((file, (start, _))) = map.node(node) {
@@ -289,7 +291,7 @@ fn inspect(
         admission.push(error.into(), message);
         Vec::new()
     });
-    Ok((canvas, vector))
+    (canvas, vector)
 }
 
 #[cfg(test)]
@@ -325,6 +327,26 @@ mod tests {
             )
             .map_err(|e| e.to_string())?;
             Resident::preflight("canvas-base", &dir)?;
+
+            let snapshot = dir.join(".exact/capture");
+            copy(&dir, &snapshot)?;
+            assert!(!snapshot.join("data").exists());
+            let stamp = prebuilt::stamp_with(
+                "canvas-base",
+                || Err("captured Canvas reached publication".into()),
+                &snapshot.join("app.contract"),
+                &dir,
+                |_| Ok(()),
+                None,
+                None,
+            );
+            let message = stamp.err().unwrap().to_string();
+            assert!(
+                message.contains("captured Canvas reached publication"),
+                "{message}"
+            );
+            assert!(!dir.join("canvas-workers").exists());
+            assert!(!snapshot.join(".exact").exists());
 
             // 2. Explicit `backgroundMaterial="none"` on parent preserves admission.
             fs::write(
