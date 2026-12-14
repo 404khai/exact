@@ -83,6 +83,7 @@ worker also have a combined limit, checked again in [the embed tests](tests/embe
 
 | What the lines cover | Rust | Shipped JS | Build script |
 |---|---:|---:|---:|
+| Optional lazy pipeline hints after the first committed picture | 15 | 8 | 6 |
 | Typed bridge input, callbacks, withdrawals, acknowledgements, bounded sends and held actions | 120 | 86 | 11 |
 | Page record stored with its save | | 1 | |
 | Tier allowance and asset maker named on failure | | | 1 + 1 |
@@ -245,6 +246,31 @@ game_dir="$PWD"
 The check rebuilds both pinned releases in a temporary directory. Add `--toolchain nightly` or `--toolchain stable` to check one. It opens the production host, worker and Wasm on a bare canvas using the defaults in `page.mjs`, holds the clock and requests a draw. Success prints a frame digest per profile. A refusal exits nonzero with the browser's reason.
 
 This covers shaders and pipelines the game creates at startup and on that draw. The game's HTML, visible pixels, later scenes and pipelines created on demand need their own checks.
+
+## Preparing lazy pipelines
+
+A game can ask the web worker to prepare one likely next producer. Put
+the following beside `exact_game_web::export!` in the Wasm module.
+
+```rust
+exact_game_web::export_pipeline_warmup!("weather", "cloud_vs");
+```
+
+The first argument is the name passed to `Registrar::name`. The second is
+the vertex entry to try first. The renderer describes any remaining lazy
+default pipelines of that producer in registration order. Missing producers
+give no work. Alternate pass variants still compile on demand.
+
+Once the first playing frame commits, the worker reads the hints once for
+that device generation. It starts at most two speculative compilations at a
+time. Holding the device pauses new requests. A real draw takes precedence
+and may wait for an unfinished compilation. A rejected prediction leaves
+the draw to try again under its own error scopes. Only a submitted frame
+can publish a pipeline. Device loss drops the predictions.
+
+Choose a producer likely to draw soon. Unused predictions still cost GPU
+memory and compiler work. Omit the export to leave the worker and ring
+warmup code out of the page.
 
 ## Sound
 

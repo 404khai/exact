@@ -214,11 +214,6 @@ export function bindEncoder(raw,module,options={}) {
   return {device,...binding};
 }
 
-/** Executes encoded frames; the caller retains unchanged bytes until a terminal reply.
- * Development connects the shared Rust validator at the creation barrier.
- * External bytes are preflighted; opaque local encoder tokens are read once.
- * A direct fault may follow partial execution; browser-refused creations publish nothing.
- */
 /* WARMUP */
 // Hints never enter the submission queue or publish a handle. The real command
 // must still validate and commit. Keep at most two speculative requests running.
@@ -267,6 +262,11 @@ function warmPipelines(raw, hints, held) {
 }
 /* WARMUP_END */
 
+/** Executes encoded frames; the caller retains unchanged bytes until a terminal reply.
+ * Development connects the shared Rust validator at the creation barrier.
+ * External bytes are preflighted; opaque local encoder tokens are read once.
+ * A direct fault may follow partial execution; browser-refused creations publish nothing.
+ */
 export class RingDevice {
   /* WARMUP */
   #warm;

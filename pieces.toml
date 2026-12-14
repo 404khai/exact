@@ -1616,6 +1616,7 @@ grow = [
   [3, "Release a pass's pane order when it no longer has a deferred batch (LLP 1183.007 L7)."],
   [13, "Resolve a refused WGSL source to its producer and count its generated lines, including the optional time field."],
   [29, "Report each producer’s resource pool use, lifetime peak and refusals independently."],
+  [42, "Describe pending pipeline handles in priority order without removing them from the renderer."],
 ]
 
 [[piece]]
@@ -1668,6 +1669,7 @@ grow = [
   [3, "Let the native host ask the session which producer supplied a refused shader."],
   [48, "Sum signed wheel lines per tick alongside directional steps when a player binds WheelTravel"],
   [36, "Coalesce each slot independently and cancel its latest sample on focus loss or restore."],
+  [9, "Read pending pipeline hints through the live session after a frame commits."],
 ]
 
 [[piece]]
