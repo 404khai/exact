@@ -417,6 +417,7 @@ grow = [
   [32, "Borrow the native projection for complete comparisons and keep a queued walk’s base (LLP 1172.023.000 R7)."],
   [33, "Check the smaller set of keys when removing node rows after validation (LLP 1172.023.000 R6)."],
   [-1, "Share presentation checks and look up diagnostic names only on refusal (LLP 1172.023.000 R1 and R7)."],
+  [24, "Look up row roots in the projected index and keep moved views out of recycling (LLP 1251.000 D2)."],
 ]
 
 [[piece]]
@@ -1308,6 +1309,7 @@ grow = [
   [2, "Allow membership checks to choose entry and exit animations (LLP 1190)."],
   [81, "Resolve sharing sources on the acknowledged scene in the existing command drain. LLP 1258.001 D3."],
   [-1, "Select sharing on both Apple hosts in the existing command drain. LLP 1263.001 D3."],
+  [-6, "Borrow published row positions when pairing native list changes (LLP 1250.003 D1)."],
 ]
 
 [[piece]]
