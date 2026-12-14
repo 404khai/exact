@@ -170,7 +170,7 @@ pub(crate) fn product_refusals(plan: &Plan, has_canvas: bool, has_world: bool) -
         );
     }
     if has_canvas && exact_core_link::plan_uses_select(plan) {
-        refusals.push("Canvas products do not link the native select presenter".into());
+        refusals.push("a select control alongside a Canvas 2D drawer".into());
     }
     if has_canvas && exact_core_link::plan_uses_video(plan) {
         refusals.push("plans combining Canvas and <video> are not yet supported on Apple".into());
