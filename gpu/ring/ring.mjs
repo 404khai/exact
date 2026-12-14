@@ -215,6 +215,22 @@ export function bindEncoder(raw,module,options={}) {
 }
 
 /* WARMUP */
+const describeOnly={createRenderPipelineAsync:descriptor=>descriptor};
+
+// A prediction may fail after the submitting command has popped its scopes.
+// Keep the retry and its three checks in the same promise the frame awaits.
+async function retryPipeline(raw,desc){
+  raw.pushErrorScope('out-of-memory');raw.pushErrorScope('internal');raw.pushErrorScope('validation');
+  let made;
+  try {made=raw.createRenderPipelineAsync(desc);}
+  catch(error){made=Promise.reject(error);}
+  const checks=[raw.popErrorScope(),raw.popErrorScope(),raw.popErrorScope()];
+  const [pipeline,...errors]=await Promise.all([made,...checks]);
+  const error=errors.find(Boolean);
+  if(error)throw error;
+  return pipeline;
+}
+
 // Hints never enter the submission queue or publish a handle. The real command
 // must still validate and commit. Keep at most two speculative requests running.
 function warmPipelines(raw, hints, held) {
@@ -244,6 +260,9 @@ function warmPipelines(raw, hints, held) {
   }
   schedule();
   return {
+    target(id){
+      return {createRenderPipelineAsync:desc=>this.take(id,desc)??raw.createRenderPipelineAsync(desc)};
+    },
     take(id,desc){
       hints.delete(id);
       const entry=entries.get(id);
@@ -254,7 +273,10 @@ function warmPipelines(raw, hints, held) {
       // have no enumerable state, so compare their identity separately.
       if(prior.layout!==desc.layout||prior.vertex.module!==desc.vertex.module||
          JSON.stringify(prior)!==JSON.stringify(desc))return;
-      return entry.promise.catch(()=>raw.createRenderPipelineAsync(desc));
+      return entry.promise.catch(error=>{
+        if(closed)throw error;
+        return retryPipeline(raw,desc);
+      });
     },
     hold(value){held=value;schedule();},
     close(){closed=true;clearTimeout(timer);entries.clear();hints.clear();}
@@ -782,23 +804,16 @@ export class RingDevice {
         const r=e.resource;return {binding:e.binding,resource:r.name==='Buffer'?{buffer:get('Buffer',r.handle),offset:number(r.offset),size:number(r.size)}:r.name==='Texture'?get('TextureView',r.view):get('Sampler',r.handle)};
       })});
       case 'CreatePipelineLayout':return this.#raw.createPipelineLayout({bindGroupLayouts:c.groups.map(h=>get('BindGroupLayout',h))});
-      case 'CreateRenderPipeline':{
-        const descriptor={
-          layout:get('PipelineLayout',d.layout),
-          vertex:{module:get('ShaderModule',d.shader),entryPoint:text(d.vertex_entry),buffers:d.vertices.map(v=>({arrayStride:number(v.stride),stepMode:choice(v.step),attributes:v.attributes.map(a=>({format:a.format.name.toLowerCase(),offset:number(a.offset),shaderLocation:a.location}))}))},
-          fragment:d.fragment_entry?{module:get('ShaderModule',d.shader),entryPoint:text(d.fragment_entry),targets:d.targets.map(t=>({format:format(t.format),writeMask:t.write_mask,blend:t.blend?{color:blend(t.blend.color),alpha:blend(t.blend.alpha)}:undefined}))}:undefined,
-          depthStencil:d.depth?{format:format(d.depth.format),depthWriteEnabled:d.depth.write,depthCompare:choice(d.depth.compare),depthBias:d.depth.bias_constant,depthBiasSlopeScale:scalar(d.depth.bias_slope),stencilFront:stencil(d.depth.stencil.front),stencilBack:stencil(d.depth.stencil.back),stencilReadMask:d.depth.stencil.read_mask,stencilWriteMask:d.depth.stencil.write_mask}:undefined,
-          primitive:{topology:choice(d.topology),stripIndexFormat:d.strip_index?choice(d.strip_index):undefined,cullMode:choice(d.cull),frontFace:choice(d.front)},multisample:{count:d.samples.tag},
-        };
-        /* WARMUP */
-        if(hint)return descriptor;
-        if(this.#warm){
-          const cached=this.#warm.take(c.handle.index,descriptor);
-          if(cached)return cached;
-        }
-        /* WARMUP_END */
-        return this.#raw.createRenderPipelineAsync(descriptor);
-      }
+      case 'CreateRenderPipeline':return (
+        /* WARMUP */ hint?describeOnly:this.#warm?.target(c.handle.index)?? /* WARMUP_END */
+        this.#raw
+      ).createRenderPipelineAsync({
+        layout:get('PipelineLayout',d.layout),
+        vertex:{module:get('ShaderModule',d.shader),entryPoint:text(d.vertex_entry),buffers:d.vertices.map(v=>({arrayStride:number(v.stride),stepMode:choice(v.step),attributes:v.attributes.map(a=>({format:a.format.name.toLowerCase(),offset:number(a.offset),shaderLocation:a.location}))}))},
+        fragment:d.fragment_entry?{module:get('ShaderModule',d.shader),entryPoint:text(d.fragment_entry),targets:d.targets.map(t=>({format:format(t.format),writeMask:t.write_mask,blend:t.blend?{color:blend(t.blend.color),alpha:blend(t.blend.alpha)}:undefined}))}:undefined,
+        depthStencil:d.depth?{format:format(d.depth.format),depthWriteEnabled:d.depth.write,depthCompare:choice(d.depth.compare),depthBias:d.depth.bias_constant,depthBiasSlopeScale:scalar(d.depth.bias_slope),stencilFront:stencil(d.depth.stencil.front),stencilBack:stencil(d.depth.stencil.back),stencilReadMask:d.depth.stencil.read_mask,stencilWriteMask:d.depth.stencil.write_mask}:undefined,
+        primitive:{topology:choice(d.topology),stripIndexFormat:d.strip_index?choice(d.strip_index):undefined,cullMode:choice(d.cull),frontFace:choice(d.front)},multisample:{count:d.samples.tag},
+      });
       default:if(computeCommands){
         if(c.name==='CreateTextureViewMip'){const t=this.#lookup('Texture',c.texture,staged);return t.value.createView({...(t.desc.layers?{dimension:'2d-array'}:{}),baseMipLevel:c.base_mip,mipLevelCount:c.mip_count});}
         if(c.name==='CreateComputePipeline')return this.#raw.createComputePipelineAsync({layout:get('PipelineLayout',d.layout),compute:{module:get('ShaderModule',d.shader),entryPoint:text(d.entry)}});

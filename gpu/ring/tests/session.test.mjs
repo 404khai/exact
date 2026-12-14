@@ -13,7 +13,10 @@ const seeds = {
   warmBlocks: ['warmPipelines(this.#raw,hints,this.#held)', 'warmPipelines(this.#raw,hints,false)', 'warmup'],
   warmLoss: ['this.#warm?.close();this.#warm=null;', '', 'warmLoss'],
   warmUnlimited: ['while(!closed&&!held&&active<2', 'while(!closed&&!held', 'warmup'],
-  warmDuplicate: ['if(cached)return cached;', 'if(cached)return Promise.resolve(null);', 'warmup'],
+  warmDuplicate: ['this.take(id,desc)??', '', 'warmup'],
+  warmClosed: ['if(closed)throw error;', '', 'warmTeardown'],
+  warmScopes: ['return retryPipeline(raw,desc);', 'return raw.createRenderPipelineAsync(desc);', 'warmup'],
+  warmError: ['if(error)throw error;', '', 'warmRefusal'],
   warmStale: ['JSON.stringify(prior)!==JSON.stringify(desc)', 'false', 'warmup'],
   optionalScopes: ['this.#raw.popErrorScope().then(checked,()=>checked(true));', 'this.#track(this.#raw.popErrorScope().then(checked,()=>checked(true)));'],
   uploadLoss: ['this.#tasks.clear();this.#available.length=0;', ''],
@@ -73,15 +76,28 @@ function gpu({ notice = 'now' } = {}) {
   const raw = {
     lost: new (counting(state))(resolve => loss.promise.then(resolve)), limits: { maxTextureDimension2D: 8192, maxBufferSize: 1e7 }, features: new Set(),
     destroy() { if (state.live) { state.live = 0; if (notice === 'task') setTimeout(loss.resolve); else loss.resolve(); } },
-    pushErrorScope() {}, popErrorScope: async () => null,
+    pushErrorScope(kind) { (state.scopes ??= []).push(kind); },
+    async popErrorScope() { state.scopes.pop(); return state.scopeError ?? null; },
     createBuffer: desc => object(desc), createTexture: desc => object(desc),
     createShaderModule: desc => object(desc), createPipelineLayout: desc => object(desc), createRenderPipeline: desc => object(desc),
-    createRenderPipelineAsync(desc) { const made = object(desc); return new Promise((resolve, reject) => pipelines.push({ made, resolve: () => resolve(made), reject })); },
+    createRenderPipelineAsync(desc) { const made = object(desc); return new Promise((resolve, reject) => pipelines.push({ scopes: [...(state.scopes ?? [])], made, resolve: () => resolve(made), reject })); },
     createCommandEncoder() { return { beginRenderPass() { return { draw(n) { if (n < 0) throw TypeError('draw count'); }, setPipeline(p) { state.set.push(p); }, end() { state.ends++; } }; }, finish() { return {}; } }; },
     queue: { writeBuffer() { state.writes++; }, submit() { state.submits++; }, onSubmittedWorkDone: () => new Promise(resolve => setTimeout(resolve)) },
   };
   function object(desc) { const o = { desc, size: desc.size, destroyed: false, destroy() { this.destroyed = true; }, createView() { return {}; } }; objects.push(o); calls.push(desc); return o; }
   return { raw, objects, calls, pipelines, state };
+}
+async function pendingPrediction() {
+  const g = gpu(), d = new RingDevice(g.raw);
+  d.submit_bytes(1n, shade(shadingCommands.slice(0, 2)));
+  await settle(d);
+  const frame = shade(shadingCommands.slice(2, 3));
+  d.prewarm(frame);
+  await new Promise(resolve => setTimeout(resolve, 5));
+  d.submit_bytes(2n, frame);
+  await turns();
+  assert.equal(g.pipelines.length, 1);
+  return { g, d };
 }
 const handle = index => ({ index, generation: 1 });
 const texture = { name: 'CreateTexture', handle: handle(1), desc: { size: { width: 4, height: 4 }, format: { name: 'Rgba8Unorm' }, usage: 8, samples: { name: 'One' } } };
@@ -144,6 +160,8 @@ const checks = {
     g.pipelines[1].reject(Error('speculation failed'));
     await turns();
     assert.equal(g.pipelines.length, 4, 'retry the real request');
+    assert.deepEqual(g.pipelines[3].scopes, ['out-of-memory', 'internal', 'validation']);
+    assert.deepEqual(g.state.scopes, []);
     g.pipelines[3].resolve();
     assert.deepEqual(named(await settle(d), 3n), ['PipelineReady', 'PipelineReady', 'Committed']);
     g.pipelines[2].resolve();
@@ -153,6 +171,31 @@ const checks = {
     assert.equal(g.pipelines.length, 5, 'a different entry cannot reuse a prediction');
     g.pipelines[4].resolve();
     await settle(d);
+    d.free();
+  },
+  async warmTeardown() {
+    for (const free of [false, true]) {
+      const { g, d } = await pendingPrediction();
+      if (free) d.free(); else g.raw.destroy();
+      await turns();
+      g.pipelines[0].reject(Error('late prediction'));
+      await turns();
+      assert.equal(g.pipelines.length, 1, 'closed device cannot retry');
+      if (!free) {
+        assert.deepEqual(decodeReplies(d.poll()).map(r => r.body.name), ['Refused', 'DeviceLost']);
+        d.free();
+      }
+    }
+  },
+  async warmRefusal() {
+    const { g, d } = await pendingPrediction();
+    g.state.scopeError = Error('retry scope rejected');
+    g.pipelines[0].reject(Error('prediction failed'));
+    await turns();
+    g.pipelines[1].resolve();
+    const replies = await settle(d);
+    assert.deepEqual(named(replies, 2n), ['Refused']);
+    assert.match(replies[0].body.refusal.reason, /retry scope rejected/);
     d.free();
   },
   async warmLoss() {
