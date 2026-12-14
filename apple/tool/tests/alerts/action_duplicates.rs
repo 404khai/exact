@@ -133,6 +133,11 @@ final class SessionView: UIView {
   var snapshot: Snapshot? = Snapshot()
   var views: [UInt32: UIView] = [:]
   var navigation: [UInt32: UINavigationController] = [:]
+  var departingLayers = Set<CALayer>()
+  lazy var dialogues = DialogHost(self)
+  var modals: SessionView { self }
+  func isRetiring(_ view: UIViewController) -> Bool { false }
+  func presentWaitingModals() {}
   var operationWork: [String: Int] = [:]
   var revisionWork: [String: [UInt32]] = [:]
   var ids: [UInt32: String] = [
@@ -180,7 +185,7 @@ extension DialogHost {
 #if DIRECT_APP_MAIN
 final class ProbeController: UIViewController {
   private let host = SessionView()
-  private lazy var dialogues = DialogHost(host)
+  private var dialogues: DialogHost { host.dialogues }
   private let statusLabel = UILabel()
   private let promptLabel = UILabel()
   private let voLabel = UILabel()
@@ -484,6 +489,12 @@ fn compile_direct_alert_app(
     Ok(bundle)
 }
 
+fn direct_app_harness() -> String {
+    let applier = include_str!("../../../swift/Applier.swift");
+    let helpers = super::applier_helpers::extract_applier_animation_helpers(applier);
+    format!("{helpers}\n{DIRECT_APP_HARNESS}")
+}
+
 #[test]
 fn alert_action_deduplication_contract_seed_and_swift6_matrix() -> Result<()> {
     let contract_path = root().join("apple/tool/tests/alerts/alert_action_duplicates.contract");
@@ -499,7 +510,7 @@ fn alert_action_deduplication_contract_seed_and_swift6_matrix() -> Result<()> {
     {
         let dir = tempfile::tempdir().map_err(|e| e.to_string())?;
         let harness = dir.path().join("Harness.swift");
-        fs::write(&harness, DIRECT_APP_HARNESS).map_err(|e| e.to_string())?;
+        fs::write(&harness, direct_app_harness()).map_err(|e| e.to_string())?;
         let sdk = sdk_tool(
             "xcrun",
             &strings(&["--sdk", "iphonesimulator", "--show-sdk-path"]),
@@ -565,7 +576,7 @@ fn alert_actions_expose_one_automation_button_each_with_w1_seed() -> Result<()> 
     fs::write(&seed_dialogs, mutated_dialogs_seed(&dialogs_src)).map_err(|e| e.to_string())?;
 
     let harness_path = dir.path().join("Harness.swift");
-    fs::write(&harness_path, DIRECT_APP_HARNESS).map_err(|e| e.to_string())?;
+    fs::write(&harness_path, direct_app_harness()).map_err(|e| e.to_string())?;
     let sdk = sdk_tool(
         "xcrun",
         &strings(&["--sdk", "iphonesimulator", "--show-sdk-path"]),

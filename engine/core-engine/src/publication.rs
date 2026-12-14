@@ -946,7 +946,7 @@ impl<const SELECT: u32> Sites<SELECT> {
             computed_style.as_deref(),
             paint.as_ref(),
             presentation,
-        );
+        )?;
         #[cfg(all(exact_native, exact_scene_admission))]
         crate::native::record_colour_scope(sides, node, paint.as_ref());
         #[cfg(exact_canvas_images)]

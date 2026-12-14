@@ -1,9 +1,8 @@
 @main struct PanProbe {
   @MainActor static func main() {
-    let gate = ScrollPolicyPan(target: nil, action: nil)
     var moves: [CGPoint] = []
     var releases: [CGPoint] = []
-    gate.deliver = { release, point in
+    let gate = LayoutPan { release, point in
       if release { releases.append(point) } else { moves.append(point) }
     }
     gate.policy = 3 | 4 | 8
@@ -19,7 +18,9 @@
     }
     sample(.failed, 0, 0)
     precondition(releases.isEmpty)
-    gate.touchDown(CGPoint(x: 84, y: 155))
+    let handle = UIView()
+    handle.addGestureRecognizer(gate)
+    gate.touchDown(CGPoint(x: 84, y: 155), on: handle)
     sample(.began, 86, 170)
     sample(.changed, 88, 173)
     sample(.ended, 87, 177)
@@ -51,7 +52,36 @@
     precondition(!child.gestureRecognizer(child, shouldRequireFailureOf: gate))
     precondition(!gate.gestureRecognizer(gate, shouldRecognizeSimultaneouslyWith: child))
     gate.policy = 4
-    precondition(gate.accepts(CGPoint(x: 1, y: 2)))
+    gate.reset()
+    let outer = UIScrollView(frame: CGRect(x: 0, y: 0, width: 100, height: 100))
+    let inner = UIScrollView(frame: outer.bounds)
+    let row = UIView(frame: inner.bounds)
+    handle.addSubview(outer)
+    outer.addSubview(inner)
+    inner.addSubview(row)
+    for list in [outer, inner] {
+      list.contentSize = CGSize(width: 100, height: 240)
+      list.contentInset.top = 12
+      list.contentOffset.y = -12
+    }
+    let down = CGPoint(x: 1, y: 20)
+    gate.touchDown(.zero, on: row)
+    precondition(gate.accepts(down))
+    precondition(!gate.accepts(CGPoint(x: 0, y: -20)), "the list owns an upward drag at its top")
+    outer.contentOffset.y = 0
+    precondition(!gate.accepts(down), "the outer list still has content above the row")
+    outer.isScrollEnabled = false
+    precondition(gate.accepts(down))
+    inner.contentOffset.y = 3
+    precondition(!gate.accepts(down), "the inner list owns a downward drag below its inset")
+    let sideways = CGPoint(x: 30, y: 2)
+    precondition(gate.accepts(sideways))
+    inner.contentSize.width = 240
+    precondition(!gate.accepts(sideways), "the horizontal scroller owns a sideways drag")
+    row.removeFromSuperview()
+    precondition(!gate.accepts(down))
+    gate.reset()
+    gate.touchDown(.zero, on: handle)
     sample(.began, 2, 0)
     sample(.ended, 2, 0)
     precondition(moves.count == 6 && releases.count == 3)

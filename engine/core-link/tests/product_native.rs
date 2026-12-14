@@ -117,6 +117,37 @@ fn open_scalar_style_component_links_and_hello_stays_free_of_open_scalar_runtime
         links.contains("dynamic_bound_with"),
         "open corner radius must link dynamic_bound_with:\n{links}"
     );
+    let height = &plan
+        .bindings
+        .iter()
+        .find(|b| {
+            b.kind == exact_plan::BindingKind::Style
+                && b.id == exact_kernel_style::StyleId::Height as u16
+        })
+        .unwrap();
+    let points = 220.0 - 7.0 / 3.0;
+    let expected = exact_core::style_ir::StyleValue::Points((points as f32).to_bits());
+    for value in [
+        exact_plan::Value::Number(points),
+        exact_plan::Value::str(&format!("{points}px")),
+    ] {
+        for parse in [
+            exact_core_plan::parse_scalar_open,
+            exact_core_link::parse_style,
+        ] {
+            assert!(
+                matches!(parse(&plan, height, &value), Some(exact_core_plan::Declaration::Set(length)) if length == expected)
+            );
+        }
+    }
+    for invalid in [-0.25, f64::NAN, f64::INFINITY, f64::MAX] {
+        assert!(exact_core_plan::parse_scalar_open(
+            &plan,
+            height,
+            &exact_plan::Value::Number(invalid)
+        )
+        .is_none());
+    }
     // P9 check: hello must not link open scalar helpers or native tables.
     let hello = contract::compile_path(
         &std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../apps/hello/app.contract"),
@@ -1309,5 +1340,55 @@ component App
                 "expected open scalar parser for dynamic scroll-edge effect:\n{links}"
             );
         }
+    }
+}
+
+#[test]
+fn non_native_links_refuse_press_feedback_and_keyframes_even_with_opacity_and_box_shadow() {
+    let press_plan = contract::compile(
+        r#"component App:
+  view:
+    column opacity=0.9 box-shadow="0 2px 6px rgba(0, 0, 0, 0.12)":
+      button -exact-press-opacity=0.72:
+        text "Press"
+"#,
+    )
+    .unwrap();
+    let anim_plan = contract::compile(
+        r#"keyframes fadeIn:
+  from opacity=0
+  to opacity=1
+
+component App:
+  view:
+    column opacity=0.9 box-shadow="0 2px 6px rgba(0, 0, 0, 0.12)":
+      box animation="fadeIn 200ms linear forwards":
+        text "Fade"
+"#,
+    )
+    .unwrap();
+
+    for (label, plan, needle) in [
+        ("press", &press_plan, "Table::PressFeedback"),
+        ("anim", &anim_plan, "Table::KeyframeAnim"),
+    ] {
+        let err = exact_core_link::emit(plan).unwrap_err();
+        assert!(
+            err.contains(needle) && err.contains("fix:"),
+            "non-native emit({label}) must refuse with {needle} + fix, got: {err}"
+        );
+        let term_err = exact_core_link::emit_terminal(plan).unwrap_err();
+        assert!(
+            term_err.contains(needle) && term_err.contains("fix:"),
+            "emit_terminal({label}) must refuse with {needle} + fix, got: {term_err}"
+        );
+        let non_nat_err =
+            exact_core_link::emit_native(plan, false, false, false, false).unwrap_err();
+        assert!(
+            non_nat_err.contains(needle) && non_nat_err.contains("fix:"),
+            "emit_native(native=false, {label}) must refuse with {needle} + fix, got: {non_nat_err}"
+        );
+        exact_core_link::emit_native(plan, false, false, true, false)
+            .unwrap_or_else(|e| panic!("native emit({label}) must succeed, got: {e}"));
     }
 }

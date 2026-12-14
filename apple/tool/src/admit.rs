@@ -216,6 +216,8 @@ pub fn admit_ios_plan(
         || exact_core_link::plan_uses_box_shadow(plan)
         || crate::selection::uses_box_transforms(plan)
         || exact_core_link::plan_uses_scroll_edge(plan)
+        || exact_core_link::plan_uses_press_feedback(plan)
+        || exact_core_link::plan_uses_animations(plan)
         || exact_core_link::plan_uses_video(plan)
         || exact_core_link::plan_uses_native_views(plan)
         || exact_core_link::plan_uses_refresh(plan)

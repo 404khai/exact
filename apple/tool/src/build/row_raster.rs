@@ -254,12 +254,18 @@ pub(super) fn attach_row_raster_sources(
 /// Appends optional Swift bridge headers and sources for selected capabilities (`P9`).
 pub(crate) fn attach_optional_bridges(
     app_dir: &Path,
-    flags: (bool, bool, bool, bool),
+    flags: (bool, bool, bool, bool, bool),
     root: &Path,
     header: &mut String,
     sources: &mut Vec<PathBuf>,
 ) -> (bool, bool) {
-    let (gestures, reports, development, simulator) = flags;
+    let (gestures, layout_pan, reports, development, simulator) = flags;
+    if gestures || layout_pan {
+        sources.push(root.join("apple/swift/GestureScroll.swift"));
+    }
+    if layout_pan {
+        sources.push(root.join("apple/transform/LayoutPan.swift"));
+    }
     let ibex_carrier = app_dir.join("app.ibc").is_file();
     if ibex_carrier {
         header.push_str(super::IBEX_CARRIER_C_HEADER);

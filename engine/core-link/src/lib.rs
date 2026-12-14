@@ -38,7 +38,9 @@ pub use predicates::{
     plan_uses_paragraphs, plan_uses_refresh, plan_uses_scroll_edge, plan_uses_set_scheme,
     plan_uses_standalone_translate, plan_uses_vectors, plan_uses_video, plan_uses_window_commands,
 };
-pub use style::paint_values::{plan_uses_box_shadow, plan_uses_translate};
+pub use style::paint_values::{
+    plan_uses_animations, plan_uses_box_shadow, plan_uses_press_feedback, plan_uses_translate,
+};
 
 pub use tier2::{
     format_tier2_promotion_diagnostic, plan_needs_tier2_text, plan_tier2_text_promotions,
@@ -497,6 +499,20 @@ fn emit_for(
             "pull-to-refresh (`refresh=` / `refreshing=`) requires a native Table::Refresh presenter"
                 .into(),
         );
+    }
+    if native_target.is_none() {
+        if plan_uses_press_feedback(p) {
+            return Err(
+                "press feedback (`-exact-press-opacity` / `:active` press styles) requires a native target with `Table::PressFeedback`; fix: target iOS or remove press-feedback styles"
+                    .into(),
+            );
+        }
+        if plan_uses_animations(p) {
+            return Err(
+                "CSS keyframe animations (`animation` / `-exact-exit-animation`) require a native target with `Table::KeyframeAnim`; fix: target iOS or remove animation declarations"
+                    .into(),
+            );
+        }
     }
     let session = exact_core_plan::needs_session(p, &admission.used, base_links.opcodes);
     let mut out = String::from("exact_core_plan::Links {\n    body: |wire| match wire {\n");
@@ -1020,6 +1036,14 @@ fn style_entries(
                         (F::CaretColor, V::Pair(p)) => format!("caret_color(Some({p:?}))"),
                         (F::GlassTint, V::Pair(p)) => format!("glass_tint({p:?})"),
                         (F::ScrollEdgeEffect, V::Fit(c)) => format!("scroll_edge_effect({c})"),
+                        (F::PressOpacity, V::Opacity(bits)) => format!("press_opacity({bits})"),
+                        (F::PressOpacityTo, V::Opacity(bits)) => {
+                            format!("press_opacity_to({bits})")
+                        }
+                        (F::PressScale, V::Points(n)) => format!("press_scale({n})"),
+                        (F::PressBackgroundColor, V::Pair(p)) => {
+                            format!("press_background_color({p:?})")
+                        }
                         _ => unreachable!("a paint operand has its field's type"),
                     };
                     format!("Paint(exact_core_plan::paint::PaintOp::{constructor})")
@@ -1031,6 +1055,8 @@ fn style_entries(
                 ),
                 Declaration::Palette(p) => format!("Palette(vec!{p:?}.into())"),
                 Declaration::EmptyShadow => "EmptyShadow".into(),
+                Declaration::KeyframeAnims(a) => style::paint_values::render_anim_list(&a),
+                Declaration::EmptyAnim(is_exit) => format!("EmptyAnim({is_exit})"),
                 Declaration::PlaceholderColour(pair) => format!("PlaceholderColour({pair:?})"),
                 Declaration::Invalid(s) => format!("Invalid({s:?}.into())"),
             };
@@ -1092,10 +1118,21 @@ fn style_entries(
             arm(&v, declaration)?;
             continue;
         }
-        if paint || id == exact_kernel_style::StyleId::BoxShadow {
+        if paint
+            || matches!(
+                id,
+                exact_kernel_style::StyleId::BoxShadow
+                    | exact_kernel_style::StyleId::Animation
+                    | exact_kernel_style::StyleId::ExitAnimation
+            )
+        {
             if let Some(v) = exact_core_plan::literal_value(p, &b) {
                 let declaration = parse_fn(p, &b, &v)?;
-                paints |= paint && !matches!(declaration, Declaration::EmptyShadow);
+                paints |= paint
+                    && !matches!(
+                        declaration,
+                        Declaration::EmptyShadow | Declaration::EmptyAnim(_)
+                    );
                 arm(&v, declaration)?;
                 continue;
             }

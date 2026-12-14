@@ -21,9 +21,23 @@ pub trait Baked {
     fn paint(&self, declaration: u32, ordinal: u16, value: Literal<'_>) -> Option<u32>;
 }
 
-fn fixed(n: f64, scale: f64) -> Option<i32> {
-    let v = n * scale;
-    (v == f64::from(v as i32) && v >= 0. && v <= i32::MAX as f64).then_some(v as i32)
+/// Preserve the point value for a property whose layout operand supports it.
+pub fn fractional_points(property: P, points: f32) -> Option<V> {
+    let value = V::Points(points.to_bits());
+    property.accepts(value).then_some(value)
+}
+
+fn length(property: P, n: f64, signed: bool) -> Option<V> {
+    let units = n * 64.;
+    if (!signed && n < 0.) || !units.is_finite() || units.abs() > f64::from(i32::MAX) {
+        return None;
+    }
+    let raw = units as i32;
+    if units == f64::from(raw) {
+        Some(V::Length(raw))
+    } else {
+        fractional_points(property, n as f32)
+    }
 }
 
 fn hex_colour(s: &str) -> Option<u32> {
@@ -136,8 +150,7 @@ pub fn value_in(
             Literal::Str(s) => s.strip_suffix("px")?.parse().ok()?,
             Literal::Bool(_) => return None,
         };
-        let magnitude = fixed(n.abs(), 64.)?;
-        return Some(V::Length(if n < 0. { -magnitude } else { magnitude }));
+        return length(property, n, true);
     }
     match (property, value) {
         (P::SHORTHAND, Literal::Bool(value)) => Some(V::Keyword(u16::from(value))),
@@ -199,7 +212,7 @@ pub fn value_in(
             | P::GAP
             | P::BORDER,
             Literal::Number(n),
-        ) => fixed(n, 64.).map(V::Length),
+        ) => length(property, n, false),
         (
             P::WIDTH
             | P::HEIGHT
@@ -283,7 +296,7 @@ pub fn value_in(
             | P::GAP
             | P::BORDER,
             Literal::Str(s),
-        ) => fixed(s.strip_suffix("px")?.parse().ok()?, 64.).map(V::Length),
+        ) => length(property, s.strip_suffix("px")?.parse().ok()?, false),
         (P::COLOR, Literal::Str(s)) => {
             if let Some(c) = hex_colour(s) {
                 return Some(V::Color(c));

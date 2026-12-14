@@ -1464,3 +1464,28 @@ fn refresh_hooks_are_opt_in_and_ios_admission_accepts_refresh_on_scroll_and_list
         );
     }
 }
+
+#[test]
+fn motion_hooks_are_emitted_only_when_selected() {
+    let mut plain = String::new();
+    SwiftHooks::default().emit(&mut plain);
+    assert!(!plain.contains("syncMotionApplyHook"));
+    assert!(!plain.contains("MotionHost"));
+    assert!(!plain.contains("CATransform3DIsIdentity"));
+
+    let mut wired = String::new();
+    SwiftHooks {
+        motion: true,
+        ..SwiftHooks::default()
+    }
+    .emit(&mut wired);
+    assert!(wired.contains("func syncMotionApplyHook("));
+    assert!(wired.contains("func reapplyMotionTransformsHook("));
+    assert!(wired.contains("func prepareExitMotionHook("));
+    assert!(wired.contains("func retireMotionHook("));
+    assert!(wired.contains("func resetRecycledMotion("));
+    assert!(wired.contains("func resetPooledLayerMotion("));
+    assert!(wired.contains("func refreshMotionAppearanceHook("));
+    assert!(wired.contains("func closeMotionHost("));
+    assert!(wired.contains("CATransform3DIsIdentity(v.layer.transform)"));
+}

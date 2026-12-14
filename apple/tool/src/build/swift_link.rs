@@ -41,6 +41,7 @@ pub(super) struct OptInHosts {
     pub transform: bool,
     pub scroll_edge: bool,
     pub refresh: bool,
+    pub motion: bool,
     pub native_tab_bar: bool,
     pub custom_fonts: bool,
     pub app_fonts: Vec<String>,
@@ -92,6 +93,7 @@ pub(super) fn select_opt_in_hosts(
         uses_transform,
         sources,
     );
+    let motion = super::motion::select(plan, canvas, resident, dynamic_core, sources)?;
     let uses_refresh = exact_core_link::plan_uses_refresh(plan);
     if canvas && uses_refresh {
         return Err(
@@ -131,6 +133,7 @@ pub(super) fn select_opt_in_hosts(
         transform,
         scroll_edge,
         refresh,
+        motion,
         native_tab_bar,
         custom_fonts,
         app_fonts,
@@ -180,6 +183,7 @@ pub(super) struct SwiftLinkInputs<'a> {
     pub transform: bool,
     pub scroll_edge: bool,
     pub refresh: bool,
+    pub motion: bool,
     pub native_tab_bar: bool,
     pub custom_fonts: bool,
     pub app_fonts: &'a [String],
@@ -770,6 +774,13 @@ fn link_and_finalize(
             "an app without pull-to-refresh reaches {refresh_roots:?}; select RefreshHost.swift only by use"
         )
         .into());
+    }
+    let motion_roots: Vec<&str> = ["MotionHost", "MotionPose", "MotionWire"]
+        .into_iter()
+        .filter(|name| symbols.contains(name))
+        .collect();
+    if !ctx.motion && !motion_roots.is_empty() {
+        return Err(format!("an app without press feedback or keyframe animations reaches {motion_roots:?}; select MotionHost.swift, MotionKeyframes.swift, and MotionWire.swift only by use").into());
     }
     let tab_bar_roots: Vec<&str> = ["TabBarHost", "UITabAccessory"]
         .into_iter()
