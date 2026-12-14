@@ -159,12 +159,12 @@ describe('a description is refused before anything compiles', () => {
 
   test('a page\'s seams are written once, as its description writes them; a missing or doubled seam is refused', async () => {
     const drift = await selectGame(['--game', 'drift', '--check', '--store']);
-    const sources = { './host.mjs': '/* PAGE_FRAME_RATE */ false PAGE_KEYS_SETUP\n  /* PAGE_KEYS */\n  /* PAGE_KEYS_END */\n /* PAGE_STORE_OPTIONS */ /* PAGE_STORE_STARTED */ /* PAGE_DEVICES_GAMEPAD */ /* PAGE_STORE_API */ /* PAGE_DEVICES_API */ /* PAGE_STORE_CLOSE */ /* PAGE_SAVE */', './worker.mjs': '/* PAGE_FRAME_RATE */ false /* PAGE_STORE_RESTORE */ /* PAGE_DEVICES_INSTALL */ /* PAGE_DEVICES_CASES */ /* PAGE_AWAY */ null PAGE_START' };
+    const sources = { './host.mjs': 'PAGE_KEYS_SETUP\n  /* PAGE_KEYS */\n  /* PAGE_KEYS_END */\n /* PAGE_STORE_OPTIONS */ /* PAGE_STORE_STARTED */ /* PAGE_DEVICES_GAMEPAD */ /* PAGE_STORE_API */ /* PAGE_DEVICES_API */ /* PAGE_STORE_CLOSE */ /* PAGE_SAVE */', './worker.mjs': '/* PAGE_STORE_RESTORE */ /* PAGE_DEVICES_INSTALL */ /* PAGE_DEVICES_CASES */ /* PAGE_AWAY */ null PAGE_START' };
     pageSeams(sources, drift);
     assert.match(sources['./host.mjs'], /import\('\.\/store\.mjs'\).*worker\.terminate.*reject.*keeper\.controls.*keeper\.close/s);
     assert.match(sources['./worker.mjs'], /import\('\.\/store\.mjs'\).*options\.stored.*bodies: options\.bodies/);
-    assert.throws(() => pageSeams({ './host.mjs': '/* PAGE_FRAME_RATE */ false const keys = {};\n  /* PAGE_KEYS */\n  /* PAGE_KEYS_END */\n /* PAGE_DEVICES_API */', './worker.mjs': '/* PAGE_FRAME_RATE */ false /* PAGE_DEVICES_INSTALL */ /* PAGE_DEVICES_CASES */ PAGE_START' }, drift), /host\.mjs holds no single PAGE_KEYS_SETUP/);
-    assert.throws(() => pageSeams({ './host.mjs': '/* PAGE_FRAME_RATE */ false PAGE_KEYS_SETUP\n  /* PAGE_KEYS */\n  /* PAGE_KEYS_END */\n /* PAGE_STORE_OPTIONS */ /* PAGE_STORE_STARTED */ /* PAGE_DEVICES_GAMEPAD */ /* PAGE_STORE_API */ /* PAGE_DEVICES_API */ /* PAGE_STORE_CLOSE */ /* PAGE_SAVE */', './worker.mjs': '/* PAGE_FRAME_RATE */ false /* PAGE_STORE_RESTORE */ /* PAGE_DEVICES_INSTALL */ /* PAGE_DEVICES_CASES */ PAGE_START PAGE_START' }, drift), /worker\.mjs holds no single PAGE_START/);
+    assert.throws(() => pageSeams({ './host.mjs': 'const keys = {};\n  /* PAGE_KEYS */\n  /* PAGE_KEYS_END */\n /* PAGE_DEVICES_API */', './worker.mjs': '/* PAGE_DEVICES_INSTALL */ /* PAGE_DEVICES_CASES */ PAGE_START' }, drift), /host\.mjs holds no single PAGE_KEYS_SETUP/);
+    assert.throws(() => pageSeams({ './host.mjs': 'PAGE_KEYS_SETUP\n  /* PAGE_KEYS */\n  /* PAGE_KEYS_END */\n /* PAGE_STORE_OPTIONS */ /* PAGE_STORE_STARTED */ /* PAGE_DEVICES_GAMEPAD */ /* PAGE_STORE_API */ /* PAGE_DEVICES_API */ /* PAGE_STORE_CLOSE */ /* PAGE_SAVE */', './worker.mjs': '/* PAGE_STORE_RESTORE */ /* PAGE_DEVICES_INSTALL */ /* PAGE_DEVICES_CASES */ PAGE_START PAGE_START' }, drift), /worker\.mjs holds no single PAGE_START/);
     for (const file of ['host.mjs', 'worker.mjs']) assert.doesNotMatch(await readFile(`game/web/${file}`, 'utf8'), /'(?:right|gust|ring)'|bodies:/, `${file} holds a game's keys or arguments`);
   });
 

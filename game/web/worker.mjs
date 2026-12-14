@@ -312,7 +312,7 @@ async function dispatch(data) {
     case 'barrier': return;
     // Test message seam.
     default:
-      if (/* PAGE_FRAME_RATE */ false && data.type === 'watchFrames') {
+      if (FRAME_RATE && data.type === 'watchFrames') {
         meter = data.value ? frameMeter(value => postMessage(record('frameStats', { value }))) : null;
         return;
       }

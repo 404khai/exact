@@ -20,6 +20,15 @@ function page(frameRate) {
   return pair;
 }
 
+test('choosing the frame listener preserves game keys and start arguments', () => {
+  for (const frameRate of [false, true]) {
+    const pair = { './host.mjs': host, './worker.mjs': source };
+    pageSeams(pair, { keys: { KeyF: 'FRAME_RATE' }, startText: "({ name: 'FRAME_RATE' })", frameRate });
+    assert.match(pair['./host.mjs'], /KeyF: 'FRAME_RATE'/);
+    assert.match(pair['./worker.mjs'], /name: 'FRAME_RATE'/);
+  }
+});
+
 async function check(worker, development) {
   let now = 0, batch = [];
   const h = gameWorker(worker, { refusalSource, env: { MARKS: development, performance: { now: () => now, mark() {} } } });
