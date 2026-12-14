@@ -101,8 +101,6 @@ pub(super) fn guard_payload<const COMPONENTS: bool>(
 struct Readiness {
     /// Must wait until root setup has initialized the late slots.
     late: bool,
-    /// Scrolling cannot restore a call that supplies this input.
-    live_call: bool,
     /// The owner has no captured frame for use in a slot fill.
     caller_only: bool,
     /// The input cannot be evaluated where it is read.
@@ -113,7 +111,6 @@ impl Readiness {
     fn combine(self, other: Self) -> Self {
         Self {
             late: self.late || other.late,
-            live_call: self.live_call || other.live_call,
             caller_only: self.caller_only || other.caller_only,
             unavailable: self.unavailable || other.unavailable,
         }
@@ -125,7 +122,6 @@ pub struct DisplayScope<'p> {
     pub(super) plan: &'p Plan,
     pub(super) order: &'p [usize],
     pub(super) inputs: Option<Inputs>,
-    pub(super) windows: Vec<Option<exact_plan::NodesId>>,
 }
 
 pub(super) struct Inputs {
@@ -147,14 +143,12 @@ impl Inputs {
 struct BodyCalls {
     count: usize,
     unframed: bool,
-    needs_call: bool,
 }
 
 #[derive(Clone, Copy)]
 struct Argument {
     arm: Option<ArmsId>,
     expr: exact_plan::Code,
-    captured: bool,
 }
 
 // The ordinary derive order sees prop placeholders. Here the caller's
@@ -168,18 +162,15 @@ fn caller_inputs(
     for (caller, scope) in component_scopes(p) {
         if let Some(fill) = scope.slot_arm {
             fills.entry(fill).or_default().push(caller.arm);
-            calls[fill.0 as usize].needs_call = true;
         }
         let def = p.component_def(caller.def);
         let body = &mut calls[def.arm.0 as usize];
         body.count += 1;
         body.unframed |= !scope.captured;
-        body.needs_call |= scope.lazy;
         for (prop, argument) in def.props.iter().zip(caller.args.iter()) {
             inputs[prop.0 as usize].push(Argument {
                 arm: caller.arm,
                 expr: p.arg(argument).expr,
-                captured: scope.captured,
             });
         }
     }
@@ -245,7 +236,7 @@ pub fn display_in_scope<const COMPONENTS: bool>(
     }
     let check = |inputs: &Inputs| {
         !scope
-            .reads::<COMPONENTS>(node.arm, binding.expr, inputs, false)
+            .reads::<COMPONENTS>(node.arm, binding.expr, inputs)
             .unavailable
     };
     if let Some(inputs) = &scope.inputs {
@@ -263,7 +254,6 @@ impl DisplayScope<'_> {
         arm: Option<ArmsId>,
         expr: exact_plan::Code,
         inputs: &Inputs,
-        nested: bool,
     ) -> Readiness {
         let p = self.plan;
         let mut ready = Readiness::default();
@@ -318,13 +308,6 @@ impl DisplayScope<'_> {
                 let visible = if COMPONENTS {
                     let calls = inputs.calls(owner);
                     let derive = (step.op == Opcode::LoadDerive).then(|| inputs.ready[index]);
-                    // The evaluator looks up a captured prop before it asks for
-                    // the owner's frame. A local derive still needs that frame.
-                    if !self.windows.is_empty() && (nested || derive.is_some()) && calls.needs_call
-                    {
-                        let prop = derive.is_some() && p.component_prop(index as u32).is_some();
-                        ready.live_call |= !prop || calls.unframed;
-                    }
                     (derive.is_some() || !calls.unframed)
                         && guard_frames::<true>(
                             p,
@@ -342,9 +325,6 @@ impl DisplayScope<'_> {
             }
         });
         ready.unavailable |= check_flow && !crate::code::valid_guard_flow(code);
-        ready.unavailable |= COMPONENTS
-            && ready.live_call
-            && arm.is_some_and(|a| self.windows.get(a.0 as usize).is_some_and(Option::is_some));
         ready
     }
 
@@ -380,7 +360,7 @@ impl DisplayScope<'_> {
                         let failed = &mut blocked[arm.0 as usize];
                         if *failed
                             || self
-                                .reads::<COMPONENTS>(slot.owner, slot.init, &inputs, false)
+                                .reads::<COMPONENTS>(slot.owner, slot.init, &inputs)
                                 .unavailable
                         {
                             *failed = true;
@@ -397,14 +377,7 @@ impl DisplayScope<'_> {
                 .map_or(&[][..], |(args, _)| args[i].as_slice());
             if let Some(mut input) = arguments
                 .iter()
-                .map(|arg| {
-                    // Check the argument where it runs. A captured value can
-                    // outlive the call that supplied it.
-                    let lazy = !self.windows.is_empty() && !arg.captured;
-                    let mut input = self.reads::<COMPONENTS>(arg.arm, arg.expr, &inputs, lazy);
-                    input.live_call &= !arg.captured;
-                    input
-                })
+                .map(|arg| self.reads::<COMPONENTS>(arg.arm, arg.expr, &inputs))
                 .reduce(Readiness::combine)
             {
                 // A prop evaluates its argument in the caller. The fill reads
@@ -414,7 +387,7 @@ impl DisplayScope<'_> {
                 inputs.ready[i] = input;
                 continue;
             }
-            let mut input = self.reads::<COMPONENTS>(row.owner, row.body, &inputs, true);
+            let mut input = self.reads::<COMPONENTS>(row.owner, row.body, &inputs);
             // state::mount installs a direct alias without reading the slot. Other settled
             // derives evaluate before late slot initialization.
             if row.unsettled

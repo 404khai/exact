@@ -409,21 +409,10 @@ pub(super) fn inspect_selected<const DATA: bool, const SELECT: u32>(
     };
     let mut has_block = false;
     let display_scope = styles.and_then(|unit| unit.display_scope);
-    let mut filled = alloc::collections::BTreeSet::new();
     let mut scope = DisplayScope {
         plan: p,
         order: &order,
         inputs: None,
-        // Mount selects windows from SELECT even when a controls host masks them.
-        windows: if const { SELECT & WINDOWS != 0 && SELECT & COMPONENTS != 0 }
-            && !p.component_defs.is_empty()
-            && (!p.component_slots.is_empty()
-                || (SELECT & BOUND_STYLE != 0 && display_scope.is_some()))
-        {
-            lists::window_arms(p, theme::contextual(links), &mut filled)
-        } else {
-            Vec::new()
-        },
     };
     let grid_guard = styles.and_then(|unit| unit.grid?.guard_in_scope);
     let mut refused_layout = 0;
@@ -1260,11 +1249,15 @@ pub(super) fn inspect_selected<const DATA: bool, const SELECT: u32>(
     if refused_layout != 0 {
         a.count("style-binding.computed".into(), refused_layout, false);
     }
-    if const { SELECT & WINDOWS != 0 && SELECT & COMPONENTS != 0 } {
+    // Mount selects windows from SELECT even when a controls host masks them.
+    if const { SELECT & WINDOWS != 0 && SELECT & COMPONENTS != 0 } && !p.component_slots.is_empty()
+    {
+        let mut filled = alloc::collections::BTreeSet::new();
+        let windows = lists::window_arms(p, theme::contextual(links), &mut filled);
         for slot in p.component_slots.iter() {
             let Some(list) = slot
                 .arm
-                .and_then(|a| scope.windows.get(a.0 as usize).copied().flatten())
+                .and_then(|a| windows.get(a.0 as usize).copied().flatten())
             else {
                 continue;
             };

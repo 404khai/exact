@@ -4,7 +4,6 @@ use super::*;
 /// The frame holds the component's values. Only the outlet needs its caller's children.
 pub struct ComponentScope {
     pub captured: bool,
-    pub lazy: bool,
     pub slot_arm: Option<exact_plan::ArmsId>,
 }
 
@@ -18,9 +17,11 @@ pub fn component_scopes(
     }
     let frames = use_frames(p);
     p.component_uses.iter().enumerate().map(move |(i, caller)| {
-        let scope = call_scope(caller, frames.get(i).copied().flatten(), || {
-            defs[caller.def.0 as usize]
-        });
+        let frame = frames.get(i).copied().flatten();
+        let scope = ComponentScope {
+            captured: frame.is_some() || defs[caller.def.0 as usize],
+            slot_arm: frame.and_then(|f| f.slot_arm),
+        };
         (caller, scope)
     })
 }
@@ -50,20 +51,6 @@ pub fn component_fills(
         .into_iter()
         .flatten()
         .filter_map(move |frame| Some((p.component_use(frame.use_id), frame.slot_arm?)))
-}
-
-fn call_scope(
-    caller: &exact_plan::ComponentUsesRow,
-    frame: Option<&exact_plan::ComponentUseFramesRow>,
-    def_framed: impl FnOnce() -> bool,
-) -> ComponentScope {
-    let captured = frame.is_some() || def_framed();
-    let slot_arm = frame.and_then(|f| f.slot_arm);
-    ComponentScope {
-        captured,
-        lazy: !captured && caller.args.len != 0,
-        slot_arm,
-    }
 }
 
 /// Lowered once per call site and shared by the frames a window keeps.
@@ -176,6 +163,7 @@ impl Forest {
                 },
             )?;
         }
+        let lazy = !scope.captured && !call.args.is_empty();
         let link = ComponentLink {
             frame: Link {
                 frame: Enclosing {
@@ -183,11 +171,11 @@ impl Forest {
                     value: None,
                     index: None,
                     context: frame.context.clone(),
-                    lazy: scope.lazy.then(|| call.clone()),
+                    lazy: lazy.then(|| call.clone()),
                 },
                 up: slots.chain,
             },
-            call: (scope.lazy || scope.slot_arm.is_some()).then_some(SlotLink {
+            call: (lazy || scope.slot_arm.is_some()).then_some(SlotLink {
                 def: u.def.0,
                 use_id,
                 slot_arm: scope.slot_arm.map(|a| a.0),

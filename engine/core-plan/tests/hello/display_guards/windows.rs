@@ -74,10 +74,27 @@ fn check_call_frames(mut plan: exact_plan::Plan) {
     }
     plan.component_use_frames.reverse();
     exact_core_link::emit(&Plan::decode(&plan.encode()).unwrap()).unwrap();
-    plan.component_use_frames.remove(17);
-    let mixed = Plan::decode(&plan.encode()).unwrap();
-    reject_display(&mixed);
-    assert!(exact_core_link::emit(&mixed).is_err());
+    let lazy = plan.component_use_frames.remove(17).use_id;
+    let mut mixed = Plan::decode(&plan.encode()).unwrap();
+    for i in 0..64 {
+        let id = ComponentUsesId(i);
+        assert_eq!(mixed.use_frame(id).is_some(), id != lazy);
+    }
+    exact_core_link::emit(&mixed).unwrap();
+
+    // Only this lazy caller supplies an argument that needs an absent item.
+    let key = mixed
+        .regions
+        .iter()
+        .find(|r| r.kind == exact_plan::RegionKind::Each)
+        .unwrap()
+        .key;
+    assert_eq!(mixed.code(key)[0], exact_plan::Opcode::LoadItem as u8);
+    mixed.component_uses[lazy.0 as usize].args.start = mixed.args.len() as u32;
+    mixed.args.push(exact_plan::ArgsRow { expr: key });
+    let missing = Plan::decode(&mixed.encode()).unwrap();
+    reject_display(&missing);
+    assert!(exact_core_link::emit(&missing).is_err());
 }
 
 #[test]
@@ -133,8 +150,7 @@ component Panel(query: string):
         // Removing the definition frame leaves only the call with children framed.
         plan.component_def_frames.clear();
         let mixed = exact_plan::Plan::decode(&plan.encode()).unwrap();
-        reject_display(&mixed);
-        assert!(exact_core_link::emit(&mixed).is_err());
+        exact_core_link::emit(&mixed).unwrap();
         check_call_frames(mixed);
         exact_core_link::emit(&wire).unwrap();
         let space = Constraints::new(320 * 64, 640 * 64);
@@ -387,29 +403,45 @@ component Panel(query: string):
         plan.component_def_frames.retain(|f| f.def != outer);
         plan.component_use_frames
             .retain(|f| plan.component_uses[f.use_id.0 as usize].def != outer);
-        let mut wire = window_in_branch(&mut plan);
+        let wire = window_in_branch(&mut plan);
         assert_eq!(wire.component_def_frames.len(), 1);
-        exact_core_link::emit(&wire).unwrap();
-        let space = Constraints::new(320 * 64, 640 * 64);
-        let mut live = boot(&wire, 1, space, StyleColumn::Web).unwrap();
-        assert!(live.target("guard-99").is_none());
-        while let Some(revision) = live.take_revision() {
-            live.acknowledge(revision.epoch).unwrap();
-        }
-        live.report_window(live.target("port").unwrap(), 2400.)
+        // Replay the same value when only Panel captures it, only Outer
+        // captures it, or both components resolve their arguments on demand.
+        let mut captured_outer = wire.clone();
+        captured_outer.component_def_frames[0].def = outer;
+        captured_outer.component_def_frames[0].slots.len = 0;
+        let mut lazy = wire.clone();
+        lazy.component_def_frames.clear();
+        // The nested-call format needs one frame. Give it to the inactive Outer.
+        let inactive = lazy
+            .component_uses
+            .iter()
+            .position(|u| u.def == outer && u.arm.is_some())
             .unwrap();
-        let last = live.target("guard-99").unwrap();
-        let scene = live.reader();
-        assert_eq!(
-            scene.get(last).unwrap().layout.unwrap().rect.height,
-            12 * 64
-        );
-        // Capture only the outer prop. The row still needs Panel's own value.
-        wire.component_def_frames[0].def = outer;
-        wire.component_def_frames[0].slots.len = 0;
-        let lazy = Plan::decode(&wire.encode()).unwrap();
-        reject_display(&lazy);
-        assert!(exact_core_link::emit(&lazy).is_err());
+        lazy.component_use_frames
+            .push(exact_plan::ComponentUseFramesRow {
+                use_id: exact_plan::ComponentUsesId(inactive as u32),
+                action_args: exact_plan::ComponentUseActionsRange { start: 0, len: 0 },
+                slot_arm: None,
+            });
+        for plan in [wire, captured_outer, lazy] {
+            let wire = Plan::decode(&plan.encode()).unwrap();
+            exact_core_link::emit(&wire).unwrap();
+            let space = Constraints::new(320 * 64, 640 * 64);
+            let mut live = boot(&wire, 1, space, StyleColumn::Web).unwrap();
+            assert!(live.target("guard-99").is_none());
+            while let Some(revision) = live.take_revision() {
+                live.acknowledge(revision.epoch).unwrap();
+            }
+            live.report_window(live.target("port").unwrap(), 2400.)
+                .unwrap();
+            let last = live.target("guard-99").unwrap();
+            let scene = live.reader();
+            assert_eq!(
+                scene.get(last).unwrap().layout.unwrap().rect.height,
+                12 * 64
+            );
+        }
     }
 }
 
@@ -480,100 +512,79 @@ component Tile(word: string):
         "component Tile(word: string):",
         "component Tile(word: string):\n  state selected = true",
     );
-    for (source, replayable) in [
-        (source.to_owned(), false),
-        // A framed Panel captures query even when no row reads its local word.
-        (local.clone(), true),
-        (independent.replace("state word =", "derive word ="), true),
-        (independent, true),
-        (with_fill, true),
+    for source in [
+        source.to_owned(),
+        local.clone(),
+        independent.replace("state word =", "derive word ="),
+        independent,
+        with_fill,
         // The compiler drops unused arguments. Initializing word from query retains it.
-        (derived.clone(), true),
-        (
-            derived.replace("state word = \"hi\"", "state word = query"),
-            true,
+        derived.clone(),
+        derived.replace("state word = \"hi\"", "state word = query"),
+        forwarded,
+        initial.clone(),
+        initial.replace(
+            "state initial = word",
+            "state seed = word\n  state initial = seed",
         ),
-        (forwarded, true),
-        (initial.clone(), true),
-        (
-            initial.replace(
-                "state initial = word",
-                "state seed = word\n  state initial = seed",
-            ),
-            true,
-        ),
-        (
-            initial.replace("Tile(word=query)", "Tile(word=\"ok\")"),
-            true,
-        ),
-        (lazy.clone(), true),
-        (
-            lazy.replace("state word = \"hi\"", "state word = query"),
-            true,
-        ),
-        (
-            framed.replace("state word = \"hi\"", "state word = query"),
-            true,
-        ),
-        (source.replace("query.length", "[k].length"), true),
-        (local.replace("query.length", "word.length"), true),
+        initial.replace("Tile(word=query)", "Tile(word=\"ok\")"),
+        lazy.clone(),
+        lazy.replace("state word = \"hi\"", "state word = query"),
+        framed.replace("state word = \"hi\"", "state word = query"),
+        source.replace("query.length", "[k].length"),
+        local.replace("query.length", "word.length"),
     ] {
         let mut plan = contract::compile_at_tier(&source, contract::ComponentTier::Frames).unwrap();
         exact_core_link::emit(&plan).unwrap();
         let owner = plan.component_def(plan.component_uses[0].def).arm;
         let has_derive = source.contains("derive ok");
-        let check = |wire: Plan, replayable: bool| {
-            if replayable {
-                exact_core_link::emit(&wire).unwrap();
-                let mut live = boot(
-                    &wire,
-                    1,
-                    exact_core::layout_seam::Constraints::new(320 * 64, 640 * 64),
-                    StyleColumn::Web,
-                )
-                .unwrap();
-                let port = live.target("port").unwrap();
-                assert!(live.target("row-99").is_none());
-                while let Some(revision) = live.take_revision() {
-                    live.acknowledge(revision.epoch).unwrap();
-                }
-                live.report_window(port, 2400.).unwrap();
-                assert!(live.target("row-99").is_some());
-                if has_derive {
-                    let guard = live.target("guard-99").unwrap();
-                    let scene = live.reader();
-                    assert_eq!(
-                        scene.get(guard).unwrap().layout.unwrap().rect.height,
-                        12 * 64
-                    );
-                }
-            } else {
-                reject_display(&wire);
-                assert!(exact_core_link::emit(&wire).is_err());
-                let mut host = exact_core_link::dynamic(StyleColumn::Web);
-                host.property_mask |= exact_core_plan::CONTROLS;
-                host.property_mask &= !exact_core_plan::WINDOWS;
-                let gaps = host.admit(&wire).unwrap().missing;
-                assert_eq!(gaps.get("style-binding.computed"), Some(&1), "{gaps:?}");
-                assert!(exact_core_plan::boot_selected(
-                    &wire,
-                    1,
-                    Default::default(),
-                    "/",
-                    0.,
-                    host
-                )
-                .is_err());
+        let check = |wire: Plan| {
+            exact_core_link::emit(&wire).unwrap();
+            let mut live = boot(
+                &wire,
+                1,
+                exact_core::layout_seam::Constraints::new(320 * 64, 640 * 64),
+                StyleColumn::Web,
+            )
+            .unwrap();
+            let port = live.target("port").unwrap();
+            assert!(live.target("row-99").is_none());
+            while let Some(revision) = live.take_revision() {
+                live.acknowledge(revision.epoch).unwrap();
+            }
+            live.report_window(port, 2400.).unwrap();
+            assert!(live.target("row-99").is_some());
+            if has_derive {
+                let guard = live.target("guard-99").unwrap();
+                let scene = live.reader();
+                assert_eq!(
+                    scene.get(guard).unwrap().layout.unwrap().rect.height,
+                    12 * 64
+                );
             }
         };
-        check(window_in_branch(&mut plan), replayable);
-        // Without the panel's capture, a tile cannot initialize its state
-        // from the panel's argument on scroll, even through another slot.
+        check(window_in_branch(&mut plan));
         if source.contains("Tile(word=query)") && source.contains("state initial =") {
+            // Tile can initialize from a lazy argument, but its local state
+            // still needs its own frame even on a host that masks windows.
             assert_eq!(plan.component_def_frames.len(), 2);
             let panel = plan.component_uses[0].def;
-            plan.component_def_frames.retain(|f| f.def != panel);
-            check(Plan::decode(&plan.encode()).unwrap(), false);
+            let mut lazy = plan.clone();
+            lazy.component_def_frames.retain(|f| f.def != panel);
+            check(Plan::decode(&lazy.encode()).unwrap());
+            plan.component_def_frames.retain(|f| f.def == panel);
+            let wire = Plan::decode(&plan.encode()).unwrap();
+            reject_display(&wire);
+            assert!(exact_core_link::emit(&wire).is_err());
+            let mut host = exact_core_link::dynamic(StyleColumn::Web);
+            host.property_mask |= exact_core_plan::CONTROLS;
+            host.property_mask &= !exact_core_plan::WINDOWS;
+            let gaps = host.admit(&wire).unwrap().missing;
+            assert_eq!(gaps.get("style-binding.computed"), Some(&1), "{gaps:?}");
+            assert!(
+                exact_core_plan::boot_selected(&wire, 1, Default::default(), "/", 0., host)
+                    .is_err()
+            );
         }
         if has_derive {
             let i = plan
@@ -584,7 +595,7 @@ component Tile(word: string):
             // A row-owned derive also needs the carrier frame to reach the slot.
             let row = plan.regions.iter().find(|r| r.arm == Some(owner)).unwrap();
             plan.derives[i].owner = row.arms.iter().next();
-            check(Plan::decode(&plan.encode()).unwrap(), replayable);
+            check(Plan::decode(&plan.encode()).unwrap());
         }
     }
 }
@@ -995,7 +1006,9 @@ component Panel(label: string):
   view:
     view:
       for k in range(100) key=k:
-        text label height=24 testId=`label-${k}`
+        view height=24:
+          text label height=12 testId=`label-${k}`
+          view height=12 testId=`guard-${k}` display=(label == "new" ? "none" : "flex")
 "#;
     let tabbed = with_tab_panel(source);
     for (source, fixed) in [
@@ -1019,6 +1032,17 @@ component Panel(label: string):
         let first = live.target("label-0").unwrap();
         let text = if fixed { "fixed" } else { "old" };
         assert_eq!(live.reader().get(first).unwrap().text, text);
+        let guard = live.target("guard-0").unwrap();
+        assert_eq!(
+            live.reader()
+                .get(guard)
+                .unwrap()
+                .layout
+                .unwrap()
+                .rect
+                .height,
+            12 * 64
+        );
         let before = live.core().table_work().read();
         live.action(ActionsId(0), &[]).unwrap();
         let after = live.core().table_work().read();
@@ -1032,6 +1056,17 @@ component Panel(label: string):
         );
         let edited = if fixed { "fixed" } else { "new" };
         assert_eq!(live.reader().get(first).unwrap().text, edited);
+        let height = if fixed { 12 * 64 } else { 0 };
+        assert_eq!(
+            live.reader()
+                .get(guard)
+                .unwrap()
+                .layout
+                .unwrap()
+                .rect
+                .height,
+            height
+        );
         assert!(live.target("label-99").is_none());
         while let Some(revision) = live.take_revision() {
             live.acknowledge(revision.epoch).unwrap();
@@ -1040,6 +1075,17 @@ component Panel(label: string):
             .unwrap();
         let last = live.target("label-99").unwrap();
         assert_eq!(live.reader().get(last).unwrap().text, edited);
+        let guard = live.target("guard-99").unwrap();
+        assert_eq!(
+            live.reader()
+                .get(guard)
+                .unwrap()
+                .layout
+                .unwrap()
+                .rect
+                .height,
+            height
+        );
         if cfg!(debug_assertions) {
             if fixed {
                 // The group label, the port and the optional panel belong to the outer render.
