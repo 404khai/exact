@@ -143,6 +143,14 @@ fn a_header_with_no_heading_or_two_is_named_as_no_bar() {
     }
     let two = route("  text \"A\" role=\"heading\" aria-level=1\n  text \"B\" role=\"heading\" aria-level=2\n  image \"symbol:heart\"");
     assert_eq!(warned(&two), [(NO_BAR.to_string(), 11)]);
+    let conditional = two.replace(
+        "image \"symbol:heart\"",
+        "if q != \"\"\n              head title=q",
+    );
+    assert_ne!(conditional, two);
+    assert_eq!(warned(&conditional), [(NO_BAR.to_string(), 11)]);
+    let mixed = conditional.replace("head title=q", "text q");
+    assert_eq!(warned(&mixed), []);
     let (_, warnings) = contract::compile_warned(&two);
     assert!(
         warnings[0].message.contains("holds 2 headings")

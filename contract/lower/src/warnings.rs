@@ -270,7 +270,19 @@ fn kids(node: &Node) -> &[Node] {
 
 // Document metadata contributes no box to a route or its bar.
 fn metadata(node: &Node) -> bool {
-    matches!(node, Node::Element { tag, .. } if crate::tags::tag(tag).is_some_and(|t| t.node_type.is_metadata()))
+    match node {
+        Node::Element { tag, .. } => {
+            crate::tags::tag(tag).is_some_and(|t| t.node_type.is_metadata())
+        }
+        Node::When { .. }
+        | Node::Match { .. }
+        | Node::MatchArms { .. }
+        | Node::Each { .. }
+        | Node::Let { .. }
+        | Node::WithStyle { .. } => node.children().all(metadata),
+        Node::Empty(_) => true,
+        _ => false,
+    }
 }
 
 fn after_metadata(nodes: &[Node]) -> &[Node] {
