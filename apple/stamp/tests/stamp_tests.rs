@@ -396,6 +396,12 @@ fn seeded_stamp_uses_uikit_admission_for_diary_styles() {
       text "Diary entry" user-select="text"
       button "Save" -exact-press-haptic="impact-light"
 "#;
+    let choice = source
+        .replace("  view:", "  state turned = false\n  view:")
+        .replace(
+            r#"rotate="45deg""#,
+            r#"rotate=(turned ? "y 45deg" : "none")"#,
+        );
     let path = app.path().join("app.contract");
     for sdk in [SdkTarget::Device, SdkTarget::Simulator] {
         let manifest = HostPackManifest::default_for(sdk);
@@ -410,11 +416,17 @@ fn seeded_stamp_uses_uikit_admission_for_diary_styles() {
                 part_pin: None,
             }),
         };
-        fs::write(&path, source).unwrap();
-        let result = classify(&req).unwrap();
-        assert!(result.stampable, "{sdk:?}: {:?}", result.native_reasons);
+        for valid in [source, &choice] {
+            fs::write(&path, valid).unwrap();
+            let result = classify(&req).unwrap();
+            assert!(result.stampable, "{sdk:?}: {:?}", result.native_reasons);
+        }
 
         for (refused, style) in [
+            (
+                choice.replace("column rotate", r#"column transform-origin="left" rotate"#),
+                "transform_origin",
+            ),
             (source.replace("blur(2px)", "brightness(2)"), "filter"),
             (
                 source.replace("text \"Hello\"", "button \"Hello\""),
