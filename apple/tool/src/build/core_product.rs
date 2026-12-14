@@ -653,7 +653,13 @@ fn recipe_for_plan(directory: &str, plan: &CoreArchivePlan, links: Option<&str>)
 /// Cargo's arguments for the stampable `dev-device` dynamic-core archive (LLP 1242 D2.2):
 /// isolated in `rust-core-dynamic` with `exact_core_dynamic` so per-app core products never
 /// depend on `exact-core-link`, `exact-runner`, or `exact-kernel` (P9).
-fn dynamic_recipe(directory: &str, target: &str, catalogue: &str, piece: &str) -> Vec<String> {
+fn dynamic_recipe(
+    directory: &str,
+    target: &str,
+    catalogue: &str,
+    piece: &str,
+    extra_cfgs: &[&str],
+) -> Vec<String> {
     let mut args = core_archive_args(directory, target, piece);
     args.extend(strings(&["--config", "profile.release.panic=\"abort\""]));
     let mut flags = vec![
@@ -664,12 +670,9 @@ fn dynamic_recipe(directory: &str, target: &str, catalogue: &str, piece: &str) -
         "--cfg",
         DYNAMIC,
     ];
-    let base_catalogue = catalogue.strip_suffix("-images").unwrap_or(catalogue);
-    if base_catalogue == "rust-typography" {
-        flags.extend(["--cfg", "exact_typography"]);
-    }
-    if catalogue.ends_with("-images") {
-        flags.extend(["--cfg", "exact_canvas_images"]);
+    catalogue_flags(&mut flags, catalogue, catalogue.ends_with("-images"));
+    for &cfg in extra_cfgs {
+        flags.extend(["--cfg", cfg]);
     }
     push_rustflags(&mut args, &flags);
     args
@@ -683,7 +686,7 @@ fn dynamic_archive(
     let (_, library) = admit(options.development, catalogue, piece)?;
     let dir = out.join(DYNAMIC_DIRECTORY);
     let target = catalogue::target(options.simulator);
-    let mut args = dynamic_recipe(archive_path(&dir)?, target, catalogue, piece);
+    let mut args = dynamic_recipe(archive_path(&dir)?, target, catalogue, piece, &[]);
     let cargo = catalogue::device_cargo(&root(), &dir, &mut args)?;
     let messages = catalogue::run_recipe_command(&root(), cargo, "cargo", &args)?;
     artifact_archive(&messages, library)
@@ -832,21 +835,11 @@ pub fn build_target_dynamic_core_archive(
     let (_, library) = admit(true, catalogue, piece)?;
     fs::create_dir_all(out).map_err(|e| e.to_string())?;
     let directory = out.join(DYNAMIC_DIRECTORY);
-    let mut args = dynamic_recipe(archive_path(&directory)?, target, catalogue, piece);
-    let appkit = if target.ends_with("-darwin") {
-        ",'--cfg','exact_host_appkit'"
-    } else {
-        ""
-    };
-    if let Some(last) = args
-        .last_mut()
-        .filter(|a| a.starts_with("build.rustflags=["))
-    {
-        let trimmed = last.trim_end_matches(']');
-        *last = format!(
-            "{trimmed},'--cfg','exact_vectors','--cfg','exact_typography','--cfg','exact_native','--cfg','exact_scene_admission','--cfg','exact_canvas_images','--cfg','exact_vector_images','--cfg','exact_no_scene_colours'{appkit}]"
-        );
+    let mut cfgs = vec!["exact_no_scene_colours"];
+    if target.ends_with("-darwin") {
+        cfgs.push("exact_host_appkit");
     }
+    let mut args = dynamic_recipe(archive_path(&directory)?, target, catalogue, piece, &cfgs);
     let mut cargo = catalogue::device_cargo(&root(), &directory, &mut args)?;
     if let Some(deploy) = deployment_target {
         cargo.env("MACOSX_DEPLOYMENT_TARGET", deploy);

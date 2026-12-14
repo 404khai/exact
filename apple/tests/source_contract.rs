@@ -460,9 +460,15 @@ fn retired_swift_seeds_have_full_out_of_band_parity() {
 }
 
 #[test]
-fn startup_counts_only_toward_total_swift_and_presenters_count_toward_both_limits() {
-    assert!(NON_APPLIER.contains(&"OriginStartup.swift"));
+fn startup_and_input_count_toward_total_swift_and_presenters_count_toward_both_limits() {
+    for reader in ["OriginStartup.swift", "LaunchMark.swift", "LinkOffer.swift"] {
+        assert!(
+            NON_APPLIER.contains(&reader),
+            "{reader} only reads the scene"
+        );
+    }
     for presenter in [
+        "DragLinks.swift",
         "TextArea.swift",
         "HeaderSearch.swift",
         "SearchResults.swift",

@@ -36,7 +36,7 @@ private struct BarFace: Equatable {
     guard fill.cgColor.alpha > 0 else { return nil }
     radius = min(Self.edge / 2, CGFloat(max(0, r)))
     scale = max(1, traits.displayScale)
-    if let image = view as? UIImageView, scene.node(part)?.kind == SceneKind.image.rawValue {
+    if let image = view as? UIImageView {
       picture = image.image
       mode = image.contentMode
       ink = image.tintColor.resolvedColor(with: traits)
@@ -98,8 +98,7 @@ private struct BarFace: Equatable {
 // without keeping the session, image view or controller alive.
 @MainActor
 private final class BarBadge {
-  private static let token = NSObject()
-  static var key: UnsafeRawPointer { UnsafeRawPointer(Unmanaged.passUnretained(token).toOpaque()) }
+  static let key = unsafeBitCast(BarBadge.self, to: UnsafeRawPointer.self)
   let title: String?
   let image: UIImage?
   var face: BarFace

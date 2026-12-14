@@ -17,26 +17,27 @@ struct TestIdentifiers {
 extension SessionView {
   func testIdentifier(_ id: UInt32) -> String? { testIdentifiers.names[id]?.value }
 
-  func adoptRecycledTestIdentifier(_ id: UInt32, _ view: UIView) {
+  private func viewTestIdentifier(_ id: UInt32, _ identifier: String?) -> String? {
     #if NAV_CHROME
-      view.accessibilityIdentifier = chromeOwnsBackTestIdentifier(id) ? nil : testIdentifier(id)
-    #else
-      view.accessibilityIdentifier = testIdentifier(id)
+      if chromeOwnsBackTestIdentifier(id) { return nil }
     #endif
+    return identifier
+  }
+
+  func adoptRecycledTestIdentifier(_ id: UInt32, _ view: UIView) {
+    view.accessibilityIdentifier = viewTestIdentifier(id, testIdentifier(id))
   }
 
   func updateTestIdentifier(_ id: UInt32) {
-    var identifier = testIdentifier(id)
+    let published = testIdentifier(id)
     #if ALERTS
-      dialogues.setTestIdentifier(id, identifier)
+      dialogues.setTestIdentifier(id, published)
     #endif
     #if NAV_CHROME
-      updateChromeBarItemTestIdentifier(id, identifier)
+      updateChromeBarItemTestIdentifier(id, published)
     #endif
-    updateTabBarTestIdentifierHook(self, id, identifier)
-    #if NAV_CHROME
-      if chromeOwnsBackTestIdentifier(id) { identifier = nil }
-    #endif
+    updateTabBarTestIdentifierHook(self, id, published)
+    let identifier = viewTestIdentifier(id, published)
     guard let view = views[id] else { return }
     guard view.accessibilityIdentifier != identifier else { return }
     view.accessibilityIdentifier = identifier

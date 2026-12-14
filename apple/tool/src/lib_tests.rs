@@ -1,11 +1,20 @@
 use super::*;
 
 #[test]
-fn hidden_text_passes_uikit_selection_only_on_a_label() {
-    for (element, accepted) in [(r#"text "hello""#, true), ("view", false)] {
-        let source = format!("component App:\n  view:\n    {element} visibility=\"hidden\"\n");
-        let plan = contract::compile(&source).unwrap();
-        assert_eq!(selection::style_refusals(&plan).is_empty(), accepted);
+fn plain_label_styles_agree_in_per_app_and_stamped_hosts() {
+    for style in [
+        r#"visibility="hidden""#,
+        r#"user-select="none""#,
+        r#"outline-style="none""#,
+    ] {
+        for (element, accepted) in [(r#"text "hello""#, true), ("view", false)] {
+            let source = format!("component App:\n  view:\n    {element} {style}\n");
+            let plan = contract::compile(&source).unwrap();
+            let per_app = selection::style_refusals(&plan);
+            let stamped = exact_apple_stamp::classify::uikit_style_refusals(&plan);
+            assert_eq!(per_app.is_empty(), accepted, "{source}");
+            assert_eq!(stamped, per_app, "{source}");
+        }
     }
 }
 

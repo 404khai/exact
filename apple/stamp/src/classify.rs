@@ -563,12 +563,13 @@ fn classify_plan(
             );
         }
     }
-    if plan
-        .nodes
-        .iter()
-        .any(|n| n.node_type == exact_schema::NodeType::Image as u8)
-        && template.engine == "core"
-        && !template.supports_surface("exact/images", "image")
+    let core = template.engine == "core";
+    let images = !core || template.supports_surface("exact/images", "image");
+    if !images
+        && plan
+            .nodes
+            .iter()
+            .any(|n| n.node_type == exact_schema::NodeType::Image as u8)
     {
         push(
             reasons,
@@ -673,22 +674,33 @@ fn classify_plan(
             None,
         );
     }
-    if template.engine == "core" {
-        let column = template.parse_style_column()?;
-        let core_res = exact_core_link::dynamic(column).admit(plan).and_then(|a| {
+    let column = template.parse_style_column()?;
+    let links = if images {
+        exact_core_link::dynamic_images(column)
+    } else {
+        exact_core_link::dynamic(column)
+    };
+    let admission = links
+        .admit_on(exact_core_plan::AdmissionHost::UIKit, plan, |_, _| {})
+        .and_then(|mut report| {
+            // The resident simulator has its own engine surface but projects the
+            // same UIKit style values as the device host.
+            if !core {
+                report
+                    .missing
+                    .retain(|key, _| key.starts_with("value.style."));
+            }
             exact_core_plan::require_supported::<
                 { exact_core_link::dynamic(exact_core_plan::StyleColumn::Web).selection() },
-            >(&a)
+            >(&report)
         });
-        if let Err(err) = core_res {
-            push(
-                reasons,
-                "core_engine_unsupported",
-                err,
-                Some("app.contract"),
-                None,
-            );
-        }
+    if let Err(err) = admission {
+        let kind = if core {
+            "core_engine_unsupported"
+        } else {
+            "uikit_style_unsupported"
+        };
+        push(reasons, kind, err, Some("app.contract"), None);
     }
     Ok(())
 }
@@ -848,10 +860,32 @@ pub fn vector_sites(plan: &Plan) -> BTreeSet<u32> {
         .collect()
 }
 
-fn has_heading(plan: &Plan, node: &exact_plan::NodesRow) -> bool {
+pub fn has_heading(plan: &Plan, node: &exact_plan::NodesRow) -> bool {
     node.bindings.iter().map(|id| plan.binding(id)).any(|b| {
         b.kind == BindingKind::Prop && u32::from(b.id) == exact_scene::UIKIT_HEADING_PROPERTY
     })
+}
+
+/// UIKit styles carried by both per-app and stampable presenters.
+pub fn uikit_node_style(
+    plan: &Plan,
+    node: &exact_plan::NodesRow,
+    binding: &exact_plan::BindingsRow,
+    gesture: bool,
+    tier2: bool,
+) -> (&'static str, bool) {
+    let id = binding.id.into();
+    let (name, carried, heading_only, _) =
+        exact_scene_images::uikit_style(id).expect("plan style row");
+    let carried = carried
+        || crate::gesture::presentation_style(plan, binding, gesture)
+        || exact_core_plan::presentation::scale_origin(plan, node, binding)
+        || exact_scene::uikit_style(id).is_some_and(|r| r.1)
+        || native_row_default(plan, binding, tier2)
+        || exact_core_plan::plain_text_style(plan, node, binding) == Some(true)
+        || exact_core_plan::visibility::carried(plan, node, binding)
+        || (heading_only && has_heading(plan, node));
+    (name, carried)
 }
 
 pub fn uikit_style_refusals(plan: &Plan) -> Vec<(u32, &'static str)> {
@@ -867,15 +901,8 @@ pub fn uikit_style_refusals(plan: &Plan) -> Vec<(u32, &'static str)> {
                 .map(|id| plan.binding(id))
                 .filter(|b| b.kind == BindingKind::Style)
                 .filter_map(move |b| {
-                    let (name, carried, heading_only, _) =
-                        exact_scene_images::uikit_style(b.id.into()).expect("plan style row");
-                    let carried = carried
-                        || crate::gesture::presentation_style(plan, &b, gesture)
-                        || exact_core_plan::presentation::scale_origin(plan, &n, &b)
-                        || exact_scene::uikit_style(b.id.into()).is_some_and(|r| r.1)
-                        || native_row_default(plan, &b, false);
-                    (!carried && !(heading_only && has_heading(plan, &n)))
-                        .then_some((i as u32, name))
+                    let (name, carried) = uikit_node_style(plan, &n, &b, gesture, false);
+                    (!carried).then_some((i as u32, name))
                 })
         })
         .chain(exact_core_plan::presentation::invalid_handles(plan))
