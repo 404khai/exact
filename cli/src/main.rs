@@ -26,7 +26,7 @@ fn main() {
 
 // This is executable composition; operation handlers retain their existing inputs.
 fn parts() -> exact_toolchain::Result<()> {
-    use exact_toolchain::{Fetch, Use, TARGET};
+    use exact_toolchain::Use;
     let args = match std::env::args_os()
         .skip(1)
         .map(|s| s.into_string())
@@ -92,18 +92,7 @@ fn parts() -> exact_toolchain::Result<()> {
             return Err(missing(none));
         }
     }
-    let f = Fetch {
-        hash: root
-            .file_name()
-            .unwrap_or_default()
-            .to_string_lossy()
-            .into_owned(),
-        cache: root.parent().unwrap().into(),
-        origin: std::env::var("EXACT_TOOLCHAIN_ORIGIN").unwrap_or_default(),
-        target: TARGET.into(),
-    };
-    let parts = exact_toolchain::parts_for(usage);
-    exact_toolchain::install_parts(&f, &core, usage, parts, &own.unwrap_or_default())?;
+    exact_toolchain::install_core_parts(&root, &core, usage, &own.unwrap_or_default())?;
     Ok(())
 }
 

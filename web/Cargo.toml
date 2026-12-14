@@ -5,7 +5,11 @@ edition.workspace = true
 license.workspace = true
 description = "Static Contract routes as documents and scoped fragments"
 
+[features]
+packed-toolchain = ["dep:exact-toolchain"]
+
 [dependencies]
+exact-toolchain = { path = "../toolchain", optional = true }
 exact-filesystem = { path = "../filesystem" }
 exact-style = { path = "../engine/style" }
 exact-markdown = { path = "../markdown" }

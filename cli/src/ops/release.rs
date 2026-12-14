@@ -152,23 +152,9 @@ fn resolve_host_pack_for_stamp(
         sha256: p.sha256.clone(),
         archive_bytes: p.archive_bytes,
     });
-    let fetch = exact_toolchain::Fetch {
-        hash: root
-            .file_name()
-            .unwrap_or_default()
-            .to_string_lossy()
-            .into_owned(),
-        cache: root
-            .parent()
-            .ok_or("EXACT_TOOLCHAIN_ROOT lacks a parent cache directory")?
-            .into(),
-        origin: std::env::var("EXACT_TOOLCHAIN_ORIGIN").unwrap_or_default(),
-        target: TARGET.into(),
-    };
     emit_step_event(&StepEvent::start("fetch-host"));
     let t = Instant::now();
-    let parts = exact_toolchain::parts_for(usage);
-    let installed = exact_toolchain::install_parts(&fetch, &core, usage, parts, &request.cwd)
+    let installed = exact_toolchain::install_core_parts(&root, &core, usage, &request.cwd)
         .map_err(|e| e.to_string())?;
     let entry = installed
         .get(part_name)
