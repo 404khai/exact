@@ -563,8 +563,10 @@ extension SessionView: UITextFieldDelegate {
       }
     #endif
     if updateFieldAccessory(field, refreshing: true) || traitsChanged { field.reloadInputViews() }
-    field.adjustsFontForContentSizeCategory = snapshot.font(id) == nil
-    field.font = platformFont(id)
+    if !preserveSearchFont(field, snapshot, id) {
+      field.adjustsFontForContentSizeCategory = snapshot.font(id) == nil
+      field.font = platformFont(id)
+    }
     #if TEXT_STYLES
       field.textAlignment =
         textStyle(id).map { $0.alignment == 0 ? .natural : textAlignment($0.alignment - 1) }

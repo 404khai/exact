@@ -1051,6 +1051,11 @@ component App:
             selected
         );
         assert_eq!(links.contains("func prepareHeaderSearch("), !selected);
+        assert_eq!(
+            sources.iter().any(|p| p.ends_with("SearchFont.swift")),
+            selected
+        );
+        assert_eq!(links.contains("func preserveSearchFont("), !selected);
         let stack = contract::compile(&format!(
             "routes nav:\n  home \"/\"\ncomponent App:\n  view:\n    main navigationBack=\"back\":\n      header:\n        input type=\"{kind}\" aria-label=\"Find\"\n"
         )).unwrap();
