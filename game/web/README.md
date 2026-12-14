@@ -369,6 +369,9 @@ The level survives a new audio device. With a page store it also survives
 reloads, and a failed settings write leaves the previous level in effect.
 Other bus names remain settings for the game. The player applies master
 volume after computing the mix digest, outside the world's tick, hash and save.
+For the same control on a native host, call `World::volume` with
+`exact_game_audio::BusId::MASTER.0`, or use `AudioRenderNode::set_master_volume`
+on a mobile output. Leave game cues and loop gains unchanged.
 
 The audio thread's clock is the player's (`game/audio/web/src/lib.rs`): two ticks
 behind the newest tick it holds, measured as the smallest delay that covers the
