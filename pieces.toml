@@ -928,6 +928,7 @@ grow = [
   [43, "Publish native controls beside the top page once and respect covered navigation. LLP 1263."],
   [12, "Keep the detail stack during split collapse and release the inspector before sheet presentation. LLP 1263."],
   [5, "Pause outgoing video and keep the last frame until UIKit releases the departing view. LLP 1042."],
+  [6, "Ignore queued player observations after video retirement and exercise the player setup directly. LLP 1042."],
 ]
 
 [[piece]]

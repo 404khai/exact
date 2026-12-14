@@ -1,33 +1,58 @@
 extension SceneVideoView {
-  fileprivate func checkRetirement(_ url: URL) {
-    let queue = AVQueuePlayer()
-    player = queue
-    playerLayer.player = queue
-    looper = AVPlayerLooper(player: queue, templateItem: AVPlayerItem(url: url))
+  private func waitFor(_ message: String, _ ready: () -> Bool) {
+    let deadline = Date(timeIntervalSinceNow: 10)
+    while !ready() {
+      guard Date() < deadline else { fatalError(message) }
+      RunLoop.main.run(mode: .default, before: deadline)
+    }
+  }
+
+  private func checkStopped() {
+    var drained = false
+    DispatchQueue.main.async { drained = true }
+    waitFor("main queue did not drain") { drained }
+    precondition(
+      foregroundObserver == nil && currentItemObserver == nil && presentationSizeObserver == nil
+        && statusObserver == nil, "outgoing video still observes changes")
+  }
+
+  fileprivate func checkRetirement(_ url: URL) -> AVQueuePlayer {
+    installPlayer(url, seekTo: nil)
+    precondition(player?.currentItem != nil && currentItemObserver != nil)
+    stop(keepingDisplay: true)
+    checkStopped()
+    stop()
+    precondition(player == nil && playerLayer.player == nil, "ordinary removal kept the player")
+
+    isLooping = true
     isPaused = false
     isMuted = false
-    installForegroundObserverIfNeeded()
-    queue.play()
-    let deadline = Date(timeIntervalSinceNow: 5)
-    while queue.currentItem?.status != .readyToPlay && Date() < deadline {
-      RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.01))
+    installPlayer(url, seekTo: nil)
+    guard let queue = player else { fatalError("missing player") }
+    waitFor("the loop did not start") {
+      queue.currentItem?.status == .readyToPlay && queue.rate > 0 && playerLayer.isReadyForDisplay
     }
-    guard let item = queue.currentItem, item.status == .readyToPlay, queue.rate > 0 else {
-      fatalError("the loop did not start")
-    }
-
+    precondition(
+      foregroundObserver != nil && presentationSizeObserver != nil && statusObserver != nil)
+    let item = queue.currentItem
     stop(keepingDisplay: true)
     NotificationCenter.default.post(
       name: UIApplication.willEnterForegroundNotification, object: nil)
+    checkStopped()
     precondition(queue.rate == 0 && !isAudiblyPlaying, "outgoing video resumed")
     precondition(
-      playerLayer.player === queue && queue.currentItem === item && looper != nil,
-      "dismissal lost the displayed frame")
+      playerLayer.player === queue && queue.currentItem === item && looper != nil
+        && playerLayer.isReadyForDisplay, "dismissal lost the displayed frame")
 
     resetRecycledVideo()
     precondition(
       playerLayer.player == nil && queue.currentItem == nil && looper == nil,
       "recycling retained the previous video")
+
+    installPlayer(url, seekTo: nil)
+    stop(keepingDisplay: true)
+    guard let player, player.currentItem != nil else { fatalError("missing outgoing item") }
+    return player
   }
 }
 
@@ -38,7 +63,13 @@ struct VideoRetirement {
       UUID().uuidString + ".mp4")
     try Data(CLIP_BYTES).write(to: clip)
     defer { try? FileManager.default.removeItem(at: clip) }
-    SceneVideoView(frame: CGRect(x: 0, y: 0, width: 64, height: 48)).checkRetirement(clip)
+    weak var retired: SceneVideoView?
+    let queue = autoreleasepool {
+      let view = SceneVideoView(frame: CGRect(x: 0, y: 0, width: 64, height: 48))
+      retired = view
+      return view.checkRetirement(clip)
+    }
+    precondition(retired == nil && queue.currentItem == nil, "dismissal did not release the video")
     print("video retirement passed")
   }
 }

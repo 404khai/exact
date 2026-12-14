@@ -179,7 +179,7 @@ final class SceneVideoView: UIView {
     currentItemObserver?.invalidate()
     currentItemObserver = nil
     player?.pause()
-    // Disabling the looper can remove the frame UIKit still shows during dismissal.
+    // Tearing down the looper can remove the frame UIKit still shows during dismissal.
     if keepingDisplay {
       isPaused = true
       return
@@ -209,13 +209,15 @@ final class SceneVideoView: UIView {
     presentationSizeObserver = item.observe(\.presentationSize, options: [.initial, .new]) {
       [weak self] observed, _ in
       DispatchQueue.main.async {
-        guard let self, self.player?.currentItem === observed else { return }
+        guard let self, self.currentItemObserver != nil, self.player?.currentItem === observed
+        else { return }
         self.updateVideoLayout()
       }
     }
     statusObserver = item.observe(\.status, options: [.new]) { [weak self] observed, _ in
       DispatchQueue.main.async {
-        guard let self, self.player?.currentItem === observed else { return }
+        guard let self, self.currentItemObserver != nil, self.player?.currentItem === observed
+        else { return }
         self.updateVideoLayout()
       }
     }
@@ -329,6 +331,10 @@ final class SceneVideoView: UIView {
   private func rebuildPlayer(seekTo: CMTime?) {
     stop()
     guard let url = resolveURL() else { return }
+    installPlayer(url, seekTo: seekTo)
+  }
+
+  private func installPlayer(_ url: URL, seekTo: CMTime?) {
     let item = AVPlayerItem(url: url)
     let queuePlayer = AVQueuePlayer()
     queuePlayer.actionAtItemEnd = .none
@@ -343,7 +349,7 @@ final class SceneVideoView: UIView {
     currentItemObserver = queuePlayer.observe(\.currentItem, options: [.initial, .new]) {
       [weak self] player, _ in
       DispatchQueue.main.async {
-        guard let self, self.player === player else { return }
+        guard let self, self.currentItemObserver != nil, self.player === player else { return }
         self.observeItem(player.currentItem)
       }
     }
