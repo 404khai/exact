@@ -500,6 +500,74 @@ fn uikit_rotation_checks_both_paths_to_a_decision() {
 }
 
 #[test]
+fn uikit_paint_checks_only_the_transforms_in_the_product() {
+    use exact_core_link::DYNAMIC;
+    use exact_core_plan::{paint, AdmissionHost, Links, StyleUnit};
+    const WITHOUT_TRANSFORMS: Links = Links {
+        styles: Some(&StyleUnit {
+            paint: Some(&paint::BOUND),
+            ..*DYNAMIC.styles.unwrap()
+        }),
+        ..DYNAMIC
+    };
+    const LITERAL_ROTATION: Links = Links {
+        styles: Some(&StyleUnit {
+            paint: Some(const { &paint::BOUND.with_rotation::<false>() }),
+            ..*DYNAMIC.styles.unwrap()
+        }),
+        ..DYNAMIC
+    };
+    for (style, rotation, origin, refusal) in [
+        ("", None, false, None),
+        (r#"rotate="90deg""#, Some(false), false, Some("rotate")),
+        (
+            r#"rotate=(on ? "none" : "y 30deg")"#,
+            Some(true),
+            false,
+            Some("rotate"),
+        ),
+        (
+            r#"transform-origin="left""#,
+            None,
+            true,
+            Some("transform_origin"),
+        ),
+    ] {
+        let plan = contract::compile(&format!(
+            "component App:\n  state on = false\n  view:\n    view opacity=(on ? 1 : 0.5) scale=2 {style}\n"
+        ))
+        .unwrap();
+        let product = exact_core_link::emit_uikit(&plan, false, false, true, true).unwrap();
+        let missing = WITHOUT_TRANSFORMS
+            .admit_on(AdmissionHost::UIKit, &plan, |_, _| {})
+            .unwrap()
+            .missing;
+        if let Some(key) = refusal {
+            assert!(
+                missing.contains_key(&format!("value.style.{key}")),
+                "{style} {missing:?}"
+            );
+        } else {
+            assert!(missing.is_empty(), "{missing:?}");
+        }
+        if let Some(choices) = rotation {
+            let report = LITERAL_ROTATION
+                .admit_on(AdmissionHost::UIKit, &plan, |_, _| {})
+                .unwrap();
+            assert_eq!(report.missing.contains_key("value.style.rotate"), choices);
+        }
+        for choices in [false, true] {
+            assert_eq!(
+                product.contains(&format!(".with_rotation::<{choices}>()")),
+                rotation == Some(choices),
+                "{style}"
+            );
+        }
+        assert_eq!(product.contains(".with_scale_origin()"), origin, "{style}");
+    }
+}
+
+#[test]
 fn uikit_rotation_requires_paint_order_for_active_choices() {
     use exact_core_plan::{AdmissionHost, PAINT_ORDER};
     let p = contract::compile(

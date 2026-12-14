@@ -408,6 +408,10 @@ pub(super) fn inspect_selected<const DATA: bool, const SELECT: u32>(
     };
     let mut has_block = false;
     let grid_guard = styles.and_then(|unit| unit.grid?.guard_in_scope);
+    #[cfg(not(exact_core_no_std))]
+    let uikit = native_tables::uikit_scene(host, links.style_column);
+    #[cfg(not(exact_core_no_std))]
+    let rotations = styles.and_then(|unit| unit.paint?.rotation);
     let mut refused_layout = 0;
     let binding_gap = |paint: bool, closed: bool| {
         if SELECT & BOUND_STYLE == 0 || links.product.is_none() {
@@ -458,19 +462,16 @@ pub(super) fn inspect_selected<const DATA: bool, const SELECT: u32>(
         }
         let rule = *rule;
         #[cfg(not(exact_core_no_std))]
-        if native_tables::uikit_scene(host, links.style_column)
-            && matches!(
-                key.strip_prefix("style."),
-                Some("rotate" | "rotate_axis" | "layout_transition" | "transition")
-            )
-            && !presentation::carries(p, &b)
+        if uikit
+            && presentation::rotates(&b)
+            && !rotations.is_some_and(|check| (check.binding)(p, &b))
         {
             mapped(format!("value.{key}"), 1);
         }
         #[cfg(not(exact_core_no_std))]
-        if host == AdmissionHost::AppKit
+        if (uikit || host == AdmissionHost::AppKit)
             && matches!(key.as_str(), "style.transition" | "style.layout_transition")
-            && !presentation::appkit_transition(p, &b)
+            && !presentation::transition_supported(p, &b, host)
         {
             mapped(format!("value.{key}"), 1);
         }
@@ -1027,10 +1028,10 @@ pub(super) fn inspect_selected<const DATA: bool, const SELECT: u32>(
             #[cfg(not(exact_core_no_std))]
             if b.kind == BindingKind::Prop
                 && b.id == exact_schema::PropId::TransformDragFor as u16
-                && native_tables::uikit_scene(host, links.style_column)
+                && uikit
             {
                 if let Some((node, angle)) =
-                    presentation::photo_rotation(p, exact_plan::NodesId(i as u32))
+                    rotations.and_then(|check| (check.photo)(p, exact_plan::NodesId(i as u32)))
                 {
                     site(
                         AdmissionSite::NodeBinding(node, angle),
@@ -1040,9 +1041,10 @@ pub(super) fn inspect_selected<const DATA: bool, const SELECT: u32>(
                 }
             }
             #[cfg(not(exact_core_no_std))]
-            if native_tables::uikit_scene(host, links.style_column)
+            if uikit
                 && presentation::rotates(&b)
-                && !*rotation.get_or_insert_with(|| presentation::rotation_on_node::<SELECT>(p, &n))
+                && rotations
+                    .is_some_and(|check| !*rotation.get_or_insert_with(|| (check.node)(p, &n)))
             {
                 let key = format!("value.{}", bindings[id.0 as usize].name);
                 site(location, &key);
@@ -1051,9 +1053,10 @@ pub(super) fn inspect_selected<const DATA: bool, const SELECT: u32>(
             #[cfg(not(exact_core_no_std))]
             if b.kind == BindingKind::Style && b.id == exact_schema::StyleId::TransformOrigin as u16
             {
-                if !(host == AdmissionHost::AppKit
-                    || native_tables::uikit_scene(host, links.style_column))
-                    || !presentation::scale_origin(p, &n, &b)
+                if !(host == AdmissionHost::AppKit || uikit)
+                    || !styles
+                        .and_then(|unit| unit.paint?.scale_origin)
+                        .is_some_and(|check| check(p, &n, &b))
                 {
                     let key = String::from("value.style.transform_origin");
                     site(location, &key);

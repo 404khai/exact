@@ -878,6 +878,11 @@ pub type MetricLink = fn(
 pub struct PaintUnit {
     pub prepare:
         fn(&Plan, StyleLink, Option<MetricLink>, Option<crate::StyleColumn>) -> Option<PaintRows>,
+    #[cfg(not(exact_core_no_std))]
+    pub(crate) rotation: Option<&'static crate::presentation::RotationChecks>,
+    #[cfg(not(exact_core_no_std))]
+    pub(crate) scale_origin:
+        Option<fn(&Plan, &exact_plan::NodesRow, &exact_plan::BindingsRow) -> bool>,
     pub(crate) bind: Option<crate::computed::Bind>,
 }
 pub const FIXED: PaintUnit = fixed_with::<0>();
@@ -887,6 +892,10 @@ pub const BOUND: PaintUnit = bound_with::<0>();
 pub const fn fixed_with<const ROWS: u32>() -> PaintUnit {
     PaintUnit {
         prepare: prepare::<false, false, ROWS>,
+        #[cfg(not(exact_core_no_std))]
+        rotation: None,
+        #[cfg(not(exact_core_no_std))]
+        scale_origin: None,
         bind: None,
     }
 }
@@ -895,6 +904,7 @@ pub const fn bound_with<const ROWS: u32>() -> PaintUnit {
     PaintUnit {
         prepare: prepare::<true, false, ROWS>,
         bind: Some(bind::<ROWS>),
+        ..FIXED
     }
 }
 /// [`BOUND`] with open dynamic paint parsing for the dynamic loader.
@@ -902,6 +912,7 @@ pub const fn dynamic_bound_with<const ROWS: u32>() -> PaintUnit {
     PaintUnit {
         prepare: prepare::<true, true, ROWS>,
         bind: Some(bind_dynamic::<ROWS>),
+        ..FIXED
     }
 }
 

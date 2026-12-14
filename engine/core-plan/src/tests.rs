@@ -41,7 +41,13 @@ pub(crate) const DYNAMIC: Links = Links {
         named: Some(NAMED_STYLES),
         metric: Some(dynamic_style::metric),
         baked: Some(baked::prepare_with::<{ GUARD_CALLS | DISPLAY_TOGGLE | OPTIONAL_DISPLAY }>),
-        paint: Some(const { &paint::dynamic_bound_with::<{ UNREAD_ROWS | GUARD_CALLS }>() }),
+        paint: Some(
+            const {
+                &paint::dynamic_bound_with::<{ UNREAD_ROWS | GUARD_CALLS }>()
+                    .with_rotation::<true>()
+                    .with_scale_origin()
+            },
+        ),
         parse: dynamic_style::parse,
         bind: Some(bind_painted_style),
     }),

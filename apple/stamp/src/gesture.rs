@@ -31,9 +31,7 @@ pub fn presentation_styles(
     let mut rotation = None;
     move |b| {
         if presentation::rotates(b)
-            && !*rotation.get_or_insert_with(|| {
-                presentation::rotation_on_node::<{ exact_core_plan::BOUND_STYLE }>(plan, &node)
-            })
+            && !*rotation.get_or_insert_with(|| presentation::rotation_on_node::<true>(plan, &node))
         {
             return false;
         }

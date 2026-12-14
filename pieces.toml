@@ -448,6 +448,7 @@ grow = [
   [14, "Check rotation against the gesture presenter’s affine transform (LLP 1172.012)."],
   [2, "Keep the gesture bridge when a decoded dataset can publish a gesture (LLP 1172.012 E1)."],
   [9, "Share the node check for rotation across both Apple preflight paths (LLP 1172.012 E1)."],
+  [-2, "Select the full rotation check directly in preflight (LLP 1172.012 E1)."],
 ]
 
 [[piece]]
@@ -1330,6 +1331,7 @@ grow = [
   [1, "Keep rotation exclusive to UIKit when AppKit plays layout transitions (LLP 1172.012 E1)."],
   [3, "Keep UIKit rotation failures visible when the host provides controls (LLP 1172.012 E1)."],
   [34, "Reject moving rotation choices along a named photo drag path (LLP 1172.012 E1)."],
+  [69, "Select rotation and pivot checks with the paint that needs them (LLP 1172.012 E1)."],
 ]
 
 [[piece]]

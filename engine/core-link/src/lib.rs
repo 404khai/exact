@@ -185,9 +185,15 @@ fn delivered(p: &Plan) -> impl Iterator<Item = (u32, u32)> {
 
 /// The paint unit of a session that can load any plan: its walk passes by every row of
 /// the admission table with no unit.
-const BOUND_PAINT: paint::PaintUnit = paint::dynamic_bound_with::<BOUND_ROWS>();
+const BOUND_PAINT: paint::PaintUnit = loader_paint::<BOUND_ROWS>();
 const BOUND_ROWS: u32 = exact_core_plan::UNREAD_ROWS | exact_core_plan::GUARD_CALLS;
 const IMAGE_ROWS: u32 = BOUND_ROWS | exact_core_plan::IMAGES;
+
+const fn loader_paint<const ROWS: u32>() -> paint::PaintUnit {
+    paint::dynamic_bound_with::<ROWS>()
+        .with_rotation::<true>()
+        .with_scale_origin()
+}
 
 /// The columns a session may be given.
 const METRIC_COLUMNS: [StyleColumn; 6] = [
@@ -226,7 +232,7 @@ const fn dynamic_for<const ROWS: u32>(column: StyleColumn) -> Links {
     const fn unit<const COLUMN: usize, const ROWS: u32>() -> StyleUnit {
         StyleUnit {
             parse: parse_in::<COLUMN>,
-            paint: Some(&const { paint::dynamic_bound_with::<ROWS>() }),
+            paint: Some(&const { loader_paint::<ROWS>() }),
             ..DYNAMIC_STYLES
         }
     }
@@ -903,6 +909,8 @@ fn style_entries(
     let mut paints = false;
     let mut bound_paint = false;
     let mut open_paint = false;
+    let mut rotation = None;
+    let mut scale_origin = false;
     // A declaration that can name a text style: the product links the styles' reader.
     let mut named = false;
     let mut lengths = false;
@@ -1088,6 +1096,10 @@ fn style_entries(
             continue;
         }
         styled = true;
+        if id == exact_kernel_style::StyleId::Rotate {
+            *rotation.get_or_insert(false) |= exact_core_plan::literal_value(p, &b).is_none();
+        }
+        scale_origin |= id == exact_kernel_style::StyleId::TransformOrigin;
         borders |= style_operand(id).is_some_and(|p| p.border_style_side().is_some());
         let paint = paint::field(id.name()).is_some()
             || id == exact_kernel_style::StyleId::PlaceholderColor;
@@ -1353,21 +1365,28 @@ fn style_entries(
     } else {
         0
     };
-    let paint = if open_paint {
+    let paint = if paints {
         let selection = unread | paint_guards;
-        format!("Some(const {{ &exact_core_plan::paint::dynamic_bound_with::<{selection}>() }})")
-    } else {
-        match (bound_paint, paints, unread | paint_guards) {
-            (false, false, _) => "None".to_owned(),
-            (true, _, 0) => "Some(&exact_core_plan::paint::BOUND)".to_owned(),
-            (false, true, 0) => "Some(&exact_core_plan::paint::FIXED)".to_owned(),
-            (true, _, selection) => {
-                format!("Some(const {{ &exact_core_plan::paint::bound_with::<{selection}>() }})")
-            }
-            (false, ..) => {
-                format!("Some(const {{ &exact_core_plan::paint::fixed_with::<{unread}>() }})")
-            }
+        let mut unit = match (open_paint, bound_paint, selection) {
+            (true, ..) => format!("dynamic_bound_with::<{selection}>()"),
+            (_, true, 0) => "BOUND".into(),
+            (_, false, 0) => "FIXED".into(),
+            (_, true, _) => format!("bound_with::<{selection}>()"),
+            (_, false, _) => format!("fixed_with::<{selection}>()"),
+        };
+        if let Some(choices) = rotation {
+            write!(unit, ".with_rotation::<{choices}>()").unwrap();
         }
+        if scale_origin {
+            unit.push_str(".with_scale_origin()");
+        }
+        if unit == "FIXED" || unit == "BOUND" {
+            format!("Some(&exact_core_plan::paint::{unit})")
+        } else {
+            format!("Some(const {{ &exact_core_plan::paint::{unit} }})")
+        }
+    } else {
+        "None".to_owned()
     };
     let offsets = if offsets {
         "Some(&exact_core_plan::OFFSET_BASES)"
