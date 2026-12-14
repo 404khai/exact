@@ -205,6 +205,12 @@ where
                 && scene.item(t.node).is_some_and(|i| {
                     i.node.generation == t.generation
                         && i.node.flags & exact_scene::flag::DISABLED == 0
+                        && (i.node.kind != Kind::NativeView as u32
+                            || self
+                                .receiver
+                                .refused
+                                .binary_search(&target.revision)
+                                .is_err())
                 })
                 && (!scene.inert(t.node)
                     || matches!(
@@ -482,13 +488,20 @@ where
                     exact_scene::NativeEvent::Submit => exact_plan::EventKind::Submit,
                     _ => unreachable!(),
                 };
-                let has = self
-                    .session
-                    .as_ref()
-                    .expect("displayed document")
-                    .handler(id, event_kind)
-                    .is_some();
-                if !has {
+                // Field Return goes through submit_field. A native view
+                // supplies its own Submit. Images also use Load.
+                let session = self.session.as_ref().expect("displayed document");
+                let node = self
+                    .view
+                    .sites
+                    .site(session.core(), id)
+                    .map(|(kind, _)| kind);
+                if node == Some(Kind::Field)
+                    || (*kind == exact_scene::NativeEvent::Submit && node != Some(Kind::NativeView))
+                {
+                    return Verdict::Dropped;
+                }
+                if session.handler(id, event_kind).is_none() {
                     return Verdict::Accepted;
                 }
                 let payload = if event_kind == exact_plan::EventKind::Message {
