@@ -168,7 +168,7 @@ Every structural bottleneck observed in exact2's AppKit host is prevented by des
      when recycling. The direct and worker keyboard windows inspect the
      AppKit tree before hiding the list, after scrolling it while hidden
      and after restoring it. Only the current rows return, in order.
-   - **Responsive scrolling + `scroll_quiet` safety (Slice 1b):** `SceneScrollView: NSScrollView` sets `isCompatibleWithResponsiveScrolling = true` and **never** reads `exact_snapshot_*` FFI from any `draw(_:)` or `prepareContent(in:)` background tile call (every text/shape view snapshots immutable Swift/CoreText data on the main thread during `apply`). Wheel routing latches at gesture start (`event.phase == .began`) with a per-event fallback for phase-less mice; scroll reports coalesce once per `CFRunLoopActivity.beforeWaiting`, cache `(revision, bounds, lo, hi)` from `exact_session_scroll_quiet` (unmasked by D1.3!), clamp rubber-band overscroll offsets, and flush final settled offsets on `NSScrollView.didEndLiveScrollNotification` and scrollbar knob-drag end. A mounted list reports its first nonempty viewport and subsequent viewport size changes even at offset zero, so the initial item count cannot leave a tall window partly empty.
+   - **Responsive scrolling + `scroll_quiet` safety (Slice 1b):** `SceneScrollView: NSScrollView` sets `isCompatibleWithResponsiveScrolling = true` and **never** reads `exact_snapshot_*` FFI from any `draw(_:)` or `prepareContent(in:)` background tile call (every text/shape view snapshots immutable Swift/CoreText data on the main thread during `apply`). Wheel routing latches on the first movement with a per-event fallback for phase-less mice; scroll reports coalesce once per `CFRunLoopActivity.beforeWaiting`, cache `(revision, bounds, lo, hi)` from `exact_session_scroll_quiet` (unmasked by D1.3!), clamp rubber-band overscroll offsets, and flush final settled offsets on `NSScrollView.didEndLiveScrollNotification` and scrollbar knob-drag end. A mounted list reports its first nonempty viewport and subsequent viewport size changes even at offset zero, so the initial item count cannot leave a tall window partly empty.
    - **AppKit defaults (`plist.rs` & `App.swift`):** Default `window.isRestorable = false` unless restoration is requested, and support `NSAutoFillRequiresTextContentTypeForOneTimeCodeOnMac` (setting explicit `NSTextContentType` when authored; treated as a hypothesis to verify on hardware during Slice 1b focus benchmarks).
 
 #### Nested wheel gestures
@@ -179,9 +179,13 @@ view or its enclosing scroll view. A view that first sees a movement
 without a start makes the same decision. Forward a held start before the
 movement. Discard it if the gesture ends without moving.
 
-Keep the choice through direction changes, release and momentum. A strip
-can move between lists while scrolling. Keep a weak reference to its
-original enclosing view and check its window and incarnation before
+Keep the choice through direction changes and release. After release only
+momentum can use that choice. A new drag chooses again in the current
+hierarchy even if the view missed its start and the previous drag had
+no momentum.
+
+A strip can move between lists while scrolling. Keep a weak reference to
+its original enclosing view and check its window and incarnation before
 forwarding. A recycled list must never inherit the gesture. A mouse wheel
 event without phases chooses independently and leaves the gesture intact.
 
@@ -280,7 +284,7 @@ For a session with `viewport-fit`, map cover to the window’s `.fullSizeContent
 
 A worker has no presented viewport row before open. When the first unconditional root of the window declares a literal `viewport-fit="cover"`, select that opening style at build time using Core’s literal check. Apply it before sampling the window. Send the resulting size and insets on the worker queue ahead of open (LLP 1250.001 D2). Conditional and nested declarations cannot select the opening style. Direct sessions keep their existing Core query. In both paths the presented viewport table takes over as soon as a scene exists.
 
-`worker_opens_only_a_literal_cover_root_before_the_first_frame` checks link selection. The `mail::spring_loaded_drop` tests require a full-size content view at launch and compare the first collection link with AppKit’s safe edge before starting the drag. A later toolbar can change that edge. Read the window again after the toolbar changes.
+`worker_opens_only_a_literal_cover_root_before_the_first_frame` checks link selection. The `mail::spring_loaded_drop` tests require a full-size content view at launch and compare the first collection link with AppKit’s safe edge before starting the drag. A later toolbar can change that edge. Read the window again after the toolbar changes. AppKit can lay out the window synchronously while the host applies a scene. Coalesce those viewport requests until the host acknowledges or refuses that scene. A button caption measurement can take a second scene during acknowledgement. Keep the pending request until the outermost application returns. Ask AppKit for layout then, so the host reads the settled edges and can take the resulting revision. A resize during application can otherwise leave the new field under the toolbar even after the session accepts the new inset.
 
 The session view supplies all four edges from `NSView.safeAreaInsets`. Observe changes to schedule layout even when the bounds stay fixed. At startup and during layout, send size, font and edges together through the session’s `resize_with_insets` entry point. Skip a sample equal to the last accepted one. A refused sample remains eligible for retry. Open once the first report succeeds. Resample before leaving layout if opening first reveals cover. This lets content such as the shop header use `env(safe-area-inset-top)` without measuring a title bar or toolbar.
 

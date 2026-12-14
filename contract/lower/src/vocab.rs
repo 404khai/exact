@@ -15,6 +15,8 @@ use exact_kernel_style::{PropId, StyleCodec, StyleId};
 /// A prop's literal value grammar, shared by its refusal and `contract vocab`.
 pub fn accepts(prop: PropId) -> Option<&'static str> {
     match prop {
+        PropId::LiftInset => Some("inset(<px>) with an optional round <px> radius"),
+        PropId::LiftBackground => Some("auto, transparent, or an Exact background or grouped background role"),
         PropId::DropAccept => Some("one literal x-exact/<name> with a drop action"),
         PropId::DropReject => Some("a list of local item ids excluded by dropAccept"),
         PropId::NavigationDetent => Some("space-separated large, medium, finite positive point heights, or percentages of the sheet's maximum height above 0% and at most 100%; fit-content alone or as fit-content large; otherwise ascending, point heights and percentages (or medium) not mixed, large last"),
@@ -153,6 +155,8 @@ pub const CONTEXTUAL: &[(&str, &str)] = &[
     ("beforeinput", "plain text `input` or `textarea`"),
     ("name", "`input type=\"radio\"` or `iframe`"),
     ("markup", "`text` or `textarea`"),
+    ("-exact-lift-shape", "a draggable link"),
+    ("-exact-lift-background", "a draggable link"),
     ("draggable", "`link` with `href` and `dataTransfer`"),
     ("dataTransfer", "`link` with `href` and `draggable`"),
     ("dragstart", "a draggable `link` with `dataTransfer`"),
@@ -255,11 +259,14 @@ pub fn tag_note(name: &str) -> Option<&'static str> {
 }
 
 /// A link offer binds these public field names to private kernel columns.
-pub const TRANSFER_FIELDS: [(&str, PropId); 4] = [
+pub const TRANSFER_FIELDS: [(&str, PropId); 7] = [
     ("text", PropId::TransferText),
     ("html", PropId::TransferHtml),
     ("type", PropId::TransferType),
     ("data", PropId::TransferData),
+    ("pictures", PropId::TransferPictures),
+    ("files", PropId::TransferFiles),
+    ("names", PropId::TransferNames),
 ];
 
 /// The open set of tags: app modules and declared package views.

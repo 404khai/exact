@@ -154,7 +154,8 @@ private final class HeaderSearch: UISearchController {
 
 @MainActor
 func nativeSearchField(_ view: UIView?) -> Bool {
-  view is UISearchTextField
+  guard let field = view as? UISearchTextField else { return false }
+  return objc_getAssociatedObject(field, SearchEvents.key) != nil
 }
 
 @MainActor

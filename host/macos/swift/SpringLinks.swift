@@ -135,6 +135,11 @@ final class AppSceneControl: SceneControlView, NSSpringLoadingDestination {
     enclosingSessionView()?.draggingUpdated(sender) ?? []
   }
 
+  override func draggingExited(_ sender: NSDraggingInfo?) {
+    enclosingSessionView()?.draggingExited(sender)
+    super.draggingExited(sender)
+  }
+
   override func performDragOperation(_ sender: NSDraggingInfo) -> Bool {
     enclosingSessionView()?.performDragOperation(sender) ?? false
   }

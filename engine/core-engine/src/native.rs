@@ -484,21 +484,29 @@ fn drop_policy(props: &Properties) -> Option<(String, String)> {
     Some((kind.try_string().ok()?, rejected))
 }
 
-pub(super) fn publish_drop(node: u32, props: &Properties, sides: &mut Sides) {
-    if let Some((mut kind, rejected)) = drop_policy(props) {
-        let row = exact_scene::DropTarget::new(node, kind.len() as u32);
-        kind.push_str(&rejected);
-        insert(sides, row, kind);
-    }
+pub(super) fn publish_drop(node: u32, props: &Properties, sides: &mut Sides, preview: [u32; 3]) {
+    let (mut kind, rejected) = match drop_policy(props) {
+        Some(policy) => policy,
+        None if preview != [0; 3] => Default::default(),
+        None => return,
+    };
+    let [enter, over, leave] = preview;
+    let row = exact_scene::DropTarget::new(node, kind.len() as u32, enter, over, leave);
+    kind.push_str(&rejected);
+    insert(sides, row, kind);
 }
 
 // The four coordinates are in viewport and destination space respectively.
 // Only the last field can contain arbitrary bytes of UTF-8, including newlines.
-pub(super) fn local_drop(props: &Properties, wire: &str) -> Option<exact_plan::Value> {
-    use exact_plan::Value;
-    let (kind, rejected) = drop_policy(props)?;
+pub(super) fn local_drop(
+    props: &Properties,
+    wire: &str,
+    event: exact_plan::EventKind,
+) -> Option<exact_plan::Value> {
+    use exact_plan::{EventKind, Value};
     let mut fields = wire.splitn(6, '\n');
-    if fields.next()? != kind || !kind.starts_with("x-exact/") {
+    let kind = fields.next()?;
+    if !kind.starts_with("x-exact/") || kind.len() == 8 {
         return None;
     }
     let mut coordinate = || {
@@ -511,13 +519,31 @@ pub(super) fn local_drop(props: &Properties, wire: &str) -> Option<exact_plan::V
     };
     let (x, y, dx, dy) = (coordinate()?, coordinate()?, coordinate()?, coordinate()?);
     let data = fields.next()?;
-    if !rejected.is_empty() {
-        let encoded = exact_route::encode_uri_component(data);
-        if rejected.split_terminator('\n').any(|id| id == encoded) {
+    // A leave closes a preview even if the item just became ineligible.
+    if event != EventKind::Dragleave {
+        if let Some((accepted, rejected)) = drop_policy(props) {
+            if kind != accepted {
+                return None;
+            }
+            if !rejected.is_empty() {
+                let encoded = exact_route::encode_uri_component(data);
+                if rejected.split_terminator('\n').any(|id| id == encoded) {
+                    return None;
+                }
+            }
+        } else if event == EventKind::Drop {
             return None;
         }
     }
-    let item = Value::record(vec![Value::Number(0.), Value::str(&kind), Value::str(data)]);
+    let items = if event == EventKind::Drop {
+        vec![Value::record(vec![
+            Value::Number(0.),
+            Value::str(kind),
+            Value::str(data),
+        ])]
+    } else {
+        Vec::new()
+    };
     Some(Value::record(vec![
         dx,
         dy,
@@ -528,8 +554,8 @@ pub(super) fn local_drop(props: &Properties, wire: &str) -> Option<exact_plan::V
         Value::Bool(false),
         x,
         y,
-        Value::list(vec![Value::str(&kind)]),
-        Value::list(vec![item]),
+        Value::list(vec![Value::str(kind)]),
+        Value::list(items),
     ]))
 }
 
@@ -558,8 +584,24 @@ pub(super) fn publish_drag_offer(
     let plain_end = append(PropId::TransferText)?;
     let html_end = append(PropId::TransferHtml)?;
     let type_end = append(PropId::TransferType)?;
-    append(PropId::TransferData)?;
-    if html_end > 0 {
+    let data_end = append(PropId::TransferData)?;
+    let files = columns.get(PropId::TransferFiles as u16).is_some();
+    // An empty picture list still constrains which images HTML may use.
+    let pictures = columns.get(PropId::TransferPictures as u16).is_some();
+    let assets_end = append(if files {
+        PropId::TransferFiles
+    } else {
+        PropId::TransferPictures
+    })?;
+    if files {
+        append(PropId::TransferNames)?;
+        let assets = &payload[data_end as usize..assets_end as usize];
+        let names = &payload[assets_end as usize..];
+        if assets.is_empty() || assets.lines().count() != names.lines().count() {
+            return Ok(());
+        }
+    }
+    if html_end > 0 || files {
         let (mut start, mut end) = (0, 0);
         if site.declaration != exact_core_plan::lists::VIEW {
             let declaration = plan.node(exact_plan::NodesId(site.declaration));
@@ -571,9 +613,43 @@ pub(super) fn publish_drag_offer(
                 }
             }
         }
+        let pixels = |key: PropId| match columns.get(key as u16) {
+            Some(Value::Float(bits)) => Some(f64::from_bits(*bits) as f32),
+            Some(Value::Int(value)) => Some(*value as f32),
+            _ => None,
+        };
+        let (shape, inset, radius) = match (pixels(PropId::LiftInset), pixels(PropId::LiftRadius)) {
+            (Some(i), Some(r)) if i.is_finite() && r.is_finite() && r >= 0. => (1, i, r),
+            _ => (0, 0., 0.),
+        };
+        let ground = match columns.get(PropId::LiftBackground as u16) {
+            Some(Value::Str(text)) => text.with_str(|s| match s {
+                "transparent" => 1,
+                "-exact-background" => 2,
+                "-exact-grouped-background" => 3,
+                "-exact-secondary-grouped-background" => 4,
+                "-exact-tertiary-grouped-background" => 5,
+                _ => 0,
+            }),
+            _ => 0,
+        };
         insert(
             sides,
-            exact_scene::DragOffer::new(node, plain_end, html_end, type_end, start, end),
+            exact_scene::DragOffer::new(
+                node,
+                plain_end,
+                html_end,
+                type_end,
+                data_end,
+                assets_end,
+                u32::from(pictures),
+                start,
+                end,
+                shape,
+                inset,
+                radius,
+                ground,
+            ),
             payload,
         );
     }
@@ -733,6 +809,44 @@ impl Dialogs {
         }
     }
 
+    fn context_menu(&self, node: u32, props: &Properties) -> Option<exact_scene::ContextMenu> {
+        let columns = props.carried()?;
+        let Value::Str(id) = columns.get(PropId::ContextPopover as u16)? else {
+            return None;
+        };
+        let target = id.with_str(|id| self.targets.get(id)?.first().copied())?;
+        Some(exact_scene::ContextMenu::new(node, target))
+    }
+
+    /// A dialog's title and parts read its entire subtree. Outside it, a changed
+    /// id can retarget a command or menu on a node absent from the delta.
+    pub fn independent(
+        &self,
+        scene: &exact_scene::Snapshot,
+        node: u32,
+        next: Option<&DialogEntry>,
+    ) -> bool {
+        if self.ids.get(&node) != next.and_then(|e| e.id.as_ref())
+            || next.is_some_and(|e| e.root.is_some())
+            || std::iter::successors(Some(node), |&n| scene.parent(n))
+                .any(|n| self.roots.contains_key(&n))
+        {
+            return false;
+        }
+        !next
+            .and_then(|e| e.part.as_ref())
+            .and_then(|(props, _)| props.carried())
+            .is_some_and(|cols| {
+                [PropId::Commandfor, PropId::Command, PropId::Popovertarget]
+                    .iter()
+                    .any(|p| cols.get(*p as u16).is_some())
+            })
+    }
+
+    pub fn menu_for(&self, node: u32, entry: &DialogEntry) -> Option<exact_scene::ContextMenu> {
+        self.context_menu(node, &entry.part.as_ref()?.0)
+    }
+
     /// The dialog, part, context-menu, and command invocation rows, replacing those the tables held.
     pub fn publish(
         &self,
@@ -741,7 +855,7 @@ impl Dialogs {
         numbers: &NodeNumbers,
         rows: &PublishedRows,
     ) -> Result<(), String> {
-        use exact_scene::{ContextMenu, Dialog, DialogPart, Invocation};
+        use exact_scene::{Dialog, DialogPart, Invocation};
         tables.sides.dialogs.clear();
         tables.sides.dialogparts.clear();
         tables.sides.invocations.clear();
@@ -810,17 +924,8 @@ impl Dialogs {
             Some((target, action))
         };
         for (&node, (props, _)) in &self.parts {
-            // Resolve `contextPopover` -> `Table::ContextMenu` (`LLP 1258.001` D2).
-            if let Some(columns) = props.carried() {
-                if let Some(Value::Str(target_id)) = columns.get(PropId::ContextPopover as u16) {
-                    if let Some(target) = target_id.with_str(|id| {
-                        self.targets
-                            .get(id)
-                            .and_then(|nodes| nodes.first().copied())
-                    }) {
-                        side(&mut tables.sides, ContextMenu::new(node, target));
-                    }
-                }
+            if let Some(menu) = self.context_menu(node, props) {
+                side(&mut tables.sides, menu);
             }
             let has_popovertarget = props
                 .carried()

@@ -553,6 +553,32 @@ extension ExactMacAppDelegate {
       fatalError("blur failed to remember only the unfinished recipient")
     }
     guard window.makeFirstResponder(host) else { fatalError("leave copies after review") }
+    until("clear copies") { text("saved-copies") == "" }
+    let typed = "海@example.test"
+    func composeRecipient(updates: [String], expected: String) {
+      guard window.makeFirstResponder(copies), let editor = copies.currentEditor() as? NSTextView
+      else { fatalError("compose recipient") }
+      mark(editor, typed)
+      let range = editor.markedRange()
+      for value in updates {
+        guard host.deliverFieldText(nodeId: find("copies")!, value: value) else {
+          fatalError("update recipients during composition")
+        }
+        until("refresh copies") { text("saved-copies") == value }
+        guard editor.markedRange() == range,
+          (editor.string as NSString).substring(with: range) == typed
+        else { fatalError("refresh interrupted recipient composition") }
+      }
+      guard window.makeFirstResponder(host) else { fatalError("leave composing recipient") }
+      guard copies.objectValue as? [String] == [expected] else {
+        fatalError("expected \(expected) after blur, got \(String(describing: copies.objectValue))")
+      }
+      until("commit composed recipient") {
+        text("saved-copies") == expected && text("events")?.last == "B"
+      }
+    }
+    composeRecipient(updates: ["withdrawn@example.test", ""], expected: typed)
+    composeRecipient(updates: ["kept@example.test"], expected: "kept@example.test")
     guard !draft.subviews.contains(where: { $0 is NSTextField }) else {
       fatalError("a draft without a placeholder mounted a label")
     }
@@ -568,9 +594,25 @@ extension ExactMacAppDelegate {
     guard let to = host.views[find("draft-to")!] as? NSTokenField,
       window.makeFirstResponder(to), let addressEditor = to.currentEditor() as? NSTextView
     else { fatalError("focus draft recipients") }
+    guard let cell = to.cell as? NSTokenFieldCell, !to.isBezeled, !to.isBordered,
+      !to.drawsBackground, to.layer?.borderWidth == 1, to.layer?.cornerRadius == 6,
+      to.layer?.backgroundColor == packedNSColor(0xeaf2_ffff).cgColor,
+      to.textColor == packedNSColor(0x1837_5aff),
+      let hint = to.placeholderAttributedString, hint.string == "To",
+      hint.attribute(.foregroundColor, at: 0, effectiveRange: nil) as? NSColor
+        == packedNSColor(0x365a_b7ff)
+    else { fatalError("recipient field ignored its border, colors or placeholder") }
+    precondition(cell.drawingRect(forBounds: to.bounds).minX == 10)
+    checkEditor(to, addressEditor, inset: 10)
     addressEditor.insertText(red, replacementRange: addressEditor.selectedRange())
-    addressEditor.insertNewline(nil)
     until("draft address") { text("addresses") == red }
+    checkEditor(to, addressEditor, inset: 14)
+    guard to.currentEditor() === addressEditor, addressEditor.string == red,
+      addressEditor.selectedRange() == NSRange(location: red.utf16.count, length: 0)
+    else { fatalError("insetting the recipient editor committed its draft or lost the selection") }
+    addressEditor.insertNewline(nil)
+    precondition(
+      addressEditor.attributedString().attribute(.attachment, at: 0, effectiveRange: nil) != nil)
     guard window.makeFirstResponder(host) else { fatalError("leave draft address") }
     press("open-filter")
     until("close draft") { find("draft") == nil }
@@ -592,6 +634,13 @@ extension ExactMacAppDelegate {
       let entered = to.currentEditor() as? NSTextView, entered.string.isEmpty,
       entered.selectedRange() == NSRange(location: 0, length: 0), text("addresses") == ""
     else { fatalError("expected a reused token field with no prior draft") }
+    let standard = NSTokenField(frame: to.bounds)
+    guard to.isBezeled, to.bezelStyle == standard.bezelStyle,
+      to.drawsBackground == standard.drawsBackground,
+      to.layer?.borderWidth == 0, to.layer?.cornerRadius == 0,
+      to.layer?.backgroundColor == nil, to.textColor == .labelColor,
+      to.placeholderAttributedString == nil, (to.placeholderString ?? "").isEmpty
+    else { fatalError("recipient field kept the previous draft's appearance") }
     entered.insertText(green, replacementRange: entered.selectedRange())
     until("new recipient reached the new draft") { text("addresses") == green }
     guard window.makeFirstResponder(fresh) else { fatalError("edit new draft") }

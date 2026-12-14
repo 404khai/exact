@@ -1200,6 +1200,14 @@ fn draggable_link_is_opt_in() {
             r#"draggable=true dataTransfer=DataTransfer(text="Lake")"#,
             true,
         ),
+        (
+            r#"draggable=true dataTransfer=DataTransfer(files=["assets/z.jpg"], names=["Peak"])"#,
+            true,
+        ),
+        (
+            r#"draggable=true dataTransfer=DataTransfer(text="Peak", html=`<p>Peak</p><img src="assets/z.jpg">`, pictures=["assets/z.jpg"])"#,
+            true,
+        ),
     ] {
         let plan = contract::compile(&format!(
             "component App:\n  view:\n    link href=\"/items\" {attr}:\n      text \"Items\"\n"
@@ -1213,6 +1221,10 @@ fn draggable_link_is_opt_in() {
         let mut links = String::new();
         hooks.emit(&mut links);
         assert_eq!(links.contains("UIDragInteractionDelegate"), expected);
+        assert_eq!(
+            crate::selection::drag_assets(&plan),
+            attr.contains("assets/")
+        );
         assert!(!links.contains("UIDropInteractionDelegate"));
     }
 }
@@ -1245,6 +1257,24 @@ fn local_drop_requires_a_destination_and_a_source() {
     )
     .unwrap();
     assert!(!crate::selection::local_drops(&without_offer));
+    for (extra, expected) in [
+        ("", false),
+        (r#", type="x-exact/landmark", data="42""#, true),
+    ] {
+        let observer = contract::compile(&format!(
+            r#"component App:
+  state count = 0
+  action observe(e: DragEvent):
+    count = count + 1
+  view:
+    view dragover=observe:
+      link href="/detail" draggable=true dataTransfer=DataTransfer(text="Lake"{extra}):
+        text "Lift"
+"#
+        ))
+        .unwrap();
+        assert_eq!(crate::selection::local_drops(&observer), expected);
+    }
 }
 
 #[test]

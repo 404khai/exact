@@ -355,3 +355,100 @@ fn select_control_accepts_option_children_while_other_form_controls_stay_leaves(
     assert!(!LayoutKind::Checkbox.accepts_child(LayoutKind::Text));
     assert!(!LayoutKind::Range.accepts_child(LayoutKind::Container));
 }
+
+/// A repeated box publishes one run of style bindings. Splitting the run
+/// after each declaration is the eager path the work bound must catch.
+#[test]
+fn repeated_style_run_uses_one_cascade_and_refuses_bad_values() {
+    use crate::{
+        keyed::{instances::Instances, tree::publish_fields},
+        scene_delta::{Field, Operand},
+    };
+    let mut s = CoreSession::new(5);
+    s.set_layout_driver(Some(Box::new(MockDriver::default())));
+    let id = s
+        .turn(|t| {
+            t.layout_node(
+                "",
+                None,
+                LayoutKind::Container,
+                Constraints::new(6400, 6400),
+                StyleSite::default(),
+            )
+        })
+        .unwrap();
+    let empty = Instances::<f64>::default();
+    let fields = |height| {
+        alloc::vec![
+            (Field::Style(StylePropId::WIDTH, true), Some(34.0)),
+            (Field::Style(StylePropId::HEIGHT, true), Some(height)),
+            (Field::Style(StylePropId::PAD_TOP, true), Some(2.0)),
+        ]
+    };
+    let apply = |field: Field, t: &mut crate::Turn<'_>, id, v: Option<&f64>| {
+        field.publish(
+            t,
+            &mut Default::default(),
+            id,
+            v.copied().map(Operand::Number),
+            &[],
+        )
+    };
+    let mut live = Instances::default();
+    // A non-style field between two runs can observe the first run.
+    let mut split = fields(7.0);
+    split[0].1 = Some(19.0);
+    split[2].1 = Some(3.0);
+    split.insert(2, (Field::Text, None));
+    split.push((Field::Style(StylePropId::PAD_LEFT, true), Some(0.0)));
+    let observed = core::cell::Cell::new(false);
+    s.turn(|t| {
+        publish_fields(
+            t,
+            id,
+            split,
+            &empty,
+            &mut Instances::default(),
+            f64::eq,
+            |field, t, id, v| {
+                if field != Field::Text {
+                    return apply(field, t, id, v);
+                }
+                let row = t.session.layout.style(id).unwrap();
+                assert_eq!(row.height, StyleValue::Length(7 * 64));
+                assert_ne!(row.padding[0], StyleValue::Length(3 * 64));
+                observed.set(true);
+                Ok(())
+            },
+        )
+    })
+    .unwrap();
+    assert!(observed.get());
+    #[cfg(debug_assertions)]
+    assert_eq!(s.layout_counters().restyle_visits, 2);
+    s.turn(|t| publish_fields(t, id, fields(12.0), &empty, &mut live, f64::eq, apply))
+        .unwrap();
+    let committed = s.layout.style(id).unwrap().clone();
+    assert_eq!(committed.width, StyleValue::Length(34 * 64));
+    assert_eq!(committed.height, StyleValue::Length(12 * 64));
+    assert_eq!(committed.padding[0], StyleValue::Length(2 * 64));
+    #[cfg(debug_assertions)]
+    assert_eq!(s.layout_counters().restyle_visits, 1);
+    let mut next = live.clone();
+    s.turn(|t| publish_fields(t, id, fields(12.0), &live, &mut next, f64::eq, apply))
+        .unwrap();
+    #[cfg(debug_assertions)]
+    assert_eq!(s.layout_counters().restyle_visits, 0);
+    let mut bad = fields(f64::NAN);
+    bad[0].1 = Some(71.0);
+    assert!(s
+        .turn(|t| publish_fields(t, id, bad, &live, &mut next, f64::eq, apply))
+        .is_err());
+    assert_eq!(*s.layout.style(id).unwrap(), committed);
+    s.turn(|t| publish_fields(t, id, fields(14.0), &live, &mut next, f64::eq, apply))
+        .unwrap();
+    assert_eq!(
+        s.layout.style(id).unwrap().height,
+        StyleValue::Length(14 * 64)
+    );
+}

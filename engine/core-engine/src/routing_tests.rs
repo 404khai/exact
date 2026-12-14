@@ -1195,17 +1195,21 @@ component App:
       button "Change" press=change testId="toggle"
       link href="/collection" draggable=enabled dataTransfer=DataTransfer(text=name, html=escapeHtml("A&B"), type="x-exact/landmark", data="42") testId="card":
         text "Collection"
-      link href="/detail" draggable=true dataTransfer=DataTransfer(text=name) testId="plain":
+      link href="/detail" draggable=true dataTransfer=DataTransfer(text=name) -exact-lift-background="-exact-secondary-grouped-background" -exact-lift-shape=`inset(-12px round ${enabled ? 27 : 9}px)` testId="plain":
         text "Plain"
 "#;
     let plan = contract::compile(source).unwrap();
     for bad in [
+        source.replace("inset(-12px", "inset(-12%"),
+        source.replace("-exact-secondary-grouped-background", "unknown"),
+        source.replace("${enabled ? 27 : 9}", "-9"),
+        source.replace("${enabled ? 27 : 9}", "${name}"),
         source.replace("draggable=enabled ", ""),
         source.replace("draggable=enabled", "draggable=1"),
         source.replace("type=\"x-exact/landmark\", ", ""),
         source.replace("text=name)", "text=name, text=name)"),
         source.replace("text=name)", "text=1)"),
-        source.replace("text=name)", "text=name, pictures=[name])"),
+        source.replace("text=name)", "text=name, pictures=[1])"),
         source.replace("draggable=true", "draggable=true draggable=false"),
         source.replace("text=name)", "files=[name])"),
         source.replace("link href=\"/detail\"", "view"),
@@ -1224,6 +1228,10 @@ component App:
             .scene
             .row::<exact_scene::DragOffer>(plain)
             .expect("plain offer");
+        assert_eq!((row.lift_ground, row.lift_shape), (4, 1));
+        assert_eq!(row.has_pictures, 0);
+        assert_eq!(row.lift_inset, -12.);
+        assert_eq!(row.lift_radius, if enabled { 27. } else { 9. });
         assert_eq!(payload, name);
         assert_eq!(
             (row.plain_end, row.html_end, row.type_end),
@@ -1232,6 +1240,7 @@ component App:
         let offer = h.scene.row::<exact_scene::DragOffer>(id);
         assert_eq!(offer.is_some(), enabled);
         if let Some((row, payload)) = offer {
+            assert_eq!((row.lift_ground, row.lift_shape), (0, 0));
             let (a, b, c) = (
                 row.plain_end as usize,
                 row.html_end as usize,
@@ -1245,6 +1254,103 @@ component App:
         h.apply(&Op::Press("toggle"));
         h.apply(&Op::Take);
         h.apply(&Op::Present);
+    }
+}
+
+#[cfg(exact_native)]
+#[test]
+fn draggable_link_preserves_picture_and_named_file_order() {
+    let source = r#"
+component App:
+  state photos: string[] = ["assets/z.jpg", "assets/a b.png"]
+  state pictures: string[] = ["assets/z.jpg"]
+  state names: string[] = ["山", "A%"]
+  action remove:
+    photos = ["assets/a b.png"]
+  action rename:
+    names = ["A%"]
+  action clear:
+    photos = []
+    pictures = []
+    names = []
+  view:
+    column:
+      button "Remove" press=remove testId="remove"
+      button "Match" press=rename testId="rename"
+      button "Clear" press=clear testId="clear"
+      link href="/place" draggable=true dataTransfer=DataTransfer(text="Peak", html=`<p>Peak</p><img src="assets/z.jpg">`, pictures=pictures, type="x-exact/place", data="42") testId="place":
+        text "Place"
+      link href="/album" draggable=true dataTransfer=DataTransfer(files=photos, names=names) testId="album":
+        text "Album"
+"#;
+    let plan = contract::compile(source).unwrap();
+    for bad in [
+        "files=photos",
+        "names=names",
+        "pictures=photos, names=names",
+        "text=\"Peak\", pictures=photos",
+        "files=photos, names=names, text=\"x\"",
+        "files=photos, names=[42]",
+        "files=\"z.jpg\", names=names",
+    ] {
+        assert!(
+            contract::compile(&source.replace("files=photos, names=names", bad)).is_err(),
+            "{bad}"
+        );
+    }
+    let (mut h, _) = host(&plan);
+    for (next, files) in [
+        (
+            "remove",
+            Some("assets%2Fz.jpg\nassets%2Fa%20b.png\n%E5%B1%B1\nA%25\n"),
+        ),
+        ("rename", None),
+        ("clear", Some("assets%2Fa%20b.png\nA%25\n")),
+        ("", None),
+    ] {
+        let place = h.node("place");
+        let album = h.node("album");
+        let (source, card) = h.scene.row::<exact_scene::DragOffer>(place).unwrap();
+        assert_eq!(
+            &card[source.type_end as usize..source.data_end as usize],
+            "42"
+        );
+        assert_eq!(source.assets_end as usize, card.len());
+        assert_eq!(source.has_pictures, 1);
+        if let Some((offer, payload)) = h.scene.row::<exact_scene::DragOffer>(album) {
+            assert_eq!(offer.data_end, 0);
+            assert_eq!(
+                &payload[offer.assets_end as usize..],
+                if next == "remove" {
+                    "%E5%B1%B1\nA%25\n"
+                } else {
+                    "A%25\n"
+                }
+            );
+        }
+        assert_eq!(
+            &card[source.data_end as usize..],
+            if next.is_empty() {
+                ""
+            } else {
+                "assets%2Fz.jpg\n"
+            }
+        );
+        assert_eq!(
+            &card[source.plain_end as usize..source.html_end as usize],
+            r#"<p>Peak</p><img src="assets/z.jpg">"#
+        );
+        assert_eq!(
+            h.scene
+                .row::<exact_scene::DragOffer>(album)
+                .map(|(_, s)| s.as_str()),
+            files
+        );
+        if !next.is_empty() {
+            h.apply(&Op::Press(next));
+            h.apply(&Op::Take);
+            h.apply(&Op::Present);
+        }
     }
 }
 
@@ -1357,83 +1463,4 @@ component App:
     }
 }
 
-#[test]
-fn local_card_drop_reads_live_membership_and_window_point() {
-    let source = r#"
-component App:
-  state members: string[] = ["old", "a\nb", "É"]
-  state received = ""
-  action add(c: string, e: DragEvent):
-    members = members.concat(e.items.map((it) => it.data))
-    received = `${c}/${e.items.map((it) => it.type).join("")}/${e.items.map((it) => it.data).join("")}/${e.clientX}/${e.offsetY}`
-  view:
-    column:
-      view dropAccept="x-exact/landmark" dropReject=members drop=add("places") testId="tile":
-        text "Places"
-      text `${received}/${members.length}` testId="result"
-"#;
-    let _plan = contract::compile(source).unwrap();
-    for leaf in ["input", "text"] {
-        let bad = source
-            .replace("view dropAccept", &format!("{leaf} dropAccept"))
-            .replace(":\n        text \"Places\"", "");
-        let error = contract::compile(&bad).err().unwrap();
-        assert_eq!(error.id, "lower-attr-tag", "{error:?}");
-        assert!(error.message.contains("dropAccept"), "{error:?}");
-    }
-    for bad in [
-        source.replace("dropReject=members", "dropReject=true"),
-        source.replace("dropAccept=\"x-exact/landmark\"", ""),
-        source.replace("x-exact/landmark", "text/plain"),
-        source.replace("drop=add(\"places\")", ""),
-    ] {
-        assert!(contract::compile(&bad).is_err(), "{bad}");
-    }
-    #[cfg(exact_native)]
-    {
-        let (mut h, _) = host(&_plan);
-        let id = h.node("tile");
-        let (row, policy) = h.scene.row::<exact_scene::DropTarget>(id).unwrap();
-        assert_eq!(&policy[..row.type_end as usize], "x-exact/landmark");
-        assert!(policy.ends_with("old\na%0Ab\n%C3%89\n"), "{policy:?}");
-        let revision = h.scene.header.revision;
-        let generation = h.scene.item(id).unwrap().node.generation;
-        let post = |kind: &str, x: &str, data: &str, generation| Event::Shown {
-            revision,
-            generation,
-            input: Box::new(Event::Native {
-                target: exact_scene::Target::new(revision, id, generation),
-                kind: exact_scene::NativeEvent::LocalDrop,
-                request: 0,
-                value: format!("{kind}\n{x}\n74\n8\n12.5\n{data}"),
-            }),
-        };
-        let t = "x-exact/landmark";
-        assert!(h
-            .engine
-            .admit_shown_input(post(t, "9", "stale", generation + 1), true)
-            .is_err());
-        for (kind, x, data) in [
-            ("x-exact/place", "9", "wrong"),
-            (t, "NaN", "bad"),
-            (t, "9", "old"),
-            (t, "9", "a\nb"),
-            (t, "9", "É"),
-            (t, "17.25", "山\n42"),
-            (t, "21", "山\n42"),
-        ] {
-            let event = h
-                .engine
-                .admit_shown_input(post(kind, x, data, generation), true)
-                .unwrap();
-            assert_eq!(h.engine.post(event), Verdict::Queued);
-            h.engine.run();
-        }
-        h.apply(&Op::Present);
-        let result = h.node("result");
-        assert_eq!(
-            h.scene.row::<exact_scene::Text>(result).unwrap().1,
-            "places/x-exact/landmark/山\n42/17.25/12.5/4"
-        );
-    }
-}
+mod local_drag;

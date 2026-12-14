@@ -310,11 +310,14 @@ final class Observe: XCTestCase {
         XCTAssertTrue(app.staticTexts["Tile phases SE"].waitForExistence(timeout: 5))
         if rejected {
           XCTAssertTrue(app.staticTexts["Receiver None"].exists)
+          XCTAssertTrue(app.staticTexts["Preview None"].exists)
           XCTAssertTrue(app.staticTexts["Location 0 0"].exists)
           continue
         }
         let receiver = corner ? "Receiver Rear" : "Receiver Front"
         XCTAssertTrue(app.staticTexts[receiver].waitForExistence(timeout: 5))
+        let preview = corner ? "Preview Rear 0 0" : "Preview Front 0 0"
+        XCTAssertTrue(app.staticTexts[preview].exists)
         XCTAssertTrue(app.staticTexts["Members 42"].waitForExistence(timeout: 5))
         let location = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Location '"))
           .firstMatch

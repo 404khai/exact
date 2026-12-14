@@ -7,6 +7,13 @@ struct ExactSceneDragOffer {
   var plain_end: UInt32 = 3
   var html_end: UInt32 = 11
   var type_end: UInt32 = 15
+  var data_end: UInt32 = 17
+  var assets_end: UInt32 = 17
+  var has_pictures: UInt32 = 0
+  var lift_shape: UInt32 = 0
+  var lift_inset: Float = 0
+  var lift_radius: Float = 0
+  var lift_ground: UInt32 = 0
 }
 enum SceneTable: UInt32 { case dragoffer }
 func exact_snapshot_side_text(_ scene: Snapshot, _ table: UInt32, _ id: UInt64, _ count: inout Int)
@@ -77,7 +84,9 @@ enum Probe {
   @MainActor static func main() {
     let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 350, height: 600))
     let host = SessionView(frame: window.bounds)
-    window.addSubview(host)
+    let root = UIViewController()
+    root.view = host
+    window.rootViewController = root
     window.isHidden = false
     let scroll = UIScrollView(frame: host.bounds.insetBy(dx: 0, dy: 60))
     scroll.contentSize = CGSize(width: 350, height: 1000)
@@ -151,8 +160,49 @@ enum Probe {
     let lift = control.interactions.compactMap { $0 as? UIDragInteraction }.first!
     bindLift()
     precondition(lift.isEnabled && lift.view === control)
-    func item() -> UIDragItem? { host.linkDragItem(lift, at: point) }
+    func item() -> UIDragItem? { host.linkDragItems(lift, at: point).first }
     let held = item()!
+    let original = control.frame
+    scene.offer?.lift_shape = 1
+    scene.offer?.lift_inset = -12
+    scene.offer?.lift_radius = 27
+    scene.offer?.lift_ground = 4
+    let preview = host.linkPreview(lift, held)!
+    let plate = control.bounds.insetBy(dx: -12, dy: -12)
+    let corner = CGPoint(x: plate.minX + 4, y: plate.minY + 4)
+    precondition(preview.target.container === host)
+    precondition(preview.parameters.visiblePath?.bounds == plate)
+    precondition(preview.parameters.visiblePath?.contains(corner) == false)
+    precondition(preview.parameters.backgroundColor == .secondarySystemGroupedBackground)
+    scroll.contentOffset.y = 25
+    scene.offer?.lift_radius = 9
+    scene.offer?.lift_ground = 1
+    let cancel = host.dragInteraction(lift, previewForCancelling: held, withDefault: preview)!
+    precondition(cancel.parameters.visiblePath?.contains(corner) == true)
+    precondition(cancel.parameters.backgroundColor == .clear)
+    precondition(cancel.target.center.y == preview.target.center.y - 25)
+    let strip = UIScrollView(frame: scroll.bounds)
+    strip.contentSize = CGSize(width: 700, height: 480)
+    scroll.addSubview(strip)
+    strip.addSubview(control)
+    strip.contentOffset.x = 17
+    strip.transform = CGAffineTransform(scaleX: 0.75, y: 0.5)
+    let scaled = host.linkPreview(lift, held)!
+    let liveCenter = CGPoint(x: control.bounds.midX, y: control.bounds.midY)
+    precondition(scaled.target.center == control.convert(liveCenter, to: host))
+    precondition(scaled.target.transform == strip.transform)
+    strip.transform = CGAffineTransform(scaleX: 0, y: 1)
+    precondition(host.linkPreview(lift, held) == nil)
+    scroll.addSubview(control)
+    strip.removeFromSuperview()
+    precondition(control.frame == original)
+    scroll.contentOffset.y = 0
+    scene.offer?.lift_inset = 40
+    precondition(host.linkPreview(lift, held)?.parameters.visiblePath == nil)
+    scene.offer = ExactSceneDragOffer()
+    scene.published.generation += 1
+    precondition(host.linkPreview(lift, held) == nil)
+    scene.published.generation -= 1
     let id = scene.published.node
     func actionPair() -> LinkLift? {
       LinkLift(LinkOffer(scene, id)!, host, scene, id, scene.published.generation)
@@ -183,6 +233,7 @@ enum Probe {
     let oldSession = actionPair()!
     oldSession.begin()
     scene.header.generation += 1
+    precondition(host.linkPreview(lift, held) == nil)
     oldSession.finish()
     precondition(host.actions == [.dragstart])
     host.actions.removeAll()
@@ -237,6 +288,143 @@ enum Probe {
       RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.01))
     }
     precondition(received == Data("<b>A</b>".utf8))
+    let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    let assets = folder.appendingPathComponent("assets")
+    try! FileManager.default.createDirectory(at: assets, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let firstBytes = Data("original jpeg".utf8)
+    let secondBytes = Data("second png".utf8)
+    try! firstBytes.write(to: assets.appendingPathComponent("z.jpg"))
+    try! secondBytes.write(to: assets.appendingPathComponent("a b.png"))
+    try! FileManager.default.createSymbolicLink(
+      at: assets.appendingPathComponent("escape.jpg"),
+      withDestinationURL: folder.appendingPathComponent("other.jpg"))
+    try! firstBytes.write(to: folder.appendingPathComponent("other.jpg"))
+    let sourceScene = Snapshot()
+    let picture = "assets%2Fz.jpg\n"
+    let markup = "<p>山</p><p><img alt=\"山 src='assets/a b.png'\" src=\"assets/z.jpg\"></p>"
+    let textSize = UInt32("山".utf8.count + markup.utf8.count)
+    sourceScene.bytes =
+      Data(("山" + markup + "type42" + picture + "assets%2Fa%20b.png\n").utf8) as NSData
+    sourceScene.offer?.html_end = textSize
+    sourceScene.offer?.type_end = textSize + 4
+    sourceScene.offer?.data_end = textSize + 6
+    sourceScene.offer?.assets_end = UInt32(sourceScene.bytes.length)
+    sourceScene.offer?.has_pictures = 1
+    let cardOffer = LinkOffer(sourceScene, 9, resources: folder)!
+    precondition(cardOffer.localTransfer?.data == "42" && !cardOffer.files)
+    @MainActor func album(_ paths: String, _ names: String) -> LinkOffer? {
+      sourceScene.bytes = Data((paths + names).utf8) as NSData
+      sourceScene.offer = ExactSceneDragOffer(
+        plain_end: 0, html_end: 0, type_end: 0, data_end: 0, assets_end: UInt32(paths.utf8.count))
+      return LinkOffer(sourceScene, 9, resources: folder)
+    }
+    let pair = picture + "assets%2Fa%20b.png\n"
+    let titles = "%E5%B1%B1\nA%25\n"
+    precondition(album(picture, "Peak.jpeg\n")?.photos.first?.name == "Peak.jpeg")
+    precondition(album(pair, "one\n") == nil)
+    precondition(album(picture, "%2Fbad\n") == nil)
+    precondition(album(picture + "assets%2Fmissing.jpg\n", titles) == nil)
+    precondition(album("assets%2F..%2Fother.jpg\n", "X\n") == nil)
+    precondition(album("assets%2Fescape.jpg\n", "X\n") == nil)
+    precondition(album("", "") == nil)
+    let fileOffer = album(pair, titles)!
+    precondition(fileOffer.files && fileOffer.photos.map(\.name) == ["山.jpg", "A%.png"])
+    @MainActor func missing(_ title: String, _ body: String) -> LinkOffer? {
+      let markup = body + "<p><img src='assets/missing.jpg'></p>"
+      let count = UInt32((title + markup).utf8.count)
+      sourceScene.bytes = Data((title + markup + "assets%2Fmissing.jpg\n").utf8) as NSData
+      sourceScene.offer = ExactSceneDragOffer(
+        plain_end: UInt32(title.utf8.count), html_end: count,
+        type_end: count, data_end: count, assets_end: UInt32(sourceScene.bytes.length),
+        has_pictures: 1)
+      return LinkOffer(sourceScene, 9, resources: folder)
+    }
+    precondition(missing("", "") == nil)
+    precondition(missing("Peak", "")?.plain == "Peak")
+    precondition(missing("", "<p>Peak</p>") != nil)
+    for title in ["", "Peak"] {
+      let html = "<img src='assets/z.jpg'>"
+      let size = UInt32((title + html).utf8.count)
+      sourceScene.offer = ExactSceneDragOffer(
+        plain_end: UInt32(title.utf8.count), html_end: size,
+        type_end: size, data_end: size, assets_end: size + UInt32(picture.utf8.count),
+        has_pictures: 1)
+      sourceScene.bytes = Data((title + html + picture).utf8) as NSData
+      precondition(LinkOffer(sourceScene, 9, resources: folder)?.document?.types.first == .flatRTFD)
+      sourceScene.bytes = Data((title + html).utf8) as NSData
+      sourceScene.offer?.assets_end = size
+      let empty = LinkOffer(sourceScene, 9, resources: folder)
+      if title.isEmpty {
+        precondition(empty == nil)
+      } else {
+        precondition(empty?.plain == title && empty?.document?.types.isEmpty == true)
+      }
+      sourceScene.offer?.has_pictures = 0
+      precondition(LinkOffer(sourceScene, 9, resources: folder)?.html == Data(html.utf8))
+    }
+    sourceScene.bytes = NSData()
+    sourceScene.offer = nil
+    func checkDocument(_ rich: Data?, _ html: Data?) {
+      let readable = String(decoding: html!, as: UTF8.self)
+      precondition(
+        readable
+          == markup.replacingOccurrences(
+            of: "assets/z.jpg",
+            with: "data:image/jpeg;base64," + firstBytes.base64EncodedString()))
+      let text = try! NSAttributedString(
+        data: rich!,
+        options: [.documentType: NSAttributedString.DocumentType.rtfd], documentAttributes: nil)
+      precondition(text.string.hasPrefix("山\n"))
+      let attachment = text.attribute(.attachment, at: 2, effectiveRange: nil) as? NSTextAttachment
+      precondition(attachment?.fileWrapper?.regularFileContents == firstBytes)
+    }
+    let card = cardOffer.dragItems()
+    precondition(card.count == 1)
+    let offered = card[0].itemProvider
+    precondition((card[0].localObject as? LocalLinkTransfer)?.data == "42")
+    precondition(!offered.hasItemConformingToTypeIdentifier(UTType.image.identifier))
+    for type in [UTType.flatRTFD, .plainText, .html] {
+      precondition(offered.hasItemConformingToTypeIdentifier(type.identifier))
+    }
+    let albumItems = fileOffer.dragItems()
+    precondition(albumItems.map { $0.itemProvider.suggestedName } == ["山.jpg", "A%.png"])
+    var documentData: Data?
+    var embeddedHTML: Data?
+    var fileData: Data?
+    offered.loadDataRepresentation(forTypeIdentifier: UTType.flatRTFD.identifier) { data, _ in
+      DispatchQueue.main.async { documentData = data }
+    }
+    offered.loadDataRepresentation(forTypeIdentifier: UTType.html.identifier) { data, _ in
+      DispatchQueue.main.async { embeddedHTML = data }
+    }
+    albumItems[1].itemProvider.loadFileRepresentation(forTypeIdentifier: UTType.png.identifier) {
+      url, _ in
+      let data = url.flatMap { try? Data(contentsOf: $0) }
+      DispatchQueue.main.async { fileData = data }
+    }
+    let end = Date(timeIntervalSinceNow: 4)
+    while (documentData == nil || embeddedHTML == nil || fileData == nil) && Date() < end {
+      RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.01))
+    }
+    checkDocument(documentData, embeddedHTML)
+    precondition(fileData == secondBytes)
+    scene.bytes = Data((pair + titles).utf8) as NSData
+    scene.offer = ExactSceneDragOffer(
+      plain_end: 0, html_end: 0, type_end: 0, data_end: 0,
+      assets_end: UInt32(pair.utf8.count), lift_shape: 1, lift_inset: -12, lift_radius: 27)
+    bindLift()
+    let collection = control.interactions.compactMap { $0 as? UIDragInteraction }.first!
+    let files = host.linkDragItems(collection, at: point, resources: folder)
+    precondition(files.count == 2)
+    let top = host.linkPreview(collection, files[0])!
+    precondition(host.linkPreview(collection, files[1])?.parameters.visiblePath?.bounds == plate)
+    scroll.contentOffset.y = 25
+    let returning = host.dragInteraction(
+      collection, previewForCancelling: files[1], withDefault: top)
+    precondition(returning?.target.center.y == top.target.center.y - 25)
+    scene.header.generation += 1
+    precondition(files.allSatisfy { host.linkPreview(collection, $0) == nil })
     print("Spring link passed")
   }
 }
