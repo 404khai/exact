@@ -342,6 +342,15 @@ for speed. It stops at the first invalid block. Mac archives without
 app calls keep the standard validator. Both paths check the declared
 byte count before validating the string (LLP 1208 D2).
 
+For a primary window with a native store, create the session view and
+start its app worker before constructing the window. The store can build
+its index while AppKit sets up the window. Reuse that worker when the
+view boots. Report a refused bytecode load even before the engine is
+attached. Open the engine only after attaching the view so its first
+layout has the window's scale and safe area. Other windows and apps
+without a store start their worker at boot. Both mailbox exercises
+check that starting again keeps the same worker.
+
 The window hands off one owned batch at a time. Typing and navigation may
 invalidate a ticket before its reply arrives. Core decides whether the
 ticket is current. The engine owner handles delivery, turn settlement and

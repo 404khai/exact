@@ -349,6 +349,7 @@ fn worker_mail_links_have_one_owner_and_no_direct_session_borrows() {
     assert!(selected.form_controls);
     assert!(selected.context_menus && selected.dialogs);
     let (_, swift) = emit_links(&selected);
+    assert!(swift.contains("let macOpensStore = true"));
     for kind in [
         "SceneSelectView",
         "SceneCheckboxView",
@@ -385,6 +386,7 @@ fn worker_mail_links_have_one_owner_and_no_direct_session_borrows() {
     ] {
         let (_, swift) = emit_links(&other);
         assert!(!swift.contains("exact_worker_"));
+        assert!(swift.contains("let macOpensStore = true"));
         assert!(swift.contains("image_sizes"));
         assert!(swift.contains("acknowledge_host_commands"));
         assert!(swift.contains("install_hover_receiver(session)"));
@@ -395,6 +397,7 @@ fn worker_mail_links_have_one_owner_and_no_direct_session_borrows() {
     assert!(scripted.archive_plan.ibex_carrier && scripted.worker_engine);
     let (header, links) = emit_links(&scripted);
     assert!(links.contains("macDeliveryIbc"));
+    assert!(links.contains("let macOpensStore = false"));
     assert!(links.contains("exact_worker_image_sizes"));
     assert!(!header.contains("exact_clock_shown_image_sizes"));
     assert!(links.contains("exact_worker_mac_calls_pump"));
