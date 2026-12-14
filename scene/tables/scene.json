@@ -2519,6 +2519,22 @@
             0,
             1
           ]
+        ],
+        [
+          "padding_top",
+          "f32"
+        ],
+        [
+          "padding_right",
+          "f32"
+        ],
+        [
+          "padding_bottom",
+          "f32"
+        ],
+        [
+          "padding_left",
+          "f32"
         ]
       ]
     },
@@ -4790,8 +4806,8 @@
       "strikethroughStyle"
     ]
   },
-  "native_version": 96,
-  "admission_version": 97,
+  "native_version": 98,
+  "admission_version": 99,
   "field_traits": {
     "content": [
       [
@@ -5407,8 +5423,8 @@
   },
   "vector_version": 147,
   "typography_vector_version": 148,
-  "native_vector_version": 181,
-  "admission_vector_version": 182,
+  "native_vector_version": 183,
+  "admission_vector_version": 184,
   "vector_kinds": [
     {
       "name": "Svg",

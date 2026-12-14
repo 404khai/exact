@@ -39,9 +39,11 @@ struct SnapAreas {
     guard let areas = groups[id] else { return proposed }
     func axis(_ vertical: Bool, _ projected: CGFloat) -> CGFloat {
       let bit: UInt32 = vertical ? 2 : 1
-      let length = vertical ? visible.height : visible.width
+      let leading = CGFloat(vertical ? port.padding_top : port.padding_left)
+      let trailing = CGFloat(vertical ? port.padding_bottom : port.padding_right)
+      let length = (vertical ? visible.height : visible.width) - leading - trailing
       guard port.axes & bit != 0, length > 0 else { return projected }
-      let edge = vertical ? visible.minY : visible.minX
+      let edge = (vertical ? visible.minY : visible.minX) + leading
       let low = vertical ? range.minY : range.minX
       let high = vertical ? range.maxY : range.maxX
       var nearest = projected

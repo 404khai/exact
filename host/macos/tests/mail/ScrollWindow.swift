@@ -444,7 +444,7 @@ extension ExactMacAppDelegate {
       waitForOffset(name, target)
     }
     snap("pages", 180, 200)
-    snap("other-pages", 200, 180)
+    snap("other-pages", 200, 190)
     snap("pages", 300, 200)
     // The second 200-point page becomes wider than the visible part of its strip.
     let pages = host.views[find("pages")!] as! SceneScrollView
@@ -459,30 +459,32 @@ extension ExactMacAppDelegate {
     pages.scrollerInsets = NSEdgeInsets()
     pages.contentInsets = NSEdgeInsets()
     pages.layoutSubtreeIfNeeded()
-    // The chapter spans y=140...160. The visible band is 32 points tall,
-    // starting six points below the clip's inset-adjusted origin.
+    // The chapter spans 137...159 with margins. Within the visible 6...38
+    // band, scroll padding (10% of 60 and 2) leaves 12...36.
     let chapters = host.views[find("chapters")!] as! SceneScrollView
     chapters.contentInsets = NSEdgeInsets(top: 8, left: 0, bottom: 12, right: 0)
     chapters.scrollerInsets = NSEdgeInsets(top: 6, left: 0, bottom: 2, right: 0)
     chapters.layoutSubtreeIfNeeded()
-    snap("chapters", 150, 134)
+    snap("chapters", 150, 125)
     press("advance")
     expect("stage", "1")
-    snap("chapters", 150, 128)
+    snap("chapters", 150, 124)
     snap("pages", 230, 400)
-    snap("other-pages", 220, 190)
+    snap("other-pages", 170, 182)
+    snap("other-pages", 220, 200)
     press("advance")
     expect("stage", "2")
-    snap("chapters", 150, 122)
+    snap("chapters", 150, 123)
     snap("pages", 420, 600)
+    snap("other-pages", 220, 205)
     press("advance")
     expect("stage", "3")
-    snap("chapters", 134, 134)
-    snap("chapters", 130, 122)
+    snap("chapters", 132, 132)
+    snap("chapters", 131, 123)
     snap("pages", 420, 420)
     snap("pages", 550, 600)
     snap("other-pages", 230, 230)
-    snap("other-pages", 490, 360)
+    snap("other-pages", 490, 370)
     precondition(mask.path === path, "scrolling rebuilt the strip mask")
     strip.automaticallyAdjustsContentInsets = false
     strip.contentInsets = NSEdgeInsets(top: 0, left: 0, bottom: 0, right: 84)

@@ -474,13 +474,14 @@ When a gesture settles, use the snap areas of that scroll view in the
 accepted scene (LLP 1253.000 D1). Clamp each interval to the native
 range. Keep an offset inside an interval and otherwise choose the
 nearest endpoint, breaking ties toward the lower offset. Proximity
-snapping reaches up to one third of the visible port length. Read the
+snapping reaches up to one third of the visible length left after
+`scroll-padding`. The target already includes `scroll-margin`. Read the
 clip’s current bounds and content insets. Deduct the part of the safe
 area paid by document padding from the visible space on each side.
 The normalized leading edge already accounts for the content inset.
 Leave an axis without targets alone. The worker and main-thread scroll action tests
 check separate strips, ties, removed and resized targets, intervals
-wider than the port and proximity.
+wider than the port, changes to spacing and proximity.
 
 #### Navigation scrolling
 

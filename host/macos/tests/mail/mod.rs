@@ -269,14 +269,14 @@ fn exercise_scroll_actions(worker: bool) {
           else
             column width=200 height=40
           column width=200 height=40 scroll-snap-align="start"
-      scroll width=200 height=40 overflow-x="auto" overflow-y="hidden" scroll-snap-type="x mandatory" testId="other-pages"
+      scroll width=200 height=40 overflow-x="auto" overflow-y="hidden" scroll-snap-type="x mandatory" scroll-padding-left=(stage == 0 ? 0 : 5) scroll-padding-right=8 testId="other-pages"
         row width=800 height=40 flex-shrink=0
           column width=(stage == 0 ? 180 : 190) height=40
-          column width=(stage == 3 ? 370 : 200) height=40 scroll-snap-align="start"
-      scroll width=40 height=60 flex-shrink=0 scroll-snap-type=(stage == 3 ? "y proximity" : "y mandatory") testId="chapters"
+          column width=(stage == 3 ? 370 : 200) height=40 scroll-margin-left=3 scroll-margin-right=(stage == 2 ? 7 : 2) scroll-snap-align="start"
+      scroll width=40 height=60 flex-shrink=0 scroll-snap-type=(stage == 3 ? "y proximity" : "y mandatory") scroll-padding-top="10%" scroll-padding-bottom=2 testId="chapters"
         column width=40 height=320 flex-shrink=0
           column height=140
-          column height=20 scroll-snap-align=(stage == 0 ? "start" : stage == 1 ? "center" : "end")
+          column height=20 scroll-margin-top=3 scroll-margin-bottom=-1 scroll-snap-align=(stage == 0 ? "start" : stage == 1 ? "center" : "end")
 "#,
     ).unwrap();
     fs::write(
