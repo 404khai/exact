@@ -1,6 +1,7 @@
 extension ExactMacAppDelegate {
   @MainActor func exerciseWindow() {
     let visible = !ProcessInfo.processInfo.arguments.contains("--exact-background")
+    precondition((Bundle.main.infoDictionary?["LSBackgroundOnly"] as? Bool ?? false) == !visible)
     precondition(!visible || !NSScreen.screens.isEmpty)
     applicationDidFinishLaunching(Notification(name: NSApplication.didFinishLaunchingNotification))
     guard let window, let host = sessionView else { preconditionFailure("missing window") }

@@ -131,6 +131,7 @@ Every structural bottleneck observed in exact2's AppKit host is prevented by des
    - A press on an eligible app command first finishes marked text in the active scene field. Let the input method release its candidate, then confirm the range only if it is still marked. Let AppKit publish the live input before posting the command. A synchronous edit may remove or disable the target, so validate the original generation again. Consume a shortcut whose target disappeared during the edit. Unhandled chords and editor operations stay with AppKit.
    - Foreground windows start from AppKit's launch notification and use its event loop. With `--exact-background`, start once and drive timers, main queue work and control requests with the main run loop. A launch notification may never arrive without an active console login. Ignore a late notification.
    - Keep a background window deferred and offscreen. Lay out its content at the requested size. Ordering it behind other windows can constrain it to the screen and wait for the desktop's text services. `cached_window_menus_follow_the_current_plan` checks the initial content size. `nested_buttons_survive_row_background_changes` checks a scripted resize, hit testing and a median below five seconds for five launches through report delivery and exit.
+   - Declare temporary offscreen window fixtures background-only in their own bundle. Otherwise the first field editor can wait for the login session's text service even for a deferred window. Keep native responders, editors and key events in these exercises. Leave the shipped bundle, visible fixtures and reusable live fixtures unchanged. The packaged probe still runs the shipped executable.
    - A scripted probe waits for the engine to finish publishing, the window to apply the revision and the local app to answer before reading its next target or the final scene. Recheck on the main queue so those replies can run. Refuse the probe if local work stays pending for five seconds at one step. Keep the repeats in a single `bench-press` burst together. Scripts still specify waits for timers and remote work. Both mailbox exercises switch inboxes, move the selection, reveal controls and change a slider in the packaged app without inserting waits.
    - A probe requires `--exact-probe <report.json>`. An optional `--exact-snapshot-png <image.png>` uses a distinct path. Check the paths before running the script. Replace the PNG atomically, then replace the report atomically so readers can use the new report as the completion signal. A capture or write failure leaves the previous report intact. Print a diagnostic and keep interactive sessions open. With `--exact-exit-after-probe`, remove the control socket and exit with status 1. Metal pixel availability remains a separate field under LLP 1258.000 D3. `seeded_probe_failures_do_not_claim_a_capture` checks invalid destinations and a successful capture.
    - **Standard menu commands** use the root's optional `-exact-menu-remove` and `-exact-menu-keys` settings while an Exact window is key (LLP 1253.001 D1). Both are literals in the app bundle.
@@ -446,7 +447,9 @@ start and end, settled reports and mounted rows throughout the viewport
 at display callbacks. Trial CPU includes pauses between gestures and
 settling. Only an observed momentum phase can establish momentum. Both modes write
 `live.json`. The after-commit run-loop boundary and subsequent display-link
-target are timing proxies.
+target are timing proxies. If a callback starts at or after its target,
+carry the committed inputs to the next callback with a future target.
+Wait for that target before pausing or stopping the display link.
 The display link stops before a five-second idle sample of process CPU,
 main-loop wakes and publications.
 
@@ -980,6 +983,40 @@ mounted rows. Dispatch measures time spent in the input handler. A run-loop
 wait after a scroll can precede worker completion. Neither measurement
 establishes when the display presented the pixels.
 
+Count display timestamp gaps and callback entry gaps separately. Each
+is late above 1.5 display periods. For each late callback record both
+gaps, time remaining to its target, main-thread CPU and the number of
+views created or recycled since the preceding entry. A late callback can
+have a normal display timestamp interval. The next timestamp can jump
+even when the next callback arrives immediately. Start a new sample for
+the scroll, excluding the key sequence from both peaks and counts.
+
+### Display callback delays on the 60 Hz M5 MacBook Air, 2026-12-13
+
+Six pairs of signed, hidden Ibex3 runs exercised the same 400 positions
+in both orders. The display link and a 60 Hz main run-loop timer drove
+the same clip and checked the same rows. Of 2,400 intervals per driver,
+20 display callbacks and three timer callbacks were more than 25 ms
+apart. Eight display callbacks had already passed their targets.
+The longest gap was 109.79 ms, with 0.47 ms of main-thread CPU and no
+row mounts. The timer's longest gap was 54.24 ms. All runs covered every
+viewport and delivered every key.
+
+Separate samples during both motion and rest found the main thread
+waiting in a display status query before the display link called the
+fixture. The mailbox plan runs without frame-paced wakes. These hidden
+measurements do not establish the cause of every gap or the timing of a
+physical scroll.
+
+Two foreground runs of the signed Ibex3 mailbox used 20.04% and 20.88%
+of one core over 400 steps each. One of 800 intervals took 33.33 ms
+with 63 views created or recycled and 9.89 ms of main-thread CPU. All
+other callbacks arrived within 25 ms of the preceding one. No targets
+expired. Both runs sent 68 scroll reports and reached 6,442 points,
+returned to zero, covered all rows, delivered all 64 keys and sent no
+scroll reports during the five idle seconds. These automatic runs used
+no trackpad input.
+
 ### Visible replay on the 60 Hz M5 MacBook Air, 2026-12-12
 
 One native-store run per build used the same driver and 1,250 × 800 window.
@@ -1268,6 +1305,11 @@ Restore the current document order before returning accessibility
 children or finishing the gesture. The mail test exercises overlap,
 overflow, clipped avatars, expanded hit areas, controls, the exact row
 boundary, accessibility and settlement.
+
+Updating the window title after a row change can walk the entire
+list. Ask for reading order only to break a tie among the deepest
+active titles (LLP 1172.001 E5). A later focus traversal can still
+request the current order from the applied snapshot.
 
 The live mail exercise observes wheel events as the window forwards
 them to AppKit. Keep the selected host event handler in place. Count

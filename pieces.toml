@@ -310,6 +310,7 @@ grow = [
   [12, "Cover the narrow navigationSplit subtree and distinguish detail focus from adaptive list selection (LLP 1172.007.000 D3, D6)."],
   [14, "Select the list or adaptive columns at publication and omit unused split inertness and embedding support (LLP 1172.007.000 D3)."],
   [31, "Reuse formatted Markdown on keyed resource rows through direct list props (LLP 1264.002 D4)."],
+  [2, "Refuse link transfers until browser delivery is available (LLP 1263.003 D1)."],
 ]
 
 [[piece]]
@@ -402,6 +403,7 @@ grow = [
   [3, "Generate the hyphenation enum beside the paragraph fields (LLP 1172.023.000 R4)."],
   [58, "Generate the symbol modes and named colors and share the image style constructor (LLP 1172.023.000 R15)."],
   [13, "Read the first text baseline when the linked scene typography reports it."],
+  [1, "Exercise native pointer targets in the full scene fixture used by incremental apply tests (LLP 1172.023.000 R6)."],
 ]
 
 [[piece]]
@@ -642,6 +644,66 @@ grow = [
   [-6, "Drain complete gesture batches during reorder autoscroll and generate test rows from their keys (LLP 1215.002 D2)."],
   [1, "Check scene activity for each cue before dispatch (LLP 1226.002 D3.1)."],
   [-1, "Use the generated foreground hook for routed launches too (LLP 1240.002 D3)."],
+  [-25, "Use the standard control table for rendered world gamepads (LLP 1226.002 D3)."],
+  [29, "Publish controller readiness and enqueue per-pad disconnects through the Apple world ABI (LLP 1226.002 D3)."],
+  [120, "Share per-view controller sampling, connection tracking and input readiness between Apple world views (LLP 1226.002 D3)."],
+  [27, "Retry refused controller departures and focus gains and suspend hidden UIKit views (LLP 1226.002 D3)."],
+  [82, "Preserve timed gamepad button edges for each Apple view and share the profile subscription (LLP 1226.002 D3)."],
+  [16, "Order button edges before physical departures and reconcile button levels only on activation or overflow (LLP 1226.002 D3)."],
+  [3, "Capture gamepad buttons while a view waits for focus (LLP 1226.002 D3)."],
+  [40, "Capture button callbacks on the controller queue for the views subscribed to each event (LLP 1226.002 D3)."],
+  [15, "Merge pending Apple gamepad transitions before offering them to a partially full host queue (LLP 1226.002 D3)."],
+  [15, "Recover button releases when an Apple client replaces a controller handler (LLP 1226.002 D3)."],
+  [9, "Keep controller callbacks off the main actor when the device uses a private queue (LLP 1226.002 D3)."],
+  [9, "Order restored Apple controls after accepted focus (LLP 1226.002 D3)."],
+  [6, "Snapshot Apple controller changes together across connections (LLP 1226.002 D3)."],
+  [10, "Restore missed Apple button levels when views reclaim shared handlers (LLP 1226.002 D3)."],
+  [7, "Restore button levels in freed Apple input slots after a burst (LLP 1226.002 D3)."],
+  [2, "Keep Apple button sampling independent of later axis reads (LLP 1226.002 D3)."],
+  [12, "Retire stale Apple controller callbacks when a shared handler changes owners (LLP 1226.002 D3)."],
+  [19, "Preserve button order across controllers sharing an Apple handler queue (LLP 1226.002 D3)."],
+  [4, "Order Apple controller callbacks by the queue assigned at capture (LLP 1226.002 D3)."],
+  [13, "Let an Apple button callback supersede an overlapping initial read (LLP 1226.002 D3)."],
+  [18, "Identify the Apple handler queue that delivers an in-flight button change (LLP 1226.002 D3)."],
+  [1, "Record Apple button handler ownership before a level read (LLP 1226.002 D3)."],
+  [4, "Keep callbacks ordered when a temporary Apple queue changes before delivery (LLP 1226.002 D3)."],
+  [22, "Reconcile button callbacks delivered out of order across Apple queues (LLP 1226.002 D3)."],
+  [4, "Register temporary controller queues without sharing timestamps across queues (LLP 1226.002 D3)."],
+  [28, "Pair delayed controller callbacks per button and ignore an echo of the initial level (LLP 1226.002 D3)."],
+  [17, "Order controller changes at queue reassignment and defer only unsettled buttons (LLP 1226.002 D3)."],
+  [18, "Reconcile late taps after the host accepts or refuses a button change (LLP 1226.002 D3)."],
+  [3, "Keep the captured controller level separate from queue change observations (LLP 1226.002 D3)."],
+  [2, "Mark the outgoing controller queue before a new queue can deliver an event (LLP 1226.002 D3)."],
+  [9, "Keep delayed taps at their accepted position and preserve the final level on overflow (LLP 1226.002 D3)."],
+  [28, "Bracket controller queue assignment and discard a no-op assignment (LLP 1226.002 D3)."],
+  [6, "Order equal profile timestamps across successive controller queue assignments (LLP 1226.002 D3)."],
+  [6, "Bound shared controller time through both queue notifications (LLP 1226.002 D3)."],
+  [16, "Order only earlier callbacks behind a departing controller on a shared queue (LLP 1226.002 D3)."],
+  [-3, "Defer button changes only after ordering a shared queue handoff (LLP 1226.002 D3)."],
+  [14, "Keep gamepad callbacks within their own assignments when controllers swap queues (LLP 1226.002 D3)."],
+  [17, "Order a controller joining a queue during another controller’s departure (LLP 1226.002 D3)."],
+  [-1, "Bound outgoing gamepad callbacks by assignments that have delivered input (LLP 1226.002 D3)."],
+  [22, "Identify nested controller assignments and retire each at its own marker (LLP 1226.002 D3)."],
+  [8, "Mark a controller’s departure before a nested setter can return to the same queue (LLP 1226.002 D3)."],
+  [4, "Reconcile button levels when a controller setter finishes after its queue marker (LLP 1226.002 D3)."],
+  [6, "Count button transitions across nested controller queue changes (LLP 1226.002 D3)."],
+  [17, "Use the earliest transition after a controller queue change to resolve a pending button level (LLP 1226.002 D3)."],
+  [4, "End waits for retired controller callbacks when a view reclaims a button (LLP 1226.002 D3)."],
+  [2, "Keep an idle controller queue from delaying a release between later assignments (LLP 1226.002 D3)."],
+  [1, "Identify a delayed callback on the immediate destination of a controller queue change (LLP 1226.002 D3)."],
+  [23, "Preserve a controller tap when a second view subscribes during a queue change (LLP 1226.002 D3)."],
+  [1, "Order the sampled gamepad level before a release queued during reclamation (LLP 1226.002 D3)."],
+  [-1, "Register an intermediate controller queue when its departure is the first notification a view receives (LLP 1226.002 D3)."],
+  [6, "Apply a reclaimed button’s subscription time when its callback runs on the outgoing queue (LLP 1226.002 D3)."],
+  [2, "Mark a subscription on the outgoing queue to order changes on every button around the sample (LLP 1226.002 D3)."],
+  [-1, "Share the queue’s existing time reservation across controller assignments and subscriptions (LLP 1226.002 D3)."],
+  [10, "Confirm queue changes before a nested controller subscription reserves time on a shared queue (LLP 1226.002 D3)."],
+  [10, "Keep each button subscription’s start so an unchanged profile timestamp cannot hide a release in a new view (LLP 1226.002 D3)."],
+  [14, "Count nested setters so each controller departure starts on the queue the last setter installed (LLP 1226.002 D3)."],
+  [7, "Keep pending button changes seen by nested setters until their callbacks arrive (LLP 1226.002 D3)."],
+  [10, "Resolve a sampled button change only from controller queues assigned by the time of the sample (LLP 1226.002 D3)."],
+  [9, "Snapshot each pending button change so a peer release at the first timestamp on the new queue waits for the press (LLP 1226.002 D3)."],
+  [12, "Track the first time blocked by a button change separately from the queue assignment start so an earlier release can proceed (LLP 1226.002 D3)."],
   [10, "Hide and show the UIKit tab bar after a navigation stack that no tab slot held moves into a tab, which an unfolded iPhone Duo needs to show the bar."],
   [6, "Track synthesized UIAccessibilityElement containers in containerAccess so reused elements clear stale accessibilityElements and automationElements, update accessibility probe stubs, and align Simulator::boot first-boot bootstatus deadline to 240s."],
   [24, "Embed Simulator Keychain entitlements when linking app-owned Swift native views without an origin.account product."],
@@ -772,6 +834,9 @@ grow = [
   [19, "Measure the visible reorder rectangle separately from native scroll travel and row positions (LLP 1215.004)."],
   [56, "Present authored alerts and announce grouped error text at the requested priority (LLP 1209.005)."],
   [36, "Retain the applied padding deductions for UIKit reorder edges only when the plan needs both (LLP 1245.000 S3)."],
+  [2, "Carry the first insertion position through the existing snapshot visitor (LLP 1215.004)."],
+  [64, "Check that Apple title lookup requests reading order only for a tie among the deepest active titles (LLP 1172.001 E5)."],
+  [115, "Offer text and HTML at lift, keep the typed id local and share hit checks with spring navigation (LLP 1263.003 D1)."],
 ]
 
 [[piece]]
@@ -1148,6 +1213,9 @@ grow = [
   [19, "Scan UTF-8 prefixes in blocks for turn writes and native properties (LLP 1172.005 E12)."],
   [28, "Initialize state slots in the enclosing arm of each repeated or conditional view during static publication."],
   [4, "Use the presenter to admit vertical virtual list padding with shared UIKit metrics (LLP 1263.003 D2)."],
+  [7, "Publish the settled first slot of an empty reorder list (LLP 1215.004)."],
+  [55, "Read native dialog descendants at published row positions and check nested titles and stale positions (LLP 1258.001 D2.2)."],
+  [32, "Carry a live draggable link offer in the native scene (LLP 1263.003 D1)."],
 ]
 
 [[piece]]
@@ -1644,6 +1712,20 @@ grow = [
     [17, "Release held input slots when an opted-in world hides or suspends and reopen them when it can receive touches."],
   [14, "Use the lines saved by reusing the waiting model record to preserve the cause and fix in a failed inspect shot."],
   [36, "Serialize producer capacities and refusal counts in held frames and explain them in inspect."],
+    [26, "Select the 3D starter's shadow maps, post effects and look registrations together at build time (LLP 1183.009 O1)."],
+    [-2, "Share the courtyard camera setup across graphics builds before selecting view effects."],
+    [7, "Give the low-power 3D page separate delivery records and measured stable library limits (LLP 1183.009 O1)."],
+    [1, "Use the selected starter record for a copy's stable delivery allowance (LLP 1183.009 O4)."],
+    [-39, "Share ordered scenery, tree layers and patterned materials across both courtyard builds (LLP 1183.009 O1)."],
+    [3, "Enable the four optional page exports and polling for Grey box (LLP 1226.002 D3)."],
+    [4, "Emit the gamepad snapshot descriptor from its Rust record in the Grey box page schema (LLP 1226.002 D3)."],
+    [-4, "Use one fallible binding table and the unit axis default for Grey Box controls (LLP 1226.002 D3)."],
+    [-18, "Refresh the spatial index from one list of marked rows in the query buffer (LLP 1183.000 C5)."],
+    [5, "Expose the per-player gamepad binding query for Apple worlds (LLP 1226.002 D3)."],
+    [64, "Make Grey Box mountable through the Apple world table with its baked shaders and controller bindings (LLP 1226.002 D3)."],
+    [4, "Build the Grey Box virtual controls example with the production device exports (LLP 1183.008 F5)."],
+    [41, "Measure worker picture intervals and match GPU pass timings by submission in game/dev/frames.mjs for development pages."],
+  [115, "Reuse one held host per input and verify grouped screenshots in request order (LLP 1232.007 D2)."],
 ]
 
 [[piece]]
@@ -1684,6 +1766,7 @@ grow = [
   [3, "Release a pass's pane order when it no longer has a deferred batch (LLP 1183.007 L7)."],
   [13, "Resolve a refused WGSL source to its producer and count its generated lines, including the optional time field."],
   [29, "Report each producer’s resource pool use, lifetime peak and refusals independently."],
+  [88, "Validate immutable RGBA8 mip chains, upload them once per device generation and check frame range overflow (LLP 1183.007 L7)."],
 ]
 
 [[piece]]
@@ -1736,6 +1819,13 @@ grow = [
   [3, "Let the native host ask the session which producer supplied a refused shader."],
   [48, "Sum signed wheel lines per tick alongside directional steps when a player binds WheelTravel"],
   [36, "Coalesce each slot independently and cancel its latest sample on focus loss or restore."],
+  [9, "Share the conversion from standard stick directions to game axes across three hosts (LLP 1226.002 D3)."],
+  [13, "Use session connections for host samples that arrive without a join (LLP 1226.002 D3)."],
+  [9, "Reconcile a live sample against saved actions without pressing an action twice (LLP 1226.002 D3)."],
+  [14, "Keep releases after a refused physical press on load (LLP 1226.002 D3)."],
+  [2, "Resume controls from the supplied vector and reuse the session output buffer for each sample (LLP 1226.002 D3)."],
+  [11, "Collect saved and held inputs in one buffer and share release handling on disconnect and rebind (LLP 1226.002 D3)."],
+  [10, "Admit virtual motion into the tick sum without granting mouse capture (LLP 1183.008 F5)."],
 ]
 
 [[piece]]
@@ -1792,6 +1882,20 @@ grow = [
     [5, "Check supplied-content framing and require the same content exports from check modules (LLP 1183.006 B6)."],
     [-36, "Move the content check and Cargo runner to the shared game build code (LLP 1183.009 O4)."],
     [-1, "Reuse the pinned Cargo environment for the native and Wasm page builds (LLP 1183.009 O4)."],
+    [-14, "Read gamepad controls from the shared table and refuse invalid samples (LLP 1226.002 D3)."],
+    [-2, "Share host gamepad admission and retain pending releases on refused loads (LLP 1226.002 D3)."],
+    [-4, "Embed the controller poller and restore physical levels only on opted-in pages (LLP 1226.002 D3)."],
+    [15, "Resume connected controllers and their button masks together before restoring stick levels (LLP 1226.002 D3)."],
+    [-8, "Share input decoding and resume keys, buttons and page actions together with gamepads (LLP 1226.002 D3)."],
+    [1, "Import the generated gamepad shape only on opted-in pages (LLP 1226.002 D3)."],
+    [-1, "Reconcile standard controllers by occupied browser slot (LLP 1226.002 D3)."],
+    [1, "Order controller samples and delayed releases on the live page clock (LLP 1226.002 D3)."],
+    [-3, "Share the timestamp-ordered input iterator and clear pending input only after a successful load (LLP 1226.002 D3)."],
+    [-7, "Queue each device operation with its captured controls without storing a second function pointer (LLP 1226.002 D3)."],
+    [5, "Append keys and actions to the same held-control buffer as mouse and gamepad buttons (LLP 1226.002 D3)."],
+    [89, "Generate per-contact actions, relative motion and focus ordering only for pages that export virtual controls (LLP 1183.008 F5)."],
+    [1, "Share the timestamp-ordered input iterator and clear pending releases only after a successful load (LLP 1183.008 F5)."],
+    [-6, "Queue the device callback with its captured input so delivery needs no payload downcast (LLP 1183.008 F5)."],
 ]
 
 [[piece]]
@@ -1806,6 +1910,7 @@ grow = [
     [65, "LLP 1239 D3: opt-in FrameOverlay hook and continuous-frame demand on HostedWorld for compute/indirect/painter composition"],
     [15, "LLP 1244 D1: forward optional session-owned OsTextBridge from HostedWorld into FrameOverlay."],
   [6, "Validate coordinates and view scale for primary and slotted pointer input."],
+    [-36, "Remove the second set of gamepad connections from the native host (LLP 1226.002 D3)."],
 ]
 
 [[piece]]
@@ -1870,6 +1975,7 @@ grow = [
   [42, "Retry Android controller removals across a full world queue without delaying lifecycle saves (LLP 1226.002 D3)."],
   [15, "Keep focus-loss saves reachable behind ordinary inputs that a controller removal displaced (LLP 1183.014 N6, N8)."],
   [-5, "Use the same retry rule for a focus loss whose reserved slot was restored from a save (LLP 1183.014 N8)."],
+  [-30, "Decode gamepad indices into typed controls at the Android input boundary (LLP 1226.002 D3)."],
 ]
 
 [[piece]]
@@ -2252,6 +2358,7 @@ grow = [
   [1, "Carry the vertical list document origin in the shared reorder description (LLP 1215.004)."],
   [245, "Carry typed gesture targets, pan policy and scale timing through Android deltas. Reuse motion for free height release, action settlement and scale sampling (LLP 1215.005)."],
   [1, "Supply zero top clipping for the shared reorder viewport (LLP 1215.004)."],
+  [1, "Keep the existing origin for Android reorder lists (LLP 1215.004)."],
 ]
 
 [[piece]]
@@ -2413,6 +2520,8 @@ grow = [
   [120, "Add opt-in NSView.displayLink(target:selector:) frame pacing with occlusion observation and background DispatchSourceTimer fallback in host/macos/swift/Wake.swift, SelectedPlan.frame_timers in select.rs/links.rs, and hostless P9 contract checks (LLP 1258.003 D3)."],
   [122, "LLP 1252 D3. Sample the AppKit content view safe area for cover windows and keep plain sessions size-only."],
   [1, "Place the first mounted descendants through layout-only boxes (LLP 1253.000 D1)."],
+  [17, "Tie controller input to AppKit world focus, visibility and suspension (LLP 1226.002 D3)."],
+  [15, "Observe AppKit ancestor visibility and wait for focus before forwarding gamepad levels (LLP 1258.000 D1)."],
   [1523, "Bind native workspaces and document editing, deliver app calls, preserve drafts on drop, and stage verified releases with reusable archives (LLPs 1115.002, 1252 and 1258.002)."],
   [506, "Keep menu ownership, undo, marked text, split positions and close review local to a window. Type-check and route mixed app calls (LLPs 1115.002 and 1252)."],
   [467, "Bundle local reader documents, update AppKit projections by changed node, and keep the first list viewport and native table current."],

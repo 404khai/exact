@@ -50,6 +50,7 @@ fn make_list(
         group: group.map(str::to_string),
         document_x: origin_x,
         top_clip: 0.,
+        first_y: 0.,
         viewport_origin: [origin_x, origin_y],
         viewport_size: [width, height],
         scroll_y,

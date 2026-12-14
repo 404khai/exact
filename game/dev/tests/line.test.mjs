@@ -369,7 +369,12 @@ describe('the launcher and the engine command', () => {
     const { engine, game } = fresh();
     const guide = launch(game, 'guide');
     assert.deepEqual([guide.code, guide.err, guide.out], [0, '', read(engine, 'game/GUIDE.md')]);
-    assert.deepEqual(launch(game, 'play'), { code: 2, out: '', err: 'refused: game has no command "play"; fix: usage: game new <dir> [--starter <kind>] [--member] | game [--dir <game>] test [filter] | prove | inspect | ship | dev | guide | engine --at <path> | engine <commit>\n' });
+    assert.deepEqual(launch(game, 'play'), { code: 2, out: '', err: 'refused: game has no command "play"; fix: usage: game new <dir> [--starter <kind>] [--member] | game [--dir <game>] test [filter] | prove | inspect | ship [--webgpu hardware|software] | dev | guide | engine --at <path> | engine <commit>\n' });
+    for (const flags of [['--webgpu'], ['--webgpu', 'typo'], ['--gpu', 'hardware'], ['--webgpu', 'hardware', '--record']]) {
+      const run = launch(game, 'ship', ...flags);
+      assert.equal(run.code, 2);
+      assert.equal(run.err, 'refused: invalid ship options; fix: ./game ship [--webgpu hardware|software]\n');
+    }
     const dev = launch(game, 'dev', '--unknown-flag');
     assert.equal(dev.code, 2);
     assert.match(dev.err, /^refused: game dev has no option "--unknown-flag"; fix: game dev \[--window\] \[--port N\] \[--once\]\n$/);

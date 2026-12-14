@@ -1154,6 +1154,7 @@ fn build_at(
             vectors,
             hrefs,
             spring_links: resident.is_some() || crate::selection::spring_links(&plan),
+            drag_links: resident.is_some() || crate::selection::drag_links(&plan),
             images,
             image_edges: images && (universal_images || images::uses_edges(&plan)),
             symbol_paint: images && (universal_images || images::uses_symbol_paint(&plan)),
