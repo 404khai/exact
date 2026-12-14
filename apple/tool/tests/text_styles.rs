@@ -116,6 +116,11 @@ fn fixture(remove: bool) -> String {
     }
     source += &format!("      text \"{TEXT}\" font-size=24 testId=\"unsaid\"\n");
     source += &format!("      h1 \"{TEXT}\" font-size=24 font-weight=600 testId=\"heading600\"\n");
+    for weight in WEIGHTS {
+        source += &format!(
+            "      text \"{TEXT}\" role=\"heading\" aria-level=2 font-size=24 font-weight={weight} testId=\"role{weight}\"\n"
+        );
+    }
     source
 }
 
@@ -242,6 +247,7 @@ fn text_styles_presented() -> Result<()> {
                             ("unsaid".to_string(), None, 4),
                             ("heading600".to_string(), Some(600), 4),
                         ];
+                        cases.extend(WEIGHTS.map(|w| (format!("role{w}"), Some(w), 4)));
                         for i in 0..4 {
                             for j in 0..3 {
                                 let weight = (state != 2).then_some(if state == 0 {
@@ -318,7 +324,7 @@ fn text_styles_presented() -> Result<()> {
         }
         assert_eq!(
             observations.len(),
-            1632,
+            4 * 2 * 6 * 2 * (17 + WEIGHTS.len()),
             "every native case must produce a readback"
         );
         fs::write(

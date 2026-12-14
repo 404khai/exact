@@ -17,10 +17,7 @@ extension SessionView {
     #if TYPOGRAPHY
       return cachedTypographyFont(font, weight, row?.slant ?? 0, row?.numeric ?? 0)
     #else
-      return weight == 0
-        ? (font.fontDescriptor.object(forKey: .textStyle) != nil
-          ? .systemFont(ofSize: font.pointSize, weight: .regular) : font)
-        : .systemFont(ofSize: font.pointSize, weight: textWeight(weight))
+      return weight == 0 ? font : .systemFont(ofSize: font.pointSize, weight: textWeight(weight))
     #endif
   }
   private func applyAlignment(_ label: UILabel, _ id: UInt32) {

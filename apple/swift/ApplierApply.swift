@@ -771,14 +771,20 @@ extension SessionView {
     #endif
   }
   func platformFont(_ id: UInt32) -> UIFont {
-    let body = bodyFont ?? .preferredFont(forTextStyle: .body, compatibleWith: traitCollection)
-    bodyFont = body
     if let heading = headingFont(id) {
       return resolveFontFamilyHook(self, id, styledFont(id, heading))
     }
+    let body = bodyFont ?? .preferredFont(forTextStyle: .body, compatibleWith: traitCollection)
+    bodyFont = body
     let size = snapshot?.font(id) ?? Float(body.pointSize)
-    let base = styledFont(id, size == Float(body.pointSize) ? body : body.withSize(CGFloat(size)))
-    return resolveFontFamilyHook(self, id, base)
+    #if TEXT_STYLES
+      // Dynamic Type supplies the body size. Only the body starts at regular.
+      // UIKit can also attach a text style to a weighted system heading.
+      let base = UIFont.systemFont(ofSize: CGFloat(size))
+    #else
+      let base = size == Float(body.pointSize) ? body : body.withSize(CGFloat(size))
+    #endif
+    return resolveFontFamilyHook(self, id, styledFont(id, base))
   }
   private func syncAccess(
     _ view: UIView, _ id: UInt32, _ n: ExactSceneNode, _ s: Snapshot, inert: Bool? = nil
