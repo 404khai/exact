@@ -419,6 +419,7 @@ grow = [
   [-1, "Share presentation checks and look up diagnostic names only on refusal (LLP 1172.023.000 R1 and R7)."],
   [24, "Look up row roots in the projected index and keep moved views out of recycling (LLP 1251.000 D2)."],
   [26, "Share cycle checks across nested list rows and name a live node on refusal (LLP 1172.023.000 R6)."],
+  [27, "Share one membership check across side tables for consecutive node removals (LLP 1172.023.000 R6)."],
 ]
 
 [[piece]]
