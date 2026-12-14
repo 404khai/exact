@@ -217,10 +217,10 @@ echo "[2/6] Building libexact_android.so (aarch64-linux-android, profile=$profil
 # Decode the plan once. The answers follow the query order.
 cargo run --quiet --manifest-path "$root/Cargo.toml" --profile host-dev \
     -p exact-core-link --bin exact-core-link -- \
-    --has-images --has-clock --has-app-sources --has-video --has-vectors --has-fonts \
+    --has-images --has-clock --has-app-sources --has-video --has-transforms --has-hrefs --has-vectors --has-fonts \
     --has-font-typography --has-color-scheme --has-accent-color --has-colour-roles --has-dialogs --has-routes --tier2-text --has-paragraphs \
     "$stage/assets/app.plan" > "$stage/plan-flags"
-read -r has_images has_clock has_ibc has_video has_vectors has_fonts \
+read -r has_images has_clock has_ibc has_video has_transforms has_hrefs has_vectors has_fonts \
     has_font_typography has_color_scheme has_accent_color has_colour_roles has_dialogs has_routes has_tier2 has_paragraphs < "$stage/plan-flags"
 rm -f "$stage/assets/app.bundle.json" "$stage/assets/app.bundle.mjs" "$stage/assets"/.app.*.exact-publication.lock
 if [ "$has_ibc" = "1" ]; then
@@ -279,6 +279,12 @@ fi
 if [ "$has_colour_roles" = "1" ]; then
     rustflags="--cfg exact_dynamic_colours $rustflags"
 fi
+if [ "$has_transforms" = "1" ]; then
+    rustflags="--cfg exact_transforms $rustflags"
+fi
+if [ "$has_hrefs" = "1" ]; then
+    rustflags="--cfg exact_hrefs $rustflags"
+fi
 vector_cfg=""
 if [ "$has_vectors" = "1" ]; then
     vector_cfg="--cfg exact_vectors"
@@ -311,6 +317,9 @@ fi
 if [ "$has_colour_roles" = "1" ]; then
     jni_map_file="${jni_map_file%.map}-colours.map"
 fi
+if [ "$has_hrefs" = "1" ]; then
+    jni_map_file="${jni_map_file%.map}-hrefs.map"
+fi
 {
     echo "{"
     echo "  global:"
@@ -323,6 +332,9 @@ fi
     fi
     if [ "$has_colour_roles" = "1" ]; then
         echo "    Java_exact_android_DynamicPaletteNative_*;"
+    fi
+    if [ "$has_hrefs" = "1" ]; then
+        echo "    Java_exact_android_HrefNative_*;"
     fi
     echo "  local:"
     echo "    *;"
@@ -505,6 +517,12 @@ for f in "$root"/android/hybrid/app/src/main/java/exact/android/*.kt; do
     if [ "$has_colour_roles" = "1" ] && [ "$base" = "ExactDynamicPaletteStub.kt" ]; then
         continue
     fi
+    if [ "$has_transforms" = "1" ] && [ "$base" = "ExactTransformsStub.kt" ]; then
+        continue
+    fi
+    if [ "$has_hrefs" = "1" ] && [ "$base" = "ExactExternalLinkStub.kt" ]; then
+        continue
+    fi
     if [ "$has_ibc" = "1" ] && [ "$base" = "ExactIbexBootStub.kt" ]; then
         continue
     fi
@@ -530,6 +548,12 @@ if [ "$has_video" = "1" ]; then
 fi
 if [ "$has_ibc" = "1" ]; then
     kt_sources="$kt_sources $root/android/hybrid/app/src/main/java/exact/android/ibex/ExactIbexBoot.kt"
+fi
+if [ "$has_transforms" = "1" ]; then
+    kt_sources="$kt_sources $root/android/hybrid/app/src/main/java/exact/android/transforms/ExactTransforms.kt"
+fi
+if [ "$has_hrefs" = "1" ]; then
+    kt_sources="$kt_sources $root/android/hybrid/app/src/main/java/exact/android/links/ExactExternalLink.kt"
 fi
 if [ "$has_colour_roles" = "1" ]; then
     kt_sources="$kt_sources $root/android/hybrid/app/src/main/java/exact/android/colours/ExactDynamicPalette.kt"
@@ -594,7 +618,7 @@ if any(os.getenv(k) for k in ("JAVACMD", "JAVA_OPTS", "JAVA_TOOL_OPTIONS", "_JAV
 
 recipe = root / "android/hybrid"
 key = sha256()
-for path in [recipe / "build.sh", recipe / "app/proguard-rules.pro", recipe / "app/proguard-ibex.pro", java, modules,
+for path in [recipe / "build.sh", recipe / "app/proguard-rules.pro", recipe / "app/proguard-ibex.pro", recipe / "app/proguard-hrefs.pro", java, modules,
              kotlin, *sorted(libs.glob("*.jar")), *map(Path, inputs)]:
     key.update(os.fsencode(path) + b"\0")
     digest = sha256()
@@ -661,6 +685,9 @@ else
             --pg-conf "$root/android/hybrid/app/proguard-rules.pro"
         if [ "$has_ibc" = "1" ]; then
             set -- "$@" --pg-conf "$root/android/hybrid/app/proguard-ibex.pro"
+        fi
+        if [ "$has_hrefs" = "1" ]; then
+            set -- "$@" --pg-conf "$root/android/hybrid/app/proguard-hrefs.pro"
         fi
         java -cp "$r8_jar" com.android.tools.r8.R8 "$@" \
             --output "$stage/dex" \

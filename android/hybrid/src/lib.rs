@@ -38,6 +38,8 @@ mod measure;
 pub mod symbols;
 #[cfg(all(feature = "tier2-text", exact_tier2_text))]
 pub mod tier2_text;
+#[cfg(any(all(exact_native, exact_transforms), all(exact_native, exact_hrefs)))]
+pub mod transforms;
 #[cfg(exact_vectors)]
 pub mod vectors;
 #[cfg(all(exact_native, exact_video))]
@@ -164,6 +166,10 @@ pub struct Session {
     pub(crate) live_vectors: BTreeSet<u32>,
     #[cfg(feature = "ibex-carrier")]
     pub(crate) ibex: Option<exact_core_engine::ibex_carrier::IbexAppCarrier>,
+    #[cfg(all(exact_native, exact_transforms))]
+    pub(crate) live_transforms: BTreeSet<u32>,
+    #[cfg(all(exact_native, exact_hrefs))]
+    pub(crate) snapshot_auth_epoch: u64,
     #[cfg(all(exact_native, exact_dialogs))]
     pub(crate) dialogs: dialogs::DialogHostState,
     #[cfg(test)]
@@ -288,6 +294,8 @@ impl Session {
         let shown_identity = exact_engine_api::ShownInputs::shown_identity(&mut engine);
         #[cfg(all(exact_native, exact_dialogs))]
         let dialog_commands_enabled = engine.select_dialog_commands().unwrap_or(false);
+        #[cfg(all(exact_native, exact_hrefs))]
+        let snapshot_auth_epoch = engine.seen_auth_epoch();
         #[cfg(any(not(exact_core_product), exact_clock))]
         let deadline = {
             let mut d = deadlines::DeadlineState::default();
@@ -344,6 +352,10 @@ impl Session {
             live_vectors: BTreeSet::new(),
             #[cfg(feature = "ibex-carrier")]
             ibex: None,
+            #[cfg(all(exact_native, exact_transforms))]
+            live_transforms: BTreeSet::new(),
+            #[cfg(all(exact_native, exact_hrefs))]
+            snapshot_auth_epoch,
             #[cfg(all(exact_native, exact_dialogs))]
             dialogs: dialogs::DialogHostState {
                 dialog_commands_enabled,

@@ -966,6 +966,9 @@ impl Session {
                 #[cfg(exact_native)]
                 if let Some((ef, _)) = self.snapshot.row::<Effect>(id) {
                     opacity = ef.opacity;
+                    if ef.interactive == 0 {
+                        text_flags |= 1 << 5;
+                    }
                 }
                 if text_color_opt.is_none()
                     && (n.kind == Kind::Text as u32 || n.kind == Kind::Field as u32)
@@ -1151,6 +1154,15 @@ impl Session {
             host_dark,
             ignore_colour_scope,
             &mut self.live_vectors,
+        );
+        #[cfg(all(exact_native, exact_transforms))]
+        crate::transforms::encode_transform_tail(
+            &mut buf,
+            whole,
+            _rev,
+            &self.snapshot,
+            node_entries,
+            &mut self.live_transforms,
         );
         #[cfg(all(exact_native, exact_dialogs))]
         {

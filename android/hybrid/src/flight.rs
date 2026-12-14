@@ -82,6 +82,8 @@ impl Session {
         self.live_videos.clear();
         #[cfg(exact_vectors)]
         self.live_vectors.clear();
+        #[cfg(all(exact_native, exact_transforms))]
+        self.live_transforms.clear();
         #[cfg(all(exact_native, exact_dialogs))]
         self.dialogs.clear_cache();
         #[cfg(all(exact_native, exact_scene_admission))]
@@ -217,6 +219,10 @@ impl Session {
                         #[cfg(exact_native)]
                         {
                             self.snapshot_back_guarded = self.engine.back_top_is_guarded();
+                        }
+                        #[cfg(all(exact_native, exact_hrefs))]
+                        {
+                            self.snapshot_auth_epoch = self.engine.seen_auth_epoch();
                         }
                         chosen = Some(rev);
                         break;

@@ -579,7 +579,7 @@ class ExactCanvasView(
                 if (root != null) {
                     val save = canvas.save()
                     val colX = scene.columnOf(onlyRoot)?.colX ?: 0f
-                    canvas.translate(-(root.x + colX) * density, -root.y * density)
+                    canvas.translate(-(root.x + colX + scene.transforms.dx(root)) * density, -(root.y + scene.transforms.dy(root)) * density)
                     drawNode(canvas, root, canCache = false, cacheDepth = 0, allowDialogRoot = true)
                     canvas.restoreToCount(save)
                 }
@@ -632,7 +632,7 @@ class ExactCanvasView(
         for (cid in node.children) {
             if (ExactPredictiveBack.ENABLED && cid == pbOutId) continue
             val child = scene.nodes[cid] ?: continue
-            if (child.isCovered || child.isDialogRoot || child.opacity < 0.999f) continue
+            if (child.isCovered || child.isDialogRoot || child.opacity < 0.999f || scene.transforms.hasTransform(child.id)) continue
             if ((child.bgColor ushr 24) != 0xFF) continue
             if (child.radiusTL > 0f || child.radiusTR > 0f || child.radiusBR > 0f || child.radiusBL > 0f) {
                 continue
@@ -673,8 +673,8 @@ class ExactCanvasView(
         val gt = gestures.transformFor(node.id)
         val colEntry = scene.columnOf(node.id)
         val colOffsetXPx = (colEntry?.colX ?: 0f) * density
-        val xPx = node.x * density + colOffsetXPx
-        val yPx = node.y * density
+        val xPx = (node.x + scene.transforms.dx(node)) * density + colOffsetXPx
+        val yPx = (node.y + scene.transforms.dy(node)) * density
         val wPx = node.width * density
         val effHeightDp = gt.heightOr(node.height)
         val hPx = effHeightDp * density
@@ -902,8 +902,8 @@ class ExactCanvasView(
                 val child = scene.nodes[cid] ?: continue
                 if (child.isCovered && !(ExactPredictiveBack.ENABLED && drawPbFrame != null && predictiveBack?.phase != ExactPredictiveBack.Phase.SETTLING_COMMIT && predictiveBack?.isIncomingNode(child.id) == true)) continue
                 val cgt = gestures.transformFor(child.id)
-                val cdx = cgt?.tx ?: 0f
-                val cdy = cgt?.ty ?: 0f
+                val cdx = scene.transforms.dx(child) + (cgt?.tx ?: 0f)
+                val cdy = scene.transforms.dy(child) + (cgt?.ty ?: 0f)
                 val ch = cgt.heightOr(child.height)
                 if (child.canCull(scene, cgt) && (child.x + cdx + child.width < visLeft ||
                     child.x + cdx > visRight || child.y + cdy + ch < visTop || child.y + cdy > visBottom)) continue
@@ -971,8 +971,8 @@ class ExactCanvasView(
             for (cid in node.children) {
                 val child = scene.nodes[cid] ?: continue
                 val cgt = gestures.transformFor(child.id)
-                val cdx = cgt?.tx ?: 0f
-                val cdy = cgt?.ty ?: 0f
+                val cdx = scene.transforms.dx(child) + (cgt?.tx ?: 0f)
+                val cdy = scene.transforms.dy(child) + (cgt?.ty ?: 0f)
                 val ch = cgt.heightOr(child.height)
                 if (child.canCull(scene, cgt) && ((cullX && (child.x + cdx + child.width < clipLeftDp || child.x + cdx > clipRightDp)) ||
                     (cullY && (child.y + cdy + ch < clipTopDp || child.y + cdy > clipBottomDp)))) continue
@@ -1423,7 +1423,7 @@ class ExactCanvasView(
                 return false
             }
             val live = scene.nodes[downTargetId] ?: return false
-            return !live.inert && !live.isDisabled && live.isPressable && live.generation == downTargetGen
+            return !live.inert && !live.isDisabled && !live.isPointerNone && live.isPressable && live.generation == downTargetGen
         }
 
         fun pickScrollAxisLock(

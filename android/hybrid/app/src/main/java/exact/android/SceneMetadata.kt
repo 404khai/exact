@@ -20,3 +20,19 @@ class ReorderHandleMeta(
     val listNode: Int,
     val disabled: Boolean,
 )
+
+data class SceneEntry(
+    val visit: Long,
+    val nodeId: Int,
+    val outlet: Int,
+    val colX: Float,
+    val colW: Float,
+    val order: Int,
+    val modalGroup: Int,
+    val column: Int,
+    val presentation: Int,
+    val selected: Boolean,
+    val backGuarded: Boolean,
+    val isPlaceholder: Boolean,
+    val isBackTop: Boolean = false,
+)

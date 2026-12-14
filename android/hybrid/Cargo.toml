@@ -61,4 +61,6 @@ unexpected_cfgs = { level = "warn", check-cfg = [
   'cfg(exact_dialogs)',
   'cfg(exact_vectors)',
   'cfg(exact_dynamic_colours)',
+  'cfg(exact_transforms)',
+  'cfg(exact_hrefs)',
 ] }

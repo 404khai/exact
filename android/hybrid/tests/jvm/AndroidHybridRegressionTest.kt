@@ -52,6 +52,7 @@ object AndroidHybridRegressionTest {
         testTruncatedExglTailThrowsWithoutMutatingTier2Host()
         testReparentedGesture()
         testCanvasMotion()
+        testTranslationHitTargets()
         testParagraphRuns()
         // A 40px trailing span puts the baseline below the requested 20px line box.
         requireHybridEquals(48f, paragraphHeight(48, 1, 20f, true, true), "retain the larger run's descent")
@@ -297,6 +298,40 @@ object AndroidHybridRegressionTest {
         val painted = buildString { scene.textRuns(paragraph, accessible = false) { append(it.text) } }
         requireHybridEquals("Joined 📚", painted, "paint nested runs in order")
         requireHybridEquals("Joined", scene.paragraphText(paragraph), "no synthetic spaces or hidden text")
+    }
+
+    private fun testTranslationHitTargets() {
+        val scene = SceneState()
+        val root = SceneNode(1).apply {
+            width = 40f; height = 30f; children = intArrayOf(2)
+        }
+        val child = SceneNode(2).apply {
+            parentId = 1; width = 20f; height = 20f
+            flags = FLAG_PRESSABLE or FLAG_AX_LIVE_POLITE
+        }
+        scene.nodes[1] = root
+        scene.nodes[2] = child
+        fun translate(tx: Float, percent: Float) {
+            val delta = ByteBuffer.allocate(128).order(ByteOrder.LITTLE_ENDIAN)
+            delta.putLong(1).putInt(1).put(0.toByte()).put(ByteArray(32))
+            delta.putInt(0x45585446).put(0.toByte()).putInt(0).putInt(1).putInt(2)
+            delta.putFloat(tx).putFloat(0f).putFloat(percent).putFloat(0f).putFloat(0f)
+            scene.applyDelta(delta.bytes())
+        }
+        val sample = GestureController.TransformState().apply { tx = 3f }
+        fun hit(x: Float) = hitTestScene(scene, 1, { if (it == 2) sample else null }, x, 5f).pressableId
+        translate(40f, 50f)
+        check(hit(8f) == 0 && hit(54f) == 2 && hit(52f) == 0)
+        root.clipEnabled = true
+        check(hit(54f) == 0)
+        root.clipEnabled = false
+        child.textFlags = 0x20
+        check(hit(54f) == 0 && child.isAxLivePolite)
+        child.textFlags = 0x10
+        check(hit(54f) == 2 && child.hasTextColor)
+        requireThrows("nonfinite translation") { translate(Float.NaN, 0f) }
+        translate(0f, 0f)
+        check(hit(8f) == 2 && hit(54f) == 0)
     }
 
     private fun testCanvasMotion() {

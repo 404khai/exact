@@ -228,8 +228,8 @@ internal class ExactFieldHost(
             val node = scene.nodes[id] ?: continue
             if (node.inert || node.isCovered || (node.isDialogRoot && rootOverride != id) || node.opacity <= 0f || node.width <= 0f || node.height <= 0f) continue
 
-            var absX = if (rootOverride != 0 && id == rootOverride) 0f else node.x + (scene.columnOf(id)?.colX ?: 0f)
-            var absY = if (rootOverride != 0 && id == rootOverride) 0f else node.y
+            var absX = if (rootOverride != 0 && id == rootOverride) 0f else node.x + scene.transforms.dx(node) + (scene.columnOf(id)?.colX ?: 0f)
+            var absY = if (rootOverride != 0 && id == rootOverride) 0f else node.y + scene.transforms.dy(node)
             var hidden = false
             val axHidden = scene.isEffectivelyAxHidden(id)
             var matchedOverride = rootOverride == 0 || id == rootOverride
@@ -257,8 +257,8 @@ internal class ExactFieldHost(
                     hidden = true
                     break
                 }
-                absX += p.x + (scene.columnOf(pid)?.colX ?: 0f) - if (p.isScrollable) p.scrollX else 0f
-                absY += p.y - if (p.isScrollable) p.scrollY else 0f
+                absX += p.x + scene.transforms.dx(p) + (scene.columnOf(pid)?.colX ?: 0f) - if (p.isScrollable) p.scrollX else 0f
+                absY += p.y + scene.transforms.dy(p) - if (p.isScrollable) p.scrollY else 0f
                 val nextPid = p.parentId
                 if (nextPid == pid) {
                     hidden = true

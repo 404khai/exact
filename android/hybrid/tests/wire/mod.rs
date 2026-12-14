@@ -18,6 +18,7 @@ const AX_VALUE_TAIL_MAGIC: u32 = exact_android::AX_VALUE_TAIL_MAGIC;
 const GLYPH_TAIL_MAGIC: u32 = 0x4C47_5845;
 const VIDEO_TAIL_MAGIC: u32 = 0x4558_5644;
 const VECTOR_TAIL_MAGIC: u32 = 0x4558_5643;
+const TRANSFORM_TAIL_MAGIC: u32 = 0x4558_5446;
 const DIALOG_TAIL_MAGIC: u32 = 0x4558_4447;
 
 pub const PRESSABLE: u32 = 1 << 0;
@@ -45,6 +46,7 @@ pub struct Node {
     pub border_colors: [u32; 4],
     pub text_color: u32,
     pub has_text_color: bool,
+    pub pointer_none: bool,
     pub opacity: Option<f32>,
     pub children: Vec<u32>,
     pub text: String,
@@ -193,6 +195,7 @@ impl Mirror {
                 r.take(4 + 2 + 4 + 1);
                 let text_flags = r.u8();
                 node.has_text_color = (text_flags & 16) != 0;
+                node.pointer_none = (text_flags & 32) != 0;
                 node.opacity = Some(r.f32());
                 r.take(1 + 2);
             }
@@ -364,6 +367,21 @@ impl Mirror {
                     let _stroke = r.u32();
                     let _pcur = r.u32();
                 }
+            }
+        }
+        if r.at + 4 <= bytes.len()
+            && u32::from_le_bytes(bytes[r.at..r.at + 4].try_into().unwrap()) == TRANSFORM_TAIL_MAGIC
+        {
+            let _ = r.u32();
+            let _whole_tf = r.u8();
+            let rems = r.u32() as usize;
+            for _ in 0..rems {
+                let _ = r.u32();
+            }
+            let upserts = r.u32() as usize;
+            for _ in 0..upserts {
+                let _id = r.u32();
+                let _ = (r.f32(), r.f32(), r.f32(), r.f32(), r.f32());
             }
         }
         #[cfg(all(exact_native, exact_dialogs))]

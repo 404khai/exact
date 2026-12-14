@@ -119,22 +119,6 @@ const val MASK_META_STR = 1 shl 7
 
 const val ENTRIES_TAIL_MAGIC = 0x454E5452
 
-data class SceneEntry(
-    val visit: Long,
-    val nodeId: Int,
-    val outlet: Int,
-    val colX: Float,
-    val colW: Float,
-    val order: Int,
-    val modalGroup: Int,
-    val column: Int,
-    val presentation: Int,
-    val selected: Boolean,
-    val backGuarded: Boolean,
-    val isPlaceholder: Boolean,
-    val isBackTop: Boolean = false,
-)
-
 class SceneNode(var id: Int) {
     var generation: Int = 0
     var kind: Int = KIND_BOX
@@ -166,6 +150,7 @@ class SceneNode(var id: Int) {
     var fontWeight: Int = 400
     var fontFamily: Int = 0
     var textFlags: Int = 0
+    val isPointerNone: Boolean get() = (textFlags and 32) != 0
     val italic: Boolean get() = (textFlags and 2) != 0
     var lineHeight: Float = 0f
     var textAlign: Int = 0
@@ -299,6 +284,7 @@ private class SavedScroll(
 )
 
 class SceneState {
+    internal val transforms = ExactTransforms()
     var revision: Long = 0L
     var generation: Int = 0
     var roots: IntArray = SceneNode.EMPTY_INTS
@@ -400,6 +386,7 @@ class SceneState {
         videoClearHook?.invoke(hardReset)
         dialogClearHook?.invoke()
         vectorClearHook?.invoke()
+        transforms.clear()
     }
 
     fun applyDelta(bytes: ByteArray) {
@@ -457,6 +444,7 @@ class SceneState {
             for (id in removedIds) {
                 val old = nodes.remove(id)
                 vectorRemoveHook?.invoke(id)
+                if (transforms.removeNode(id)) gesturesChanged = true
                 tier2.removeNode(id)
                 if (editableIds.remove(id)) editableChanged = true
                 if (trackAx) _liveRegionIds?.remove(id)
@@ -1090,6 +1078,7 @@ class SceneState {
         tier2.applyTail(buf, this) { nid -> markEnclosingRowDirty(nid) }
         videoTailHook?.invoke(buf)
         vectorTailHook?.invoke(buf) { nid -> markEnclosingRowDirty(nid) }
+        if (transforms.applyTail(buf, this)) rebuildGestureAncestors()
         dialogTailHook?.invoke(buf)
         check(buf.remaining() == 0) { "trailing ${buf.remaining()} unconsumed delta bytes" }
     }
@@ -1105,6 +1094,7 @@ class SceneState {
     private fun rebuildGestureAncestors() {
         gestureAncestors.clear()
         for (gid in gestureNodeIds) markAncestors(gid)
+        transforms.forEachNodeId { markAncestors(it) }
         for (id in motionIds) {
             val m = nodes[id]?.motion ?: continue
             if (m.hasTransform || m.kind != 0) markAncestors(id)
@@ -1345,7 +1335,7 @@ class SceneState {
             val rootNode = nodes[rootOverride] ?: return false
             if (chain[topIdx] != rootOverride) return false
             val rootColX = columnOf(rootOverride)?.colX ?: 0f
-            parentMatrix.preTranslate(-rootNode.x - rootColX, -rootNode.y)
+            parentMatrix.preTranslate(-rootNode.x - rootColX - transforms.dx(rootNode), -rootNode.y - transforms.dy(rootNode))
         }
         for (i in topIdx downTo 0) {
             val childId = chain[i]
@@ -1377,7 +1367,7 @@ class SceneState {
             val curH = gt.heightOr(cur.height)
             parentAlpha *= cur.opacity * (gt?.opacity ?: 1f)
             if (parentAlpha <= 0f) return false
-            parentMatrix.preTranslate(cur.x + (columnOf(childId)?.colX ?: 0f) + (gt?.tx ?: 0f), cur.y + (gt?.ty ?: 0f))
+            parentMatrix.preTranslate(cur.x + (columnOf(childId)?.colX ?: 0f) + transforms.dx(cur) + (gt?.tx ?: 0f), cur.y + transforms.dy(cur) + (gt?.ty ?: 0f))
             if (gt != null) {
                 if (gt.rotateDeg != 0f) parentMatrix.preRotate(gt.rotateDeg, cur.width * 0.5f, curH * 0.5f)
                 if (gt.scale != 1f) parentMatrix.preScale(gt.scale, gt.scale, cur.width * 0.5f, curH * 0.5f)
@@ -1446,7 +1436,7 @@ class SceneState {
         } else {
             Matrix(parentMatrix)
         }
-        nodeMatrix.preTranslate(n.x + (column?.colX ?: 0f) + (gt?.tx ?: 0f), n.y + (gt?.ty ?: 0f))
+        nodeMatrix.preTranslate(n.x + (column?.colX ?: 0f) + transforms.dx(n) + (gt?.tx ?: 0f), n.y + transforms.dy(n) + (gt?.ty ?: 0f))
         if (gt != null) {
             if (gt.rotateDeg != 0f) nodeMatrix.preRotate(gt.rotateDeg, n.width * 0.5f, effH * 0.5f)
             if (gt.scale != 1f) nodeMatrix.preScale(gt.scale, gt.scale, n.width * 0.5f, effH * 0.5f)
