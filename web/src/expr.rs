@@ -224,36 +224,34 @@ impl Scope {
         self
     }
     pub fn at_arm(plan: &Plan, arm: exact_plan::ArmsId) -> Self {
-        fn ancestry(plan: &Plan, arm: exact_plan::ArmsId, out: &mut Vec<exact_plan::ArmsId>) {
-            let region = plan.region(plan.arm(arm).region);
-            let mut parent = region.parent;
-            let mut enclosing = region.arm;
-            while let Some(id) = parent {
-                let node = plan.node(id);
-                parent = node.parent;
-                enclosing = node.arm;
-            }
-            if let Some(outer) = enclosing {
-                ancestry(plan, outer, out);
-            }
-            out.push(arm);
-        }
         let mut arms = vec![];
-        ancestry(plan, arm, &mut arms);
-        arms.into_iter().fold(Self::default(), |scope, arm| {
-            let region = plan.region(plan.arm(arm).region);
-            let value = scope.next(scope.uses_route_frames(plan));
-            let bound = region.kind == exact_plan::RegionKind::Each
-                || region.kind == exact_plan::RegionKind::Match
-                    && region.arms.iter().next() == Some(arm);
-            let index = (region.kind == exact_plan::RegionKind::Each && indexed(plan))
-                .then(|| format!("x{}", value.trim_start_matches('v')));
-            let failure =
-                lower(plan, region.subject, &scope).is_ok_and(|v| v.ends_with(".failure"));
-            scope
-                .with(bound.then_some(value), index, failure)
-                .in_region(plan.arm(arm).region.0)
-        })
+        let mut enclosing = Some(arm);
+        while let Some(arm) = enclosing {
+            let id = plan.arm(arm).region;
+            arms.push((arm, id));
+            enclosing = crate::projection::enclosing_region_arm(plan, &plan.region(id));
+        }
+        let mut scope = Self::default();
+        for (arm, id) in arms.into_iter().rev() {
+            let region = plan.region(id);
+            // Only the first match arm can bind a failure record, as in resource::nested.
+            let (value, index, failure) = match region.kind {
+                exact_plan::RegionKind::Each => {
+                    let v = scope.next(scope.uses_route_frames(plan));
+                    let x = indexed(plan).then(|| format!("x{}", v.trim_start_matches('v')));
+                    (Some(v), x, false)
+                }
+                exact_plan::RegionKind::Match if region.arms.iter().next() == Some(arm) => {
+                    let v = scope.next(scope.uses_route_frames(plan));
+                    let failure =
+                        lower(plan, region.subject, &scope).is_ok_and(|v| v.ends_with(".failure"));
+                    (Some(v), None, failure)
+                }
+                _ => (None, None, false),
+            };
+            scope.frames.push((value, index, failure, Some(id.0)));
+        }
+        scope
     }
     pub(crate) fn owner(&self, plan: &Plan, owner: Option<exact_plan::ArmsId>) -> Checked<Self> {
         let frames = plan
