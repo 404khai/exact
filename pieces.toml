@@ -2411,6 +2411,7 @@ grow = [
   [72, "Decode reactive HTML documents and invalidate previous reader loads and measurements on replacement."],
   [18, "Retry a deferred document height until accepted or superseded (LLP 1250.001 D3 and LLP 1253.002)."],
   [5, "Refuse oversized clipboard writes before allocating a pending pasteboard operation (LLP 1172.008.000)."],
+  [32, "Keep module replies queued until granted and validate clipboard wakes before writing."],
 ]
 
 [[piece]]

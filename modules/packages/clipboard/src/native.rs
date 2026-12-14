@@ -415,10 +415,22 @@ impl<E: ClipboardEdge> ClipboardNativeHost<E> {
         let mut queue: VecDeque<(u64, LeaseId)> = woken.into();
         let mut results = Vec::new();
         while let Some((request_id, lease)) = queue.pop_front() {
+            let Some(call) = door.pending_call(request_id) else {
+                self.deferred.remove(&request_id);
+                continue;
+            };
+            if call.lease != Some(lease) {
+                continue;
+            }
             let Some(op) = self.deferred.remove(&request_id) else {
                 self.unclaimed_wakes.push((request_id, lease));
                 continue;
             };
+            if call.context.generation != door.generation {
+                queue.extend(door.cancel_call(coords, request_id));
+                results.push((request_id, Err(DoorError::Cancelled { request_id })));
+                continue;
+            }
             let (result, more) = self.execute(door, coords, request_id, op);
             queue.extend(more);
             results.push((request_id, result));

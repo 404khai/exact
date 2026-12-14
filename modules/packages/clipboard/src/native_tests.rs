@@ -400,24 +400,105 @@ fn queued_calls_wait_for_the_lease_and_run_when_woken() {
     host.destroy(&mut door, &mut coords);
 }
 
-/// Seed: completing a queued call before its lease (the old behaviour) leaves the
-/// lease granted to a call nobody completes, and the next call never acquires.
 #[test]
-fn seeded_completing_a_queued_call_early_deadlocks_the_pasteboard() {
+fn seeded_early_replies_leave_the_clipboard_write_queued_until_granted() {
     let mut coords = HostCoordinatorRegistry::default();
     let mut door = make_door(8, Target::Ios, Binding::Real, true);
     let mut host = ClipboardNativeHost::new_real(scratch("queued-seed"));
     let holder = hold_pasteboard(&mut door, &mut coords);
     let Ok(HostReply::Pending { request_id }) =
-        host.write_text(&mut door, &mut coords, 1, true, "early")
+        host.write_text(&mut door, &mut coords, 1, true, "ready")
     else {
         panic!("expected a pending call");
     };
-    door.deliver_reply(&mut coords, request_id, &Ok(Json::Null))
+    let trace = door.trace().len();
+    for reply in [Ok(Json::Null), Err("failed".into())] {
+        assert_eq!(
+            door.deliver_reply(&mut coords, request_id, &reply),
+            Err(DoorError::LeasePending { request_id })
+        );
+    }
+    assert_eq!(
+        door.complete_call(&mut coords, request_id, true),
+        Err(DoorError::LeasePending { request_id })
+    );
+    assert_eq!(door.trace().len(), trace);
+    assert_eq!(door.pending_call_count(), 2);
+    let woken = door
+        .deliver_reply(&mut coords, holder, &Ok(Json::Null))
         .unwrap();
-    door.deliver_reply(&mut coords, holder, &Ok(Json::Null))
+    assert_eq!(
+        host.resume(&mut door, &mut coords, woken),
+        [(request_id, Ok(Json::Null))]
+    );
+    assert_eq!(host.edge().read_text().as_deref(), Some("ready"));
+    assert!(next_call_acquires(&mut door, &mut coords));
+}
+
+#[test]
+fn a_late_wake_cannot_overwrite_a_newer_copy() {
+    let mut coords = HostCoordinatorRegistry::default();
+    let mut door = make_door(8, Target::Ios, Binding::Real, true);
+    let mut host = ClipboardNativeHost::new_real(scratch("late-wake"));
+    let holder = hold_pasteboard(&mut door, &mut coords);
+    let Ok(HostReply::Pending { request_id }) =
+        host.write_text(&mut door, &mut coords, 1, true, "cancelled")
+    else {
+        panic!("expected the first copy to queue");
+    };
+    let Ok(HostReply::Pending { request_id: next }) =
+        host.write_text(&mut door, &mut coords, 1, true, "new")
+    else {
+        panic!("expected the second copy to queue");
+    };
+    let late = door
+        .deliver_reply(&mut coords, holder, &Ok(Json::Null))
         .unwrap();
-    assert!(!next_call_acquires(&mut door, &mut coords));
+    let ready = door.cancel_call(&mut coords, request_id);
+    assert_eq!(
+        host.resume(&mut door, &mut coords, ready),
+        [(next, Ok(Json::Null))]
+    );
+    host.resume(&mut door, &mut coords, late.clone());
+    assert_eq!(host.edge().read_text().as_deref(), Some("new"));
+    assert_eq!(host.pending_count(), 0);
+    host.resume(&mut door, &mut coords, late);
+    assert!(host.take_unclaimed_wakes().is_empty());
+}
+
+#[test]
+fn a_replaced_generation_hands_the_pasteboard_to_the_current_copy() {
+    let mut coords = HostCoordinatorRegistry::default();
+    let mut door = make_door(9, Target::Ios, Binding::Real, true);
+    let mut host = ClipboardNativeHost::new_real(scratch("generation"));
+    let holder = hold_pasteboard(&mut door, &mut coords);
+    let Ok(HostReply::Pending { request_id: old }) =
+        host.write_html(&mut door, &mut coords, 1, true, "<b>old</b>")
+    else {
+        panic!("expected the old write to queue");
+    };
+    door.advance_generation();
+    let Ok(HostReply::Pending { request_id: new }) =
+        host.write_text(&mut door, &mut coords, 1, true, "current")
+    else {
+        panic!("expected the current write to queue");
+    };
+    let ready = door
+        .deliver_reply(&mut coords, holder, &Ok(Json::Null))
+        .unwrap();
+    let wrong = vec![(new, ready[0].1)];
+    assert!(host.resume(&mut door, &mut coords, wrong).is_empty());
+    assert_eq!(host.pending_count(), 2);
+    assert_eq!(
+        host.resume(&mut door, &mut coords, ready),
+        [
+            (old, Err(DoorError::Cancelled { request_id: old })),
+            (new, Ok(Json::Null)),
+        ]
+    );
+    assert!(host.edge().last_html().is_none());
+    assert_eq!(host.edge().read_text().as_deref(), Some("current"));
+    assert_eq!(door.pending_call_count(), 0);
 }
 
 /// Two sessions spill into one directory; answers what went wrong, if anything.
