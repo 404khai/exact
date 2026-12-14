@@ -954,6 +954,7 @@ component Cards:
       button "Reverse" press=reverse width="100%" max-width=320 aspect-ratio=1 background-color="green" testId="third"
       view width=(wide ? 240 : 120) height=100 background-color="blue" testId="pivot" scale=(step == 1 ? 1 : 0.5) opacity=(step == 1 ? 1 : 0.25) transform-origin="100% 100%" transition=(still ? "none" : "scale 350ms ease, opacity 350ms ease")
       view width=80 height=40 background-color="red" testId="slide" scale=(step == 1 ? 1 : 0.5) translate=(step == 1 ? "60px 0px" : "0px 0px") transition=(still ? "none" : "scale 350ms ease, translate 700ms linear")
+      view width=60 height=40 testId="color" background-color=(step == 1 ? "blue" : "red") transition=(still ? "none" : "background-color 350ms linear")
       button "Stop" press=stop testId="stop"
       button "Resize" press=resize testId="resize"
       button "Reorder" press=reorder testId="reorder"
