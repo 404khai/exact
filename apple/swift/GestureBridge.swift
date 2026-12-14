@@ -788,11 +788,11 @@ final class ExactGestureBridge: UIGestureRecognizer, UIGestureRecognizerDelegate
   }
   static func closeSession(_ host: AnyObject) { GestureSessionHost.closeHost(host) }
 
-  private func setVisual(_ transform: CGAffineTransform?, alpha: CGFloat) {
+  private func setVisual(_ transform: CATransform3D?, alpha: CGFloat) {
     hostSession.noAnim {
       if let transform {
-        visual?.transform = transform
-        paintLayer?.setAffineTransform(transform)
+        visual?.layer.transform = transform
+        paintLayer?.transform = transform
       }
       guard targetDepth == 0 else { return }
       if let transform { syncGestureShadow(hostSession, nodeId, transform) }
@@ -808,7 +808,7 @@ final class ExactGestureBridge: UIGestureRecognizer, UIGestureRecognizerDelegate
     let snapshot = targetDepth == 0 ? host?.snapshot : nil
     let box: ExactSceneTransform? = snapshot?.row(UInt32(nodeId), .transform)
     let effect: ExactSceneEffect? = snapshot?.row(UInt32(nodeId), .effect)
-    setVisual(box == nil ? .identity : nil, alpha: CGFloat(effect?.opacity ?? 1))
+    setVisual(box == nil ? CATransform3DIdentity : nil, alpha: CGFloat(effect?.opacity ?? 1))
     hostSession.releaseTouches(ownedBy: self, cancelAt: max(lastTime, CACurrentMediaTime()))
     hostSession.unregister(self)
     if ownsSession { hostSession.close() }
@@ -838,12 +838,16 @@ final class ExactGestureBridge: UIGestureRecognizer, UIGestureRecognizerDelegate
   @discardableResult
   fileprivate func sampleAndApply(now: Double) -> Bool {
     guard let pose = sample(now: now) else { return false }
-    let press = targetDepth == 0 ? gesturePressScale(hostSession.sessionView, nodeId) : 1
-    let scale = pose.scale * press
-    let transform = CGAffineTransform(translationX: pose.offset.x, y: pose.offset.y)
-      .rotated(by: pose.angle * .pi / 180.0)
-      .scaledBy(x: scale, y: scale)
-    setVisual(transform, alpha: pose.alpha)
+    if targetDepth == 0,
+      let (matrix, alpha) = gestureMotionVisual(hostSession.sessionView, nodeId, pose)
+    {
+      setVisual(matrix, alpha: alpha)
+    } else {
+      let transform = CGAffineTransform(translationX: pose.offset.x, y: pose.offset.y)
+        .rotated(by: pose.angle * .pi / 180.0)
+        .scaledBy(x: pose.scale, y: pose.scale)
+      setVisual(CATransform3DMakeAffineTransform(transform), alpha: pose.alpha)
+    }
     if let view, pose.height.isFinite, pose.height >= 0 {
       let h = pose.height
       let dh = h - view.bounds.size.height

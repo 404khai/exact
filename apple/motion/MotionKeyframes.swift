@@ -247,8 +247,41 @@ extension MotionHost: AppleKeyframeTracks {
     CATransaction.commit()
   }
 
+  func animatePressProp(
+    on layer: CALayer,
+    keyPath: String,
+    key: String,
+    from: Any,
+    to: Any,
+    duration: CFTimeInterval,
+    timing: CAMediaTimingFunction
+  ) {
+    if duration <= 0 {
+      layer.removeAnimation(forKey: key)
+      return
+    }
+    let anim = CABasicAnimation(keyPath: keyPath)
+    anim.fromValue = from
+    anim.toValue = to
+    anim.duration = duration
+    anim.timingFunction = timing
+    layer.add(anim, forKey: key)
+  }
+
+  func removePressAnimations(from layer: CALayer) {
+    layer.removeAnimation(forKey: "exact.press.opacity")
+    layer.removeAnimation(forKey: "exact.press.transform")
+    layer.removeAnimation(forKey: "exact.press.backgroundColor")
+  }
+
+  func pressedAlpha(_ rest: CGFloat, _ row: ExactScenePressFeedback?) -> CGFloat {
+    guard let row, row.flags & MotionPressFlag.hasOpacity != 0 else { return rest }
+    let factor: CGFloat = row.flags & MotionPressFlag.opacityAbsolute != 0 ? 1 : rest
+    return min(max(CGFloat(row.opacity) * factor, 0), 1)
+  }
+
   func makeTransform(
-    for pose: MotionPose, restTransform: MotionRestTransform
+    for pose: MotionPose, restTransform: MotionRestTransform, press: ExactScenePressFeedback? = nil
   ) -> CATransform3D {
     let tr = pose.translate ?? (restTransform.offset, restTransform.depth)
     var t = CATransform3DMakeTranslation(tr.0.x, tr.0.y, tr.1)
@@ -259,7 +292,8 @@ extension MotionHost: AppleKeyframeTracks {
         t, restTransform.angle * .pi / 180, restTransform.axisX, restTransform.axisY,
         restTransform.axisZ)
     }
-    let scale = pose.scale ?? restTransform.scale
+    var scale = pose.scale ?? restTransform.scale
+    if let press, press.flags & MotionPressFlag.hasScale != 0 { scale *= CGFloat(press.scale) }
     return CATransform3DScale(t, scale, scale, 1)
   }
 
@@ -660,7 +694,7 @@ extension MotionHost: AppleKeyframeTracks {
     for id: UInt32, size: CGSize, on session: SessionView
   ) -> MotionRestTransform {
     guard let tr: ExactSceneTransform = session.snapshot?.row(id, .transform) else {
-      return gestureMotionPose(session, id) ?? MotionRestTransform()
+      return gestureMotionPose(session, id)?.transform ?? MotionRestTransform()
     }
     let dx = CGFloat(tr.tx) + CGFloat(tr.tx_pct) * 0.01 * size.width
     let dy = CGFloat(tr.ty) + CGFloat(tr.ty_pct) * 0.01 * size.height

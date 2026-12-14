@@ -892,7 +892,7 @@ fn box_shadow_transform_hook_is_emitted_only_when_selected() {
         .emit(&mut links);
         let (_, sample) = links.split_once("func syncGestureShadow(").unwrap();
         assert_eq!(
-            sample.contains("sessionView?.syncBoxShadowTransform(id, CATransform3DMakeAffineTransform(transform))"),
+            sample.contains("sessionView?.syncBoxShadowTransform(id, transform)"),
             box_shadow
         );
     }

@@ -903,6 +903,8 @@ grow = [
   [-22, "Check Canvas transform support in the common product style pass (LLP 1172.012 E1)."],
   [-1, "Use the shared gesture check for layout transitions and pan conflicts (LLP 1172.012 E1)."],
   [9, "Select paint layer transform inheritance with UIKit transform-aware framing (LLP 1172.012 E1)."],
+  [7, "Copy the current matrix when a border creates a sibling paint layer (LLP 1172.012 E1)."],
+  [36, "Compose held keyframes and press feedback in the selected gesture and motion presenters (LLP 1172.012 E1)."],
 ]
 
 [[piece]]

@@ -497,11 +497,31 @@ final class MotionHost: NSObject {
     CATransaction.commit()
   }
 
-  func pressScale(for id: UInt32) -> CGFloat {
-    guard let state = pressStates[id], state.isPressed,
-      state.row.flags & MotionPressFlag.hasScale != 0
-    else { return 1 }
-    return CGFloat(state.row.scale)
+  func gestureVisual(
+    for id: UInt32, rest: MotionRestTransform, alpha: CGFloat
+  ) -> (CATransform3D, CGFloat)? {
+    let press = pressStates[id]
+    let held = animStates[id]?.committedPose
+    guard press != nil || held?.hasTransform == true || held?.opacity != nil else { return nil }
+    let row = press?.isPressed == true ? press?.row : nil
+    let matrix = makeTransform(for: held ?? MotionPose(), restTransform: rest, press: row)
+    let opacity = pressedAlpha(held?.opacity.map { CGFloat($0) } ?? alpha, row)
+
+    // An explicit press animation masks model updates. Let a moving channel take
+    // over while a stationary one finishes its press curve.
+    if let press, let layer = press.control?.layer, let session {
+      if press.row.flags & MotionPressFlag.hasScale != 0,
+        !CATransform3DEqualToTransform(layer.transform, matrix)
+      {
+        layer.removeAnimation(forKey: "exact.press.transform")
+        paintLayerFor(id, on: session)?.removeAnimation(forKey: "exact.press.transform")
+      }
+      if press.row.flags & MotionPressFlag.hasOpacity != 0, layer.opacity != Float(opacity) {
+        layer.removeAnimation(forKey: "exact.press.opacity")
+        paintLayerFor(id, on: session)?.removeAnimation(forKey: "exact.press.opacity")
+      }
+    }
+    return (matrix, opacity)
   }
 
   private func syncPress(_ id: UInt32, on session: SessionView) {
@@ -611,22 +631,18 @@ final class MotionHost: NSObject {
     let dur: CFTimeInterval = (animated && !isReduceMotionEnabled) ? pressDuration : 0
     let timing = CAMediaTimingFunction(name: .easeOut)
     let committed = animStates[id]?.committedPose
+    let gesture =
+      row.flags & MotionPressFlag.hasOpacity != 0 && committed?.opacity == nil
+      ? gestureMotionPose(session, id) : nil
 
     CATransaction.begin()
     CATransaction.setDisableActions(true)
 
     if row.flags & MotionPressFlag.hasOpacity != 0 {
-      let restAlpha = committed?.opacity.map { CGFloat($0) } ?? restingAlpha(for: id, on: session)
-      let rawTarget: CGFloat
-      if pressed {
-        rawTarget =
-          (row.flags & MotionPressFlag.opacityAbsolute != 0)
-          ? CGFloat(row.opacity)
-          : (restAlpha * CGFloat(row.opacity))
-      } else {
-        rawTarget = restAlpha
-      }
-      let targetAlpha = min(max(rawTarget, 0), 1)
+      let restAlpha =
+        committed?.opacity.map { CGFloat($0) }
+        ?? gesture?.alpha ?? restingAlpha(for: id, on: session)
+      let targetAlpha = pressedAlpha(restAlpha, pressed ? row : nil)
       let targetFloat = Float(targetAlpha)
       let oldViewOp = view.layer.presentation()?.opacity ?? view.layer.opacity
       view.alpha = targetAlpha
@@ -646,10 +662,9 @@ final class MotionHost: NSObject {
 
     if row.flags & MotionPressFlag.hasScale != 0 {
       let size = targetBoundsSize(for: id, view: view, on: session)
-      let restTransform = restingTransform(for: id, size: size, on: session)
-      let base = makeTransform(for: committed ?? MotionPose(), restTransform: restTransform)
-      let s = CGFloat(row.scale)
-      let target = pressed ? CATransform3DScale(base, s, s, 1) : base
+      let restTransform = gesture?.transform ?? restingTransform(for: id, size: size, on: session)
+      let target = makeTransform(
+        for: committed ?? MotionPose(), restTransform: restTransform, press: pressed ? row : nil)
       let oldViewT = view.layer.presentation()?.transform ?? view.layer.transform
       view.layer.transform = target
       animatePressProp(
@@ -694,33 +709,6 @@ final class MotionHost: NSObject {
     }
 
     CATransaction.commit()
-  }
-
-  private func animatePressProp(
-    on layer: CALayer,
-    keyPath: String,
-    key: String,
-    from: Any,
-    to: Any,
-    duration: CFTimeInterval,
-    timing: CAMediaTimingFunction
-  ) {
-    if duration <= 0 {
-      layer.removeAnimation(forKey: key)
-      return
-    }
-    let anim = CABasicAnimation(keyPath: keyPath)
-    anim.fromValue = from
-    anim.toValue = to
-    anim.duration = duration
-    anim.timingFunction = timing
-    layer.add(anim, forKey: key)
-  }
-
-  private func removePressAnimations(from layer: CALayer) {
-    layer.removeAnimation(forKey: "exact.press.opacity")
-    layer.removeAnimation(forKey: "exact.press.transform")
-    layer.removeAnimation(forKey: "exact.press.backgroundColor")
   }
 
   private func retirePress(_ id: UInt32, departing: Bool, on session: SessionView) {

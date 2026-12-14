@@ -87,10 +87,10 @@ pub(super) fn emit_shadow(out: &mut String, hooks: &super::SwiftHooks) {
     if !hooks.gestures {
         return;
     }
-    out.push_str("@MainActor @inline(__always) func syncGestureShadow(_ host: GestureSessionHost, _ node: UInt64, _ transform: CGAffineTransform) {\n");
+    out.push_str("@MainActor @inline(__always) func syncGestureShadow(_ host: GestureSessionHost, _ node: UInt64, _ transform: CATransform3D) {\n");
     if hooks.box_shadow {
         out.push_str(
-            "  guard let id = UInt32(exactly: node) else { return }\n  host.sessionView?.syncBoxShadowTransform(id, CATransform3DMakeAffineTransform(transform))\n",
+            "  guard let id = UInt32(exactly: node) else { return }\n  host.sessionView?.syncBoxShadowTransform(id, transform)\n",
         );
     }
     out.push_str("}\n");

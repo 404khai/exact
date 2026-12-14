@@ -168,6 +168,9 @@ fn styled_hover_source() -> Result<PathBuf> {
     Ok(path)
 }
 
+#[path = "appearance/gesture.rs"]
+mod gesture;
+
 #[path = "appearance/paint.rs"]
 mod paint;
 
@@ -226,46 +229,8 @@ const uint8_t *exact_snapshot_side_text(const void *s, uint32_t t, uint64_t k, s
 
     let probe_swift = r#"import UIKit
 
-@MainActor private final class GestureInput {
-    weak var sessionView: SessionView?
-    let shadow = CALayer()
-    var raw: GestureInput? { self }
-    func noAnim(_ body: () -> Void) { UIView.performWithoutAnimation(body) }
-    func releaseTouches(ownedBy: GestureProbe, cancelAt: Double) {}
-    func unregister(_ bridge: GestureProbe) {}
-    func close() {}
-}
-
-@MainActor private final class GestureProbe {
-    let hostSession = GestureInput()
-    let nodeId: UInt64
-    let targetDepth: UInt32 = 0
-    let ownsSession = false
-    weak var view: UIView?
-    var visual: UIView? { view }
-    var paintLayer: CALayer? = CALayer()
-    var handoffScroll: UIScrollView?
-    var dragOriginCenter: CGPoint?
-    var lastTime = 0.0, currentTy = 0.0, reorderOffsetY = 0.0
-    init(_ host: SessionView, _ id: UInt32) {
-        nodeId = UInt64(id)
-        view = host.views[id]
-        hostSession.sessionView = host
-    }
-
-    // The input boundary supplies one settled pose. UIKit applies it to the live layers.
-    func exact_gesture_sample_transform(_ host: GestureInput, _ id: UInt64, _ now: Double,
-                                        _ sample: inout [Double]) -> Bool {
-        sample = [0, 0, 2, -45, 0.5, -1]
-        return false
-    }
-    func gesturePressScale(_ view: SessionView?, _ id: UInt64) -> CGFloat { 1 }
-    func syncGestureShadow(_ host: GestureInput, _ id: UInt64, _ pose: CGAffineTransform) {
-        guard id == nodeId, !CommandLine.arguments.contains("--omit-gesture-shadow") else { return }
-        host.shadow.setAffineTransform(pose)
-    }
-    // Gesture presenter
-}
+// Gesture input
+private func gestureMotionVisual(_: SessionView?, _: UInt64, _: GestureProbe.Sample) -> (CATransform3D, CGFloat)? { nil }
 
 typealias SceneScrollBase = SceneTapScroll
 func bindLinkDestination(_: SessionView, _: UIView) {}
@@ -756,10 +721,7 @@ final class SessionView: UIView {
     }
 }
 "#;
-    let bridge = include_str!("../../swift/GestureBridge.swift");
-    let start = bridge.find("  private func setVisual(").unwrap();
-    let end = bridge.find("  private func ancestorHitChain(").unwrap();
-    let probe_swift = probe_swift.replace("// Gesture presenter", &bridge[start..end]);
+    let probe_swift = probe_swift.replace("// Gesture input", &gesture::swift());
     fs::write(dir.join("Probe.swift"), probe_swift).map_err(|e| e.to_string())?;
 
     let sdk = exact_apple_tool::sdk_tool(

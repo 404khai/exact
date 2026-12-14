@@ -34,26 +34,16 @@ pub(super) fn emit_effect_hooks(out: &mut String, hooks: &SwiftHooks) {
     }
     if hooks.motion {
         out.push_str(MOTION_HOOKS);
-        out.push_str("@MainActor @inline(__always) func gestureMotionPose(_ view: SessionView, _ id: UInt32) -> MotionRestTransform? {\n");
-        if hooks.gestures {
-            out.push_str(
-                "  guard let pose = GestureSessionHost.sample(in: view, for: id) else { return nil }\n  return MotionRestTransform(offset: pose.offset, scale: pose.scale, angle: pose.angle)\n",
-            );
-        } else {
-            out.push_str("  nil\n");
-        }
-        out.push_str("}\n");
     }
-    if hooks.gestures {
-        out.push_str("@MainActor @inline(__always) func gesturePressScale(_ view: SessionView?, _ node: UInt64) -> CGFloat {\n");
-        if hooks.motion {
-            out.push_str(
-                "  guard let view, let id = UInt32(exactly: node) else { return 1 }\n  return MotionHost.attached(to: view)?.pressScale(for: id) ?? 1\n",
-            );
-        } else {
-            out.push_str("  1\n");
-        }
-        out.push_str("}\n");
+    match (hooks.motion, hooks.gestures) {
+        (true, true) => out.push_str(include_str!("../../../motion/GestureMotion.swift")),
+        (true, false) => out.push_str(
+            "@inline(__always) func gestureMotionPose(_: SessionView, _: UInt32) -> (transform: MotionRestTransform, alpha: CGFloat)? { nil }\n",
+        ),
+        (false, true) => out.push_str(
+            "@inline(__always) func gestureMotionVisual(_: SessionView?, _: UInt64, _: ExactGestureBridge.Sample) -> (CATransform3D, CGFloat)? { nil }\n",
+        ),
+        (false, false) => {}
     }
 }
 

@@ -1,3 +1,5 @@
+#[path = "../appearance/gesture.rs"]
+mod gesture;
 #[path = "probe_round3.rs"]
 mod round3;
 
@@ -67,6 +69,11 @@ fn anim_op(
 }
 
 pub(crate) fn run_ios_simulator_motion_host_probe() {
+    let gesture_input = gesture::swift();
+    let gesture_hooks = include_str!("../../../motion/GestureMotion.swift");
+    let mut hold = anim_op("hold", 0., 0., 1., 0, 1, false, 1., 0.55);
+    hold.stops[1].scale = Some(2.);
+    let hold_wire = wire(&[hold], &[]);
     let enter_wire = wire(
         &[WireAnim {
             name: "onboardingIn".into(),
@@ -636,7 +643,7 @@ final class SessionView: UIView {{
   var paintCache: [ObjectIdentifier: (ExactScenePaint, CGSize, Int)] = [:]
   var departingLayers: Set<CALayer> = []
   var shadowTransforms: [UInt32: CATransform3D] = [:]
-  var gesturePoses: [UInt32: MotionRestTransform] = [:]
+  fileprivate var gesture: GestureProbe?
   var activateCount = 0
 
   @objc func onActivate(_ sender: UIControl) {{
@@ -644,11 +651,15 @@ final class SessionView: UIView {{
   }}
 }}
 
-@MainActor @inline(__always)
-func gestureMotionPose(_ view: SessionView, _ id: UInt32) -> MotionRestTransform? {{
-  view.gesturePoses[id]
+{gesture_input}
+typealias ExactGestureBridge = GestureProbe
+enum GestureSessionHost {{
+  @MainActor static func sample(in view: SessionView, for id: UInt32) -> GestureProbe.Sample? {{
+    guard let gesture = view.gesture, gesture.nodeId == id else {{ return nil }}
+    return gesture.sample(now: CACurrentMediaTime())
+  }}
 }}
-
+{gesture_hooks}
 @MainActor @inline(__always)
 func syncBoxShadowTransformHook(_ view: SessionView, _ id: UInt32, _ transform: CATransform3D) {{
   view.shadowTransforms[id] = transform
@@ -808,22 +819,68 @@ func runProbe() {{
   check(abs(control.layer.transform.m12 - 2) < 0.001 && abs(paintLayer.transform.m12 - 2) < 0.001,
     "cancel restores rotation and scale on both layers")
   snap.transforms.removeValue(forKey: btnId)
-  session.gesturePoses[btnId] = MotionRestTransform(offset: CGPoint(x: 7, y: 9), scale: 2, angle: -90)
+  let gesture = GestureProbe(session, btnId)
+  session.gesture = gesture
+  gesture.paintLayer = paintLayer
+  gesture.values = [7, 9, 2, -90, 0.8, -1]
+  let motion = MotionHost.attached(to: session)!
+  motion.reduceMotionOverride = false
   triggerEvent(control, .touchDown)
   let held = control.layer.transform
   check(abs(held.m12 + 1.9) < 0.001 && abs(held.m41 - 7) < 0.001,
     "the press scales the current gesture pose")
-  let whileHeld = MotionHost.attached(to: session)!.pressScale(for: btnId)
-  check(abs(whileHeld - 0.95) < 0.001, "a gesture sample keeps the press scale")
-  session.gesturePoses[btnId]?.angle = 90
+  gesture.sampleAndApply(now: 1)
+  check(control.layer.animation(forKey: "exact.press.transform") != nil,
+    "a stationary sample cancelled the press curve")
+  gesture.values[3] = 90
+  gesture.sampleAndApply(now: 2)
+  for layer in [control.layer, paintLayer] {{
+    check(layer.animation(forKey: "exact.press.transform") == nil, "press hid a moving gesture")
+    check(abs(layer.transform.m12 - 1.9) < 0.001 && abs(layer.opacity - 0.4) < 0.001,
+      "a gesture sample lost a press channel")
+  }}
   triggerEvent(control, .touchUpOutside)
-  check(MotionHost.attached(to: session)?.pressScale(for: btnId) == 1,
-    "a gesture sample after release uses the resting scale")
   check(abs(control.layer.transform.m12 - 2) < 0.001 && abs(paintLayer.transform.m12 - 2) < 0.001,
     "release uses the latest gesture angle on both layers")
   check(abs((session.shadowTransforms[btnId]?.m12 ?? 0) - 2) < 0.001,
     "the shadow follows the gesture on release")
-  session.gesturePoses.removeValue(forKey: btnId)
+  gesture.values = [7, 9, 1, 0, 0.6, -1]
+  gesture.sampleAndApply(now: 3)
+  for layer in [control.layer, paintLayer] {{
+    check(layer.animation(forKey: "exact.press.transform") == nil &&
+      layer.animation(forKey: "exact.press.opacity") == nil, "release hid a moving gesture")
+  }}
+
+  // A sibling's display link samples this gesture even when only the angle changes.
+  snap.keyframeAnims[btnId] = ExactSceneKeyframeAnim(node: btnId, flags: 1)
+  snap.keyframeWires[btnId] = Array({hold_wire:?}.utf8)
+  session.syncMotionApply([btnId])
+  check(abs(control.layer.transform.m11 - 2) < 0.001 && abs(control.alpha - 0.55) < 0.001,
+    "the forwards keyframe did not commit")
+  func sampleHeld(_ angle: Double, _ scale: CGFloat, _ alpha: Float) {{
+    gesture.values[3] = angle
+    gesture.sampleAndApply(now: CACurrentMediaTime())
+    for layer in [control.layer, paintLayer, gesture.hostSession.shadow] {{
+      check(abs(layer.transform.m12 - scale) < 0.001 && layer.transform.m41 == 7,
+        "gesture lost held scale or translation")
+    }}
+    check(abs(paintLayer.opacity - alpha) < 0.001 && abs(control.layer.opacity - alpha) < 0.001,
+      "gesture lost held opacity")
+  }}
+  sampleHeld(90, 2, 0.55)
+  triggerEvent(control, .touchDown)
+  sampleHeld(-90, -1.9, 0.275)
+  triggerEvent(control, .touchUpOutside)
+  sampleHeld(90, 2, 0.55)
+  gesture.values[2] = 1.5
+  gesture.values[4] = 0.75
+  snap.effects[btnId]?.opacity = 0.75
+  session.syncMotionApply([btnId])
+  sampleHeld(-90, -1.5, 0.75)
+  session.gesture = nil
+  motion.reduceMotionOverride = nil
+  snap.keyframeAnims.removeValue(forKey: btnId)
+  snap.keyframeWires.removeValue(forKey: btnId)
   snap.transforms[btnId] = newTr
 
   // --- 2. Row Recycling cleans BOTH view.layer AND paintLayer + evicts paintCache ---
