@@ -229,3 +229,56 @@ fn display_length_guard_requires_callbacks_to_finish_even_without_parameter_read
         assert!(exact_core_link::emit(&wire).is_err());
     }
 }
+
+#[test]
+fn display_does_not_relax_the_order_of_settled_derives() {
+    let mut init = Asm::new();
+    init.load_derive(DerivesId(0));
+    let plan = derive(init);
+    let gaps = super::admit(&plan).unwrap().missing;
+    assert_eq!(gaps.get("derives.cycle"), Some(&1), "{gaps:?}");
+    assert!(exact_core_link::emit(&plan).is_err());
+}
+
+#[test]
+fn display_depends_only_on_the_initializers_it_reads() {
+    for (input, local) in [("shown", false), ("first.length > 0", true)] {
+        let mut plan = compile(&format!(
+            r#"component App:
+  state query = "shown"
+  state first = "a"
+  state second = "b"
+  derive shown = query.length > 0
+  view:
+    column:
+      view display=(shown ? "flex" : "none")
+      if !shown:
+        text second display=({input} ? "flex" : "none")
+        text first
+"#
+        ));
+        assert_eq!(plan.slots.len(), 3);
+        let owner = plan.regions[0].arms.iter().next().unwrap();
+        plan.slots[1].owner = Some(owner);
+        plan.slots[2].owner = Some(owner);
+        let wire = Plan::decode(&plan.encode()).unwrap();
+        exact_core_link::emit(&wire).unwrap();
+
+        // The earlier slot now needs the later one before that slot can exist.
+        let mut init = Asm::new();
+        init.load_slot(SlotsId(2));
+        let mut builder = PlanBuilder::from_plan(wire);
+        let body = builder.code(init);
+        builder.set_slot_init(SlotsId(1), body);
+        let wire = builder.finish().unwrap();
+        if local {
+            reject_display(&wire);
+            assert!(exact_core_link::emit(&wire).is_err());
+        } else {
+            exact_core_link::emit(&wire).unwrap();
+            let live =
+                exact_core_link::boot(&wire, 1, Default::default(), StyleColumn::Web).unwrap();
+            assert_eq!(live.derive(DerivesId(0)), Some(&Value::Bool(true)));
+        }
+    }
+}

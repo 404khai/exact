@@ -2264,6 +2264,7 @@ grow = [
   [14, "Invalidate a native height anchor when its insets change at the same frame (LLP 1215.003)."],
   [11, "Keep off-grid box lengths in the point representation through layout (LLP 1190)."],
   [6, "Compare captured arguments through the same frame traversal that resolves props and actions (LLP 1190)."],
+  [5, "Let display admission inspect the dependency order of inputs outside local initializer cycles (LLP 1190)."],
 ]
 
 [[piece]]

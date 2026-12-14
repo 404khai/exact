@@ -204,7 +204,7 @@ fn input_order(p: &Plan, inputs: &[Vec<GuardInput>]) -> Vec<usize> {
             }
         }
     }
-    order.finish().unwrap_or_default()
+    order.resolvable()
 }
 
 /// A binding reads in its node's frame. A derive reads in its own frame, even
