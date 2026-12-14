@@ -373,6 +373,8 @@ final class SessionView: UIView {
     func resize(_ frame: CGRect) -> Bool { self.frame = frame; return false }
     func placement(_ id: UInt32) -> (UIView, CGRect)? { snapshot?.node(id).map { (self, $0.frame) } }
     func accessibleContent(_ root: UInt32?, forAutomation: Bool = false) -> [Any] { [] }
+    func testIdentifier(_ id: UInt32) -> String? { nil }
+    func identifiedContainer(_ id: UInt32, forAutomation: Bool, children: () -> [Any]) -> [Any]? { nil }
     func refuse(_ message: String) {}
     func notifyExternalHrefCompleted(_ destination: String, _ opened: Bool) {}
     func textStyle(_ id: UInt32) -> ExactSceneTextStyle? { nil }
