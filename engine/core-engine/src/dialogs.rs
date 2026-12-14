@@ -6,11 +6,15 @@ use exact_core::scene_delta::StringProperty;
 #[derive(Default)]
 pub(super) struct DialogState {
     pub(super) selected: bool,
-    pub(super) back: bool,
     pending_ids: Vec<(DialogAction, String)>,
     pending: Vec<DialogCommand>,
     in_flight: Option<(Acknowledgement, Vec<DialogCommand>)>,
     pub(super) presented: Vec<Node>,
+}
+
+enum BackGuard {
+    Disabled,
+    Press(exact_core::SlotId),
 }
 
 impl DialogState {
@@ -42,10 +46,9 @@ where
     pub fn select_dialog_commands(&mut self) -> Result<bool, String> {
         let required = exact_core_plan::dialog_commands_required(&self.plan);
         self.view.dialogs.selected = required;
-        let back = exact_core_plan::back_guards_required(&self.plan);
-        self.view.dialogs.back = back;
-        if back {
-            self.view.sites.back_guards = true;
+        // An attached window has already selected its guards in attach_app.
+        if self.window.app.is_none() {
+            self.select_declared_back_guards();
         }
         if required {
             if let Some(session) = self.session.as_mut() {
@@ -53,6 +56,12 @@ where
             }
         }
         Ok(required)
+    }
+
+    pub(super) fn select_declared_back_guards(&mut self) {
+        if !self.view.sites.back_guards {
+            self.view.sites.back_guards = exact_core_plan::back_guards_required(&self.plan);
+        }
     }
 
     pub(super) fn sync_dialog_open(&mut self) {
@@ -158,15 +167,16 @@ where
     }
 
     pub(super) fn dispatch_dialog_back(&mut self, writes: &mut Vec<Write>) -> Verdict {
-        let guard = self.find_active_back_guard();
-        if let Some(slot) = guard {
-            self.deliver_action(slot, exact_plan::EventKind::Press, None, writes)
-        } else {
-            self.back(writes)
+        match self.find_active_back_guard() {
+            Some(BackGuard::Disabled) => Verdict::Dropped,
+            Some(BackGuard::Press(slot)) => {
+                self.deliver_action(slot, exact_plan::EventKind::Press, None, writes)
+            }
+            None => self.back(writes),
         }
     }
 
-    fn find_active_back_guard(&self) -> Option<exact_core::SlotId> {
+    fn find_active_back_guard(&self) -> Option<BackGuard> {
         let session = self.session.as_ref()?;
         let (routes, value) = session.route()?;
         let router = routes.router(value)?;
@@ -267,12 +277,15 @@ where
                     .properties
                     .string(StringProperty::Id)
                     .is_some_and(|id| id == back_id.as_str())
-                    && row.properties.flag(disabled) != Some(true)
                     && session
                         .handler(slot, exact_plan::EventKind::Press)
                         .is_some()
                 {
-                    return Some(slot);
+                    return Some(if row.properties.flag(disabled) == Some(true) {
+                        BackGuard::Disabled
+                    } else {
+                        BackGuard::Press(slot)
+                    });
                 }
                 let order = reader.child_order(slot);
                 for i in (0..order.len()).rev() {
@@ -307,8 +320,7 @@ where
 
     /// True when `Event::Back` on the live stack top will intercept through an active back guard.
     pub fn back_top_is_guarded(&self) -> bool {
-        let on = self.view.dialogs.back || self.view.sites.back_guards;
-        on && self.find_active_back_guard().is_some()
+        self.view.sites.back_guards && self.find_active_back_guard().is_some()
     }
 
     pub(super) fn clear_dialog_flight(&mut self, shown: Acknowledgement) {
