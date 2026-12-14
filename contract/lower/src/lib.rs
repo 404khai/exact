@@ -963,9 +963,18 @@ impl<'a> Lowerer<'a> {
         scope: &Scope,
         locals: u16,
     ) -> Result<(Code, Ty), LowerError> {
+        self.typed_value(e, scope, locals, false)
+    }
+
+    pub(crate) fn typed_value(
+        &mut self,
+        e: &Expr,
+        scope: &Scope,
+        mut locals: u16,
+        motion: bool,
+    ) -> Result<(Code, Ty), LowerError> {
         let mut asm = Asm::new();
-        let mut locals = locals;
-        let ty = expr::compile(self, &mut asm, e, scope, &mut locals)?;
+        let ty = expr::compile_value(self, &mut asm, e, scope, &mut locals, motion)?;
         Ok((self.b.code(asm), ty))
     }
 
