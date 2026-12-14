@@ -82,8 +82,7 @@ pub(super) fn select_opt_in_hosts(
         sources.push(root().join("apple/native-views/NativeViewHost.swift"));
         sources.extend(app_native_sources);
     }
-    let uses_select = exact_core_link::plan_uses_select(plan);
-    let select_control = !canvas && (resident || dynamic_core || uses_select);
+    let select_control = crate::selection::select_control(plan, canvas, resident || dynamic_core);
     if select_control {
         sources.push(root().join("apple/swift/Select.swift"));
     }

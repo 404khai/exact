@@ -866,6 +866,7 @@ grow = [
   [141, "Update the identifier on the visible UIKit Back and tab buttons as the controls change (LLP 1172.007 E7)."],
   [57, "Expose each nested UIKit alert action once to automation while retaining its accessible button (LLP 1172.015 E2)."],
   [111, "Keep each accessible item on one automation path through UIKit views, lists and modal containers (LLP 1172.015 E2)."],
+  [21, "Use the UIKit select presenter choice to admit the control and its default role (LLP 1258.003)."],
   [232, "Check the possible UIKit controls, roles and popover targets before building the app (LLP 1258.003 D4)."],
   [193, "Present and reset native scroll edge effects for UIKit scroll views that select them (LLP 1172.002 E7)."],
   [473, "Attach a refresh control to the active UIKit scroller and reconcile the spinner after its turn (LLP 1172.002 E7)."],
