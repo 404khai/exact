@@ -319,9 +319,20 @@ extension ExactMacAppDelegate {
         keyCode: code)!
     }
     precondition(host.performKeyEquivalent(with: stroke("k", 40, .command)))
+    if macCoreOffMain {
+      window.sendEvent(stroke("n", 45))
+      window.sendEvent(stroke("o", 31))
+      let select = stroke("a", 0, .command)
+      precondition(window.performKeyEquivalent(with: select), "Select All escaped the focus change")
+    }
     window.sendEvent(stroke("i", 34))
     window.sendEvent(stroke("n", 45))
-    until("typing immediately after the shortcut") { field.activeEditor?.string == "in" }
+    until("typing immediately after the shortcut") {
+      field.activeEditor?.string.hasSuffix("in") == true
+    }
+    guard field.activeEditor?.string == "in" else {
+      fatalError("Select All missed queued text: \(field.activeEditor?.string ?? "no editor")")
+    }
     precondition(window.makeFirstResponder(host))
     until("committed subject") { text("saved-subject") == "in" }
     // Ordinary key handlers can also request focus without publishing a new scene.
@@ -641,8 +652,48 @@ extension ExactMacAppDelegate {
       to.layer?.backgroundColor == nil, to.textColor == .labelColor,
       to.placeholderAttributedString == nil, (to.placeholderString ?? "").isEmpty
     else { fatalError("recipient field kept the previous draft's appearance") }
-    entered.insertText(green, replacementRange: entered.selectedRange())
+    // The app replaces the recipients. Before AppKit takes that revision, the
+    // user begins an address in the same field.
+    if macCoreOffMain {
+      guard let session = host.session, let snapshot = host.snapshot, let id = find("reset"),
+        let button = snapshot.node(id)
+      else { fatalError("missing reset command") }
+      let target = ExactSceneTarget(
+        revision: snapshot.header.revision, node: id, generation: button.generation)
+      precondition(postAppPress(session, target, snapshot))
+      // Take without pumping the main run loop, which would apply the reset.
+      let deadline = Date().addingTimeInterval(4)
+      let reset: Revision
+      while true {
+        if let raw = exact_session_take(session) {
+          reset = Revision(raw)
+          break
+        }
+        precondition(Date() < deadline, "missing recipient reset")
+        Thread.sleep(forTimeInterval: 0.001)
+      }
+      entered.insertText(green, replacementRange: entered.selectedRange())
+      try! host.apply(reset)
+      precondition(text("addresses") == "older@example.test")
+      precondition(entered.string == green, "the older frame rewrote the draft")
+      var ack = ExactSceneAcknowledgement(
+        session: reset.header.session, revision: reset.header.revision,
+        generation: reset.header.generation)
+      precondition(acknowledgeAppRevision(host, session, &ack))
+    } else {
+      entered.insertText(green, replacementRange: entered.selectedRange())
+    }
     until("new recipient reached the new draft") { text("addresses") == green }
+    guard to.currentEditor() === entered, entered.string == green,
+      entered.selectedRange() == NSRange(location: green.utf16.count, length: 0)
+    else { fatalError("a previous update turned the unfinished recipient into a token") }
+    entered.insertText("x", replacementRange: entered.selectedRange())
+    until("continue typing the recipient") { text("addresses") == green + "x" }
+    press("reset")
+    until("replace settled recipients") { text("addresses") == "older@example.test" }
+    guard to.objectValue as? [String] == ["older@example.test"] else {
+      fatalError("the app could not replace the settled address")
+    }
     guard window.makeFirstResponder(fresh) else { fatalError("edit new draft") }
     fresh.selectAll(nil)
     fresh.deleteBackward(nil)

@@ -135,7 +135,8 @@ pub(crate) fn emit_optional_host_links(
     if selected.choice_states {
         swift.push_str(include_str!("../swift/Choices.swift"));
     } else {
-        swift.push_str(r#"@inline(__always) func syncMacChoice(_ view: SceneControlView, _ snapshot: Snapshot) {}
+        swift.push_str(r#"typealias MacChoiceBox = SceneBoxView
+@inline(__always) func syncMacChoice(_ view: SceneControlView, _ snapshot: Snapshot) {}
 @inline(__always) func paintMacChoice(_ view: SceneControlView, _ layer: CALayer, _ pressed: Bool) {}
 "#);
     }
@@ -1090,8 +1091,9 @@ func isAppToolbarChromeNode(_ snapshot: Snapshot, _ id: UInt32) -> Bool {
              @inline(__always) func macGlassContent(_ view: NSView) -> NSView? { nil }\n\
              @inline(__always) func macGlassOwner(_ view: NSView) -> UInt32? { nil }\n\
              struct MacGlassBackdrops {}\n\
+             extension SessionView { @inline(__always) func prepareDialogGlass(_ opening: UInt32? = nil) {} }\n\
              @inline(__always) func removeAppMaterialFromBox(_ box: SceneBoxView, savingFor host: SessionView? = nil) {}\n\
-             @inline(__always) func applyAppMaterialOnBox(_ box: SceneBoxView, _ id: UInt32, _ snapshot: Snapshot, _ host: SessionView) {}\n\
+             @inline(__always) func applyAppMaterialOnBox(_ box: SceneBoxView, _ id: UInt32, _ snapshot: Snapshot, _ host: SessionView, closed: Bool) {}\n\
              @inline(__always) func refreshAppMaterialAppearance(_ box: SceneBoxView, _ ap: NSAppearance?) {}\n",
         );
     }

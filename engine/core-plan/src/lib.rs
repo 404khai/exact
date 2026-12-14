@@ -233,16 +233,16 @@ impl Links {
                 .or_else(|| {
                     (host == AdmissionHost::UIKit && matches!(key, "style.rotate" | "style.rotate_axis")).then_some(Lower::Metadata)
                 })
-                .or_else(|| (uikit && key == "handlers.event.pan").then_some(Lower::Metadata))
+                .or_else(|| ((uikit || appkit) && key == "handlers.event.pan").then_some(Lower::Metadata))
                 .or_else(|| {
                     (appkit && matches!(key,
                         "handlers.event.pointerdown" | "handlers.event.pointermove" | "handlers.event.pointerup"))
                         .then_some(Lower::Metadata)
                 })
                 .or_else(|| {
-                    (appkit
-                        && SELECT & self.property_mask & HOST_COMMANDS != 0
-                        && (key == "command.scrollIntoView" || key.strip_prefix("command.").is_some_and(appkit_command)))
+                    (SELECT & self.property_mask & HOST_COMMANDS != 0
+                        && ((host != AdmissionHost::Portable && key == "command.share")
+                            || (appkit && (key == "command.scrollIntoView" || key.strip_prefix("command.").is_some_and(appkit_command)))))
                     .then_some(Lower::Metadata)
                 })
                 .or_else(|| {

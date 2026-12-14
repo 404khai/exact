@@ -17,8 +17,8 @@ use exact_scene::{Entry, Removal, Rows, Sides};
 enum Part {
     /// Held items, a moved child's whole subtree.
     Held(core::ops::Range<usize>),
-    /// The created item at this index.
-    Fresh(usize),
+    /// Adjacent created subtrees in the new preorder.
+    Fresh(core::ops::Range<usize>),
 }
 
 /// One parent's run of changed children: the held items it replaces and its new parts.
@@ -66,7 +66,7 @@ fn created_rows_do_not_reserve_a_set_of_side_tables_per_node() {
 }
 
 /// A structural revision's rows, held beside the last projection until it is published.
-#[cfg_attr(all(test, exact_native), derive(Default))]
+#[cfg_attr(test, derive(Default))]
 pub(crate) struct Built {
     numbers: StagedNumbers,
     splices: Vec<Splice>,
@@ -151,17 +151,95 @@ fn structural_rows_move_whole_tables_into_empty_destinations() {
     assert_eq!(addresses(&held), original, "rebuilt the text table");
 }
 
+#[test]
+fn splice_keeps_adjacent_created_subtrees_together() {
+    for width in [8, 360, 8_000] {
+        let splice = Splice::new(
+            3,
+            9,
+            1,
+            vec![
+                Slot::Fresh(0..width),
+                Slot::Fresh(width..width + 1),
+                Slot::Held(6..8),
+                Slot::Fresh(width + 1..width + 4),
+            ],
+        );
+        assert_eq!(splice.len(), width + 6);
+        assert_eq!(splice.held, [(6, 8, width + 1)]);
+        assert_eq!(splice.parts.len(), 3, "expanded {width} created nodes");
+    }
+}
+
+#[test]
+fn splice_merges_edits_with_created_runs_in_preorder() {
+    let item = |node| Item {
+        node: Node {
+            node,
+            ..Node::default()
+        },
+        ..Item::default()
+    };
+    let mut built = Built::default();
+    built.fresh = (20..28)
+        .map(|n| Fresh {
+            id: SlotId::initial(n),
+            item: item(n),
+        })
+        .collect();
+    built.items = [12, 3, 10, 1, 6, 7].map(|i| (i, item(i as u32))).into();
+    // An insertion at the end of a deeper parent shares the next run's start.
+    built.splices = vec![
+        Splice::new(3, 3, 2, vec![Slot::Fresh(0..2)]),
+        Splice::new(
+            3,
+            9,
+            1,
+            vec![
+                Slot::Fresh(2..4),
+                Slot::Held(6..8),
+                Slot::Fresh(4..7),
+                Slot::Held(3..4),
+            ],
+        ),
+        Splice::new(11, 11, 1, vec![Slot::Fresh(7..8)]),
+    ];
+    built.index_held();
+    let order = |b: &Built| {
+        b.ordered_items()
+            .iter()
+            .map(|i| i.node.node)
+            .collect::<Vec<_>>()
+    };
+    let expected = [1, 20, 21, 22, 23, 6, 7, 24, 25, 26, 3, 10, 27, 12];
+    assert_eq!(order(&built), expected);
+    built.held.clear();
+    assert_ne!(order(&built), expected, "ignored the moved subtrees");
+}
+
 impl Splice {
-    fn new(at: usize, end: usize, depth: usize, parts: Vec<Part>) -> Self {
+    fn new(at: usize, end: usize, depth: usize, slots: Vec<Slot>) -> Self {
+        let mut parts = Vec::new();
         let mut held = Vec::new();
         let mut offset = 0;
-        for p in &parts {
-            match p {
-                Part::Held(r) => {
+        for slot in slots {
+            match slot {
+                Slot::Held(r) => {
                     held.push((r.start, r.end, offset));
                     offset += r.len();
+                    parts.push(Part::Held(r));
                 }
-                Part::Fresh(_) => offset += 1,
+                Slot::Fresh(r) => {
+                    offset += r.len();
+                    if let Some(Part::Fresh(last)) = parts.last_mut() {
+                        if last.end == r.start {
+                            last.end = r.end;
+                            continue;
+                        }
+                    }
+                    parts.push(Part::Fresh(r));
+                }
+                Slot::Created(_) => unreachable!("each created child is projected"),
             }
         }
         held.sort_unstable();
@@ -179,12 +257,12 @@ impl Splice {
     }
     /// The new run's length.
     fn len(&self) -> usize {
-        self.held()
-            + self
-                .parts
-                .iter()
-                .filter(|p| matches!(p, Part::Fresh(_)))
-                .count()
+        self.parts
+            .iter()
+            .map(|part| match part {
+                Part::Held(r) | Part::Fresh(r) => r.len(),
+            })
+            .sum()
     }
 }
 
@@ -218,23 +296,44 @@ impl Built {
             None => (2 * i + 1, 0, 0),
         }
     }
-    /// Each created item's place in the new preorder.
-    fn fresh_places(&self) -> Vec<((usize, usize, usize), usize)> {
-        let mut places = Vec::new();
-        for (j, s) in self.splices.iter().enumerate() {
+    /// A run of created items is contiguous in the new preorder. A moved
+    /// subtree between two such runs contributes its entire width.
+    fn fresh_runs(&self, mut visit: impl FnMut((usize, usize, usize), core::ops::Range<usize>)) {
+        for (j, splice) in self.splices.iter().enumerate() {
             let mut offset = 0;
-            for p in &s.parts {
-                match p {
-                    Part::Fresh(f) => {
-                        places.push(((2 * s.at, j, offset), *f));
-                        offset += 1;
+            for part in &splice.parts {
+                match part {
+                    Part::Fresh(r) => {
+                        visit((2 * splice.at, j, offset), r.clone());
+                        offset += r.len();
                     }
                     Part::Held(r) => offset += r.len(),
                 }
             }
         }
-        places
     }
+
+    /// Only the rebuilt items can be out of order. Merge them at run
+    /// boundaries because a fresh run contains no held item.
+    fn ordered_items(&self) -> Vec<&Item> {
+        let mut held: Vec<_> = self
+            .items
+            .iter()
+            .map(|(i, item)| (self.place(*i), item))
+            .collect();
+        held.sort_unstable_by_key(|entry| entry.0);
+        let mut held = held.into_iter().peekable();
+        let mut items = Vec::with_capacity(self.items.len() + self.fresh.len());
+        self.fresh_runs(|place, range| {
+            while let Some((_, item)) = held.next_if(|(p, _)| *p < place) {
+                items.push(item);
+            }
+            items.extend(self.fresh[range].iter().map(|f| &f.item));
+        });
+        items.extend(held.map(|(_, item)| item));
+        items
+    }
+
     /// The revision's change: the records in the new preorder, the side rows, and the
     /// removals, nodes in held preorder first, then by table and key, as the comparison of
     /// whole projections orders them.
@@ -266,7 +365,7 @@ impl Built {
             if !dialogs.independent(scene, *node, Some(entry)) {
                 return false;
             }
-            if let Some(menu) = dialogs.menu_for(*node, entry) {
+            if let Some(menu) = dialogs.menu_for(scene, *node, entry) {
                 side(&mut self.rows, menu);
                 resolved.push(menu);
             }
@@ -305,14 +404,6 @@ impl Built {
 
     #[allow(clippy::type_complexity)]
     fn build_delta_parts(&mut self) -> (Vec<&Item>, Sides, Vec<Removal>) {
-        let mut keys: Vec<((usize, usize, usize), Option<usize>, usize)> = (self.fresh_places())
-            .into_iter()
-            .map(|(place, f)| (place, None, f))
-            .collect();
-        for (j, (i, _)) in self.items.iter().enumerate() {
-            keys.push((self.place(*i), Some(j), 0));
-        }
-        keys.sort_unstable_by_key(|k| k.0);
         let mut rows = core::mem::take(&mut self.rows);
         if let Some(fresh) = self.fresh_rows.as_deref_mut() {
             #[cfg(exact_native)]
@@ -321,20 +412,17 @@ impl Built {
             let created = fresh.clone();
             crate::carried::merge_sides(&mut rows, created);
         }
-        let items = (keys.iter())
-            .map(|&(_, held, f)| match held {
-                Some(j) => &self.items[j].1,
-                None => &self.fresh[f].item,
-            })
-            .collect();
-
         let mut sides = core::mem::take(&mut self.removals);
         helpers::sort_removals(&mut sides);
         let node = Table::Node as u32;
-        let held: Vec<Removal> = (self.removed.iter())
-            .map(|&(_, _, key)| Removal::new(key, node))
-            .collect();
-        (items, rows, held.into_iter().chain(sides).collect())
+        let mut removals = Vec::with_capacity(self.removed.len() + sides.len());
+        removals.extend(
+            self.removed
+                .iter()
+                .map(|&(_, _, key)| Removal::new(key, node)),
+        );
+        removals.extend(sides);
+        (self.ordered_items(), rows, removals)
     }
 
     /// Install the revision's rows in the last projection once it is published: the host
@@ -387,7 +475,7 @@ impl Built {
         if let Some(rows) = self.fresh_rows {
             crate::carried::merge_sides(&mut tables.sides, *rows);
         }
-        let mut fresh: Vec<Option<Fresh>> = self.fresh.into_iter().map(Some).collect();
+        let mut fresh = self.fresh;
         let mut placed = Vec::with_capacity(fresh.len());
         // A child moved within its parent can leave one splice for another: every splice
         // takes its items before any splice moves them.
@@ -399,10 +487,11 @@ impl Built {
                     Part::Held(r) => {
                         run.extend(r.clone().map(|j| core::mem::take(&mut tables.items[j])))
                     }
-                    Part::Fresh(f) => {
-                        let f = fresh[*f].take().expect("each created item is placed once");
-                        placed.push(f.id);
-                        run.push(f.item);
+                    Part::Fresh(r) => {
+                        for f in &mut fresh[r.clone()] {
+                            placed.push(f.id);
+                            run.push(core::mem::take(&mut f.item));
+                        }
                     }
                 }
             }
@@ -501,8 +590,13 @@ impl Built {
                         side(&mut last.tables.sides, menu);
                     }
                 } else {
-                    last.dialogs
-                        .publish(&mut last.tables, self.links, numbers, &last.rows)?;
+                    last.dialogs.publish(
+                        &mut last.tables,
+                        self.links,
+                        numbers,
+                        &last.rows,
+                        &core.reader(),
+                    )?;
                 }
             }
         }
@@ -813,15 +907,7 @@ impl<const SELECT: u32> Sites<SELECT> {
         }
         for run in runs {
             for (at_, end_, slots) in run.splices {
-                let mut parts = Vec::new();
-                for slot in slots {
-                    match slot {
-                        Slot::Held(r) => parts.push(Part::Held(r)),
-                        Slot::Fresh(f) => parts.extend(f.map(Part::Fresh)),
-                        Slot::Created(_) => unreachable!("each created child is projected"),
-                    }
-                }
-                built.splices.push(Splice::new(at_, end_, run.depth, parts));
+                built.splices.push(Splice::new(at_, end_, run.depth, slots));
             }
         }
         built
@@ -1058,11 +1144,12 @@ impl<const SELECT: u32> Sites<SELECT> {
         if built.entries.is_empty() && last.tables.sides.entries.is_empty() {
             return Ok(());
         }
-        let fresh: alloc::collections::BTreeMap<u32, (usize, usize, usize)> = (built
-            .fresh_places())
-        .into_iter()
-        .map(|(place, f)| (built.fresh[f].item.node.node, place))
-        .collect();
+        let mut fresh = BTreeMap::new();
+        built.fresh_runs(|(at, j, offset), range| {
+            for (i, row) in built.fresh[range].iter().enumerate() {
+                fresh.insert(row.item.node.node, (at, j, offset + i));
+            }
+        });
         let place = |node: u32| -> Result<(usize, usize, usize), String> {
             if let Some(&p) = fresh.get(&node) {
                 return Ok(p);

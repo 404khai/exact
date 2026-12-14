@@ -884,7 +884,7 @@ pub fn uikit_style_refusals(plan: &Plan) -> Vec<(u32, &'static str)> {
 
 /// A grouped card can clear its shape in the shared Apple column. Standard
 /// rows use UILabel word wrapping and the platform's automatic hyphenation.
-pub fn native_row_default(plan: &Plan, b: &exact_plan::BindingsRow, tier2: bool) -> bool {
+pub fn native_row_default(plan: &Plan, b: &exact_plan::BindingsRow, glyph_conflict: bool) -> bool {
     use exact_schema::{metrics, MetricValue, StyleId};
     if b.written || b.kind != BindingKind::Style {
         return false;
@@ -901,7 +901,7 @@ pub fn native_row_default(plan: &Plan, b: &exact_plan::BindingsRow, tier2: bool)
             )
         }),
         Some(StyleId::OverflowWrap) => value == "break-word",
-        Some(StyleId::Hyphens) => !tier2 && value == "auto",
+        Some(StyleId::Hyphens) => !glyph_conflict && value == "auto",
         _ => false,
     }
 }

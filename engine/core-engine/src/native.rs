@@ -707,6 +707,15 @@ struct DialogRoot {
     popover: bool,
 }
 
+#[path = "native_menus.rs"]
+mod menus;
+use menus::POPOVER_ERR;
+
+const UIKIT_BAR_MENUS: bool = cfg!(all(
+    not(exact_host_appkit),
+    any(not(exact_core_product), exact_bar_menus)
+));
+
 impl Dialogs {
     pub fn entry(
         host: &HostRow,
@@ -828,6 +837,19 @@ impl Dialogs {
         node: u32,
         next: Option<&DialogEntry>,
     ) -> bool {
+        if UIKIT_BAR_MENUS
+            && next
+                .and_then(|e| e.part.as_ref())
+                .and_then(|(p, _)| menus::context_id(p))
+                .is_some_and(|id| {
+                    self.parts
+                        .get(&node)
+                        .and_then(|(p, _)| menus::context_id(p))
+                        != Some(id)
+                })
+        {
+            return false;
+        }
         if self.ids.get(&node) != next.and_then(|e| e.id.as_ref())
             || next.is_some_and(|e| e.root.is_some())
             || std::iter::successors(Some(node), |&n| scene.parent(n))
@@ -845,7 +867,16 @@ impl Dialogs {
             })
     }
 
-    pub fn menu_for(&self, node: u32, entry: &DialogEntry) -> Option<exact_scene::ContextMenu> {
+    pub fn menu_for(
+        &self,
+        scene: &exact_scene::Snapshot,
+        node: u32,
+        entry: &DialogEntry,
+    ) -> Option<exact_scene::ContextMenu> {
+        if UIKIT_BAR_MENUS {
+            menus::context_id(&entry.part.as_ref()?.0)?;
+            return scene.row::<exact_scene::ContextMenu>(node).map(|(m, _)| *m);
+        }
         self.context_menu(node, &entry.part.as_ref()?.0)
     }
 
@@ -856,6 +887,7 @@ impl Dialogs {
         links: Option<NativeTables>,
         numbers: &NodeNumbers,
         rows: &PublishedRows,
+        reader: &ReaderProjection,
     ) -> Result<(), String> {
         use exact_scene::{Dialog, DialogPart, Invocation};
         #[cfg(test)]
@@ -865,18 +897,20 @@ impl Dialogs {
         tables.sides.invocations.clear();
         tables.sides.context_menus.clear();
         let popovers_presented = cfg!(exact_host_appkit);
-        const POPOVER_ERR: &str =
-            "popover commands are not presented by UIKit; use a dialog with show-modal or close";
-        if !popovers_presented {
-            for root in self.roots.values() {
-                if exact_core_plan::native_tables::uikit_refuses_popover_root(
-                    root.popover,
-                    root.kind != 3,
-                ) {
-                    return Err(POPOVER_ERR.into());
-                }
-            }
-        }
+        // The projection has already placed every row, including rows shifted by splices.
+        let item_at = |node| {
+            numbers
+                .id(node)
+                .and_then(|id| rows.index(id))
+                .and_then(|at| tables.items.get(at))
+                .filter(|item| item.node.node == node)
+                .ok_or_else(|| format!("dialog node {node} has no matching published row"))
+        };
+        let menus = if popovers_presented {
+            menus::Menus::default()
+        } else {
+            self.menus(reader, &tables.sides, item_at)?
+        };
         let popover_close_of = |props: &Properties| -> Option<u32> {
             let columns = props.carried()?;
             let has_commandfor = columns.get(PropId::Commandfor as u16).is_some();
@@ -928,12 +962,29 @@ impl Dialogs {
             Some((target, action))
         };
         for (&node, (props, _)) in &self.parts {
-            if let Some(menu) = self.context_menu(node, props) {
+            let context = if UIKIT_BAR_MENUS {
+                menus.resolve(reader, self, node, props)?
+            } else {
+                self.context_menu(node, props)
+            };
+            if let Some(menu) = context {
                 side(&mut tables.sides, menu);
             }
             let has_popovertarget = props
                 .carried()
                 .is_some_and(|c| c.get(PropId::Popovertarget as u16).is_some());
+            if UIKIT_BAR_MENUS {
+                if let Some(&menu) = menus.openers.get(&node) {
+                    side(
+                        &mut tables.sides,
+                        Invocation::new(node, menu, exact_scene::native_command("toggle-popover")?),
+                    );
+                    continue;
+                }
+                if menus.actions.contains(&node) {
+                    continue;
+                }
+            }
             let popover_close = popover_close_of(props);
             if !popovers_presented && has_popovertarget && popover_close.is_none() {
                 return Err(POPOVER_ERR.into());
@@ -991,15 +1042,6 @@ impl Dialogs {
                 side(&mut tables.sides, Invocation::new(node, target, command));
             }
         }
-        // The projection has already placed every row, including rows shifted by splices.
-        let item_at = |node| {
-            numbers
-                .id(node)
-                .and_then(|id| rows.index(id))
-                .and_then(|at| tables.items.get(at))
-                .filter(|item| item.node.node == node)
-                .ok_or_else(|| format!("dialog node {node} has no matching published row"))
-        };
         for (&node, root) in &self.roots {
             let mut lines = Vec::new();
             let mut stack: Vec<_> = item_at(node)?.children.iter().copied().rev().collect();
@@ -1094,7 +1136,15 @@ fn dialog_rows_follow_published_positions() {
     }
     insert(&mut tables.sides, exact_scene::Text::new(3), "Inner".into());
     insert(&mut tables.sides, exact_scene::Text::new(2), "Outer".into());
-    dialogs.publish(&mut tables, None, &numbers, &rows).unwrap();
+    dialogs
+        .publish(
+            &mut tables,
+            None,
+            &numbers,
+            &rows,
+            &ReaderProjection::default(),
+        )
+        .unwrap();
     assert_eq!(tables.sides.dialogs[&7].1, "Outer");
     assert_eq!(tables.sides.dialogs[&4].1, "Inner");
     assert_eq!(tables.sides.dialogparts.len(), 3);
@@ -1102,9 +1152,25 @@ fn dialog_rows_follow_published_positions() {
     // A splice moved the title. Refuse a stale position pointing at the other dialog.
     let title = numbers.id(2).unwrap();
     rows.place(title, 2);
-    assert!(dialogs.publish(&mut tables, None, &numbers, &rows).is_err());
+    assert!(dialogs
+        .publish(
+            &mut tables,
+            None,
+            &numbers,
+            &rows,
+            &ReaderProjection::default()
+        )
+        .is_err());
     rows.remove(title);
-    assert!(dialogs.publish(&mut tables, None, &numbers, &rows).is_err());
+    assert!(dialogs
+        .publish(
+            &mut tables,
+            None,
+            &numbers,
+            &rows,
+            &ReaderProjection::default()
+        )
+        .is_err());
 }
 
 fn command_of(props: &Properties) -> Option<(Option<Text>, Text)> {
@@ -1376,3 +1442,7 @@ pub(super) fn record_colour_scope(
         );
     }
 }
+
+#[cfg(all(test, not(exact_host_appkit)))]
+#[path = "native_menu_tests.rs"]
+mod menu_tests;
