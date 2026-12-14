@@ -1126,7 +1126,7 @@ fn reparented_subtree_between_unchanged_scopes_invalidates_inherited_colours_and
         ColourRole, ColourRoles, ColourScope, Kind, Node, Paint, Revision, ScopeAccent,
         ScopeScheme, Snapshot,
     };
-    use std::collections::{BTreeMap, HashMap};
+    use std::collections::HashMap;
 
     // Build a synthetic scene:
     //   Root 1 -> ScopeA (2: light + accent #0A84FF) and ScopeB (3: dark + accent #FF3B30)
@@ -1256,12 +1256,15 @@ fn reparented_subtree_between_unchanged_scopes_invalidates_inherited_colours_and
     snap.apply(&rev1).expect("initial apply");
 
     let mut sent_scopes = HashMap::new();
-    let mut tracked = BTreeMap::new();
+    let mut tracked = crate::dynamic_colours::DynamicColourState::default();
     for id in 1..=8 {
         crate::material::record_whole_scope(&snap, id, &mut sent_scopes);
         crate::dynamic_colours::record_whole_accent_text(&snap, id, &mut tracked);
     }
-    assert_eq!(tracked.get(&6).map(Vec::as_slice), Some(&[6, 4, 2, 1][..]));
+    assert_eq!(
+        tracked.accent_text_nodes.get(&6).map(Vec::as_slice),
+        Some(&[6, 4, 2, 1][..])
+    );
 
     // Unrelated revision with zero paint/scope/topology changes exits O(0) with empty invalidations.
     let empty = Revision::default();
@@ -1324,7 +1327,10 @@ fn reparented_subtree_between_unchanged_scopes_invalidates_inherited_colours_and
         &mut tracked,
     );
     assert!(role_inv.contains(&6));
-    assert_eq!(tracked.get(&6).map(Vec::as_slice), Some(&[6, 4, 3, 1][..]));
+    assert_eq!(
+        tracked.accent_text_nodes.get(&6).map(Vec::as_slice),
+        Some(&[6, 4, 3, 1][..])
+    );
 
     // Verify full Session::encode_delta incremental output matches whole encoding after reparenting.
     let plan = contract::compile("component App\n  view\n    text \"Base\"\n")

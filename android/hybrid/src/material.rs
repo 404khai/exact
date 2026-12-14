@@ -101,6 +101,37 @@ pub(crate) fn collect_scope_invalidations(
             accent_roots.push(id);
         }
     }
+    for r in &rev.removals {
+        if r.table == Table::ColourScope as u32 {
+            let id = r.key as u32;
+            if let Some(prev) = sent_scopes.remove(&id) {
+                if prev.0 != ScopeScheme::Inherit as u32 {
+                    scheme_roots.push(id);
+                }
+                #[cfg(exact_dynamic_colours)]
+                if prev.1 != ScopeAccent::Inherit as u32 {
+                    accent_roots.push(id);
+                }
+            }
+        } else if r.table == Table::Node as u32 {
+            // In-place replacement wipes side rows silently (`scene/src/sides.rs`); clear stale
+            // `sent_scopes` and re-encode descendants when the replacement carries no `ColourScope`.
+            let id = r.key as u32;
+            if snapshot.row::<ColourScope>(id).is_none() {
+                if let Some(prev) = sent_scopes.remove(&id) {
+                    if snapshot.item(id).is_some() {
+                        if prev.0 != ScopeScheme::Inherit as u32 {
+                            scheme_roots.push(id);
+                        }
+                        #[cfg(exact_dynamic_colours)]
+                        if prev.1 != ScopeAccent::Inherit as u32 {
+                            accent_roots.push(id);
+                        }
+                    }
+                }
+            }
+        }
+    }
     for row in &rev.scopes {
         let next: ScopeKey = (row.scheme, row.accent, row.light, row.dark);
         let prev = sent_scopes.get(&row.node).copied().unwrap_or(inherit_key);
@@ -115,20 +146,6 @@ pub(crate) fn collect_scope_invalidations(
         #[cfg(exact_dynamic_colours)]
         if (next.1, next.2, next.3) != (prev.1, prev.2, prev.3) {
             accent_roots.push(row.node);
-        }
-    }
-    for r in &rev.removals {
-        if r.table == Table::ColourScope as u32 {
-            let id = r.key as u32;
-            if let Some(prev) = sent_scopes.remove(&id) {
-                if prev.0 != ScopeScheme::Inherit as u32 {
-                    scheme_roots.push(id);
-                }
-                #[cfg(exact_dynamic_colours)]
-                if prev.1 != ScopeAccent::Inherit as u32 {
-                    accent_roots.push(id);
-                }
-            }
         }
     }
     let walk = |roots: Vec<u32>,
@@ -175,10 +192,7 @@ pub(crate) fn collect_scope_invalidations(
     let accent = walk(
         accent_roots,
         |s| s.accent != ScopeAccent::Inherit as u32,
-        |snap, id| {
-            snap.row::<exact_scene::ColourRoles>(id)
-                .is_some_and(|(roles, _)| crate::dynamic_colours::row_follows_accent(roles))
-        },
+        crate::dynamic_colours::node_follows_accent,
     );
     ScopeInvalidations {
         scheme,
@@ -252,7 +266,7 @@ pub(crate) fn apply_material_fallback(
     let Some(fallback_rgba) = material_background_rgba(mat, dark) else {
         return;
     };
-    let applied_fallback_bg = *bg == 0 && fallback_rgba != 0;
+    let applied_fallback_bg = (*bg & 0xFF) == 0 && fallback_rgba != 0;
     if applied_fallback_bg {
         *bg = fallback_rgba;
     }
