@@ -357,8 +357,15 @@ impl Built {
             remove_rows(&mut tables.sides, node);
             crate::carried::merge_sides(&mut tables.sides, fresh);
         }
+        match self.removed.as_slice() {
+            [] => {}
+            [(_, node, _)] => remove_rows(&mut tables.sides, *node),
+            removed => {
+                let gone = removed.iter().map(|&(_, node, _)| node).collect();
+                tables.sides.remove_nodes(&gone);
+            }
+        }
         for &(i, node, _) in &self.removed {
-            remove_rows(&mut tables.sides, node);
             let id = numbers.id(node).ok_or("a removed number names no node")?;
             debug_assert_eq!(last.rows.index(id), Some(i));
             #[cfg(test)]
