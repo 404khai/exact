@@ -372,7 +372,7 @@ fn list_changes_do_not_compare_the_window_for_an_unrelated_dialog() {
         text "Details"
       button press=toggle testId="toggle"
         text "Menu"
-      column width=200 height=40
+      column width=200 height=40 contextmenu=aim contextPopover="menu"
         if extra
           row background-color="red"
             text "Unread" color="white"
@@ -405,18 +405,25 @@ fn list_changes_do_not_compare_the_window_for_an_unrelated_dialog() {
             }
             let mut work = Vec::new();
             let steps = [
-                ("advance", 1),
-                ("swap", 2),
                 ("advance", 2),
-                ("swap", 1),
-                ("rename", 1),
-                ("expand", 1),
-                ("toggle", 0),
-                ("toggle", 1),
+                ("swap", 3),
+                ("advance", 3),
                 ("swap", 2),
-                ("swap", 1),
+                ("rename", 2),
+                ("expand", 2),
+                ("toggle", 0),
+                ("swap", 0),
+                ("toggle", 3),
+                ("swap", 2),
             ];
             for (index, (op, menus)) in steps.into_iter().enumerate() {
+                host.engine
+                    .view
+                    .last
+                    .as_mut()
+                    .unwrap()
+                    .dialogs
+                    .refuse_rebuild = !full && matches!(op, "advance" | "swap");
                 // A live design edit discards the projection before the next walk.
                 if !full && op == "rename" && retained == 8 {
                     host.engine.view.last = None;
