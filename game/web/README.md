@@ -119,6 +119,7 @@ worker also have a combined limit, checked again in [the embed tests](tests/embe
 | Requeuing unprocessed session events on a recoverable refusal | 10 | | 1 |
 | Generating and validating the shared native page and bridge schema (LLP 1183.011 B8) | 30 + 37 | | 6 |
 | Unlocked wheel input and the shared source filter | 13 | 4 | 5 |
+| Virtual touch controls, preserving queued releases and queuing input callbacks (LLP 1183.008 F5) | 17 + 3 − 5 | 73 | 4 |
 | One checked description for assets and looks with separate standalone Cargo manifests | | | 3 |
 | Publishing the current bake and reporting asset bytes separately | | | 14 |
 | Holding the content lock through publication, including checker output and constants | | | 5 |
