@@ -117,6 +117,24 @@ impl LookProvider for StubLookProvider {
 }
 
 #[test]
+fn seeded_abandoned_input_log_changes_replay_after_restore() {
+    let mut s = new_session();
+    s.save_checkpoint("start").unwrap();
+    s.press(Player(0), "right").unwrap();
+    s.step(5).unwrap();
+    let abandoned = s.input_log.clone();
+
+    s.restore_checkpoint("start").unwrap();
+    s.step(5).unwrap();
+    let replay = |s: &PlaytestSession<TestGame, TestAdapter>| {
+        exact_game_scenario::drive::<TestGame>(&s.export_drive_bytes().unwrap()).unwrap()[0].world
+    };
+    assert_eq!(replay(&s), s.world_hash());
+    s.input_log = abandoned;
+    assert_ne!(replay(&s), s.world_hash());
+}
+
+#[test]
 fn seeded_replacing_a_checkpoint_does_not_copy_recorded_payloads() {
     let mut session = new_session();
     let mut original = Vec::new();
