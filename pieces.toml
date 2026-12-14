@@ -1135,6 +1135,7 @@ grow = [
   [239, "Check a relative offset against the root height and both insets while preserving display keywords and theme alias precedence (LLP 1190)."],
   [7, "Select the vector renderer for inline SVG nodes (LLP 1115.003)."],
   [46, "Drive precompiled app calls and coordinate replies across shared windows (LLP 1208)."],
+  [314, "Select platform colour roles from the values a plan can produce and preserve scoped paint (LLP 1095)."],
 ]
 
 [[piece]]
