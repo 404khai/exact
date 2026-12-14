@@ -491,6 +491,15 @@ fn build_macos_dmg_and_sign_identity_refusal_matrix_and_plan_contract() {
     // `--plan` dry-run with `--dmg` passes with schema-valid null packaging fields and `distributable: false`.
     let (plan, _) = run("exact build macos --release --dmg --plan", app);
     assert_eq!(plan.verdict, Verdict::Pass, "{:#?}", plan.findings);
+    if !cfg!(target_os = "macos") {
+        assert_eq!(
+            plan.result.get("build_mode"),
+            Some(&serde_json::Value::Null)
+        );
+        let (build, _) = run("exact build macos --release --unsigned", app);
+        assert_ne!(build.verdict, Verdict::Pass);
+        assert!(build.findings[0].message.contains("Xcode"));
+    }
     assert_eq!(plan.result["dmg"], serde_json::Value::Null);
     assert_eq!(plan.result["dsym_archive"], serde_json::Value::Null);
     assert_eq!(plan.result["symbol_archive"], serde_json::Value::Null);

@@ -634,7 +634,8 @@ fn build_macos(
     let host_target = current_target();
     let env = detect_host_env();
     let mode = match plan_host_target(host_target, ReleasePlatform::Macos, env) {
-        Ok(m) => m,
+        Ok(m) => Some(m),
+        Err(_) if plan_only => None,
         Err(e) => {
             return Outcome::refused(vec![Diagnostic::new(ids::CLI_INTERNAL, e.reason)]);
         }
