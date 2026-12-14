@@ -29,6 +29,29 @@ pub(super) fn checks() -> String {
     }}
   }}
 
+  // A border can add the first paint layer while the button releases.
+  session.layers.removeValue(forKey: btnId)
+  triggerEvent(control, .touchDown)
+  triggerEvent(control, .touchUpOutside)
+  CATransaction.flush()
+  let border = CALayer()
+  session.layer.addSublayer(border)
+  session.layers[btnId] = border
+  border.transform = control.layer.transform
+  border.opacity = control.layer.opacity
+  session.syncMotionApply([btnId])
+  for key in ["exact.press.transform", "exact.press.opacity"] {{
+    let live = control.layer.animation(forKey: key) as? CABasicAnimation
+    let joined = border.animation(forKey: key) as? CABasicAnimation
+    check(live != nil && joined?.beginTime == live?.beginTime &&
+      joined?.duration == live?.duration &&
+      (joined?.fromValue as? NSValue) == (live?.fromValue as? NSValue) &&
+      (joined?.toValue as? NSValue) == (live?.toValue as? NSValue),
+      "the new border missed the release curve for \(key)")
+  }}
+  border.removeFromSuperlayer()
+  session.layers[btnId] = paintLayer
+
   // The box presenter writes all three model layers before motion sees the delta.
   let nextBox = ExactSceneTransform(
     node: btnId, tx: 0, ty: 0, tx_pct: 0, ty_pct: 0, tz: 0, angle: 45)

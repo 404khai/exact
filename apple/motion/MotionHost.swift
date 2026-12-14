@@ -590,6 +590,8 @@ final class MotionHost: NSObject {
         }
       }
       applyPressVisual(id, row: row, pressed: true, animated: false, on: session)
+    } else if let source = control?.layer, let paint = paintLayerFor(id, on: session) {
+      inheritPressRelease(from: source, to: paint)
     }
   }
 
