@@ -2838,6 +2838,7 @@ grow = [
   [29, "Clear recycled Mac choice state without querying unchanged controls (LLP 1252 D3)."],
   [53, "Track background timing through deferred AppKit paint and reuse. LLP 1172.012 E4."],
   [24, "Apply the native gradient to the current box fill. LLP 1263."],
+  [6, "Skip empty layer writes when a Mac label has no box paint (LLP 1252 section 9)."],
 ]
 
 [[piece]]
