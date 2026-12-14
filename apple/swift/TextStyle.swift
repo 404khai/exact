@@ -34,29 +34,23 @@ extension SessionView {
       label.textAlignment = next
     }
   }
-  #if TYPOGRAPHY
-    func applyLabel(_ label: UILabel, _ id: UInt32) {
-      let f = platformFont(id)
-      if label.font != f { label.font = f }
-      if label.lineBreakStrategy != [] { label.lineBreakStrategy = [] }
+  func applyLabel(_ label: UILabel, _ id: UInt32) {
+    let font = platformFont(id)
+    if label.font != font { label.font = font }
+    if label.lineBreakStrategy != [] { label.lineBreakStrategy = [] }
+    styleText(label, id, text: snapshot?.text(id) ?? "")
+  }
+
+  func styleText(_ label: UILabel, _ id: UInt32, text: String? = nil) {
+    #if TYPOGRAPHY
+      let content = text ?? label.text ?? ""
       applyAlignment(label, id)
-      applyTypography(label, id, text: snapshot?.text(id) ?? "")
-    }
-    func styleText(_ label: UILabel, _ id: UInt32) {
-      let existing = label.text ?? ""
+      applyTypography(label, id, text: content)
+    #else
+      if let text, label.text != text { label.text = text }
       applyAlignment(label, id)
-      applyTypography(label, id, text: existing)
-    }
-  #else
-    func applyLabel(_ label: UILabel, _ id: UInt32) {
-      let (f, t) = (platformFont(id), snapshot?.text(id) ?? "")
-      if label.font != f { label.font = f }
-      if label.lineBreakStrategy != [] { label.lineBreakStrategy = [] }
-      if label.text != t { label.text = t }
-      styleText(label, id)
-    }
-    func styleText(_ label: UILabel, _ id: UInt32) { applyAlignment(label, id) }
-  #endif
+    #endif
+  }
 }
 @inline(__always)
 private func clearAttributedForTypography<T: UIView>(_: T, _: UILabel) {}
