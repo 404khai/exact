@@ -1282,11 +1282,7 @@ impl<const SELECT: u32> Sites<SELECT> {
         if let Some(carried) = row.properties.carried() {
             use exact_core::scene_delta::columns::Value;
             #[cfg(exact_host_appkit)]
-            if let Some(Value::Int(rank)) = carried.get(PropId::TabIndex as u16) {
-                if *rank != 0 {
-                    side(sides, exact_scene::TabIndex::new(node, *rank));
-                }
-            }
+            crate::carried::keyboard_hints(carried.as_ref(), node, sides);
             if let Some(Value::Str(help)) = carried.get(PropId::Title as u16) {
                 let help = help.try_string().map_err(fault)?;
                 if !help.is_empty() {
