@@ -138,6 +138,7 @@ pub(crate) struct Facts {
     pub(crate) visit_resource_inputs: Cell<bool>,
     pub(crate) leaf_slots: OnceCell<BTreeSet<u32>>,
     pub(crate) binding_graph: Cell<bool>,
+    pub(crate) passive_lists: OnceCell<bool>,
     pub(crate) hatch_bindings: OnceCell<Vec<usize>>,
     pub(crate) derive_functions: RefCell<BTreeMap<u32, String>>,
     children: Rc<OnceCell<ChildrenIndex>>,
@@ -169,6 +170,7 @@ pub(crate) struct Facts {
     pub(crate) changing_slots: OnceCell<BTreeSet<u32>>,
     pub(crate) length_stops: OnceCell<crate::bindings::stops::Stops>,
     pub(crate) fixed_values: RefCell<BTreeMap<(u32, u32), Option<exact_plan::Value>>>,
+    pub(crate) derive_checks: OnceCell<Vec<crate::derive::BodyChecks>>,
     pub(crate) validation_writes: OnceCell<BTreeSet<u32>>,
     /// Whether any reachable code does arithmetic (`resource::guarded`).
     pub(crate) guarded: OnceCell<bool>,
@@ -181,6 +183,7 @@ pub(crate) struct Facts {
     pub(crate) changing_mode: OnceCell<bool>,
     pub(crate) window_pins: OnceCell<bool>,
     pub(crate) list_windows: OnceCell<BTreeMap<usize, crate::list_window::Window>>,
+    pub(crate) outlet_key: OnceCell<Option<exact_plan::Code>>,
     pub(crate) ink_boundaries: OnceCell<Result<Vec<crate::mode::Ink>, String>>,
     pub(crate) live_style_choice: bool,
     pub(crate) live_length: bool,

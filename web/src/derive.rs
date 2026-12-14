@@ -184,7 +184,26 @@ fn lazy_input(plan: &Plan, id: u32) -> bool {
     crate::expr::capture_thunk(plan, derive) || read_may_refuse(plan, id)
 }
 
+#[derive(Default)]
+pub(crate) struct BodyChecks {
+    read: std::cell::OnceCell<bool>,
+    candidate: std::cell::OnceCell<bool>,
+}
+
+/// Cache only checks of the declared body. Route selection still decides if it validates.
+fn checks<'a>(plan: &'a Plan, id: u32) -> &'a BodyChecks {
+    &plan.facts.derive_checks.get_or_init(|| {
+        (0..plan.derives.len())
+            .map(|_| BodyChecks::default())
+            .collect()
+    })[id as usize]
+}
+
 pub(crate) fn read_may_refuse(plan: &Plan, id: u32) -> bool {
+    *checks(plan, id).read.get_or_init(|| check_read(plan, id))
+}
+
+fn check_read(plan: &Plan, id: u32) -> bool {
     let derive = &plan.derives[id as usize];
     let body = derive.body;
     let ops = crate::active::walk(plan, vec![body]);
@@ -389,7 +408,10 @@ pub(crate) fn validation(plan: &Plan) -> Result<(String, String, String), String
     let mut boot = String::new();
     let mut boot_ranges = false;
     let mut ranges = BTreeMap::<usize, Vec<usize>>::new();
-    for (id, derive) in plan.derives.iter().enumerate() {
+    // Validation keys are settlement ranks; dN and work counters still use authored IDs.
+    let ids = exact_core_engine::derive_evaluation_order(plan)?;
+    for (rank, &id) in ids.iter().enumerate() {
+        let derive = &plan.derives[id];
         if derive.owner.is_some() || derive.unsettled {
             continue;
         }
@@ -406,7 +428,7 @@ pub(crate) fn validation(plan: &Plan) -> Result<(String, String, String), String
                 }
                 for slot in edits {
                     let index = slots(plan).binary_search(slot).map_err(|_| "derive slot")?;
-                    ranges.entry(index).or_default().push(id);
+                    ranges.entry(index).or_default().push(rank);
                 }
             }
         } else if validates(plan, id as u32) {
@@ -415,14 +437,17 @@ pub(crate) fn validation(plan: &Plan) -> Result<(String, String, String), String
             }
             let invoke = call(plan, id as u32, &Scope::default())?;
             boot.push_str(&format!("{invoke};"));
-            eager.push(id);
+            eager.push(rank);
         }
     }
     if !boot_ranges {
         boot.clear();
     }
     if ranges.is_empty() {
-        let checks = eager.iter().map(|id| format!("d{id}('');")).collect();
+        let checks = eager
+            .iter()
+            .map(|&rank| format!("d{}('');", ids[rank]))
+            .collect();
         return Ok((String::new(), checks, boot));
     }
     let row = ranges
@@ -437,7 +462,7 @@ pub(crate) fn validation(plan: &Plan) -> Result<(String, String, String), String
         .chain(eager.iter().copied())
         .collect::<BTreeSet<_>>()
         .into_iter()
-        .map(|id| format!("{id}:d{id}"))
+        .map(|rank| format!("{rank}:d{}", ids[rank]))
         .collect::<Vec<_>>()
         .join(",");
     let edge = if plan.facts.development {
@@ -593,7 +618,7 @@ pub(crate) fn route_validators(plan: &Plan) -> Vec<u32> {
             d.owner.is_none()
                 && !d.unsettled
                 && page_derive(plan, id as usize).is_none()
-                && validation_candidate(plan, d.body)
+                && candidate(plan, id)
                 && !validator_disjoint_on_route(plan, id)
         })
         .collect()
@@ -628,7 +653,13 @@ pub(crate) fn validates(plan: &Plan, id: u32) -> bool {
             }
         }
     }
-    validation_candidate(plan, d.body)
+    candidate(plan, id)
+}
+
+fn candidate(plan: &Plan, id: u32) -> bool {
+    *checks(plan, id)
+        .candidate
+        .get_or_init(|| validation_candidate(plan, plan.derives[id as usize].body))
 }
 
 pub(crate) fn string_checks(plan: &Plan, body: Code) -> bool {

@@ -4848,6 +4848,54 @@
    "absent": true,
    "inherited": false
   },
+  "press_haptic=\"none\"": {
+   "generated": "position:relative;display:flex;--exact-press-haptic:none;",
+   "same": true,
+   "absent": false,
+   "inherited": false
+  },
+  "press_haptic=\"selection\"": {
+   "generated": "position:relative;display:flex;--exact-press-haptic:selection;",
+   "same": true,
+   "absent": false,
+   "inherited": false
+  },
+  "press_haptic=\"impact-light\"": {
+   "generated": "position:relative;display:flex;--exact-press-haptic:impact-light;",
+   "same": true,
+   "absent": false,
+   "inherited": false
+  },
+  "press_haptic=\"impact-medium\"": {
+   "generated": "position:relative;display:flex;--exact-press-haptic:impact-medium;",
+   "same": true,
+   "absent": false,
+   "inherited": false
+  },
+  "press_haptic=\"impact-heavy\"": {
+   "generated": "position:relative;display:flex;--exact-press-haptic:impact-heavy;",
+   "same": true,
+   "absent": false,
+   "inherited": false
+  },
+  "press_haptic=\"impact-soft\"": {
+   "generated": "position:relative;display:flex;--exact-press-haptic:impact-soft;",
+   "same": true,
+   "absent": false,
+   "inherited": false
+  },
+  "press_haptic=\"impact-rigid\"": {
+   "generated": "position:relative;display:flex;--exact-press-haptic:impact-rigid;",
+   "same": true,
+   "absent": false,
+   "inherited": false
+  },
+  "press_haptic=<absent>": {
+   "generated": "position:relative;display:flex;",
+   "same": true,
+   "absent": true,
+   "inherited": false
+  },
   "background_attachment=\"scroll\"": {
    "generated": "position:relative;display:flex;background-attachment:scroll;",
    "same": true,
@@ -6191,6 +6239,102 @@
    "same": true,
    "absent": true,
    "inherited": false
+  },
+  "local_inset_top=12": {
+   "generated": "position:relative;display:flex;--exact-safe-area-inset-top:12px;",
+   "same": true,
+   "absent": false,
+   "inherited": true
+  },
+  "local_inset_top=\"1.5rem\"": {
+   "generated": "position:relative;display:flex;--exact-safe-area-inset-top:1.5rem;",
+   "same": true,
+   "absent": false,
+   "inherited": true
+  },
+  "local_inset_top=\"10vw\"": {
+   "generated": "position:relative;display:flex;--exact-safe-area-inset-top:10vw;",
+   "same": true,
+   "absent": false,
+   "inherited": true
+  },
+  "local_inset_top=<absent>": {
+   "generated": "position:relative;display:flex;",
+   "same": true,
+   "absent": true,
+   "inherited": true
+  },
+  "local_inset_right=12": {
+   "generated": "position:relative;display:flex;--exact-safe-area-inset-right:12px;",
+   "same": true,
+   "absent": false,
+   "inherited": true
+  },
+  "local_inset_right=\"1.5rem\"": {
+   "generated": "position:relative;display:flex;--exact-safe-area-inset-right:1.5rem;",
+   "same": true,
+   "absent": false,
+   "inherited": true
+  },
+  "local_inset_right=\"10vw\"": {
+   "generated": "position:relative;display:flex;--exact-safe-area-inset-right:10vw;",
+   "same": true,
+   "absent": false,
+   "inherited": true
+  },
+  "local_inset_right=<absent>": {
+   "generated": "position:relative;display:flex;",
+   "same": true,
+   "absent": true,
+   "inherited": true
+  },
+  "local_inset_bottom=12": {
+   "generated": "position:relative;display:flex;--exact-safe-area-inset-bottom:12px;",
+   "same": true,
+   "absent": false,
+   "inherited": true
+  },
+  "local_inset_bottom=\"1.5rem\"": {
+   "generated": "position:relative;display:flex;--exact-safe-area-inset-bottom:1.5rem;",
+   "same": true,
+   "absent": false,
+   "inherited": true
+  },
+  "local_inset_bottom=\"10vw\"": {
+   "generated": "position:relative;display:flex;--exact-safe-area-inset-bottom:10vw;",
+   "same": true,
+   "absent": false,
+   "inherited": true
+  },
+  "local_inset_bottom=<absent>": {
+   "generated": "position:relative;display:flex;",
+   "same": true,
+   "absent": true,
+   "inherited": true
+  },
+  "local_inset_left=12": {
+   "generated": "position:relative;display:flex;--exact-safe-area-inset-left:12px;",
+   "same": true,
+   "absent": false,
+   "inherited": true
+  },
+  "local_inset_left=\"1.5rem\"": {
+   "generated": "position:relative;display:flex;--exact-safe-area-inset-left:1.5rem;",
+   "same": true,
+   "absent": false,
+   "inherited": true
+  },
+  "local_inset_left=\"10vw\"": {
+   "generated": "position:relative;display:flex;--exact-safe-area-inset-left:10vw;",
+   "same": true,
+   "absent": false,
+   "inherited": true
+  },
+  "local_inset_left=<absent>": {
+   "generated": "position:relative;display:flex;",
+   "same": true,
+   "absent": true,
+   "inherited": true
   },
   "image_rendering=\"auto\"": {
    "generated": "position:relative;display:flex;image-rendering:auto;",

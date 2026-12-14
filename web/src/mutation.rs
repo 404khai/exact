@@ -458,6 +458,14 @@ pub(crate) fn script(
         let template = host::request_template(
             include_str!("mutation.js"),
             !crate::resource::sources::read_only(plan),
+            // Keep the scheduler for host-managed pages and work that can land later.
+            development
+                || routed
+                || crate::admission::auth::declared(plan)
+                || plan
+                    .mutations
+                    .iter()
+                    .any(|m| m.mode == exact_plan::MutationMode::Queue || m.then.is_some()),
         );
         let template = reply_recovery(&template, reply_source, reply_cause)?;
         let template = crate::resource::request_mount(&template, plan)?;

@@ -177,3 +177,31 @@ fn indexed_positions_match_diagnostic_ranges_at_every_byte() {
         }
     }
 }
+
+#[test]
+fn mapped_style_choices_stay_with_their_node_in_both_profiles() {
+    use contract_lower::CaptureSites;
+    let (_dir, app) = fixture(
+        "component App\n  state busy = true\n  view\n    column\n      button \"Pick\" appearance=\"none\" disabled=busy\n        :disabled\n          opacity=0.5\n      text \"Child\"\n",
+    );
+    for capture in [
+        CaptureSites::Publication { omissions: true },
+        CaptureSites::Selection,
+    ] {
+        let (plan, map) =
+            contract::SourceMap::compile_path_capturing(&app.app.join("app.contract"), capture)
+                .unwrap();
+        let (sites, choices) = sites(
+            &crate::plan::Plan::new(&plan),
+            &map.unwrap(),
+            &app.app,
+            matches!(capture, CaptureSites::Selection),
+        )
+        .unwrap();
+        assert!(sites[0].get("selections").is_none());
+        assert!(sites[1]["selections"]["opacity"]["candidates"].is_array());
+        assert!(sites[2].get("selections").is_none());
+        assert_eq!(choices.rows.len(), 1);
+        assert!(choices.rows[&1].contains_key("opacity"));
+    }
+}

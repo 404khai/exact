@@ -6,7 +6,11 @@ import { resolve } from 'node:path';
 import vm from 'node:vm';
 
 const root = resolve(import.meta.dir, '../..');
-const resourceJs = readFileSync(resolve(root, 'web/src/resource.js'), 'utf8');
+const resourceTemplate = readFileSync(resolve(root, 'web/src/resource.js'), 'utf8');
+// Select the same alternative as routes::select_template before evaluating the script.
+const reask = /\/\*reask\{\*\/(.*?)\/\*\}else\{\*\/(.*?)\/\*\}reask\*\//gs;
+const resourceJs = resourceTemplate.replace(reask, '$1');
+const fixedJs = resourceTemplate.replace(reask, '$2');
 const requestTransportJs = readFileSync(resolve(root, 'web/src/request-transport.js'), 'utf8');
 const routeRequestsRs = readFileSync(resolve(root, 'web/src/route_requests.rs'), 'utf8');
 
@@ -92,7 +96,8 @@ test('resource traces stay bounded without reviving old capabilities', () => {
   expect(exact.deliver({ ...second }, reply)).toBe('UnknownCapability');
 });
 
-test('resource.js carry sets redirect:error and credentials:omit and enforces streaming body limit', async () => {
+test.each(['gated', 'fixed'])('%s resource.js carry sets redirect:error and credentials:omit and enforces streaming body limit', async mode => {
+  expect(fixedJs).not.toBe(resourceJs);
   const calls = [];
   const { response, wasCancelled, chunksRead } = streamingResponse([
     new Uint8Array([91, 49, 44, 50, 44, 51, 93]), // 7 bytes
@@ -100,6 +105,7 @@ test('resource.js carry sets redirect:error and credentials:omit and enforces st
     new Uint8Array([91, 49, 44, 50, 44, 51, 93]), // should never be read
   ]);
   const { rootNode, resources, settled } = runResourceCarry({
+    source: mode === 'fixed' ? fixedJs : resourceJs,
     limitOverride: 10,
     fetchImpl: async (url, init) => {
       calls.push({ url, init });

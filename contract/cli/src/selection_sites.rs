@@ -283,6 +283,11 @@ impl SourceMap {
 }
 
 impl SourceMap {
+    /// Packed node and style keys in the declaration selection table.
+    pub fn selection_keys(&self) -> impl Iterator<Item = u64> + '_ {
+        self.sites.selections.iter().map(|row| row.key)
+    }
+
     /// Extended development records are selected only by readers of declaration choices.
     pub fn selection_table(&self, plan: &[u8], app: &std::path::Path) -> Result<Vec<u8>, String> {
         use sha2::{Digest, Sha256};

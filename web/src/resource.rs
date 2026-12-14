@@ -22,8 +22,8 @@ pub(crate) fn link_color(plan: &Plan, b: &exact_plan::BindingsRow, tag: &str) ->
 }
 pub(crate) fn live(plan: &Plan, snapshot: bool) -> bool {
     !snapshot
-        && (crate::window_mode::enabled(plan)
-            || independent_live(plan)
+        && (independent_live(plan)
+            || crate::window_mode::enabled(plan)
             || extended_events(plan) && !active::form(plan))
 }
 fn extended_events(plan: &Plan) -> bool {
@@ -33,12 +33,13 @@ fn extended_events(plan: &Plan) -> bool {
     )
 }
 fn independent_turns(plan: &Plan) -> bool {
-    plan.facts.replies.enabled()
+    !plan.component_defs.is_empty()
+        || !plan.mutations.is_empty()
+        || plan.facts.replies.enabled()
         || !plan.resource_pages.is_empty()
         || crate::list_window::enabled(plan)
         || crate::web_persist::has_persisted_slots(plan)
         || crate::app_data::esm::enabled(plan)
-        || !plan.component_defs.is_empty()
         || crate::derive::needs_transaction(plan)
         || crate::mode::changing(plan)
         || props::live(plan)
@@ -55,15 +56,11 @@ fn independent_turns(plan: &Plan) -> bool {
         || crate::active::events::hover(plan)
         || crate::admission::clock::enabled(plan)
         || crate::admission::clock::action_clock(plan)
-        || !plan.mutations.is_empty()
         || !plan.list_maxima.is_empty()
             && crate::active::writable(plan)
                 .iter()
                 .any(|&id| crate::list_maximum::contains(plan, plan.slots[id as usize].ty))
         || active::changing_regions(plan)
-}
-fn turns(plan: &Plan) -> bool {
-    independent_turns(plan) || extended_events(plan)
 }
 pub(crate) fn ordinary_live(plan: &Plan) -> bool {
     independent_live(plan) || extended_events(plan)
@@ -91,10 +88,12 @@ pub(crate) fn has_live_style(plan: &Plan) -> bool {
     })
 }
 fn transactional_fact(plan: &Plan) -> bool {
-    crate::height_drag::releases(plan)
+    // Components, mutations and page requests need turns without scanning command roots.
+    independent_turns(plan)
+        || crate::height_drag::releases(plan)
         || plan.facts.local_style_turn()
         || crate::window_mode::enabled(plan)
-        || turns(plan)
+        || extended_events(plan)
         || (crate::projection::nodes::controlled(plan) && !crate::control::admission::outside(plan))
         || sources::platforms(plan)
         || crate::admission::auth::declared(plan)
@@ -1435,7 +1434,9 @@ pub(crate) fn script(plan: &Plan, page: &mut Page, census: &mut Census) -> Check
     js.push_str(&view_body);
     js.push_str(if turned { ";" } else { ")} " });
     js.push_str(&view_fns);
-    let template = request_mount(RUNTIME, plan)?;
+    let template =
+        crate::routes::select_template(RUNTIME, "reask", turned || sources::can_reask(plan));
+    let template = request_mount(&template, plan)?;
     let runtime = crate::bindings::data_resource_patch(plan, &template)?;
     let template = crate::head::simple_patch(plan, &runtime, census)?;
     let mut runtime =
