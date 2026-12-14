@@ -799,7 +799,7 @@ fn has_heading(plan: &Plan, node: &exact_plan::NodesRow) -> bool {
 }
 
 /// The vector record draws the contents of an SVG. Its root view still
-/// owns rotation and layout transitions.
+/// owns rotation, the scale pivot and layout transitions.
 pub fn uikit_style_nodes(
     plan: &Plan,
     vectors: BTreeSet<u32>,
@@ -817,6 +817,7 @@ pub fn uikit_style_nodes(
                 b.kind == BindingKind::Style
                     && (!vector
                         || exact_core_plan::presentation::rotates(b)
+                        || b.id == exact_schema::StyleId::TransformOrigin as u16
                         || b.id == exact_schema::StyleId::LayoutTransition as u16)
             });
         Some((i, n, styles))

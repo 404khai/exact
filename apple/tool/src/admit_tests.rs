@@ -69,31 +69,55 @@ fn uikit_rotation_preflight_accounts_for_a_requested_canvas_drawer() {
 
 #[test]
 fn uikit_rotation_checks_the_box_of_a_vector_root() {
-    for (value, valid) in [(r#"(on ? "90deg" : "none")"#, true), ("angle", false)] {
+    for (style, expected) in [
+        (r#"scale=2 transform-origin="left""#, &[][..]),
+        (r#"rotate=(on ? "90deg" : "none")"#, &[]),
+        ("rotate=angle", &[(0, "rotate"), (0, "rotate_axis")]),
+        (
+            r#"rotate=(on ? "90deg" : "none") transform-origin="left""#,
+            &[(0, "transform_origin")],
+        ),
+    ] {
         let (app, plan) = compile_ios_plan(&format!(
             r##"component App:
   state on = true
   state angle = "45deg"
   view:
-    svg viewBox="0 0 10 10" width="10" height="10" rotate={value}:
+    svg viewBox="0 0 10 10" width="10" height="10" {style}:
       path d="M0 0 L10 10" stroke="#000" stroke-width=2
 "##
         ));
         assert!(crate::selection::vector_sites(&plan).contains(&0));
-        let expected: &[(u32, &str)] = if valid {
-            &[]
-        } else {
-            &[(0, "rotate"), (0, "rotate_axis")]
-        };
+        let valid = expected.is_empty();
         assert_eq!(crate::selection::style_refusals(&plan), expected);
         assert_eq!(
             exact_apple_stamp::classify::uikit_style_refusals(&plan),
             expected
         );
-        let preflight = check_ios_plan(&plan, app.path(), false, false);
-        assert_eq!(preflight.is_ok(), valid, "{preflight:?}");
-        assert_eq!(exact_core_link::admit_ios(&plan, true).is_ok(), valid);
-        if valid {
+        let admission = exact_core_link::admit_ios(&plan, true);
+        assert_eq!(admission.is_ok(), valid, "{admission:?}");
+        for &(_, name) in expected {
+            assert!(
+                admission.as_ref().unwrap_err().contains(name),
+                "{admission:?}"
+            );
+        }
+        for links in [false, true] {
+            let preflight = check_ios_plan(&plan, app.path(), false, links);
+            assert_eq!(preflight.is_ok(), valid, "{preflight:?}");
+            for &(_, name) in expected {
+                let key = format!("host.ios.node.0.style.{name}");
+                assert!(
+                    preflight
+                        .as_ref()
+                        .unwrap_err()
+                        .iter()
+                        .any(|r| r.key.as_ref() == Some(&key)),
+                    "{preflight:?}"
+                );
+            }
+        }
+        if valid && style.starts_with("rotate") {
             assert_eq!(
                 crate::selection::style_refusals_for_product(&plan, false, true),
                 [(0, "rotate")]

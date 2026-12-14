@@ -457,6 +457,7 @@ grow = [
   [13, "Share the UIKit style walk over native boxes and SVG roots with product admission (LLP 1172.012 E1)."],
   [-4, "Check layout transition ownership where the gesture bridge is selected (LLP 1172.012 E1)."],
   [-53, "Use CoreEngine’s mounted ancestors for component bodies and slot outlets (LLP 1172.012 E1)."],
+  [1, "Check the scale pivot on a UIKit vector root (LLP 1172.012 E1)."],
 ]
 
 [[piece]]
