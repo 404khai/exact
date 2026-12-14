@@ -50,6 +50,10 @@ component App:
   action editCopies(value: string):
     copies = value
     events = events + "C"
+  state preview = ""
+  action previewFields:
+    preview = subject + "|" + note
+    events = events + "P"
   action sendSubject:
     submitted = subject
     events = events + "S"
@@ -75,8 +79,8 @@ component App:
       row height=40:
         button press=nextStep aria-keyshortcuts="Meta+U" testId="step" width=90 height=30:
           text "Next"
-        button press=leave testId="option" disabled=(step == 1) width=90 height=30:
-          text "Option"
+        button press=previewFields retainFocus=true aria-keyshortcuts="Meta+Y" testId="option" disabled=(step == 1 || subject == "block") width=90 height=30:
+          text "Preview"
         column inert=(step == 3) width=190 height=40:
           row width=190 height=40:
             button press=leave testId="inner" outline-style="none" width=80 height=30:
@@ -136,6 +140,7 @@ component App:
       text(copies, testId="saved-copies")
       text(events, testId="events")
       text(submitted, testId="submitted")
+      text(preview, testId="preview")
       text(subject, testId="saved-subject")
       text(note, testId="saved-note")
       list id="messages" virtualized=true listStyle="none" width=320 height=180 estimated-item-height=40 testId="rows":
