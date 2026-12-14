@@ -50,6 +50,129 @@ fn migration_checklist_inspects_the_named_project_without_writing() {
 }
 
 #[test]
+fn macos_check_uses_appkit_for_pointer_handlers_and_text_fields() {
+    let app = br#"component App:
+  state x = 0
+  action track(e: PointerEvent):
+    x = e.clientX
+  view:
+    column pointerdown=track:
+      input aria-label="Query" caret-color="AccentColor" outline="none"
+"#;
+    let files: Files = &[("app.contract", app)];
+    let (mac, _) = run("exact check macos", files);
+    assert_eq!(mac.verdict, Verdict::Pass, "{:?}", mac.findings);
+    for cmd in ["exact check android", "exact check ios"] {
+        let (other, _) = run(cmd, files);
+        for (key, line) in [("handlers.event.pointerdown", 6), ("style.caret_color", 7)] {
+            assert_eq!(
+                finding_sites(&other, key),
+                [("app.contract", line)],
+                "{cmd}"
+            );
+        }
+    }
+}
+
+fn finding_sites<'a>(out: &'a Envelope, key: &str) -> Vec<(&'a str, usize)> {
+    let finding = out
+        .findings
+        .iter()
+        .find(|f| f.actual.as_deref() == Some(key))
+        .unwrap_or_else(|| panic!("missing {key}: {:?}", out.findings));
+    finding
+        .range
+        .iter()
+        .chain(finding.related.iter().map(|loc| &loc.range))
+        .map(|r| (r.file.as_str(), r.line))
+        .collect::<Vec<_>>()
+}
+
+#[test]
+fn macos_check_locates_refresh_and_active_motion_alongside_engine_refusals() {
+    let panel = br#"keyframes show:
+  from opacity=0
+  to opacity=1
+
+component Panel:
+  state busy = false
+  action load:
+    busy = true
+  view:
+    column:
+      scroll(
+        height=120,
+        refresh=load,
+      ):
+        text "First"
+      scroll(
+        height=120,
+        refreshing=busy,
+      ):
+        text "Second"
+      button -exact-press-opacity=0.7:
+        text "Press"
+      button -exact-press-opacity=1:
+        text "Inert"
+      box animation="show 200ms linear forwards":
+        text "Fade"
+      box animation="none":
+        text "Still"
+      text "Notes" user-select="text"
+      box animation=(busy ? "show 200ms linear" : "shrink 250ms linear"):
+        text "Enter"
+      box -exact-exit-animation="shrink 200ms linear forwards":
+        text "Exit"
+
+keyframes shrink:
+  to scale=0.5
+"#;
+    let entry = b"use Panel from \"./Panel.contract\"\ncomponent App:\n  view:\n    Panel()\n";
+    let (out, _) = run(
+        "exact check macos",
+        &[("app.contract", entry), ("Panel.contract", panel)],
+    );
+    let uses = |key| finding_sites(&out, key);
+    assert_eq!(
+        uses("host.macos.pull-to-refresh"),
+        [("Panel.contract", 13), ("Panel.contract", 18)]
+    );
+    assert_eq!(uses("host.macos.press-feedback"), [("Panel.contract", 21)]);
+    assert_eq!(
+        uses("host.macos.keyframe-animations"),
+        [("Panel.contract", 30), ("Panel.contract", 32)]
+    );
+    assert_eq!(uses("value.style.user_select"), [("Panel.contract", 29)]);
+    assert_eq!(out.result["errors"], 4, "{:?}", out.findings);
+    if cfg!(target_os = "macos") {
+        let (build, scratch) = run(
+            "exact build macos --release --unsigned",
+            &[("app.contract", entry), ("Panel.contract", panel)],
+        );
+        assert_eq!(build.verdict, Verdict::Findings, "{:?}", build.findings);
+        for key in [
+            "host.macos.pull-to-refresh",
+            "host.macos.press-feedback",
+            "host.macos.keyframe-animations",
+        ] {
+            let check_finding = out
+                .findings
+                .iter()
+                .find(|f| f.actual.as_deref() == Some(key))
+                .unwrap();
+            let build_finding = build
+                .findings
+                .iter()
+                .find(|f| f.actual.as_deref() == Some(key))
+                .unwrap();
+            assert_eq!(build_finding.range, check_finding.range);
+            assert_eq!(build_finding.related, check_finding.related);
+        }
+        assert!(!scratch.0.join(".exact/build/macos").exists());
+    }
+}
+
+#[test]
 fn ios_check_locates_each_unpresented_control_alongside_engine_refusals() {
     let app = br#"component App:
   view:
@@ -60,19 +183,7 @@ fn ios_check_locates_each_unpresented_control_alongside_engine_refusals() {
       text "Notes" user-select="text"
 "#;
     let (out, _) = run("exact check ios", &[("app.contract", app)]);
-    let uses = |key: &str| {
-        let finding = out
-            .findings
-            .iter()
-            .find(|f| f.actual.as_deref() == Some(key))
-            .unwrap_or_else(|| panic!("missing {key}: {:?}", out.findings));
-        finding
-            .range
-            .iter()
-            .chain(finding.related.iter().map(|loc| &loc.range))
-            .map(|r| (r.file.as_str(), r.line))
-            .collect::<Vec<_>>()
-    };
+    let uses = |key| finding_sites(&out, key);
     assert_eq!(
         uses("host.ios.unpresented-control.date"),
         [("app.contract", 4), ("app.contract", 6)]
@@ -951,7 +1062,7 @@ component App:
 
 #[cfg(target_os = "macos")]
 #[test]
-fn macos_reader_refusals_are_findings_in_check_and_build() {
+fn macos_source_and_reader_refusals_are_findings() {
     let files: Files = &[(
         "app.contract",
         b"component App:\n  view:\n    iframe \"https://example.invalid\" sandbox=\"\"\n",
@@ -962,6 +1073,17 @@ fn macos_reader_refusals_are_findings_in_check_and_build() {
     assert_eq!(build.verdict, check.verdict);
     assert_eq!(build.findings[0].message, check.findings[0].message);
     assert!(check.findings[0].message.contains("iframe"));
+
+    let invalid: Files = &[(
+        "app.contract",
+        include_bytes!("../../diag/fixtures/check.finding/input/app.contract"),
+    )];
+    let (build, _) = run("exact build macos --release", invalid);
+    assert_eq!(build.verdict, Verdict::Findings, "{build:?}");
+    let finding = &build.findings[0];
+    assert_eq!(finding.id, "check.finding");
+    assert!(finding.message.contains("app.contract:6:18"));
+    assert!(finding.message.contains("[lower-unknown-attr]"));
 }
 
 #[test]

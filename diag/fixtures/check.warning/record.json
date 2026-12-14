@@ -17,14 +17,22 @@
   "host_fact": null,
   "fixes": [
     {
-      "title": "Explain `check.warning`",
-      "applicability": "none",
+      "title": "Mark this element as a heading",
+      "applicability": "possibly-wrong",
       "action": {
-        "kind": "command",
-        "argv": [
-          "exact",
-          "explain",
-          "check.warning"
+        "kind": "edit",
+        "files": [
+          {
+            "file": "app.contract",
+            "revision": "sha256:d6bcf1df962b37bdea2f060a2837dc943077b1f6a7dcc512d71c29ae3eff318b",
+            "replacements": [
+              {
+                "start": 32,
+                "end": 32,
+                "text": "role=\"heading\", "
+              }
+            ]
+          }
         ]
       }
     }

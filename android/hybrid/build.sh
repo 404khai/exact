@@ -202,7 +202,7 @@ echo "[1/6] Compiling Contract plan from $app_dir/app.contract..."
 # `--json` reports refusals and warnings as one value, before the plan-size prose; it is shown
 # only when the build refuses.
 if ! cargo run --quiet --manifest-path "$root/Cargo.toml" --profile host-dev -p contract --bin contract -- \
-    build "$app_dir/app.contract" -o "$stage/assets/app.plan" --json > "$stage/contract.json"; then
+    build "$app_dir/app.contract" --target android -o "$stage/assets/app.plan" --json > "$stage/contract.json"; then
     cat "$stage/contract.json" >&2
     exit 1
 fi

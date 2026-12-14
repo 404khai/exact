@@ -17,6 +17,14 @@ fn eager_percentage_height_needs_an_exact_block_basis() {
     let fill = r#"height="100%""#;
     for (height, child) in [
         ("height=64", fill),
+        ("height=64", r#"height="50%""#),
+        ("height=100", r#"height="10%""#),
+        ("height=100", r#"height="70%""#),
+        ("height=10000", r#"height="45.67%""#),
+        (
+            r#"height=(full ? 40 : 80)"#,
+            r#"height=(full ? "12.5%" : "150%")"#,
+        ),
         ("height=64", r#"height=(full ? "100%" : "16px")"#),
         (r#"height="40.015625px""#, r#"height="100.0%""#),
         (
@@ -33,6 +41,12 @@ fn eager_percentage_height_needs_an_exact_block_basis() {
         (r#"height=64 display="flex""#, fill),
         (r#"height=(full ? "64px" : "auto")"#, fill),
         ("height=64.01", fill),
+        (
+            r#"height=(full ? "64px" : "64.015625px")"#,
+            r#"height="50%""#,
+        ),
+        ("height=156.25", r#"height="131072.01%""#),
+        ("height=33554430", r#"height="150%""#),
         ("height=64", r#"height=(full ? "100%" : "16.01px")"#),
         ("height=64 max-height=32", fill),
         (r#"height=64 box-sizing="border-box" padding-top=1"#, fill),
