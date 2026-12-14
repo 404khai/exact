@@ -866,38 +866,11 @@ func freeTestIdentifierCursor(_ cursor: OpaquePointer?) {
         );
     }
     if selected.snap && selected.scroll {
-        swift.push_str(
-            r#"func snapshotSnapPortRow(_ snapshot: Snapshot, _ id: UInt32) -> ExactSceneSnapPort? { snapshot.row(id, .snapport) }
-func snapMacScrollTarget(_ host: SessionView, _ id: UInt32, _ scrollView: NSView, _ proposed: CGPoint) -> CGPoint {
-  guard let scroll = scrollView as? SceneScrollView, let s = host.snapshot,
-    let port: ExactSceneSnapPort = s.row(id, .snapport)
-  else {
-    return proposed
-  }
-  let areas: [ExactSceneSnapArea] = s.all.compactMap { s.row($0, .snaparea) }.filter { $0.owner == id }
-  func snapAxis(_ vertical: Bool, _ projected: CGFloat) -> CGFloat {
-    let bit: UInt32 = vertical ? 2 : 1
-    guard port.axes & bit != 0 else { return projected }
-    let range = scroll.contentView.scrollRange
-    let maximum = vertical ? range.height : range.width
-    let positions = areas.filter { $0.axes & bit != 0 }.map { a -> CGFloat in
-      let from = max(0, min(maximum, CGFloat(vertical ? a.y_from : a.x_from)))
-      let to = max(from, min(maximum, CGFloat(vertical ? a.y_to : a.x_to)))
-      return min(to, max(from, projected))
-    }
-    guard let nearest = positions.min(by: { a, b in
-      abs(a - projected) == abs(b - projected) ? a < b : abs(a - projected) < abs(b - projected)
-    }) else { return projected }
-    let length = CGFloat(vertical ? port.height : port.width)
-    return port.mandatory != 0 || abs(nearest - projected) <= length / 3 ? nearest : projected
-  }
-  return CGPoint(x: snapAxis(false, proposed.x), y: snapAxis(true, proposed.y))
-}
-"#,
-        );
+        swift.push_str(include_str!("../swift/Snap.swift"));
     } else {
         swift.push_str(
-            "struct StubSnapPort { let axes: UInt32 = 0; let mandatory: UInt32 = 0 }\n\
+            "struct MacSnapAreas { @inline(__always) func apply(_ revision: Revision) {} }\n\
+             struct StubSnapPort { let axes: UInt32 = 0; let mandatory: UInt32 = 0 }\n\
              @inline(__always) func snapshotSnapPortRow(_ snapshot: Snapshot, _ id: UInt32) -> StubSnapPort? { nil }\n\
              @inline(__always) func snapMacScrollTarget(_ host: SessionView, _ id: UInt32, _ scrollView: NSView, _ proposed: CGPoint) -> CGPoint { proposed }\n",
         );

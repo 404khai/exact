@@ -860,6 +860,7 @@ grow = [
   [115, "Offer text and HTML at lift, keep the typed id local and share hit checks with spring navigation (LLP 1263.003 D1)."],
   [2, "Keep combined UIKit product refusals in the admission module and reserve the build entry point for orchestration."],
   [17, "Decode a held link offer once for either Apple host (LLP 1263.003 D1)."],
+  [56, "Order an overlapping control before an app-owned surface when UIKit hits the control (LLP 1172.015 and LLP 1245.000 S3)."],
 ]
 
 [[piece]]
@@ -2716,6 +2717,9 @@ grow = [
   [46, "Refuse unsupported press styles and keyframe animations before building an AppKit product (LLP 1172.012 E1)."],
   [56, "Refresh inherited Mac accessibility for retained views and native control children (LLP 1252 D3)."],
   [6, "Compare Mac field edits and recipient echoes by the bytes committed to the app (LLP 1253.000 D3 and D4)."],
+  [47, "Index accepted Mac snap areas by scroll view so settlement visits only its own targets (LLP 1253.000 D1)."],
+  [24, "Use disjoint Mac list rows for pointer hits and clear hover on window changes (LLP 1252 D3 and section 11)."],
+  [-45, "Share one Mac wheel routing decision through drag and momentum and remove repeated parent walks (LLP 1252 D3)."],
   [3, "Clear Mac row appearance and accessibility once and preserve default visibility during recycling (LLP 1252 D3)."],
   [129, "Lift the current AppKit link at the original window hit and retain the offer across navigation (LLP 1263.003 D1, LLP 1252 D3)."],
 ]

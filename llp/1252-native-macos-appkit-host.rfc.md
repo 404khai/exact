@@ -159,9 +159,29 @@ Every structural bottleneck observed in exact2's AppKit host is prevented by des
    - **Responsive scrolling + `scroll_quiet` safety (Slice 1b):** `SceneScrollView: NSScrollView` sets `isCompatibleWithResponsiveScrolling = true` and **never** reads `exact_snapshot_*` FFI from any `draw(_:)` or `prepareContent(in:)` background tile call (every text/shape view snapshots immutable Swift/CoreText data on the main thread during `apply`). Wheel routing latches at gesture start (`event.phase == .began`) with a per-event fallback for phase-less mice; scroll reports coalesce once per `CFRunLoopActivity.beforeWaiting`, cache `(revision, bounds, lo, hi)` from `exact_session_scroll_quiet` (unmasked by D1.3!), clamp rubber-band overscroll offsets, and flush final settled offsets on `NSScrollView.didEndLiveScrollNotification` and scrollbar knob-drag end. A mounted list reports its first nonempty viewport and subsequent viewport size changes even at offset zero, so the initial item count cannot leave a tall window partly empty.
    - **AppKit defaults (`plist.rs` & `App.swift`):** Default `window.isRestorable = false` unless restoration is requested, and support `NSAutoFillRequiresTextContentTypeForOneTimeCodeOnMac` (setting explicit `NSTextContentType` when authored; treated as a hypothesis to verify on hardware during Slice 1b focus benchmarks).
 
+#### Nested wheel gestures
+
+Hold a zero-delta start until the first movement reveals its direction.
+Use the dominant axis and the available range to choose the inner scroll
+view or its enclosing scroll view. A view that first sees a movement
+without a start makes the same decision. Forward a held start before the
+movement. Discard it if the gesture ends without moving.
+
+Keep the choice through direction changes, release and momentum. A strip
+can move between lists while scrolling. Keep a weak reference to its
+original enclosing view and check its window and incarnation before
+forwarding. A recycled list must never inherit the gesture. A mouse wheel
+event without phases chooses independently and leaves the gesture intact.
+
+The AppKit navigation scroll test sends wheel events through nested views
+and records them at the native boundary. This avoids starting a tracking
+loop that would wait for physical input on a Mac with a graphical login.
+
 #### Pointer input on boxes and buttons
 
 Start a window hit at the top of the AppKit view hierarchy in window coordinates. A toolbar can take the point before the next scene moves the underlying control. For hover, cursor, context menus, pointer capture and text drops, use the hit only if it belongs to the session view. An uncovered control can accept input inside additional safe-area padding. A safe-area rectangle cannot decide which view owns the point.
+
+When the window loses key status, end the drag and the hover independently. Send one leave to the live hover owner and clear the local cursor without setting the cursor in another window. Ignore late motion and cursor updates while inactive. The pointer exercises check the leave count and the next entry after reactivation.
 
 A primary mouse press captures the nearest enabled listener under the pointer. A nested button owns its press. Keep the original view, node and generation through layout changes. Coordinates use points from the top left of the target and the session view. Keep the captured cursor while dragging. A literal `cursor="col-resize"` on a clear divider uses the horizontal resize cursor.
 
@@ -262,6 +282,17 @@ For an accessibility URL query, read the destination from the displayed
 snapshot and apply the same scheme check as a press. Only a mounted,
 accessible link in a live session can supply a URL. Keep no URL on the
 view between uses. An internal route has no external destination.
+
+#### Scroll snapping
+
+When a gesture settles, use the snap areas of that scroll view in the
+accepted scene (LLP 1253.000 D1). Clamp each interval to the native
+range. Keep an offset inside an interval and otherwise choose the
+nearest endpoint, breaking ties toward the lower offset. Proximity
+snapping reaches up to one third of the port length. Leave an axis
+without targets alone. The worker and main-thread scroll action tests
+check separate strips, ties, removed and resized targets, intervals
+wider than the port and proximity.
 
 #### Navigation scrolling
 
@@ -1338,6 +1369,22 @@ that sort for vertically separated rows whose labels and clipped images
 stay inside the row. Exclude images that extend into a safe area. A row may
 have hover actions and a context menu. Hover waits for settlement and
 a context click can reach only one row when hit areas are disjoint.
+
+While the sort is deferred, use the same ordered views for a binary
+search by vertical position. Ask at most one row for the actual hit.
+The document takes gaps. A pinned header can move independently of a
+revision, so exclude it from deferral. The AppKit navigation test compares
+hits with native traversal at 32 and 256 rows, counts row visits and
+checks that overlapping rows regain normal hit testing on a revision
+or when the gesture ends.
+
+In the hidden Ibex3 mailbox on an M5 Air, 45 mounted rows included 20
+fully visible rows. Each sample hit those 20 centers through the window
+24 times. Eight launches each alternated the two paths over 14 pairs with
+the same views. Median main thread CPU per hit was 19.46 microseconds
+with ordinary traversal and 2.45 with the ordered rows. Every hit reached
+the same row. The comparison covers hit testing while an order is
+available and excludes sorting, physical input and display presentation.
 
 Sort immediately for vertical hit slop, pressable or focusable rows,
 key or pointer handlers, controls, overhang, overlap, shadows, material,

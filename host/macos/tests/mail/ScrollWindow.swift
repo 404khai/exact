@@ -143,6 +143,26 @@ extension ExactMacAppDelegate {
     repeatKey("k", 7)
     expect("selection", "53")
     waitForOffset("rows", 2108)
+    func snap(_ name: String, _ offset: Double, _ target: Double) {
+      move(name, offset)
+      waitForOffset(name, target)
+    }
+    snap("pages", 180, 200)
+    snap("other-pages", 200, 180)
+    snap("pages", 300, 200)
+    press("advance")
+    expect("stage", "1")
+    snap("pages", 230, 400)
+    snap("other-pages", 220, 190)
+    press("advance")
+    expect("stage", "2")
+    snap("pages", 420, 600)
+    press("advance")
+    expect("stage", "3")
+    snap("pages", 420, 420)
+    snap("pages", 550, 600)
+    snap("other-pages", 230, 230)
+    snap("other-pages", 490, 360)
     let strip = host.views[find("strip")!] as! SceneScrollView
     strip.automaticallyAdjustsContentInsets = false
     strip.contentInsets = NSEdgeInsets(top: 0, left: 0, bottom: 0, right: 84)
