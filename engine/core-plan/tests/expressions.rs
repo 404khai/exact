@@ -10,6 +10,49 @@ fn uikit_with_controls(plan: &Plan) -> exact_core_plan::Admission {
 }
 
 #[test]
+fn uikit_rotation_needs_a_presenter_even_with_controls() {
+    use exact_core_plan::{AdmissionHost, StyleColumn, CONTROLS};
+    let plan = contract::compile("component App:\n  view:\n    view rotate=\"45deg\"\n").unwrap();
+    for host in [AdmissionHost::Portable, AdmissionHost::AppKit] {
+        let mut links = exact_core_link::dynamic(StyleColumn::Web);
+        links.property_mask |= CONTROLS;
+        let report = links.admit_on(host, &plan, |_, _| {}).unwrap();
+        for key in ["style.rotate", "style.rotate_axis"] {
+            assert_eq!(report.missing.get(key), Some(&1), "{key}");
+        }
+    }
+    if AdmissionHost::CURRENT == AdmissionHost::Portable {
+        let err = exact_core_link::boot_at_with_facts(
+            &plan,
+            1,
+            Default::default(),
+            "/",
+            0.,
+            StyleColumn::Web,
+            None,
+        )
+        .err();
+        assert!(err.is_some_and(|s| s.contains("style.rotate_axis")));
+    }
+}
+
+#[test]
+fn uikit_rotation_cannot_take_a_scale_pivot_through_controls() {
+    for (extra, valid) in [("", true), (r#" rotate="45deg""#, false)] {
+        let plan = contract::compile(&format!(
+            "component App:\n  view:\n    view transform-origin=\"left\" scale=2{extra}\n"
+        ))
+        .unwrap();
+        let report = uikit_with_controls(&plan);
+        assert_eq!(report.missing.is_empty(), valid, "{extra}");
+        assert_eq!(
+            report.missing.contains_key("value.style.transform_origin"),
+            !valid
+        );
+    }
+}
+
+#[test]
 fn uikit_rotation_keeps_the_angle_and_axis_together() {
     use exact_plan::{builder::PlanBuilder, BindingKind};
     use exact_schema::StyleId::{Opacity, Rotate, RotateAxis};
@@ -722,11 +765,13 @@ fn uikit_accepts_closed_rotation_choices_only() {
         .unwrap_err()
         .contains("native UIKit transform presenter"));
     for host in [AdmissionHost::Portable, AdmissionHost::AppKit] {
-        let admission = exact_core_link::DYNAMIC
-            .admit_on(host, &p, |_, _| {})
-            .unwrap();
-        for key in ["style.rotate", "style.rotate_axis"] {
-            assert_eq!(admission.missing.get(key), Some(&1), "{key}");
+        let mut links = exact_core_link::DYNAMIC;
+        for flags in [0, exact_core_plan::CONTROLS] {
+            links.property_mask |= flags;
+            let admission = links.admit_on(host, &p, |_, _| {}).unwrap();
+            for key in ["style.rotate", "style.rotate_axis"] {
+                assert_eq!(admission.missing.get(key), Some(&1), "{key} {flags}");
+            }
         }
     }
     // Contract checks literal arms before encoding. The loader also checks the inactive arm.

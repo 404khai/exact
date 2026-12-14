@@ -17,13 +17,16 @@ impl crate::Links {
         {
             return false;
         }
-        // Host controls cannot supply a missing choice or repair a rotation pair or guard.
+        // Controls cannot supply missing alternatives or a transform presenter.
         if matches!(
             key,
             "regions.style-binding.computed"
                 | "style.value-unlinked"
+                | "style.rotate"
+                | "style.rotate_axis"
                 | "value.style.rotate"
                 | "value.style.rotate_axis"
+                | "value.style.transform_origin"
         ) {
             return false;
         }
