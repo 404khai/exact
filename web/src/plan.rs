@@ -138,6 +138,7 @@ pub(crate) struct Facts {
     pub(crate) visit_resource_inputs: Cell<bool>,
     pub(crate) leaf_slots: OnceCell<BTreeSet<u32>>,
     pub(crate) binding_graph: Cell<bool>,
+    pub(crate) passive_lists: OnceCell<bool>,
     pub(crate) hatch_bindings: OnceCell<Vec<usize>>,
     pub(crate) derive_functions: RefCell<BTreeMap<u32, String>>,
     children: Rc<OnceCell<ChildrenIndex>>,
