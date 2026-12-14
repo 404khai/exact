@@ -1270,11 +1270,12 @@ fn spring_link_rechecks_the_window_hit_and_presented_destination() {
     let root = repo_root();
     let source = root.join("apple/swift/SpringLinks.swift");
     let hit = root.join("apple/swift/LinkHit.swift");
+    let offer = root.join("apple/swift/LinkOffer.swift");
     let lift = root.join("apple/swift/DragLinks.swift");
     let probe = root.join("apple/tool/tests/navigation/SpringLinkProbe.swift");
     let tmp = tempfile::tempdir().unwrap();
     let bin = tmp.path().join("spring_link");
-    compile_swift(&[&source, &hit, &lift, &probe], &[], &bin);
+    compile_swift(&[&source, &hit, &offer, &lift, &probe], &[], &bin);
     let Some(sim) = acquire_simulator() else {
         eprintln!("no simulator runtime, verified compilation only");
         return;

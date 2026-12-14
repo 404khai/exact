@@ -402,6 +402,7 @@ pub(super) fn emit_owner_hooks(out: &mut String, hooks: &super::SwiftHooks) {
         out.push_str(include_str!("../../../swift/LinkHit.swift"));
     }
     if hooks.hrefs && hooks.drag_links {
+        out.push_str(include_str!("../../../swift/LinkOffer.swift"));
         out.push_str(include_str!("../../../swift/DragLinks.swift"));
     } else {
         out.push_str("@inline(__always) func bindDragLink(_ host: SessionView, _ view: UIView, _ node: ExactSceneNode?) {}\n");
