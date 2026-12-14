@@ -135,6 +135,17 @@ pub fn panic_record(info: &std::panic::PanicHookInfo) -> Diagnostic {
     internal(&payload, at.as_deref())
 }
 
+/// An app that the Mac reader refuses is a finding, even during packaging.
+pub fn build_macos_error(error: exact_macos::build::BuildError) -> Diagnostic {
+    use exact_macos::build::BuildError;
+    match error {
+        BuildError::Admission(reason) => Diagnostic::new(ids::CHECK_FINDING, reason),
+        BuildError::Tool(reason) => {
+            Diagnostic::new(ids::CLI_INTERNAL, reason).lost("The macOS build did not complete.")
+        }
+    }
+}
+
 /// The record emitted when code signing is requested on a host without Apple codesign.
 pub fn build_signing_unavailable(host: &str) -> Diagnostic {
     ops::release::signing_unavailable(host)

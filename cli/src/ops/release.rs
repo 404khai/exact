@@ -687,14 +687,7 @@ fn build_macos(
     let (product, packaged) =
         match exact_macos::build::build_artifacts(&request.cwd, &options, &artifacts) {
             Ok(p) => p,
-            Err(exact_macos::build::BuildError::Admission(reason)) => {
-                return Outcome::refused(vec![Diagnostic::new(ids::CHECK_FINDING, reason)]);
-            }
-            Err(exact_macos::build::BuildError::Tool(e)) => {
-                return Outcome::refused(vec![
-                    Diagnostic::new(ids::CLI_INTERNAL, e).lost("The macOS build did not complete.")
-                ]);
-            }
+            Err(error) => return Outcome::refused(vec![crate::build_macos_error(error)]),
         };
     let pack = if export_host_pack {
         product.bundle.parent().map(|d| d.join("MacHostPack"))

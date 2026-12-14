@@ -183,6 +183,18 @@ fn every_cli_id_is_produced_by_its_fixture() {
     for entry in ENTRIES.iter().filter(|e| e.layer == "cli") {
         failures.extend(check_entry(entry, &mut emitted));
     }
+    // Use the Mac reader and the build's error conversion on every host.
+    // table.rs also checks the actual build command on a Mac.
+    let app = b"component App:\n  view:\n    iframe \"https://example.invalid\" sandbox=\"\"\n";
+    let check = run("exact check macos --strict", &[("app.contract", app)]);
+    assert_eq!(check.verdict, Verdict::Findings);
+    let reason = &check.findings[0];
+    assert!(reason.message.contains("iframe"));
+    let refusal = exact_cli::build_macos_error(exact_macos::build::BuildError::Admission(
+        reason.message.clone(),
+    ));
+    assert_eq!(refusal.id, reason.id);
+    emitted.insert(("build".into(), refusal.id));
     // The session's ids, `verify`'s among them, are produced through the built binary by the
     // session's tests.
     for op in exact_cli::table::OPERATIONS {
