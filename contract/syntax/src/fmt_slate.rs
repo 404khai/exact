@@ -7,7 +7,7 @@
 //! gated fail-closed by [`crate::fmt::semantic_eq`] (`P11`, `P13`, `P17`).
 
 mod origin;
-pub(crate) use origin::authored_errors;
+pub(crate) use origin::{authored_errors, Boundaries};
 
 use crate::fmt::{format, semantic_eq};
 use crate::lex_raw::{scan_raw, RawKind, RawToken};

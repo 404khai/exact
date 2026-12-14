@@ -11,9 +11,37 @@ fn lines(text: &str) -> Vec<usize> {
 
 /// A boundary is the byte offset in the output and the corresponding byte offset in the input.
 #[derive(Default)]
-struct Boundaries(Vec<(usize, usize)>);
+pub(crate) struct Boundaries(Vec<(usize, usize)>);
 
 impl Boundaries {
+    pub(crate) fn mark(&mut self, output: usize, input: usize) {
+        self.0.push((output, input));
+    }
+
+    pub(crate) fn restore_errors(&self, source: &str, output: &str, errors: &mut [SyntaxError]) {
+        let converted_lines = lines(output);
+        let source_lines = lines(source);
+        for error in errors {
+            let span = error.span;
+            let line = converted_lines
+                .get(span.line.saturating_sub(1) as usize)
+                .copied()
+                .unwrap_or(output.len());
+            let offset = |col: u32| (line + col.saturating_sub(1) as usize).min(output.len());
+            let range = self.project(source, output, offset(span.col)..offset(span.end_col));
+            let row = source_lines.partition_point(|&at| at <= range.start) - 1;
+            let line = source_lines[row];
+            let end = source_lines.get(row + 1).map_or(source.len(), |at| at - 1);
+            let end = end - usize::from(source[line..end].ends_with('\r'));
+            error.span = Span::at(
+                row as u32 + 1,
+                (source.floor_char_boundary(range.start).min(end) - line + 1) as u32,
+                (source.ceil_char_boundary(range.end).min(end) - line + 1) as u32,
+                span.source_id,
+            );
+        }
+    }
+
     fn project(&self, input: &str, output: &str, range: Range<usize>) -> Range<usize> {
         if range.start == output.len() {
             return input.len()..input.len();
@@ -63,30 +91,6 @@ pub(crate) fn authored_errors(source: &str, errors: &mut [SyntaxError]) {
         blocks.0.push((out, middle_lines[line] + col));
     });
     blocks.0.push((converted.len(), intermediate.len()));
-    let converted_lines = lines(&converted);
-    let source_lines = lines(source);
-    for error in errors {
-        let span = error.span;
-        let line = converted_lines
-            .get(span.line.saturating_sub(1) as usize)
-            .copied()
-            .unwrap_or(converted.len());
-        let offset = |col: u32| (line + col.saturating_sub(1) as usize).min(converted.len());
-        let range = blocks.project(
-            &intermediate,
-            &converted,
-            offset(span.col)..offset(span.end_col),
-        );
-        let range = tokens.project(source, &intermediate, range);
-        let row = source_lines.partition_point(|&at| at <= range.start) - 1;
-        let line = source_lines[row];
-        let end = source_lines.get(row + 1).map_or(source.len(), |at| at - 1);
-        let end = end - usize::from(source[line..end].ends_with('\r'));
-        error.span = Span::at(
-            row as u32 + 1,
-            (source.floor_char_boundary(range.start).min(end) - line + 1) as u32,
-            (source.ceil_char_boundary(range.end).min(end) - line + 1) as u32,
-            span.source_id,
-        );
-    }
+    blocks.restore_errors(&intermediate, &converted, errors);
+    tokens.restore_errors(source, &intermediate, errors);
 }

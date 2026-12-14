@@ -671,3 +671,16 @@ fn migrated_shape_fields_and_enum_variants_keep_their_source_ranges() {
         );
     }
 }
+
+#[test]
+fn press_migration_refuses_the_conflicting_paint_in_the_authored_file() {
+    let body = "component App\n  view\n    column opacity=length([1]) -exact-press-color=\"red\"\n      :active\n        color=\"blue\"\n      text \"x\"\n";
+    for prefix in ["", "shape Meal\n  title: string\n"] {
+        let source = format!("{prefix}{body}");
+        let error = migrate(&source).unwrap_err().remove(0);
+        assert_eq!(error.id, "syntax-migrate-press");
+        let row = prefix.lines().count() + 2;
+        let col = source.lines().nth(row).unwrap().find("-exact").unwrap() as u32 + 1;
+        assert_eq!((error.span.line, error.span.col), (row as u32 + 1, col));
+    }
+}
