@@ -1,6 +1,7 @@
 //! The binding bridge decides validity and the meaning of a paint literal. A paint
 //! requiring an environment or a colour role has no fixed operand.
 use super::super::paint::{press_opacity_active, press_scale_active, PaintField, PaintOp};
+use exact_kernel_style::svg::filter::{FilterFn, FilterList};
 use exact_kernel_style::{ColorValue, Dimension, RowValue, StyleId, StyleProps};
 use exact_plan::{BindingsRow, Plan, Value};
 
@@ -9,17 +10,23 @@ const _: () = {
     assert!(exact_motion::MAX_KEYFRAMES == exact_scene::motion::MAX_STOPS);
 };
 
+fn foreground_blur_radius(filters: &FilterList) -> Option<f32> {
+    match filters.0.as_slice() {
+        [] => Some(0.),
+        [FilterFn::Blur(radius)] if (0. ..=64.).contains(radius) => Some(*radius),
+        _ => None,
+    }
+}
+
 pub fn plan_uses_foreground_blur(plan: &Plan) -> bool {
-    use exact_kernel_style::svg::filter::{FilterFn, FilterList};
     plan.bindings.iter().any(|b| {
         b.kind == exact_plan::BindingKind::Style
             && b.id == StyleId::Filter as u16
-            && !super::super::literal_value(plan, &b)
-                .and_then(|value| FilterList::parse(value.as_str()?))
-                .is_some_and(|f| {
-                    f.0.iter()
-                        .all(|op| matches!(op, FilterFn::Blur(radius) if *radius == 0.))
-                })
+            && exact_core_plan::binding_closed_values(plan, &b, |value| {
+                let filters = FilterList::parse(value.as_str()?)?;
+                (foreground_blur_radius(&filters) == Some(0.)).then_some(())
+            })
+            .is_none()
     })
 }
 
@@ -608,12 +615,7 @@ pub(super) fn parse(
     }
     match (f, patch.get(k)) {
         (PaintField::ForegroundBlur, RowValue::Filter(filters)) => {
-            use exact_kernel_style::svg::filter::FilterFn;
-            let radius = match filters.0.as_slice() {
-                [] => 0.,
-                [FilterFn::Blur(radius)] if (0. ..=64.).contains(radius) => *radius,
-                _ => return None,
-            };
+            let radius = foreground_blur_radius(filters)?;
             Some(PaintOp::foreground_blur(radius.to_bits()))
         }
         (PaintField::PressHaptic, RowValue::Enum("none")) => Some(PaintOp::press_haptic(0)),

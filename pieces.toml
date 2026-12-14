@@ -1282,6 +1282,7 @@ grow = [
   [61, "Publish link drag listeners and deliver bound actions to the mounted source (LLP 1263.003 D1)."],
   [102, "Recheck the live membership before dispatching a typed drop (LLP 1263.003 D1)."],
   [85, "Publish drag listeners and admit typed local previews without items (LLP 1263.003 D2)."],
+  [1, "Share the admitted text blur radius with link selection and omit the presenter for closed zero-radius choices."],
   [22, "Publish numeric lift geometry and the host background role (LLP 1263.003 D1)."],
 ]
 
