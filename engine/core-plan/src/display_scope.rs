@@ -1,5 +1,6 @@
 //! Inputs available to display choices at mount and during row replay.
 use alloc::{vec, vec::Vec};
+use exact_core::demand::bindings::DependencyOrder;
 use exact_plan::{ArmsId, BindingsRow, ComponentUsesId, Opcode, Plan, RegionKind};
 
 // Match core-regions’ CallerScope. A fill enters its caller without adding a frame.
@@ -89,18 +90,18 @@ pub(super) enum Readiness {
     Unavailable,
 }
 
-/// Per-admission answers for derives shared by display guards.
+/// Per-admission answers for derives and local initializers shared by display guards.
 pub struct DisplayScope<'p> {
     pub(super) plan: &'p Plan,
     pub(super) order: &'p [usize],
-    pub(super) derives: Option<Vec<Readiness>>,
+    pub(super) inputs: Option<Vec<Readiness>>,
     pub(super) windows: Vec<Option<exact_plan::NodesId>>,
 }
 
 type GuardInput = (ComponentUsesId, exact_plan::Code);
 
-// A forwarded prop depends on its callers' expressions. These edges are
-// absent from the normal derive order, which sees only prop placeholders.
+// The ordinary derive order sees prop placeholders. Here the caller's
+// arguments and local initializers can also supply a display input.
 fn caller_inputs(p: &Plan) -> (Vec<Vec<GuardInput>>, Vec<usize>) {
     let mut inputs = vec![Vec::new(); p.derives.len()];
     let mut calls = vec![0usize; p.arms.len()];
@@ -111,20 +112,35 @@ fn caller_inputs(p: &Plan) -> (Vec<Vec<GuardInput>>, Vec<usize>) {
             inputs[prop.0 as usize].push((ComponentUsesId(i as u32), p.arg(argument).expr));
         }
     }
-    let mut order = exact_core::demand::bindings::DependencyOrder::new(p.derives.len());
+    let slot_base = p.derives.len();
+    let mut order = DependencyOrder::new(slot_base + p.slots.len());
+    let rank = |order: &mut DependencyOrder, i, expr| {
+        crate::code::Scan::default().walk(p.code(expr), |step| {
+            let source = step.operand as usize;
+            match step.op {
+                Opcode::LoadDerive => order.reads(i, source),
+                Opcode::LoadSlot => order.reads(i, slot_base + source),
+                _ => {}
+            }
+        });
+    };
     for (i, arguments) in inputs.iter().enumerate() {
-        let mut rank = |expr| {
-            crate::code::Scan::default().walk(p.code(expr), |step| {
-                if step.op == Opcode::LoadDerive {
-                    order.reads(i, step.operand as usize);
-                }
-            });
-        };
         if arguments.is_empty() {
-            rank(p.derives[i].body);
+            rank(&mut order, i, p.derives[i].body);
         } else {
             for &(_, expr) in arguments {
-                rank(expr);
+                rank(&mut order, i, expr);
+            }
+        }
+    }
+    // The renderer initializes each frame's slots in declaration order.
+    let mut last = vec![None; p.arms.len()];
+    for (i, slot) in p.slots.iter().enumerate() {
+        if let Some(arm) = slot.owner {
+            let id = slot_base + i;
+            rank(&mut order, id, slot.init);
+            if let Some(prev) = last[arm.0 as usize].replace(id) {
+                order.reads(id, prev);
             }
         }
     }
@@ -132,9 +148,10 @@ fn caller_inputs(p: &Plan) -> (Vec<Vec<GuardInput>>, Vec<usize>) {
     // to that body would fall through to its placeholder.
     let mut order = order.finish().unwrap_or_default();
     order.retain(|&i| {
-        p.derives[i].owner.is_none_or(|owner| {
-            inputs[i].len() == calls[owner.0 as usize] || p.component_prop(i as u32).is_none()
-        })
+        i >= slot_base
+            || p.derives[i].owner.is_none_or(|owner| {
+                inputs[i].len() == calls[owner.0 as usize] || p.component_prop(i as u32).is_none()
+            })
     });
     (inputs, order)
 }
@@ -151,7 +168,7 @@ pub fn display_in_scope<const COMPONENTS: bool>(
         return false;
     }
     use Readiness::{CallerOnly, Component, Early, Late, Unavailable};
-    let reads = |arm, expr, derives: &[Readiness], nested: bool| {
+    let reads = |arm, expr, inputs: &[Readiness], nested: bool| {
         let mut ready = Early;
         let mut has_locals = false;
         crate::code::Scan::default().walk(p.code(expr), |step| {
@@ -159,13 +176,19 @@ pub fn display_in_scope<const COMPONENTS: bool>(
             let owner = match step.op {
                 Opcode::LoadSlot => {
                     let slot = &p.slots[index];
+                    if COMPONENTS
+                        && slot.owner.is_some()
+                        && inputs.get(p.derives.len() + index) == Some(&Unavailable)
+                    {
+                        ready = Unavailable;
+                    }
                     if slot.late {
                         ready = ready.max(Late);
                     }
                     slot.owner
                 }
                 Opcode::LoadDerive => {
-                    ready = ready.max(derives[index]);
+                    ready = ready.max(inputs[index]);
                     p.derives[index].owner
                 }
                 Opcode::LoadItem | Opcode::LoadIndex | Opcode::LoadBound => {
@@ -190,7 +213,7 @@ pub fn display_in_scope<const COMPONENTS: bool>(
             };
             if let Some(owner) = owner {
                 let visible = if COMPONENTS {
-                    let derive = (step.op == Opcode::LoadDerive).then(|| derives[index]);
+                    let derive = (step.op == Opcode::LoadDerive).then(|| inputs[index]);
                     // A direct slot read can use the captured value. Nested evaluation
                     // also checks the owner's position in the live frame chain.
                     if !scope.windows.is_empty()
@@ -219,13 +242,22 @@ pub fn display_in_scope<const COMPONENTS: bool>(
         }
         ready
     };
-    let derives = scope.derives.get_or_insert_with(|| {
-        let mut ready = vec![Unavailable; p.derives.len()];
-        let callers = (COMPONENTS && p.component_defs.iter().any(|d| d.props.len != 0))
-            .then(|| caller_inputs(p));
+    let inputs = scope.inputs.get_or_insert_with(|| {
+        let callers = (COMPONENTS && !p.component_defs.is_empty()).then(|| caller_inputs(p));
+        let slots = if callers.is_some() { p.slots.len() } else { 0 };
+        let mut ready = vec![Unavailable; p.derives.len() + slots];
         let order = callers.as_ref().map_or(scope.order, |(_, ids)| ids);
         for &i in order {
             let Some(row) = p.derives.get(i) else {
+                if callers.is_some() {
+                    let slot = &p.slots[i - p.derives.len()];
+                    // A captured value no longer needs the initializer's frame.
+                    if slot.owner.is_none()
+                        || reads(slot.owner, slot.init, &ready, false) != Unavailable
+                    {
+                        ready[i] = Early;
+                    }
+                }
                 continue;
             };
             let arguments = callers
@@ -262,5 +294,5 @@ pub fn display_in_scope<const COMPONENTS: bool>(
         }
         ready
     });
-    reads(node.arm, binding.expr, derives, false) != Unavailable
+    reads(node.arm, binding.expr, inputs, false) != Unavailable
 }

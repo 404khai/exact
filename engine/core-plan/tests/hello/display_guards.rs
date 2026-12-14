@@ -1102,14 +1102,14 @@ fn display_window_requires_inputs_that_survive_scroll() {
       Panel(query="hello")
       if extra:
         Panel(query="")
-        list virtualized=true listStyle="none" width=160 height=96 estimated-item-height=24:
+        list virtualized=true listStyle="none" width=160 height=96 estimated-item-height=24 testId="port":
           for t in range(1) key=t:
             view height=24
 component Panel(query: string):
   view:
     view:
       for k in range(100) key=k:
-        view width=160 height=24:
+        view width=160 height=24 testId=`row-${k}`:
           view height=12 display=(query.length > 0 ? "flex" : "none")
 "#;
     let panel = "component Panel(query: string):";
@@ -1126,6 +1126,12 @@ component Tile(word: string):
   view:
     view height=12 display=(word.length > 0 ?"#,
     );
+    let initial = forwarded
+        .replace(
+            "component Tile(word: string):",
+            "component Tile(word: string):\n  state initial = word",
+        )
+        .replace("display=(word.length", "display=(initial.length");
     let lazy = forwarded
         .replace(panel, &format!("{panel}\n  state word = \"hi\""))
         .replace("Tile(word=query)", "Tile(word=word)");
@@ -1141,6 +1147,18 @@ component Tile(word: string):
             false,
         ),
         (forwarded, false),
+        (initial.clone(), false),
+        (
+            initial.replace(
+                "state initial = word",
+                "state seed = word\n  state initial = seed",
+            ),
+            false,
+        ),
+        (
+            initial.replace("Tile(word=query)", "Tile(word=\"ok\")"),
+            true,
+        ),
         (lazy, false),
         (framed, true),
         (source.replace("query.length", "[k].length"), true),
@@ -1151,8 +1169,21 @@ component Tile(word: string):
         let owner = plan.component_def(plan.component_uses[0].def).arm;
         let wire = window_in_component(&mut plan);
         if replayable {
-            super::boot(&wire, 1, Default::default(), StyleColumn::Web).unwrap();
             exact_core_link::emit(&wire).unwrap();
+            let mut live = super::boot(
+                &wire,
+                1,
+                exact_core::layout_seam::Constraints::new(320 * 64, 640 * 64),
+                StyleColumn::Web,
+            )
+            .unwrap();
+            let port = live.target("port").unwrap();
+            assert!(live.target("row-99").is_none());
+            while let Some(revision) = live.take_revision() {
+                live.acknowledge(revision.epoch).unwrap();
+            }
+            live.report_window(port, 2400.).unwrap();
+            assert!(live.target("row-99").is_some());
         } else {
             reject_display(&wire);
             assert!(exact_core_link::emit(&wire).is_err());

@@ -412,7 +412,7 @@ pub(super) fn inspect_selected<const DATA: bool, const SELECT: u32>(
     let mut scope = DisplayScope {
         plan: p,
         order: &order,
-        derives: None,
+        inputs: None,
         // Mount selects windows from SELECT even when a controls host masks them.
         windows: if SELECT & COMPONENTS != 0
             && SELECT & WINDOWS != 0

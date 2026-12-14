@@ -1276,6 +1276,7 @@ grow = [
   [9, "Track captured local reads through components and slot fills in window rows (LLP 1190)."],
   [19, "Stage a new caller context for a window that keeps all its rows and panel facts (LLP 1190)."],
   [-45, "Share component argument capture and local initialization between ordinary and tabbed renders (LLP 1190)."],
+  [30, "Follow display inputs through caller arguments and local initialization before a new window row can use them (LLP 1190)."],
 ]
 
 [[piece]]
