@@ -36,11 +36,11 @@ func workerLabelText(_ owner: WorkerCoreTextMeasurer, _ text: String, _ whitespa
 func workerNeedsTextFrame(_: WorkerCoreTextMeasurer, _ text: String) -> Bool {
   macNeedsTextFrame(text, tabs: false)
 }
-func workerLineForFit(
-  _: WorkerCoreTextMeasurer, _ text: CFAttributedString, _ width: CGFloat, _ clamp: Int,
-  _ lineHeight: CGFloat?
-) -> MacTextFit {
-  macTextFit(text as NSAttributedString, width: width, clamp: clamp, lineHeight: lineHeight)
+func workerClampedLabel(
+  _: WorkerCoreTextMeasurer, _ text: String, _ font: CTFont, _ spacing: Float,
+  _ width: CGFloat, _ clamp: Int, _ lineHeight: CGFloat?
+) -> ExactSceneMetrics? {
+  measureMacLabel(text, font: font, spacing: spacing, width: width, clamp: clamp, lineHeight: lineHeight)
 }
 func workerTextFrame(
   _: WorkerCoreTextMeasurer, _ text: CFAttributedString, _ width: CGFloat, _ clamp: Int
