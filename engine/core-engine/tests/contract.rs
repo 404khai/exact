@@ -1199,3 +1199,52 @@ fn plain_overflow_clips_descendants_at_the_padding_edge_without_scrolling() {
         assert_eq!(scene.scroll_clip(child), expected, "{overflow}");
     }
 }
+
+#[test]
+fn text_box_trim_follows_the_paragraph_and_inherits_only_the_edge() {
+    use exact_engine_api::{Metrics, StyledPlatform};
+    use exact_schema::{TextBoxEdge, TextBoxTrim};
+    struct Measure;
+    impl StyledPlatform for Measure {
+        fn measure(&self, r: &exact_scene::text::Measurement<'_>) -> Metrics {
+            let p = r.paragraph;
+            let h = match (p.text_box_trim, p.text_box_edge) {
+                (TextBoxTrim::TrimBoth, TextBoxEdge::CapAlphabetic) => 12.,
+                (TextBoxTrim::TrimBoth, TextBoxEdge::Ex) => 10.,
+                (TextBoxTrim::None, _) => 24.,
+                _ => 16.,
+            };
+            Metrics::new(44., h, h - 2.)
+        }
+    }
+    let plan = contract::compile(
+        r#"component App:
+  state small = false
+  action swap:
+    small = !small
+  view:
+    column text-box-edge=(small ? "ex text" : "cap alphabetic"):
+      text "Badge" text-box-trim="trim-both" testId="badge"
+      text "Plain" testId="plain"
+      button "Swap" testId="swap" press=swap
+"#,
+    )
+    .unwrap();
+    let mut input = host(VIEWPORT);
+    input.column = exact_core_plan::StyleColumn::Ios;
+    input.platform = Box::new(Measure);
+    let mut engine = exact_core_engine::CoreEngine::new(&plan, 1, input).unwrap();
+    engine.open("/").unwrap();
+    let mut scene = Snapshot::default();
+    for h in [12., 10., 12.] {
+        let ack = received(&mut engine, &mut scene);
+        assert_eq!(engine.acknowledge(ack), Verdict::Accepted);
+        for (name, expected) in [("badge", h), ("plain", 24.)] {
+            let id = find(&mut engine, name).unwrap();
+            assert_eq!(scene.item(id).unwrap().node.height, expected, "{name}");
+        }
+        let node = find(&mut engine, "swap").unwrap();
+        assert_eq!(engine.post(Event::Press { node }), Verdict::Queued);
+        assert_eq!(engine.run(), Verdict::Accepted);
+    }
+}

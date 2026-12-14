@@ -1502,6 +1502,7 @@ grow = [
   [42, "Route element reveals to UIKit while retaining virtual list seeks and their order (LLP 1258.001 D3)."],
   [24, "Resolve relative UIKit scroll commands in order against the projected scene (LLP 1172.002 E7 and LLP 1258.001 D3)."],
   [-5, "Share queue admission and clock validation for scroll observations and ordinary events (LLP 1250.001 D2)."],
+  [14, "Lower text box trim and inherited edge styles into each measured paragraph (LLP 1186.000)."],
 ]
 
 [[piece]]
@@ -2514,6 +2515,7 @@ grow = [
   [14, "Compute the inherited line length separately from font size and validate its expression id (LLP 1172.004 E3)."],
   [43, "Check each row and remove consecutive rendered siblings together before retiring their subtrees (LLP 1190 C3)."],
   [106, "Share sorted pages of host numbers and scroll offsets across staged revisions (LLP 1190 C9.2)."],
+  [34, "Compute the paragraph trim and edge in the existing typography row (LLP 1186.000)."],
 ]
 
 [[piece]]
