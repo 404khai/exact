@@ -440,13 +440,6 @@ func forwardBoxWheelToScrollOwner(_ box: NSView, _ event: NSEvent) -> Bool {
   }
   return false
 }
-func flushAppViewports(_ host: SessionView) {
-  guard let reports = host.scrollReportsStorage as? MacScrollReports,
-    reports.viewportPending, !reports.measuringViewport else { return }
-  reports.measuringViewport = true
-  defer { reports.measuringViewport = false }
-  host.flushMacScrollReports()
-}
 func cancelAppScrollReports(_ host: SessionView) {
   (host.scrollReportsStorage as? MacScrollReports)?.cancel()
 }
@@ -499,7 +492,7 @@ func adoptAppRecycledViews(_ host: SessionView, _ detached: MacRecycledViews) {
 @inline(__always) func configureMacScrollView(_ view: NSView, _ id: UInt32, _ snapshot: Snapshot, _ host: SessionView, _ testId: String?, _ axHidden: Bool) -> Bool { false }
 @inline(__always) func resetRecycledMacScroll(_ view: NSView, oldId: UInt32, newId: UInt32, host: SessionView) {}
 @inline(__always) func forwardBoxWheelToScrollOwner(_ box: NSView, _ event: NSEvent) -> Bool { false }
-@inline(__always) func flushAppViewports(_ host: SessionView) {}
+@inline(__always) func flushAppScrollReports(_ host: SessionView) {}
 @inline(__always) func cancelAppScrollReports(_ host: SessionView) {}
 @inline(__always) func appScrollQuietHits(_ host: SessionView) -> Int { 0 }
 @inline(__always) func appScrollPostedCount(_ host: SessionView) -> Int { 0 }

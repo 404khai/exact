@@ -18,7 +18,7 @@ final class SceneBoxView: NSView {
   let pointerTarget = MacPointerTarget()
   let hitSlop = NSEdgeInsets()
 }
-let macCoreOffMain = false
+let macCoreOffMain = true
 typealias ExactSceneNode = (
   flags: UInt32, generation: UInt32, frame: CGRect, x: CGFloat, y: CGFloat
 )
@@ -79,6 +79,7 @@ func postAppScrolled(
   _ target: inout ExactSceneTarget, _ offset: Double, _ maximum: Double, _ completed: Bool
 ) -> Bool {
   let host = Unmanaged<SessionView>.fromOpaque(raw).takeUnretainedValue()
+  if host.full { return false }
   if target.node == 5 || target.node == 8 { host.changes.append(offset) }
   if completed { host.ends.append(offset) }
   return true
@@ -88,6 +89,7 @@ struct AppEditorIdle {
   mutating func activity() { inputs += 1 }
 }
 final class SessionView {
+  var full = false
   var rowCount = 0
   var editorIdle = AppEditorIdle()
   var rowRecycleAllowed = false
@@ -864,6 +866,40 @@ MainActor.assumeIsolated {
   other.revealPosition(CGPoint(x: 0, y: 90))
   host.flushMacScrollReports()
   precondition(host.changes == [90], "a scroll listener must see the reveal")
+  host.changes.removeAll()
+  let beforeBlock = other.lastReportedOffset
+  host.full = true
+  nc.post(name: start, object: other)
+  other.contentView.scrollToPosition(CGPoint(x: 0, y: 150))
+  host.flushMacScrollReports()
+  precondition(other.lastReportedOffset == beforeBlock && host.changes.isEmpty)
+  guard host.scrollReports.pending[5]?.offset == 150 else {
+    fatalError("lost scroll under worker pressure")
+  }
+  precondition(host.scrollReports.observer == nil && host.scrollReports.needsFlushAfterDrain)
+  other.contentView.scrollToPosition(CGPoint(x: 0, y: 180))
+  host.flushMacScrollReports()
+  host.full = false
+  flushAppScrollReports(host)
+  flushAppScrollReports(host)
+  precondition(host.changes == [180] && other.lastReportedOffset == 180)
+  precondition(host.scrollReports.pending.isEmpty && !host.scrollReports.needsFlushAfterDrain)
+  host.full = true
+  other.contentView.scrollToPosition(CGPoint(x: 0, y: 220))
+  host.flushMacScrollReports()
+  host.full = false
+  host.snapshot?.header.revision += 1
+  flushAppScrollReports(host)
+  precondition(host.changes == [180, 220], "a surviving list lost its scroll")
+  host.full = true
+  other.contentView.scrollToPosition(CGPoint(x: 0, y: 250))
+  host.flushMacScrollReports()
+  host.full = false
+  host.snapshot?.header.generation += 1
+  host.snapshot?.generation += 1
+  flushAppScrollReports(host)
+  precondition(host.changes == [180, 220], "a replacement inherited an earlier scroll")
+  nc.post(name: end, object: other)
   let following = SceneScrollView(nodeId: 8, frame: root.bounds)
   following.host = host
   host.views[8] = following

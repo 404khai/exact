@@ -1055,6 +1055,47 @@ fn scroll_coalesce_bounds_the_completion_reserve_and_keeps_room_to_acknowledge()
 }
 
 #[test]
+fn scroll_backpressure_wakes_after_a_quiet_turn() {
+    let h = harness(3, true, Seed::None);
+    h.worker.post(Event::Back).unwrap();
+    h.entered.recv_timeout(Duration::from_secs(2)).unwrap();
+    h.worker
+        .post_reserving_slot(Event::Press { node: 5 })
+        .unwrap();
+    let motion = || {
+        let (record, value) =
+            scroll_observation(1, 1, exact_scene::Target::new(1, 7, 1), 60., 90., false);
+        Event::Observed { record, value }
+    };
+    let refused = h.worker.post_scroll_or_wake(motion());
+    let acked = h.worker.acknowledge(ack(7));
+    h.release.send(()).unwrap();
+    assert_eq!(refused, Err(Verdict::QueueFull));
+    assert!(acked.is_ok());
+    barrier(&h.worker);
+    assert_eq!(h.wakes.try_iter().count(), 1, "missing retry wake");
+    assert!(h.worker.drain().revision.unwrap().is_none());
+    h.worker.post_scroll_coalesced(motion()).unwrap();
+    barrier(&h.worker);
+    let log: Vec<_> = h.log.try_iter().collect();
+    assert_eq!(log.len(), 4, "{log:?}");
+    assert_eq!(log[2], "ack 7");
+    assert!(log[3].contains(&format!("{:?}", b"60/90")));
+    assert!(h.wakes.try_recv().is_err());
+
+    // A queue with only a settlement slot can never accept this motion.
+    let small = harness(1, false, Seed::None);
+    assert_eq!(
+        small.worker.post_scroll_or_wake(motion()),
+        Err(Verdict::QueueFull)
+    );
+    assert!(
+        small.worker.is_settled(),
+        "waiting forever for an input slot"
+    );
+}
+
+#[test]
 fn reply_backpressure_preserves_order_and_wakes_without_a_revision() {
     let h = harness(4, true, Seed::None);
     h.worker.post(Event::Back).unwrap();

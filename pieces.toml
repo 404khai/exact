@@ -985,6 +985,7 @@ grow = [
   [34, "Expose the visible inspector before the overlapping detail in UIKit automation. LLP 1263."],
   [3, "Ignore document metadata when checking for a stable native menu anchor. LLP 1172.007."],
   [-1, "Pass changes to title eligibility in one flag and keep focus order independent. LLP 1172.023.000 R8."],
+  [5, "Let AppKit retry a full scroll queue without refusing the window (LLP 1250.001 D2)."],
 ]
 
 [[piece]]
@@ -1506,6 +1507,7 @@ grow = [
   [42, "Route element reveals to UIKit while retaining virtual list seeks and their order (LLP 1258.001 D3)."],
   [24, "Resolve relative UIKit scroll commands in order against the projected scene (LLP 1172.002 E7 and LLP 1258.001 D3)."],
   [-5, "Share queue admission and clock validation for scroll observations and ordinary events (LLP 1250.001 D2)."],
+  [10, "Wake a waiting scroll presenter when the next input fits after a quiet turn (LLP 1250.001 D2)."],
 ]
 
 [[piece]]
@@ -3055,6 +3057,7 @@ grow = [
   [-1, "Replace the unused Mac paint mask with the last drawn bounds and resize the clip after placement (LLP 1252 section 11)."],
   [31, "Keep Mac scroll clips aligned with their viewport through placement, hit testing and resize (LLP 1252 D3)."],
   [-1, "Refresh the Mac list row count even when the estimated height stays the same (LLP 1252 D3)."],
+  [8, "Retry unaccepted positions on surviving Mac scroll views after a worker drain (LLP 1252 section 10)."],
 ]
 
 [[piece]]
