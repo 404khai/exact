@@ -1040,6 +1040,7 @@ func deliverAppFieldFocus(_ host: SessionView, _ id: UInt32, _ focused: Bool) {
                 r#"  if let field = view as? SceneRecipientField {
     field.changeOnly = changeOnly
     field.configure(snapshot, hints: configureLine(field))
+    if macFieldSettled(host, node) { field.applyControlledValue(snapshot.text(id)) }
     return true
   }
 "#,

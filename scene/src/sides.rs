@@ -146,12 +146,34 @@ impl Sides {
     /// Remove the rows of departing nodes before installing their replacements.
     /// Returns the number of candidate keys examined across node tables.
     pub fn remove_nodes(&mut self, gone: &Ids) -> usize {
-        if gone.is_empty() {
-            return 0;
+        let Some(&first) = gone.first() else { return 0 };
+        let last = *gone.last().unwrap();
+        // Node numbers assigned to a window of rows often form one run.
+        // Distinct keys fill the interval exactly when there are no gaps.
+        let run = ((last - first) as usize == gone.len() - 1).then_some((first, last));
+        struct Departures<'a> {
+            ids: &'a Ids,
+            run: Option<(u32, u32)>,
+            #[cfg(test)]
+            searches: usize,
+        }
+        impl Departures<'_> {
+            // Share the lookup across all record types.
+            #[inline(never)]
+            fn keep(&mut self, node: u32) -> bool {
+                if let Some((first, last)) = self.run {
+                    return !(first..=last).contains(&node);
+                }
+                #[cfg(test)]
+                {
+                    self.searches += 1;
+                }
+                !self.ids.contains(&node)
+            }
         }
         struct Retire<'a> {
             sides: &'a mut Sides,
-            gone: &'a Ids,
+            gone: Departures<'a>,
             reads: usize,
         }
         impl Visit for Retire<'_> {
@@ -163,19 +185,27 @@ impl Sides {
                 if held.is_empty() {
                     return;
                 }
-                if held.len() < self.gone.len() {
-                    held.retain(|&key, _| {
-                        self.reads += 1;
-                        !self.gone.contains(&(key as u32))
+                if held.len() < self.gone.ids.len() {
+                    self.reads += held.len();
+                    held.retain(|&key, _| self.gone.keep(key as u32));
+                    #[cfg(test)]
+                    held.count(|w| {
+                        w.retirement_searches += core::mem::take(&mut self.gone.searches)
                     });
                 } else {
-                    for &node in self.gone {
+                    for &node in self.gone.ids {
                         self.reads += 1;
                         held.remove(&u64::from(node));
                     }
                 }
             }
         }
+        let gone = Departures {
+            ids: gone,
+            run,
+            #[cfg(test)]
+            searches: 0,
+        };
         let mut retire = Retire { sides: self, gone, reads: 0 };
         each_side(&mut retire);
         retire.reads

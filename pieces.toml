@@ -419,6 +419,7 @@ grow = [
   [-1, "Share presentation checks and look up diagnostic names only on refusal (LLP 1172.023.000 R1 and R7)."],
   [24, "Look up row roots in the projected index and keep moved views out of recycling (LLP 1251.000 D2)."],
   [26, "Share cycle checks across nested list rows and name a live node on refusal (LLP 1172.023.000 R6)."],
+  [27, "Share one membership check across side tables for consecutive node removals (LLP 1172.023.000 R6)."],
 ]
 
 [[piece]]
@@ -892,6 +893,9 @@ grow = [
   [70, "Keep native grouped rows in mixed UIKit text products. LLP 1258.003 D4."],
   [59, "Reuse unchanged AppKit worker identifiers and store changed names together (LLP 1250.001 D3)."],
   [533, "Link a UIKit read-only interaction, native selection handles and label geometry only for selectable prose."],
+  [1, "Select native dialog commands and Back guards before opening each app window. LLP 1172.023.000 section 9."],
+  [66, "Give the visible Back button sole ownership of the route guard and reflect disabled changes. LLP 1172.007 E7."],
+  [3, "Prune retired Back bindings only on navigation changes and removals. LLP 1172.007 E7."],
 ]
 
 [[piece]]
@@ -1319,6 +1323,7 @@ grow = [
   [144, "Select a measured label per paragraph and test inherited changes. LLP 1258.003 D4."],
   [1, "Admit string conversion in a closed display guard. LLP 1190 C7."],
   [45, "Admit literal UIKit selection owners and send their boundaries with the native scene."],
+  [6, "Distinguish a disabled route Back control from an absent one and share guard selection. LLP 1172.023.000 section 9."],
 ]
 
 [[piece]]
