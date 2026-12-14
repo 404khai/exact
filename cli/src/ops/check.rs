@@ -9,6 +9,9 @@ use std::path::Path;
 
 use super::check_admit::{self as admit, rel_display};
 
+const CANVAS_ROTATION: &str =
+    "Use a literal angle around the z axis on a view, text, image or button with no children.";
+
 fn diag_id_for(error: &contract::CompileError) -> Id {
     if error.is_warning() {
         return match error.id.as_str() {
@@ -267,12 +270,12 @@ pub fn run(request: &Request) -> Outcome {
                     &ctx,
                     &adm.missing,
                     &admission_sites,
-                    |k| {
-                        if preview {
-                            None
-                        } else {
-                            exact_macos::format_refusal_guidance(k).1
+                    |k| match (preview, host, k) {
+                        (true, _, _) => None,
+                        (_, "android", "value.style.rotate" | "value.style.rotate_axis") => {
+                            Some(CANVAS_ROTATION.into())
                         }
+                        _ => exact_macos::format_refusal_guidance(k).1,
                     },
                     &mut findings,
                     &mut text_lines,

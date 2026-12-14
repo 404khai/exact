@@ -123,6 +123,16 @@ fn android_check_locates_rotation_outside_the_canvas_presenter() {
             finding_sites(&out, key),
             [("app.contract", 6), ("app.contract", 7)]
         );
+        let hint = out
+            .findings
+            .iter()
+            .find(|f| f.actual.as_deref() == Some(key))
+            .and_then(|f| f.expected.as_deref())
+            .unwrap();
+        assert!(
+            hint.contains("z axis") && hint.contains("no children"),
+            "{hint}"
+        );
     }
 }
 
