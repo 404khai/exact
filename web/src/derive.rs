@@ -192,11 +192,10 @@ pub(crate) struct BodyChecks {
 
 /// Cache only checks of the declared body. Route selection still decides if it validates.
 fn checks<'a>(plan: &'a Plan, id: u32) -> &'a BodyChecks {
-    &plan.facts.derive_checks.get_or_init(|| {
-        (0..plan.derives.len())
-            .map(|_| BodyChecks::default())
-            .collect()
-    })[id as usize]
+    &plan
+        .facts
+        .derive_checks
+        .get_or_init(|| plan.derives.iter().map(|_| BodyChecks::default()).collect())[id as usize]
 }
 
 pub(crate) fn read_may_refuse(plan: &Plan, id: u32) -> bool {

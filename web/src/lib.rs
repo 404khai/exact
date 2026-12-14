@@ -1241,11 +1241,7 @@ fn prepare_inner(
             | pointer_local_insets
             | projection::styles::reads_local_inset(&page.grouped_style);
         if insets != 0 {
-            let selector = if options.fragment.is_some() {
-                ":scope"
-            } else {
-                ":root"
-            };
+            let selector = options.fragment.as_ref().map_or(":root", |_| ":scope");
             local_insets(&mut layout_css, selector, insets);
         }
         let route_css = if page.covered && page.split_style.is_empty() {
