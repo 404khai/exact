@@ -152,6 +152,15 @@ component Child:
         [],
         "clockZero + performanceNow() is wall clock"
     );
+    let aliased = src.replace(
+        "    Child(clockZero=time.epochAtZero)",
+        "    let origin = time.epochAtZero\n    let zero = origin\n    Child(clockZero=zero)",
+    );
+    assert_eq!(warned(&aliased), []);
+    assert_eq!(
+        warned(&aliased.replace("let origin = time.epochAtZero", "let origin = 0")),
+        [(PERSISTED.into(), 19)]
+    );
     let helper = src.replace(
         "    send wrote = keep(clockZero + performanceNow())",
         "    record(clockZero)\n  action record(zero: number):\n    send wrote = keep(zero + performanceNow())",
@@ -161,7 +170,7 @@ component Child:
 
 #[test]
 fn composed_actions_keep_the_clock_arguments_of_each_entry() {
-    let source = r#"type Time = { epochAtZero: number }
+    let declarations = r#"type Time = { epochAtZero: number }
 type Ack = { ok: bool }
 component App:
   resource clock = exactTime() as shape Time
@@ -173,28 +182,42 @@ component App:
   action relay(zero: number):
     let mark = performanceNow()
     store(zero, mark)
-  view:
-    column:
-      button "save" press=relay(clock.epochAtZero)
-      button "also save" press=store(performanceNow(), clock.epochAtZero)
 "#;
-    let direct = "      button \"also save\" press=store(performanceNow(), clock.epochAtZero)";
-    assert_eq!(warned(&source.replace(direct, "")), []);
-    let both = format!(
-        "{source}      button \"third\" press=store(clock.epochAtZero, performanceNow())\n"
+    let check = |extra: &str, handlers: &str| {
+        warned(&format!(
+            "{declarations}{extra}  view:\n    column:\n{handlers}\n"
+        ))
+    };
+    let save = r#"      button "Save" press=relay(clock.epochAtZero)"#;
+    assert_eq!(check("", save), []);
+    let direct = format!(
+        r#"{save}
+      button "First" press=store(clock.epochAtZero, performanceNow())
+      button "Second" press=store(performanceNow(), clock.epochAtZero)"#
     );
-    assert_eq!(warned(&both), []);
-    assert_eq!(warned(source), []);
+    assert_eq!(check("", &direct), []);
+
+    let rows = r#"      for origin, i in [clock.epochAtZero] key=origin:
+        button "Save" press=relay(origin)"#;
+    let selected = r#"      match some(clock.epochAtZero):
+        case some(origin):
+          button "Save" press=relay(origin)
+        case none:
+          text "No clock""#;
+    assert_eq!(check("", rows), []);
+    assert_eq!(check("", selected), []);
+
     let raw = [(PERSISTED.into(), 6), (PERSISTED.into(), 9)];
-    for caller in ["relay(0)", "store(0, performanceNow())"] {
-        assert_eq!(
-            warned(&source.replace("relay(clock.epochAtZero)", caller)),
-            raw
-        );
-    }
-    let tool = source.replace(
-        "  view:",
-        "  tool save writes \"Save a reading.\" = relay\n  view:",
+    assert_eq!(check("", &rows.replace("relay(origin)", "relay(i)")), raw);
+    assert_eq!(
+        check(
+            "",
+            &format!("{save}\n      button \"Other\" press=relay(0)")
+        ),
+        raw
     );
-    assert_eq!(warned(&tool), raw);
+    assert_eq!(
+        check("  tool save writes \"Save a reading.\" = relay\n", save),
+        raw
+    );
 }

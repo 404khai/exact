@@ -581,7 +581,41 @@ fn visit_clock_statements(
     locals.truncate(scope);
 }
 
-fn collect_action_call_args<'a>(nodes: &'a [Node], out: &mut BTreeMap<&'a str, Vec<&'a [Expr]>>) {
+#[derive(Default)]
+struct ClockCall<'a> {
+    args: &'a [Expr],
+    scope: Vec<(&'a str, &'a Node)>,
+}
+
+impl ClockCall<'_> {
+    fn argument_kinds(&self, clock: &Clock<'_>, arity: usize) -> Vec<Kinds> {
+        let mut locals = Vec::new();
+        for &(name, node) in &self.scope {
+            let kinds = match node {
+                Node::Let { value, .. } | Node::Match { subject: value, .. } => {
+                    clock.kinds(value, &locals, 4)
+                }
+                Node::Each { var, list, .. } if var == name => clock.kinds(list, &locals, 4),
+                Node::Each { .. } => CONST,
+                _ => UNSEEN,
+            };
+            locals.push((name.to_owned(), kinds));
+        }
+        (0..arity)
+            .map(|i| {
+                self.args
+                    .get(i)
+                    .map_or(UNSEEN, |arg| clock.kinds(arg, &locals, 4))
+            })
+            .collect()
+    }
+}
+
+fn collect_action_call_args<'a>(
+    nodes: &'a [Node],
+    scope: &mut Vec<(&'a str, &'a Node)>,
+    out: &mut BTreeMap<&'a str, Vec<ClockCall<'a>>>,
+) {
     for node in nodes {
         if let Node::Element { attrs, .. } = node {
             for attr in attrs
@@ -593,26 +627,34 @@ fn collect_action_call_args<'a>(nodes: &'a [Node], out: &mut BTreeMap<&'a str, V
                     Expr::Call(name, args, _) => (name, args.as_slice()),
                     _ => continue,
                 };
-                out.entry(name).or_default().push(args);
+                out.entry(name).or_default().push(ClockCall {
+                    args,
+                    scope: if args.is_empty() {
+                        Vec::new()
+                    } else {
+                        scope.clone()
+                    },
+                });
             }
         }
-        for list in node.child_lists() {
-            collect_action_call_args(list, out);
+        for (list, binds) in node.scoped_child_lists() {
+            let parent = scope.len();
+            scope.extend(binds.iter().map(|name| (name, node)));
+            collect_action_call_args(list, scope, out);
+            scope.truncate(parent);
         }
     }
 }
 
 fn visit_clock_entries(
     clock: &Clock<'_>,
-    entries: &[(&contract_syntax::Action, &[&[Expr]])],
+    entries: &[(&contract_syntax::Action, &[ClockCall<'_>])],
     mut visit: impl FnMut(&Stmt, &[(String, Kinds)]),
 ) {
     for &(action, bindings) in entries {
         let mut seen = BTreeSet::new();
-        for &args in bindings {
-            let kinds: Vec<_> = (0..action.params.len())
-                .map(|i| args.get(i).map_or(UNSEEN, |arg| clock.kinds(arg, &[], 4)))
-                .collect();
+        for binding in bindings {
+            let kinds = binding.argument_kinds(clock, action.params.len());
             if bindings.len() > 1 && !seen.insert(kinds.clone()) {
                 continue;
             }
@@ -636,6 +678,9 @@ fn visit_clock_entries(
 /// anchor the compiler cannot see, sample's `transport.anchorAt`), is kept as
 /// it is.
 fn performance_now(root: &Component, file: &contract_syntax::File, out: &mut Vec<LowerError>) {
+    if root.persist.is_empty() && root.mutations.is_empty() {
+        return;
+    }
     // Every state and derive starts unresolved (no kinds), so what reads one
     // waits for it: a derive of the origin read before it resolves gives
     // nothing, not a guess it keeps.
@@ -676,20 +721,20 @@ fn performance_now(root: &Component, file: &contract_syntax::File, out: &mut Vec
     }
 
     let mut sites = BTreeMap::new();
-    collect_action_call_args(&root.view, &mut sites);
+    collect_action_call_args(&root.view, &mut Vec::new(), &mut sites);
     let host_actions = root.tools.iter().map(|tool| tool.action.0.as_str()).chain(
         file.modules
             .iter()
             .filter_map(|module| module.handler.as_deref()),
     );
     for name in host_actions {
-        sites.entry(name).or_default().push(&[]);
+        sites.entry(name).or_default().push(ClockCall::default());
     }
     // A statement call already contains its callee's body and parameter bindings.
     // Check a separate body for each external binding, keeping its arguments together.
+    let unbound = &[ClockCall::default()][..];
     let mut entries = Vec::new();
     for action in &root.actions {
-        let unbound: &[&[Expr]] = &[&[]];
         let bindings = if action.params.is_empty() {
             unbound
         } else if let Some(args) = sites.get(action.name.as_str()) {
