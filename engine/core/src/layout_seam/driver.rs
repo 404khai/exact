@@ -274,9 +274,7 @@ pub trait LayoutDriver: core::any::Any {
         ([0; 4], [0; 4])
     }
     /// The root used by box lengths in rem, independent of inherited text size.
-    fn set_root_font(&mut self, _body: crate::style_ir::BodyFont) -> Result<bool, CoreFault> {
-        Ok(false)
-    }
+    fn set_root_font(&mut self, body: crate::style_ir::BodyFont) -> Result<bool, CoreFault>;
     /// Update the viewport safe-area insets in 1/64 px (`[top, right, bottom, left]`).
     fn set_insets(&mut self, _values: [i32; 4]) -> Result<(), CoreFault> {
         Ok(())
