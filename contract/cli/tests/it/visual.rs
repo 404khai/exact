@@ -125,10 +125,10 @@ fn native_buttons_accept_touch_feedback_and_distinguish_action_outcomes() {
     };
     for kind in exact_plan::HAPTIC_KINDS.into_iter().chain(["none", "buzz"]) {
         let compiled = contract::compile(&app(kind));
-        if matches!(kind, "success" | "warning" | "error" | "buzz") {
+        if matches!(kind, "impact" | "success" | "warning" | "error" | "buzz") {
             let error = compiled.unwrap_err();
             assert_eq!(error.id, "lower-attr-value", "{kind}: {error}");
-            if kind != "buzz" {
+            if matches!(kind, "success" | "warning" | "error") {
                 assert!(
                     error.message.contains(&format!("haptic(\"{kind}\")")),
                     "{error}"
