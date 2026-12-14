@@ -1,7 +1,7 @@
 use super::*;
 
-// A later branch of the source or key may read a lazy prop for the first
-// time. Keep the caller subscribed before that branch runs.
+// A captured prop survives scroll. A local derive can still need the
+// component frame when a later branch of the source or key reaches it.
 pub(super) fn membership_needs_call(p: &Plan, site: &SoleSite) -> bool {
     let Some(call) = site.call else { return false };
     let owner = p.component_def(p.component_use(call).def).arm;

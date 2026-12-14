@@ -1323,6 +1323,7 @@ grow = [
   [2, "Check forwarded arguments at capture so a window can replay the value without the original caller (LLP 1190)."],
   [15, "Keep the caller subscribed when a window source or key can start reading a lazy argument after an edit (LLP 1190)."],
   [33, "Subscribe the caller to mounted row inputs and refresh labels that share a lazy argument (LLP 1190)."],
+  [-30, "Use each window’s current subscriptions to schedule its enclosing call after scroll (LLP 1190)."],
 ]
 
 [[piece]]

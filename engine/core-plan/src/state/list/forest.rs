@@ -43,29 +43,6 @@ enum Pending {
 }
 
 impl Pending {
-    fn subscribe_caller(&self, old: Option<&Window>, reads: &mut BTreeSet<usize>) {
-        let list = match self {
-            Self::New(window, _) => &window.list,
-            Self::Edit(edit, _) => &edit.next,
-            Self::Kept(..) => &old.expect("kept window").list,
-        };
-        if list.subject_needs_call {
-            reads.extend(&list.subject);
-        }
-        // A row condition can select a lazy argument for the first time on
-        // the next edit. The caller must see the inputs of the current rows.
-        if !list.lazy_arguments {
-            return;
-        }
-        if let Self::Edit(_, realized) = self {
-            for (cells, _) in realized.mounted(&old.expect("edited window").list) {
-                reads.extend(cells);
-            }
-        } else {
-            reads.extend(&list.body_reads);
-        }
-    }
-
     fn bytes(&self) -> usize {
         match self {
             Self::New(window, _) => window.list.bytes,
@@ -267,8 +244,7 @@ impl Sole for Sites<'_> {
         if let Some(previous) = self.landing.found.remove(&path) {
             self.landing.budget.uncharge(previous.bytes());
         }
-        let previous_id = self.windows.registry.find(&path);
-        if let Some(id) = previous_id {
+        if let Some(id) = self.windows.registry.find(&path) {
             if let Some(previous) = self.landing.scheduled.remove(&id) {
                 self.landing.budget.uncharge(previous.bytes());
             }
@@ -289,10 +265,6 @@ impl Sole for Sites<'_> {
             *reads = earlier;
         }
         let (pending, preview) = result?;
-        let old = previous_id.and_then(|id| self.windows.get(id));
-        if let Some(reads) = scope.reads() {
-            pending.subscribe_caller(old, reads);
-        }
         #[cfg(test)]
         self.windows
             .previewed
@@ -484,13 +456,30 @@ impl<'a> Sites<'a> {
         Ok(ports.into())
     }
 
-    pub(in crate::state) fn prepare_budget(&mut self, work: &exact_core::table_work::TableWork) {
+    pub(in crate::state) fn prepare_turn(
+        &mut self,
+        work: &exact_core::table_work::TableWork,
+    ) -> LocalWrites<Value> {
+        let mut outer: LocalWrites<Value> = self
+            .writes
+            .iter()
+            .filter(|(address, _)| self.windows.write_owner(address).is_none())
+            .map(|(address, values)| (address.clone(), values.clone()))
+            .collect();
         self.wanted = self.windows.affected(self.changed, self.writes, work);
         for &id in &self.wanted {
-            let old = self.windows.get(id).expect("affected window").list.bytes;
-            self.landing.budget.uncharge(old);
+            let list = &self.windows.get(id).expect("affected window").list;
+            self.landing.budget.uncharge(list.bytes);
             self.landing.released.insert(id);
+            // Scrolling replaces the window's readers without rendering its caller.
+            // An empty write asks just the enclosing occurrence to supply the call.
+            if list.lazy_arguments
+                || list.subject_needs_call && !list.subject.is_disjoint(self.changed)
+            {
+                outer.entry(list.site.node.clone()).or_default();
+            }
         }
+        outer
     }
 
     fn release(&mut self, id: SlotId, bytes: usize) {
@@ -1080,7 +1069,7 @@ impl Windows {
         }
     }
 
-    pub(in crate::state) fn write_owner(&self, address: &str) -> Option<SlotId> {
+    fn write_owner(&self, address: &str) -> Option<SlotId> {
         address
             .rmatch_indices("/0:")
             .find_map(|(at, _)| self.registry.find(&address[..at]))

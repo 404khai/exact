@@ -19,6 +19,7 @@ fn window_in_branch(plan: &mut exact_plan::Plan) -> exact_plan::Plan {
         .iter()
         .find(|r| {
             r.kind == exact_plan::RegionKind::Each
+                && r.arm.is_some()
                 && r.parent
                     .is_some_and(|n| plan.node(n).node_type != exact_schema::NodeType::List as u8)
         })
@@ -1278,21 +1279,44 @@ component Panel(label: string):
     }
 }
 
-#[test]
-fn window_rows_follow_a_lazy_argument_across_cache_hits_and_new_reads() {
-    use exact_core::layout_seam::Constraints;
-    use exact_core_plan::StyleColumn;
-    use exact_plan::{ActionsId, BindingKind, Opcode};
-
-    let rows = LAZY_PANEL
+fn lazy_labels(count: usize) -> String {
+    LAZY_PANEL
         .replace(r#"text note testId="note""#, "view height=1")
-        .replace(r#"(query == "old" ? [0] : [0, 1])"#, "range(4)")
+        .replace(
+            r#"(query == "old" ? [0] : [0, 1])"#,
+            &format!("range({count})"),
+        )
         .replace("text `item-${k}`", "text query")
         .replace("if query.length > 0:", "if true:")
         .replace(
             "Panel(query=word)",
             r#"Panel(query=(word == "old" ? word : note))"#,
-        );
+        )
+}
+
+fn read_word_before_the_argument(plan: &mut exact_plan::Plan) {
+    use exact_plan::{BindingKind, Opcode};
+    // The condition reads the root slot. Only its second branch needs the live call.
+    let text = plan
+        .bindings
+        .iter()
+        .find(|b| b.kind == BindingKind::Prop && b.id == exact_kernel_style::PropId::Text as u16)
+        .unwrap();
+    let load = exact_plan::bytecode::instructions(plan.code(text.expr))
+        .map(Result::unwrap)
+        .find(|step| step.op == Opcode::LoadDerive)
+        .unwrap();
+    let start = text.expr.offset as usize + load.pc;
+    plan.code.to_mut()[start..start + 5].copy_from_slice(&[Opcode::LoadSlot as u8, 0, 0, 0, 0]);
+}
+
+#[test]
+fn window_rows_follow_a_lazy_argument_across_cache_hits_and_new_reads() {
+    use exact_core::layout_seam::Constraints;
+    use exact_core_plan::StyleColumn;
+    use exact_plan::ActionsId;
+
+    let rows = lazy_labels(4);
     // An earlier binding can populate the argument cache before the first row.
     let header = rows.replace("if true:", "text query\n      if true:");
     let sibling = rows.replace("view height=1", "text word");
@@ -1308,24 +1332,7 @@ fn window_rows_follow_a_lazy_argument_across_cache_hits_and_new_reads() {
                 contract::compile_at_tier(source, contract::ComponentTier::Frames).unwrap();
             assert!(plan.component_use_frames.is_empty() && plan.component_def_frames.is_empty());
             if first_read {
-                // The first branch reads the root slot directly. Only the other branch needs the call.
-                let text = plan
-                    .bindings
-                    .iter()
-                    .find(|b| {
-                        b.kind == BindingKind::Prop
-                            && b.id == exact_kernel_style::PropId::Text as u16
-                            && plan.code(b.expr)[0] == Opcode::LoadDerive as u8
-                    })
-                    .unwrap();
-                let start = text.expr.offset as usize;
-                plan.code.to_mut()[start..start + 5].copy_from_slice(&[
-                    Opcode::LoadSlot as u8,
-                    0,
-                    0,
-                    0,
-                    0,
-                ]);
+                read_word_before_the_argument(&mut plan);
             }
             let wire = window_in_branch(&mut plan);
             exact_core_link::emit(&wire).unwrap();
@@ -1354,6 +1361,64 @@ fn window_rows_follow_a_lazy_argument_across_cache_hits_and_new_reads() {
                     );
                 }
             }
+        }
+    }
+}
+
+#[test]
+fn a_row_first_mounted_by_scroll_can_start_reading_a_lazy_argument() {
+    use exact_core::layout_seam::Constraints;
+    use exact_core_plan::StyleColumn;
+    use exact_plan::ActionsId;
+
+    let source = lazy_labels(100).replace(
+        "text query",
+        r#"text (k == 99 ? (query == "old" ? "old" : query) : "other")"#,
+    );
+    let (app, _) = source.split_once("component Panel").unwrap();
+    let keyed = source.replacen(
+        app,
+        &app.replace("\n      ", "\n        ").replace(
+            "    column:\n",
+            "    column:\n      for group in [0] key=group:\n",
+        ),
+        1,
+    );
+    for source in [
+        &source,
+        &with_tab_panel(&source),
+        &keyed,
+        &with_tab_panel(&keyed),
+    ] {
+        let mut plan = contract::compile_at_tier(source, contract::ComponentTier::Frames).unwrap();
+        assert!(plan.component_use_frames.is_empty() && plan.component_def_frames.is_empty());
+        read_word_before_the_argument(&mut plan);
+        let wire = window_in_branch(&mut plan);
+        exact_core_link::emit(&wire).unwrap();
+        let mut live = boot(
+            &wire,
+            1,
+            Constraints::new(320 * 64, 640 * 64),
+            StyleColumn::Web,
+        )
+        .unwrap();
+        assert!(live.target("label-99").is_none());
+        while let Some(r) = live.take_revision() {
+            live.acknowledge(r.epoch).unwrap();
+        }
+        live.report_window(live.target("port").unwrap(), 2400.)
+            .unwrap();
+        let last = live.target("label-99").unwrap();
+        assert_eq!(live.reader().get(last).unwrap().text, "old");
+        for (id, expected) in [(0, "a"), (1, "b")] {
+            let before = live.core().table_work().read();
+            live.action(ActionsId(id), &[]).unwrap();
+            assert_eq!(live.target("label-99"), Some(last));
+            assert_eq!(live.reader().get(last).unwrap().text, expected);
+            assert_eq!(
+                live.core().table_work().read().rows_visited,
+                before.rows_visited
+            );
         }
     }
 }

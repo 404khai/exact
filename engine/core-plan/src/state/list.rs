@@ -254,28 +254,15 @@ pub(crate) struct Realized {
 }
 
 impl Realized {
-    fn mounted<'a>(
-        &'a self,
-        old: &'a List,
-    ) -> impl Iterator<Item = (&'a BTreeSet<usize>, Option<&'a crate::tabs::Facts>)> {
-        let mut kept = None;
-        self.children.iter().map(move |(_, key, fresh)| {
-            if let Some(row) = fresh {
-                return (&row.reads, row.panels.as_deref());
-            }
-            let rows = kept.get_or_insert_with(|| {
-                old.mounted
-                    .iter()
-                    .map(|m| (old.key(m.child), m))
-                    .collect::<BTreeMap<_, _>>()
-            });
-            let row = rows[key];
-            (&row.reads, row.panels.as_deref())
-        })
-    }
-
     pub(crate) fn panel_facts<'a>(&'a self, old: &'a List) -> Vec<&'a crate::tabs::Facts> {
-        self.mounted(old).filter_map(|(_, facts)| facts).collect()
+        let kept: BTreeMap<_, _> = old.mounted.iter().map(|m| (old.key(m.child), m)).collect();
+        self.children
+            .iter()
+            .filter_map(|(_, key, fresh)| match fresh {
+                Some(row) => row.panels.as_deref(),
+                None => kept.get(key)?.panels.as_deref(),
+            })
+            .collect()
     }
 
     pub(crate) fn count_superseded(&self, work: &exact_core::table_work::TableWork) {
@@ -485,11 +472,12 @@ impl List {
         )
         .map_err(|_| Trap::Malformed { pc: 0 })?;
         let index = SizeIndex::new(options.estimate).map_err(corrupt)?;
+        let lazy_arguments = site
+            .call
+            .is_some_and(|id| !exact_core_regions::template::component_scope(p, id).captured);
         let mut list = List {
-            subject_needs_call: invalidation::membership_needs_call(p, &site),
-            lazy_arguments: site
-                .call
-                .is_some_and(|id| !exact_core_regions::template::component_scope(p, id).captured),
+            subject_needs_call: !lazy_arguments && invalidation::membership_needs_call(p, &site),
+            lazy_arguments,
             site,
             options,
             items: Default::default(),
