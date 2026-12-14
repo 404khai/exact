@@ -201,10 +201,14 @@ impl<'a> ScopePath<'a> {
         }
     }
 
-    fn fill(self, def: u32) -> Option<(&'a Context<Value>, u32, Self)> {
+    fn fill(self, def: u32, hook: Option<&dyn Sole>) -> Option<(&'a Context<Value>, u32, Self)> {
         let link = core::iter::successors(self.call, |link| link.caller.call)
             .find(|link| link.def == def)?;
-        Some((link.context, link.slot_arm?, link.caller))
+        let arm = link.slot_arm?;
+        if let Some(hook) = hook {
+            hook.entered_fill();
+        }
+        Some((link.context, arm, link.caller))
     }
 
     fn frames(self) -> Vec<Enclosing> {
@@ -329,6 +333,7 @@ pub trait Sole {
     /// that supplies a panel gate or a component scope.
     fn keeps(&self, plan: &Plan, region: u32, needs_parent: bool) -> bool;
     fn tracks_owned(&self) -> bool;
+    fn entered_fill(&self) {}
     fn keeps_window(&self, region: u32) -> bool;
     fn begin(&mut self);
 
@@ -1363,7 +1368,9 @@ impl Forest {
                 }
                 Site::Slot(slot_idx) => {
                     let sl = &p.component_slots[*slot_idx as usize];
-                    if let Some((context, fill_arm, caller_path)) = slots.fill(sl.def.0) {
+                    if let Some((context, fill_arm, caller_path)) =
+                        slots.fill(sl.def.0, hook.as_deref())
+                    {
                         let slot_path = address(&path, &format!("s{slot_idx}"));
                         let mut caller = CallerScope {
                             context,

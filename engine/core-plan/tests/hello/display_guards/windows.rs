@@ -764,10 +764,19 @@ component Panel:
       for k in range(100) key=k:
         text `row-${k}` height=24 testId=`label-${k}`
 "#;
-    for (size, reads_outer) in [(100, true), (100, false), (10_000, false)] {
+    let dormant = source.replace(
+        "      if extra:\n        Panel()",
+        "      if extra:\n        Panel()\n        Wrapper():\n          view height=8\n        Wrapper()",
+    ) + "component Wrapper:\n  slot\n  view:\n    view:\n      children\n";
+    for (size, reads_outer, source, slots) in [
+        (100, true, source, 0),
+        (100, false, source, 0),
+        (10_000, false, source, 0),
+        (100, false, dormant.as_str(), 1),
+    ] {
         let source = source.replace("range(100)", &format!("range({size})"));
         let mut plan = contract::compile_at_tier(&source, contract::ComponentTier::Frames).unwrap();
-        assert_eq!(plan.component_defs.len(), 1);
+        assert_eq!(plan.component_slots.len(), slots);
         let mut wire = window_in_component(&mut plan);
         if reads_outer {
             // A decoded text binding can read past the row and the component carrier.
@@ -869,6 +878,27 @@ fn window_item_dependencies_survive_outer_edits() {
         assert!(live.target("label-1").is_some());
         (live, first)
     };
+    let filled = source.replace(
+        "            text (k == 99 ? group : \"fixed\") height=24 testId=`label-${k}`",
+        "            view height=24:\n              Wrapper():\n                text group testId=`label-${k}`\n              Wrapper()",
+    ) + "component Wrapper:\n  slot\n  view:\n    view:\n      children\n";
+    let tabbed = filled.replacen(
+        "    column:",
+        r#"    column navigationKey="none" navigationBack="back" position="relative":
+      column position="static" role="tabpanel" id="panel" height=0:
+        view height=0"#,
+        1,
+    );
+    for source in [&filled, &tabbed] {
+        let plan = contract::compile_at_tier(source, contract::ComponentTier::Frames).unwrap();
+        assert_eq!(plan.component_slots.len(), 1);
+        let mut live = boot(&plan, 1, space, StyleColumn::Web).unwrap();
+        let label = live.target("label-0").unwrap();
+        assert_eq!(live.reader().get(label).unwrap().text, "old");
+        live.action(ActionsId(0), &[]).unwrap();
+        assert_eq!(live.reader().get(label).unwrap().text, "new");
+    }
+
     let subject = source.replace("range(100)", r#"(group == "old" ? [0] : [0, 1])"#);
     let (live, first) = run(&subject, true);
     assert_eq!(live.target("label-0"), Some(first));

@@ -378,7 +378,9 @@ impl<G: Gate> Walk<'_, '_, G> {
                 }
                 Site::Slot(slot_idx) => {
                     let sl = &self.p.component_slots[*slot_idx as usize];
-                    if let Some((context, fill_arm, caller_path)) = slots.fill(sl.def.0) {
+                    if let Some((context, fill_arm, caller_path)) =
+                        slots.fill(sl.def.0, self.keep.as_deref())
+                    {
                         let slot_path = address(&path, &format!("s{slot_idx}"));
                         let mut caller = CallerScope {
                             context,

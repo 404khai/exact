@@ -1,19 +1,25 @@
 //! A window row's render collects reads and panel facts within its remaining byte budget.
 use super::*;
 
-struct WindowReads {
+struct WindowReads<'a> {
+    row_enclosing: &'a Cell<bool>,
     facts: Option<Rc<crate::tabs::Facts>>,
     left: usize,
     region: u32,
 }
 
-impl exact_core_regions::template::Sole for WindowReads {
+impl exact_core_regions::template::Sole for WindowReads<'_> {
     fn keeps(&self, _: &Plan, _: u32, _: bool) -> bool {
         false
     }
 
     fn tracks_owned(&self) -> bool {
         true
+    }
+
+    fn entered_fill(&self) {
+        // A fill can read a captured item directly from its caller's context.
+        self.row_enclosing.set(true);
     }
 
     fn collects_panel_facts(&self) -> bool {
@@ -83,6 +89,7 @@ impl List {
         left: usize,
     ) -> Result<RenderedChild, Trap> {
         let mut window = WindowReads {
+            row_enclosing: &self.row_enclosing,
             facts: None,
             left,
             region: self.site.region,

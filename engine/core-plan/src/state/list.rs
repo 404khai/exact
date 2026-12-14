@@ -486,8 +486,7 @@ impl List {
             subject: Default::default(),
             subject_props: Default::default(),
             subject_enclosing: false,
-            // Fills can read their caller's captured item without going through the row.
-            row_enclosing: Cell::new(!p.component_slots.is_empty()),
+            row_enclosing: Cell::new(false),
             body_reads: Default::default(),
             measured_reads: Default::default(),
             bytes: 0,

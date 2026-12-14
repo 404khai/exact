@@ -340,6 +340,10 @@ impl Sole for Holes<'_, '_> {
         self.keep.tracks_owned()
     }
 
+    fn entered_fill(&self) {
+        self.keep.entered_fill();
+    }
+
     fn keeps_window(&self, region: u32) -> bool {
         self.keep.keeps_window(region)
     }
