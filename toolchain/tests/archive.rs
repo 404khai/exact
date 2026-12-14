@@ -9,8 +9,8 @@ use lookup::{core_entry, core_name};
 use sha2::{Digest, Sha256};
 use std::{
     collections::BTreeMap,
-    io::{Read, Write},
-    net::TcpListener,
+    io::{BufRead, BufReader, Write},
+    net::{TcpListener, TcpStream},
     path::PathBuf,
 };
 
@@ -107,6 +107,18 @@ fn manifest() -> Manifest {
         )]),
     }
 }
+fn read_archive_request(socket: &TcpStream, expected: &str) {
+    socket
+        .set_read_timeout(Some(std::time::Duration::from_secs(20)))
+        .unwrap();
+    let mut lines = BufReader::new(socket).lines().map(|line| line.unwrap());
+    let request = lines.next().expect("HTTP request line");
+    assert!(
+        request.starts_with(&format!("GET /{expected}.tar.gz ")),
+        "{request}"
+    );
+    assert!(lines.any(|line| line.is_empty()), "incomplete HTTP headers");
+}
 fn serve(bytes: Vec<u8>, expected: String) -> (String, std::thread::JoinHandle<()>) {
     serve_all(vec![(bytes, expected)])
 }
@@ -135,10 +147,7 @@ fn serve_delayed(
                 );
                 std::thread::sleep(std::time::Duration::from_millis(5));
             };
-            let mut request = [0; 4096];
-            let n = socket.read(&mut request).unwrap();
-            assert!(String::from_utf8_lossy(&request[..n])
-                .starts_with(&format!("GET /{expected}.tar.gz ")));
+            read_archive_request(&socket, &expected);
             if !delay.is_zero() {
                 std::thread::sleep(delay);
             }
@@ -880,14 +889,8 @@ fn held(bytes: Vec<u8>, expected: String) -> Held {
     let (release, released) = std::sync::mpsc::channel();
     let server = std::thread::spawn(move || {
         let request = || {
-            let (mut socket, _) = listener.accept().unwrap();
-            socket
-                .set_read_timeout(Some(std::time::Duration::from_secs(20)))
-                .unwrap();
-            let mut request = [0; 4096];
-            let n = socket.read(&mut request).unwrap();
-            assert!(String::from_utf8_lossy(&request[..n])
-                .starts_with(&format!("GET /{expected}.tar.gz ")));
+            let (socket, _) = listener.accept().unwrap();
+            read_archive_request(&socket, &expected);
             socket
         };
         let reply = |mut socket: std::net::TcpStream| {
