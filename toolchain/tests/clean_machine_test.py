@@ -31,7 +31,7 @@ with a validly signed timestamp at sequence 3, above the timestamp floor. The sa
 published `delivery.js` under Bun's WebCrypto), each of which publishes one release at a time as
 the origin's `update.json` and fetches it and its blobs from there.
 
-Run it on Linux x86-64 or arm64 macOS after packing, as `toolchain/README.md` describes:
+Run it on Linux x86-64, Linux ARM64 or Apple Silicon after packing, as `toolchain/README.md` describes:
 `python3 toolchain/tests/publish_test.py target/debug CleanMachine`.
 """
 import base64

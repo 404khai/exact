@@ -86,7 +86,7 @@ stages["total"] = time.perf_counter() - start
 def sandbox(root):
     """Deny checkout reads, while allowing only this run and system runtime files."""
     libc = ctypes.CDLL(None, use_errno=True)
-    create, add, restrict = 444, 445, 446  # Linux x86_64 Landlock syscalls.
+    create, add, restrict = 444, 445, 446  # Landlock syscall numbers on x86-64 and ARM64 Linux.
     refer = 1 << 13  # The bootstrap commits an archive from staging to its cache.
     handled = refer | (refer - 1)
     readonly = (1 << 0) | (1 << 2) | (1 << 3)

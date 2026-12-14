@@ -198,8 +198,9 @@ still run the verified cache, and the bootstrap names the cached pin.
 ## Hourly publication
 
 Set `COMMIT` to the integrated revision and `PACK_DIR` to its packing directory.
-Pack in the Linux x86-64 build environment with the public pin and make the
-complete pack available to the hourly machine. The private key stays in
+Pack with the public pin on the target developer host and give each target
+its own pack directory and release stream. Make the complete pack available
+to the hourly machine. The private key stays in
 `SIGNING_KEY` on the hourly machine. Set `PUBLISHER` to its pinned
 `exact-toolchain-publish` executable. `STATIC_DIR` is the existing directory
 the HTTPS host serves. `EXPECTED_HEAD` is the SHA-256 of the head currently
