@@ -656,7 +656,7 @@ fn stateful<const DATA: bool, const SELECT: u32, const CARRY: bool>(
             .kept
             .and_then(|k| Some((k, (k.rows)(program.as_ref())?)))
             .filter(|_| !windowed || direct);
-        let windows = if SELECT & crate::WINDOWS != 0 && !direct {
+        let windows = if const { SELECT & crate::WINDOWS != 0 } && !direct {
             let regions: BTreeSet<_> = crate::lists::window_regions(p, contextual)
                 .map(|(i, _)| i)
                 .collect();
