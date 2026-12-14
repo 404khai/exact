@@ -539,3 +539,45 @@ pub(crate) const PROPERTY_SELECTION: u32 = {
     );
     mask
 };
+
+impl crate::Links {
+    /// Format-7 decoding selects component and route tables independently of
+    /// component execution. Only products with pagination admit the page table.
+    pub const fn admitted_tables_mask(&self) -> u128 {
+        let mut mask = exact_plan::table_id::BASE_MASK;
+        if self.property_mask & DECODE_COMPONENTS != 0 {
+            mask |= exact_plan::table_id::COMPONENT_MASK | exact_plan::table_id::FRAMES_MASK;
+        }
+        if self.property_mask & PAGINATED != 0 {
+            mask |= exact_plan::table_id::PAGINATED_MASK;
+        }
+        mask
+    }
+
+    pub const fn selection(&self) -> u32 {
+        (match self.styles {
+            None => 0,
+            Some(s) => {
+                STYLED
+                    | (if s.bind.is_some() || matches!(s.paint, Some(p) if p.bind.is_some()) {
+                        BOUND_STYLE
+                    } else {
+                        0
+                    })
+                    | (if s.baked.is_some() || s.paint.is_some() {
+                        MOUNTED_STYLE
+                    } else {
+                        0
+                    })
+                    | (if s.borders.is_some() { BORDERS } else { 0 })
+            }
+        }) | (if self.run.is_some() { STATEFUL } else { 0 })
+            | (if self.columns.is_some() { CARRIED } else { 0 })
+            | (self.property_mask & PROPERTY_SELECTION)
+            | (if matches!(self.data, Some(d) if d.schedule) {
+                SCHEDULED
+            } else {
+                0
+            })
+    }
+}

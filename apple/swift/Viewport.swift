@@ -23,6 +23,7 @@ import UIKit
       var content = UIEdgeInsets.zero
       var indicators = UIEdgeInsets.zero
       var padding = UIEdgeInsets.zero
+      var reorder = ReorderClearance(edges: .zero)
 
       @MainActor func replace(_ old: Contribution, on scroll: UIScrollView) {
         func changed(_ value: UIEdgeInsets, _ next: UIEdgeInsets, _ before: UIEdgeInsets)
@@ -133,7 +134,7 @@ import UIKit
           right: min(safe.right, before.right - own.right))
         var content = remainder(native.top, native.left, native.bottom, native.right)
         var padding = UIEdgeInsets.zero
-        var topCredit: CGFloat = 0
+        var deducted = UIEdgeInsets.zero
         if usesScrollPadding(self) {
           guard let measured = scrollPaddingHook(self, revision, id) else { continue }
           let paid = measured.credit
@@ -145,21 +146,26 @@ import UIKit
           func credit(_ value: Float, _ overlap: Float, _ native: CGFloat) -> CGFloat {
             min(CGFloat(value), max(CGFloat(overlap), native))
           }
-          topCredit = credit(paid.top, overlap.top, native.top)
-          content.top -= topCredit
-          content.left -= credit(paid.left, overlap.left, native.left)
-          content.bottom -= credit(paid.bottom, bottom, native.bottom)
-          content.right -= credit(paid.right, overlap.right, native.right)
+          deducted = UIEdgeInsets(
+            top: credit(paid.top, overlap.top, native.top),
+            left: credit(paid.left, overlap.left, native.left),
+            bottom: credit(paid.bottom, bottom, native.bottom),
+            right: credit(paid.right, overlap.right, native.right))
+          content.top -= deducted.top
+          content.left -= deducted.left
+          content.bottom -= deducted.bottom
+          content.right -= deducted.right
         }
         let indicators =
           scroll.automaticallyAdjustsScrollIndicatorInsets
           ? remainder(safe.top, safe.left, safe.bottom, safe.right)
           : remainder(0, 0, 0, 0)
         let next = ViewportScrollInsets.Contribution(
-          content: content, indicators: indicators, padding: padding)
+          content: content, indicators: indicators, padding: padding,
+          reorder: ReorderClearance(edges: deducted))
         // Padding can trade places with native clearance without changing
         // the applied contribution. The pin still needs the credited amount.
-        defer { setHeaderCredit(scroll, topCredit) }
+        defer { setHeaderCredit(scroll, deducted.top) }
         let old = scrollInsets.applied[id] ?? .init()
         guard old != next else { continue }
         let position =

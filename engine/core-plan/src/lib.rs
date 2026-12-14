@@ -149,48 +149,6 @@ pub fn sets_root_font(used: &Counts) -> bool {
 }
 
 impl Links {
-    /// The Format-7 admitted-table mask for this product (`LLP 1248` D4).
-    /// Admits `BASE_MASK` on plain products and adds `COMPONENT_MASK | FRAMES_MASK`
-    /// whenever `DECODE_COMPONENTS` is set on `property_mask` (typed routes OR
-    /// compiled components), independently of `COMPONENTS` execution linking.
-    pub const fn admitted_tables_mask(&self) -> u128 {
-        let mut mask = exact_plan::table_id::BASE_MASK;
-        if self.property_mask & DECODE_COMPONENTS != 0 {
-            mask |= exact_plan::table_id::COMPONENT_MASK | exact_plan::table_id::FRAMES_MASK;
-        }
-        if self.property_mask & PAGINATED != 0 {
-            mask |= exact_plan::table_id::PAGINATED_MASK;
-        }
-        mask
-    }
-
-    pub const fn selection(&self) -> u32 {
-        (match self.styles {
-            None => 0,
-            Some(s) => {
-                STYLED
-                    | (if s.bind.is_some() || matches!(s.paint, Some(p) if p.bind.is_some()) {
-                        BOUND_STYLE
-                    } else {
-                        0
-                    })
-                    | (if s.baked.is_some() || s.paint.is_some() {
-                        MOUNTED_STYLE
-                    } else {
-                        0
-                    })
-                    | (if s.borders.is_some() { BORDERS } else { 0 })
-            }
-        }) | (if self.run.is_some() { STATEFUL } else { 0 })
-            | (if self.columns.is_some() { CARRIED } else { 0 })
-            | (self.property_mask & links::PROPERTY_SELECTION)
-            | (if matches!(self.data, Some(d) if d.schedule) {
-                SCHEDULED
-            } else {
-                0
-            })
-    }
-
     #[inline]
     fn selected_columns<const SELECT: u32>(&self) -> Option<&'static ColumnLink> {
         if SELECT & CARRIED != 0 {
@@ -1289,6 +1247,18 @@ fn inspect_selected<const DATA: bool, const SELECT: u32>(
             BoxStyle::inspect(kind, direct_child, declarations, |key| mapped(key, 1));
         for id in n.bindings.iter() {
             let b = p.binding(id);
+            #[cfg(not(exact_core_no_std))]
+            if b.kind == BindingKind::Style && b.id == exact_schema::StyleId::TransformOrigin as u16
+            {
+                // A hostless native scene run can explicitly request the iOS column.
+                let uikit = host == AdmissionHost::UIKit
+                    || (cfg!(exact_native)
+                        && host == AdmissionHost::Portable
+                        && links.style_column == Some(StyleColumn::Ios));
+                if !uikit || !presentation::scale_origin(p, &n, &b) {
+                    mapped("value.style.transform_origin".into(), 1);
+                }
+            }
             // A container declaration needs inherited invalidation on all its symbol descendants.
             if name != Some("Image")
                 && b.kind == BindingKind::Style

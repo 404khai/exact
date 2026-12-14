@@ -10,7 +10,7 @@ use exact_plan::bytecode::instructions;
 use exact_plan::{ArmsId, Code, Opcode, TypeKind, Value};
 use std::collections::{BTreeMap, HashMap};
 
-pub(super) fn concat_dimension(left: &Entry, right: &Entry) -> Option<Entry> {
+pub(super) fn concat_choices(left: &Entry, right: &Entry) -> Option<Entry> {
     fn join<'a>(
         left: &'a Entry,
         right: &'a Entry,
@@ -278,7 +278,7 @@ fn is_const_derive(plan: &Plan, id: usize, memo: &mut [bool], state: &mut [u8]) 
 }
 
 /// Unfold a lazy derive entry on demand when it is consumed in a value position
-/// (`Concat` under `dimension_strings`, `Field`, `Unwrap`, or a leaf of `finite::visit`).
+/// (`Concat` under `string_choices`, `Field`, `Unwrap`, or a leaf of `finite::visit`).
 pub(super) fn unfold_lazy_entry(
     plan: &Plan,
     entry: &Entry,
@@ -292,7 +292,7 @@ pub(super) fn unfold_lazy_entry(
     let owner_scope = scope.owner(plan, owner)?;
     let mut unfolded = lower_checked(plan, d.body, &owner_scope, None, traps, None)?;
     unfolded.js = entry.js.clone();
-    if scope.dimension_strings && unfolded.condition_key.is_none() {
+    if scope.string_choices && unfolded.condition_key.is_none() {
         unfolded.condition_key = Some(entry.js.clone());
     }
     unfolded.option = entry.option;
@@ -307,7 +307,7 @@ pub(super) fn finite_lower(
     scope: &Scope,
     map: &mut impl FnMut(&Value) -> Checked<String>,
 ) -> Checked<(String, bool)> {
-    if scope.dimension_strings {
+    if scope.string_choices {
         if let Some(value) = crate::bindings::fixed_value(plan, code) {
             return Ok((map(&value)?, false));
         }
@@ -401,7 +401,7 @@ pub(super) fn finite_lower(
         traps: &mut traps,
         unfolded_cache: HashMap::new(),
     };
-    if scope.dimension_strings {
+    if scope.string_choices {
         let mut checked = BTreeMap::<String, String>::new();
         let js = visit(&value, true, &mut BTreeMap::new(), &mut cx, &mut |value| {
             let Some(text) = value.as_str() else {
@@ -442,7 +442,7 @@ pub(super) fn lazy_derive_entry(
         .facts
         .derive_facts
         .get_or_init(|| DeriveFacts::compute(plan));
-    if (scope.dimension_strings || scope.finite_items)
+    if (scope.string_choices || scope.finite_items)
         && facts
             .const_derives
             .get(id as usize)
@@ -454,7 +454,7 @@ pub(super) fn lazy_derive_entry(
     let d = &plan.derives[id as usize];
     // A direct Boolean alias retains the condition identity of its source.
     // Expanding an alias follows one edge, even when the source is a cached derive.
-    if scope.dimension_strings
+    if scope.string_choices
         && plan.type_(d.ty).kind == TypeKind::Bool
         && matches!(
             crate::bindings::stops::direct_read(plan, d.body),
@@ -473,7 +473,7 @@ pub(super) fn lazy_derive_entry(
         *traps = true;
     }
     Ok(Some(Entry {
-        condition_key: scope.dimension_strings.then(|| js.clone()),
+        condition_key: scope.string_choices.then(|| js.clone()),
         option,
         lazy_derive: Some((id, d.owner)),
         ..super::entry(js, false)
