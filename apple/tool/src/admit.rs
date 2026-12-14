@@ -590,6 +590,9 @@ pub(crate) fn bar_menu_nodes(plan: &Plan) -> BTreeSet<NodesId> {
         let mut header_nodes = vec![shape.header];
         let mut fixed = true;
         while let Some(id) = header_nodes.pop() {
+            if NodeType::from_wire(plan.node(id).node_type).is_some_and(NodeType::is_metadata) {
+                continue;
+            }
             if plan.node(id).arm != node.arm
                 || !visible(id)
                 || [

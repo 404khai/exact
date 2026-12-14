@@ -45,8 +45,10 @@ pub mod fact {
     pub const BOX: u32 = 1 << 15;
     /// Plain text that can supply a native subtitle after the heading.
     pub const PLAIN_TEXT: u32 = 1 << 16;
+    /// Document metadata has no place in the route's content order.
+    pub const METADATA: u32 = 1 << 17;
     /// Heading `aria-level` (1..=6) shift; 0 when unspecified (ARIA default 2).
-    pub const LEVEL: u32 = 17;
+    pub const LEVEL: u32 = 18;
 
     /// Borrowed node attributes needed to compute navigation bar facts without
     /// constructing `StyleProps` or `PropList`.
@@ -92,6 +94,7 @@ pub mod fact {
             _ => 0,
         };
         [
+            (a.node_type.is_some_and(NodeType::is_metadata), METADATA),
             (heading, HEADING),
             (
                 a.node_type == Some(NodeType::Text) && a.role.is_none() && !a.has_href,
@@ -217,7 +220,7 @@ impl Bar {
     }
 }
 
-const UNSHOWN: u32 = fact::LAYER | fact::HIDDEN;
+const UNSHOWN: u32 = fact::LAYER | fact::HIDDEN | fact::METADATA;
 
 /// Whether any shown node under `node` is a heading.
 pub fn holds_heading<T: Tree>(tree: &T, node: T::Node) -> bool {
@@ -294,8 +297,11 @@ pub fn header_shape<T: Tree>(
     route: T::Node,
     back_is_platforms: bool,
 ) -> Option<HeaderShape<T::Node>> {
-    let header = tree.children(route).into_iter().next()?;
-    if tree.facts(header) & fact::HEADER == 0 {
+    let (header, facts) = tree.children(route).into_iter().find_map(|node| {
+        let facts = tree.facts(node);
+        (facts & fact::METADATA == 0).then_some((node, facts))
+    })?;
+    if facts & fact::HEADER == 0 {
         return None;
     }
     let mut walk = Walk {

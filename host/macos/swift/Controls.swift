@@ -29,7 +29,7 @@ class SceneBoxView: SceneIdentifiedView {
     }
   }
   private var clipMaskLayer: CAShapeLayer?
-  private var paintMaskLayer: CAShapeLayer?
+  private var paintedBounds = CGRect.null
   var isHoveringNode: Bool = false
   var listensHover: Bool = false
   var pointerTarget = MacPointerTarget()
@@ -92,7 +92,7 @@ class SceneBoxView: SceneIdentifiedView {
     applyClip(nil)
     clearBorderLayers()
     fillLayer = nil
-    paintMaskLayer = nil
+    paintedBounds = .null
     layer?.mask = nil
     layer?.masksToBounds = false
     layer?.zPosition = 0
@@ -157,6 +157,7 @@ class SceneBoxView: SceneIdentifiedView {
     CATransaction.begin()
     CATransaction.setDisableActions(true)
     let dark = macViewIsDark(self)
+    paintedBounds = bounds
     defer {
       NativeGradient.current(self)?.paint(fillLayer ?? layer, dark: dark)
       backgroundTransition.painted(fillLayer ?? layer)
@@ -171,7 +172,6 @@ class SceneBoxView: SceneIdentifiedView {
       clearBorderLayers()
       if clipMaskLayer == nil {
         layer.mask = nil
-        paintMaskLayer = nil
       }
       return
     }
@@ -410,7 +410,6 @@ class SceneBoxView: SceneIdentifiedView {
       fillLayer?.contentsScale = scale
       for sub in borderLayers { sub.contentsScale = scale }
       clipMaskLayer?.contentsScale = scale
-      paintMaskLayer?.contentsScale = scale
     }
   }
 
@@ -505,9 +504,9 @@ class SceneBoxView: SceneIdentifiedView {
 
   override func layout() {
     super.layout()
-    if NativeGradient.current(self) != nil
-      || (hasAuthoredPaint && (fillLayer?.frame != bounds || !borderLayers.isEmpty))
-    {
+    // A scene clip can arrive before placement sets the new frame.
+    if let mask = clipMaskLayer, mask.frame != bounds { mask.frame = bounds }
+    if paintedBounds != bounds && (hasAuthoredPaint || NativeGradient.current(self) != nil) {
       needsDisplay = true
     }
   }

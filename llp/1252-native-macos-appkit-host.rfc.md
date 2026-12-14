@@ -1576,6 +1576,18 @@ does not establish physical input latency.
 
 ## 11. Drawing and ordering during live scrolling
 
+In a painted row, layout requests another draw only when the bounds
+differ from the last draw. A solid fill can use the backing layer alone.
+A divider can use a separate edge layer at every size. Neither layer
+arrangement tells us the bounds changed. A scene change or an appearance
+change can still request a draw at the same size. Forget the recorded
+bounds on reuse.
+
+The scene configures the clip before placing the view. Fit the mask to
+the placed bounds during layout and keep its authored path. Both
+`scroll_actions` window tests check the first placement, eight unchanged
+layouts with a fill and with a divider, and the new edge after resize.
+
 Keep the reporting cadence in §10. Sorting recycled views can rebuild
 the AppKit layer tree. During live scrolling in a worker window, defer
 that sort for vertically separated rows whose labels and clipped images

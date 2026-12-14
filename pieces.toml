@@ -326,6 +326,7 @@ grow = [
   [13, "Read the pinned gesture module when publishing from a packed CLI."],
   [35, "Install the evaluator and managed compiler when a published plan selects app Rust data."],
   [5, "Select the verified linker from the same managed compiler as rustc."],
+  [109, "Deliver layout pan movement and release through DOM pointer events and share velocity sampling with height drags."],
 ]
 
 [[piece]]
@@ -622,6 +623,7 @@ grow = [
   [-10, "Delegate clamped Mac label metrics to the host in place of the worker line and frame switch (LLP 1250.001 D1)."],
   [3040, "Add Apple off-main CoreEngine worker (apple/inputs/worker.rs, apple/worker/CoreTextMeasure.swift), styled RowRaster with 100% pressable/PaintOrder/RTL admission, velocity-adaptive 1x motion rasterization, bucketed ImageIO thumbnail caching, SceneScroll focus pruning, and quiet-band/row-pairing fast paths (LLP 1250.000-1250.002)."],
   [243, "Handle object-fit none and scale-down intrinsic sizing in SceneVideoView, refuse Canvas+material early in standalone build, and add resident preflight tests."],
+  [11, "Pause outgoing video, retire its observers and keep the displayed frame through UIKit dismissal. LLP 1042."],
   [1, "Enable both Cargo 1.100+ cargo::context and legacy cargo::util::context debug targets in apple/tool resident Cargo config log filter."],
   [711, "Add opt-in Apple CustomFontsHost (apple/fonts/FontsHost.swift) with CTFontManager registration, UIAppFonts and font-stacks.json bundling, Tier-1 UIKit/CoreText and Tier-2 CoreText custom stack resolution, zero-#if Links.swift hooks, and P9 symbol checks (LLP 1019)."],
   [84, "Expose shared single-archive Core-product builder helpers (CoreArchivePlan, core_archive_recipe, build_target_core_archive) in apple/tool and unmask Core scroll_quiet in apple/inputs (LLP 1252)."],
@@ -979,8 +981,7 @@ grow = [
   [-27, "Share field edit start and completion with the text input handlers while preserving end-of-edit delivery."],
   [19, "Use the app minimum for Swift compilation, linking and bundle metadata. LLP 1242 D3."],
   [34, "Expose the visible inspector before the overlapping detail in UIKit automation. LLP 1263."],
-  [5, "Pause outgoing video and keep the last frame until UIKit releases the departing view. LLP 1042."],
-  [6, "Ignore queued player observations after video retirement and exercise the player setup directly. LLP 1042."],
+  [3, "Ignore document metadata when checking for a stable native menu anchor. LLP 1172.007."],
 ]
 
 [[piece]]
@@ -1501,6 +1502,7 @@ grow = [
   [94, "Link a returned position calculation and evaluate its live term inside sums and comparisons (LLP 1263.000 D4)."],
   [42, "Route element reveals to UIKit while retaining virtual list seeks and their order (LLP 1258.001 D3)."],
   [24, "Resolve relative UIKit scroll commands in order against the projected scene (LLP 1172.002 E7 and LLP 1258.001 D3)."],
+  [-5, "Share queue admission and clock validation for scroll observations and ordinary events (LLP 1250.001 D2)."],
 ]
 
 [[piece]]
@@ -3046,6 +3048,7 @@ grow = [
   [6, "Charge Mac label bitmaps by row stride and reuse vacant slots within the pixel budget (LLP 1252 section 9)."],
   [27, "Reuse recurring Retina previews and bound their cost in each Mac scroll view (LLP 1252 section 9)."],
   [15, "Match Mac image sources by exact bytes and keep the decode key with each request (LLP 1252 section 8)."],
+  [-1, "Replace the unused Mac paint mask with the last drawn bounds and resize the clip after placement (LLP 1252 section 11)."],
 ]
 
 [[piece]]
