@@ -736,12 +736,10 @@ where
 
     /// A control a keypad reaches by a key of its own: its `aria-keyshortcuts` names a
     /// key the keypad has, as a soft key's label does.
-    fn keyed(&self, node: u32) -> bool {
+    fn keyed(&self, chords: Option<&str>) -> bool {
         let Keys::Keypad(keypad) = self.keys else {
             return false;
         };
-        let meta = self.companion.nodes.get(&node);
-        let chords = meta.and_then(|m| m.aria_keyshortcuts.as_deref());
         let names = keypad.iter().filter_map(|(_, key)| key.name());
         chords.unwrap_or("").split_ascii_whitespace().any(|chord| {
             names
@@ -761,7 +759,11 @@ where
             let flags = self.snapshot.item(node).map_or(0, |item| item.node.flags);
             let takes =
                 flags & flag::DISABLED == 0 && flags & (flag::FOCUSABLE | flag::EDITABLE) != 0;
-            takes && (keyed || !self.keyed(node))
+            takes
+                && self.companion.nodes.get(&node).is_none_or(|meta| {
+                    !meta.negative_tab_index
+                        && (keyed || !self.keyed(meta.aria_keyshortcuts.as_deref()))
+                })
         };
         let all: Vec<(u32, Rect)> = shown
             .controls

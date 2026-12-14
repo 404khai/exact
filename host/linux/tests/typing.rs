@@ -99,6 +99,32 @@ fn focus(host: &mut Host, name: &str) {
 }
 
 #[test]
+fn tab_skips_a_negative_index_until_the_app_changes_it() {
+    let mut host = boot(
+        r#"component App
+  state index = -1
+  action include
+    index = 0
+  view
+    column
+      button "First" testId="first"
+      button "Include" testId="middle" tabindex=index press=include
+      box tabindex=0 testId="last" width=40 height=40
+"#,
+    );
+    assert_eq!(tab(&mut host), "first");
+    assert_eq!(tab(&mut host), "last");
+    chord(&mut host, SHIFT, TAB);
+    assert_eq!(focused(&host), "first");
+    focus(&mut host, "middle");
+    assert_eq!(focused(&host), "middle");
+    strike(&mut host, ENTER);
+    assert_eq!(tab(&mut host), "last");
+    chord(&mut host, SHIFT, TAB);
+    assert_eq!(focused(&host), "middle");
+}
+
+#[test]
 fn chords_are_arias_spelling_matched_as_the_web_matches_them() {
     let held = |meta: bool, control: bool, alt: bool, shift: bool| Held {
         shift,

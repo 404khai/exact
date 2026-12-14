@@ -71,9 +71,7 @@ fn across_the_row_its_own_node_beats_a_nearer_one_below_it() {
     assert_eq!(arrow(&mut host, Direction::Left), "a");
 }
 
-/// exact2 skips `minus` for its negative `tabindex`. No `tabindex` reaches this host
-/// (LLP 1231, section 3), and a box with no handler is no stop either way, so the case
-/// holds here for the hidden node and the search alone.
+/// A negative tabindex keeps `minus` out of the arrow search.
 #[test]
 fn down_skips_a_box_that_is_no_control_and_a_hidden_node() {
     let mut host = boot(PLACED);
