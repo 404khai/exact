@@ -465,3 +465,126 @@ fn scale_origin_tracks_the_mounted_border_box() {
     apply_next(&mut engine, &mut snapshot);
     assert_eq!(row(&snapshot, panel).tx, -60.);
 }
+
+#[test]
+fn native_view_callbacks_keep_field_submit_and_refused_revisions_separate() {
+    use exact_engine_api::{ShownInput, ShownInputs};
+    let manifest =
+        r#"{"name":"MapApp","app":{"id":"dev.exact.map","name":"MapApp"},"modules":["map-view"]}"#;
+    let source = r#"component App:
+  state log = ""
+  action fieldSubmit:
+    log = "field"
+  action loaded:
+    log = log + "L"
+  action message(value: string):
+    log = log + value
+  action viewSubmit:
+    log = log + "S"
+  view:
+    column:
+      input aria-label="Search" submit=fieldSubmit testId="field"
+      map-view load=loaded message=message submit=viewSubmit width=240 height=160 testId="map"
+      text log testId="log"
+"#;
+    for captured in [false, true] {
+        let plan = compile_app(manifest, source).unwrap();
+        let host = HostInputs {
+            viewport: exact_engine_api::DEFAULT_VIEWPORT,
+            platform: Box::new(FixedMeasure),
+            column: StyleColumn::Web,
+        };
+        let mut engine = CoreEngine::new(plan, 1, host).unwrap();
+        let identity = captured.then(|| engine.shown_identity());
+        let mut scene = Snapshot::default();
+        engine.open("/").unwrap();
+        apply_next(&mut engine, &mut scene);
+        let mut find = |id: &str| {
+            let Ok(Answered::Node(Some(node))) = engine.sync(Question::Find { test_id: id.into() })
+            else {
+                panic!("missing {id}")
+            };
+            node
+        };
+        let field = find("field");
+        let map = find("map");
+        let log = find("log");
+        let target = |scene: &Snapshot, node| {
+            Target::new(
+                scene.header.revision,
+                node,
+                scene.item(node).unwrap().node.generation,
+            )
+        };
+        let send = |engine: &mut CoreEngine, target: Target, kind| {
+            let event = Event::Native {
+                target,
+                kind,
+                request: 0,
+                value: "M".into(),
+            };
+            let post = match identity {
+                Some(identity) => engine.post_shown(
+                    identity,
+                    target.revision,
+                    target.generation,
+                    ShownInput::from(event),
+                ),
+                None => engine.post(event),
+            };
+            assert_eq!(post, Verdict::Queued);
+            engine.run()
+        };
+        // A Return from the input belongs to Event::Submit and requires a
+        // field receiver. These callbacks belong to the app-owned view.
+        let callbacks = [NativeEvent::Load, NativeEvent::Message, NativeEvent::Submit];
+        for kind in callbacks {
+            assert_eq!(
+                send(&mut engine, target(&scene, field), kind),
+                Verdict::Dropped
+            );
+            assert_eq!(
+                send(&mut engine, target(&scene, map), kind),
+                Verdict::Accepted
+            );
+            apply_next(&mut engine, &mut scene);
+        }
+        assert_eq!(scene.row::<exact_scene::Text>(log).unwrap().1, "LMS");
+        if !captured {
+            continue;
+        }
+        // A refused frame can leave the same view mounted through recovery.
+        let mut refused = target(&scene, map);
+        assert_eq!(
+            send(&mut engine, refused, NativeEvent::Submit),
+            Verdict::Accepted
+        );
+        let frame = engine.take_revision().unwrap().unwrap();
+        refused.revision = frame.header.revision;
+        assert_eq!(
+            engine.refuse(Acknowledgement {
+                session: frame.header.session,
+                generation: frame.header.generation,
+                revision: refused.revision,
+            }),
+            Verdict::Accepted
+        );
+        apply_next(&mut engine, &mut scene);
+        assert_eq!(target(&scene, map).generation, refused.generation);
+        for kind in callbacks.into_iter().chain([
+            NativeEvent::Activate,
+            NativeEvent::Focus,
+            NativeEvent::ControlChange,
+        ]) {
+            assert_eq!(
+                send(&mut engine, refused, kind),
+                Verdict::Dropped,
+                "{kind:?}"
+            );
+        }
+        assert_eq!(
+            send(&mut engine, target(&scene, map), NativeEvent::Submit),
+            Verdict::Accepted
+        );
+    }
+}
