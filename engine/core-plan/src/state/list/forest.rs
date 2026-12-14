@@ -358,16 +358,14 @@ impl<'a> Sites<'a> {
         // A row first reached on scroll may read a local that no mounted row
         // has read. Keep the new site even when the mounted rows can stand.
         let enclosing_write = self.writes.keys().any(|key| below(key, &site.node));
-        let reads = old
-            .list
-            .subject
-            .iter()
-            .copied()
-            .chain(old.list.body_cells());
         let change = old.list.enclosing_change(p, &site);
         let update_site = enclosing_write || change == EnclosingChange::Context;
+        let refresh_keys = enclosing_write
+            && old
+                .list
+                .enclosing_reads(old.list.subject.iter().copied(), self.writes);
         let refresh_rows = update_site && old.live.binds()
-            || enclosing_write && old.list.enclosing_reads(reads, self.writes);
+            || enclosing_write && old.list.enclosing_reads(old.list.body_cells(), self.writes);
         // A panel the render asks for inside the window is a write below its node. A window
         // at the region's root stands for the rows themselves, whose facts it previews.
         let local = self.writes.keys().any(|key| below(&site.node, key))
@@ -377,6 +375,7 @@ impl<'a> Sites<'a> {
         #[cfg(not(test))]
         let previews = false;
         if !(previews || (panels && site.node.is_empty()))
+            && !refresh_keys
             && !refresh_rows
             && !local
             && !change.refreshes_rows()

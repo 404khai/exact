@@ -846,3 +846,25 @@ fn virtual_window_keeps_the_top_and_visible_row_when_padding_changes() {
     assert!(s.target("row-39").is_some());
     assert!(s.target("row-0").is_none());
 }
+
+#[test]
+fn growing_a_local_list_keeps_rows_that_only_read_the_item() {
+    for (label, first) in [("`item-${i}`", "item-0"), ("`count-${count}`", "count-1")] {
+        let row = format!("text {label} height=24 testId=`item-${{i}}`");
+        let source = counter_beside_list(&row).replace("range(32)", "range(8 + count)");
+        let mut s = boot(&source);
+        let kept = s.target("item-0").unwrap();
+        assert!(s.target("item-7").is_some());
+        assert!(s.target("item-8").is_none());
+        let before = s.core().table_work().read().rows_rendered;
+        s.dispatch(s.target("count").unwrap(), EventKind::Press, None)
+            .unwrap();
+        assert_eq!(s.target("item-0"), Some(kept));
+        assert_eq!(s.reader().get(kept).unwrap().text, first);
+        assert!(s.target("item-8").is_some());
+        if cfg!(debug_assertions) && first == "item-0" {
+            // Only the group and the new row render.
+            assert_eq!(s.core().table_work().read().rows_rendered - before, 2);
+        }
+    }
+}
