@@ -166,13 +166,18 @@ fn stateful<const DATA: bool, const SELECT: u32, const CARRY: bool>(
     } else {
         Vec::new()
     };
+    let pages = if DATA && SELECT & crate::PAGINATED != 0 {
+        p.resource_pages.len()
+    } else {
+        0
+    };
     let resource_slots = if DATA {
-        p.resources.len() * 4 + failure_readers.len()
+        p.resources.len() * 4 + pages * exact_core_data::PAGE_CELLS + failure_readers.len()
     } else {
         0
     };
     let mutations = delivered::mutations::<DATA, SELECT>(p);
-    let (root_order, dependent_joins) = crate::code::derive_order::<DATA>(
+    let (root_order, dependent_joins) = crate::code::derive_order::<DATA, SELECT>(
         p,
         DATA && links.data.is_some_and(|d| d.members)
             && used.get("resources.each").is_some_and(|&n| n > 1),
@@ -351,7 +356,7 @@ fn stateful<const DATA: bool, const SELECT: u32, const CARRY: bool>(
             .map_err(|e| format!("{e:?}"))?;
     }
     if DATA {
-        data::sources(&mut state, core, mutations)?;
+        data::sources::<SELECT>(&mut state, core, pages, mutations)?;
     }
     let mut questions = BTreeMap::new();
     let eval_root_derive = |index: usize,
@@ -366,7 +371,15 @@ fn stateful<const DATA: bool, const SELECT: u32, const CARRY: bool>(
         if row.unsettled {
             return Ok(());
         }
-        let derived = if let Some(slot) = direct(p.code(row.body), Opcode::LoadSlot).map(SlotsId) {
+        let derived = if let Some(slot) = direct(p.code(row.body), Opcode::LoadSlot)
+            .map(SlotsId)
+            .or_else(|| {
+                if SELECT & crate::PAGINATED != 0 {
+                    append::alias(p, index)
+                } else {
+                    None
+                }
+            }) {
             lower(p.code(row.body))?;
             let cell = core
                 .derive(Expr::Read(
@@ -377,15 +390,24 @@ fn stateful<const DATA: bool, const SELECT: u32, const CARRY: bool>(
                 .map_err(|e| format!("{e:?}"))?;
             Derived {
                 slot,
-                alias: Some(cell),
+                alias: Some(
+                    if SELECT & crate::PAGINATED != 0 && slot.0 as usize >= p.slots.len() {
+                        Alias::Projection(cell)
+                    } else {
+                        Alias::Slot(cell)
+                    },
+                ),
             }
         } else {
             let name = p.str(row.name);
-            let body = lower(p.code(row.body))?;
+            let mut body = lower(p.code(row.body))?;
             let mut image = Image::<DATA>::new(state, changes);
             image.questions = Some(questions);
             if state.order_members {
                 image.deriving = index as u32;
+            }
+            if const { DATA && SELECT & crate::PAGINATED != 0 } {
+                append::lengths(p, p.code(row.body), &mut body, image.deriving);
             }
             let value =
                 evaluator(&body, p, &mut image).map_err(|e| format!("derive {name}: {e:?}"))?;
@@ -417,7 +439,7 @@ fn stateful<const DATA: bool, const SELECT: u32, const CARRY: bool>(
         for index in root_order {
             if DATA && index >= p.derives.len() {
                 let res_idx = index - p.derives.len();
-                data::boot_question(p, &mut state, &changes, &mut questions, res_idx)?;
+                data::boot_question::<SELECT>(p, &mut state, &changes, &mut questions, res_idx)?;
                 if let Some(kept) = kept_seed {
                     if let Some(exact_core_data::Question::Ask { args, .. }) =
                         questions.get(&res_idx)
@@ -475,7 +497,7 @@ fn stateful<const DATA: bool, const SELECT: u32, const CARRY: bool>(
             if DATA && index >= p.derives.len() {
                 let res = index - p.derives.len();
                 if guard_res.contains(&res) {
-                    data::boot_question(p, &mut state, &changes, &mut questions, res)?;
+                    data::boot_question::<SELECT>(p, &mut state, &changes, &mut questions, res)?;
                     if let Some(kept) = kept_seed {
                         if let Some(exact_core_data::Question::Ask { args, .. }) =
                             questions.get(&res)
@@ -511,7 +533,12 @@ fn stateful<const DATA: bool, const SELECT: u32, const CARRY: bool>(
                     Opcode::LoadResource
                     | Opcode::PendingResource
                     | Opcode::FailedResource
-                    | Opcode::CurrentResource => !guard_res.contains(&(operand as usize)),
+                    | Opcode::CurrentResource
+                    | Opcode::HasMoreResource
+                    | Opcode::CappedResource
+                    | Opcode::PendingMoreResource
+                    | Opcode::FailedMoreResource
+                    | Opcode::FailureMoreResource => !guard_res.contains(&(operand as usize)),
                     _ => false,
                 };
                 if hits {
@@ -540,7 +567,7 @@ fn stateful<const DATA: bool, const SELECT: u32, const CARRY: bool>(
         for index in deferred_order {
             if DATA && index >= p.derives.len() {
                 let res = index - p.derives.len();
-                data::boot_question(p, &mut state, &changes, &mut questions, res)?;
+                data::boot_question::<SELECT>(p, &mut state, &changes, &mut questions, res)?;
                 if let Some(kept) = kept_seed {
                     if let Some(exact_core_data::Question::Ask { args, .. }) = questions.get(&res) {
                         if let Some(val) = kept.match_resource(p, res, args) {
@@ -588,6 +615,7 @@ fn stateful<const DATA: bool, const SELECT: u32, const CARRY: bool>(
         p,
         links.selected_columns::<SELECT>(),
         session.styles.as_ref().and_then(|s| s.paint()),
+        links.regions.and_then(|r| r.descriptions),
     );
     let mut region = if let Some((parent, cut)) = marker {
         let link = links
@@ -646,6 +674,7 @@ fn stateful<const DATA: bool, const SELECT: u32, const CARRY: bool>(
             theme: state.theme,
             positions,
             member_questions: None,
+            page_append: None,
             publish: &publish_row,
             hook: None,
             enclosing: &[],
@@ -750,8 +779,11 @@ fn stateful<const DATA: bool, const SELECT: u32, const CARRY: bool>(
             if paint && crate::literal_value(p, &b).is_some() {
                 continue;
             }
-            let body = lower(p.code(b.expr))?;
+            let mut body = lower(p.code(b.expr))?;
             let mut image = Image::<DATA>::new(&state, &changes);
+            if const { DATA && SELECT & crate::PAGINATED != 0 } {
+                append::lengths(p, p.code(b.expr), &mut body, image.deriving);
+            }
             image.questions = Some(&questions);
             let value = match evaluator(&body, p, &mut image) {
                 Err(e) if e.refused() && field.unsets_on_refusal() => None,
@@ -785,7 +817,12 @@ fn stateful<const DATA: bool, const SELECT: u32, const CARRY: bool>(
     }
     let mut boot_trap = None;
     let publish = |turn: &mut Turn<'_>| {
-        for cell in state.derives.iter().flatten().filter_map(|d| d.alias) {
+        for cell in state
+            .derives
+            .iter()
+            .flatten()
+            .filter_map(Derived::alias_cell)
+        {
             turn.retain(cell, RootKind::Settlement)?;
         }
         turn.execute_mounted(&layout, &table, VmBudget::default(), |turn, index, site| {
@@ -845,7 +882,7 @@ fn stateful<const DATA: bool, const SELECT: u32, const CARRY: bool>(
                     owner = Some(site);
                 }
                 if index + 1 == *cut {
-                    (links.regions.ok_or(CoreFault::InvalidPlan)?.attach)(
+                    (links.regions.ok_or(CoreFault::InvalidPlan)?.tree.attach)(
                         turn,
                         owner.ok_or(CoreFault::InvalidPlan)?,
                     )?;
@@ -869,6 +906,7 @@ fn stateful<const DATA: bool, const SELECT: u32, const CARRY: bool>(
                         theme: links.theme,
                         positions,
                         member_questions: None,
+                        page_append: None,
                         publish: &publish_row,
                         hook: None,
                         enclosing: &[],
@@ -895,7 +933,7 @@ fn stateful<const DATA: bool, const SELECT: u32, const CARRY: bool>(
                     Box::new(list::forest::Payload { program, windows })
                 }
                 _ => {
-                    (region_links.reconcile)(
+                    (region_links.tree.reconcile)(
                         turn,
                         parent,
                         rows,

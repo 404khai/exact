@@ -910,6 +910,8 @@ dependencies = [
  "exact-core-link",
  "exact-core-plan",
  "exact-engine-api",
+ "exact-js-api",
+ "exact-js-ibex-compile",
  "exact-layout",
  "exact-loader",
  "exact-motion",
@@ -919,6 +921,7 @@ dependencies = [
  "exact-schema",
  "exact-svg-parse",
  "exact-text-android",
+ "exact-vector",
  "serde_json",
 ]
 
@@ -969,10 +972,17 @@ dependencies = [
 name = "exact-android-tool"
 version = "0.1.0"
 dependencies = [
+ "contract",
+ "exact-core-link",
+ "exact-core-plan",
  "exact-delivery",
+ "exact-js-ibex",
+ "exact-js-ibex-compile",
  "exact-loader",
  "exact-module-schema",
  "exact-pkg-notifications",
+ "exact-plan",
+ "exact-vector",
  "libc",
  "ring",
  "serde",
@@ -1629,8 +1639,10 @@ dependencies = [
  "exact-core-plan",
  "exact-kernel-style",
  "exact-layout",
+ "exact-motion",
  "exact-num",
  "exact-plan",
+ "exact-scene",
  "serde_json",
 ]
 
@@ -3132,6 +3144,7 @@ dependencies = [
  "exact-core-eval",
  "exact-core-link",
  "exact-core-plan",
+ "exact-core-regions",
  "exact-core-route",
  "exact-data-seam",
  "exact-delivery",

@@ -1,6 +1,23 @@
+struct ExactSceneDragOffer {
+  var drag_start: UInt32 = 0
+  var drag_end: UInt32 = 0
+  var plain_end: UInt32 = 3
+  var html_end: UInt32 = 11
+  var type_end: UInt32 = 15
+}
+enum SceneTable: UInt32 { case dragoffer }
+func exact_snapshot_side_text(_ scene: Snapshot, _ table: UInt32, _ id: UInt64, _ count: inout Int)
+  -> UnsafePointer<UInt8>?
+{
+  precondition(table == SceneTable.dragoffer.rawValue && id == 9)
+  count = scene.bytes.length
+  return scene.bytes.bytes.assumingMemoryBound(to: UInt8.self)
+}
+
 enum SceneFlag { static let disabled: UInt32 = 2 }
 enum Table { case href }
 struct ExactSceneNode {
+  let node: UInt32 = 9
   var generation: UInt32 = 1
   var flags: UInt32 = 0
 }
@@ -8,7 +25,19 @@ struct ExactSceneHref {
   var springload: UInt32 = 1
   var external: UInt32 = 0
 }
+enum SceneNativeEvent: UInt32 { case dragstart, dragend }
+struct ExactSceneTarget {
+  let revision: UInt64
+  let node: UInt32
+  let generation: UInt32
+}
 final class Snapshot {
+  var header = (session: UInt64(2), generation: UInt32(3), revision: UInt64(4))
+  func nativeTarget(_ id: UInt32) -> UInt32? { id }
+  var raw: Snapshot { self }
+  var bytes = Data("山<b>A</b>type42".utf8) as NSData
+  var offer: ExactSceneDragOffer? = ExactSceneDragOffer()
+  func row(_ id: UInt32, _ table: SceneTable) -> ExactSceneDragOffer? { offer }
   var link = ExactSceneHref()
   var published = ExactSceneNode()
   var path = "/first"
@@ -21,7 +50,21 @@ final class Snapshot {
   func inert(_ id: UInt32) -> Bool { covered }
 }
 func appHrefValue(_ scene: Snapshot, _ id: UInt32) -> String { scene.path }
+@MainActor
+func postAppNativeEvent(
+  _ host: SessionView, _ target: ExactSceneTarget, _ kind: UInt32, _ value: String,
+  _ snapshot: Snapshot
+) -> Bool {
+  precondition(target.node == 9 && value.isEmpty)
+  if host.refuseStart && kind == SceneNativeEvent.dragstart.rawValue { return false }
+  host.actions.append(SceneNativeEvent(rawValue: kind)!)
+  return true
+}
 final class SessionView: NSView {
+  var session: SessionView? { self }
+  var refuseStart = false
+  var actions: [SceneNativeEvent] = []
+  func take() {}
   var retired = false
   var views: [UInt32: NSView] = [:]
   var snapshot: Snapshot?
@@ -41,7 +84,20 @@ class SceneControlView: SceneBoxView {
   let nodeId: UInt32 = 9
   var presses = 0
   func enclosingSessionView() -> SessionView? { superview as? SessionView }
-  func resetForRecycle(newId: UInt32) {}
+  var pressed = false
+  var lifts: [NSRect] = []
+  func setPressed(_ value: Bool) { pressed = value }
+
+  @available(macOS 27, *)
+  override func beginDraggingSession(
+    items: [NSDraggingItem], gesture: NSGestureRecognizer, source: NSDraggingSource
+  ) -> NSDraggingSession? {
+    precondition(!pressed && items.count == 1 && !items[0].draggingFrame.isEmpty)
+    precondition(source is LinkSource)
+    lifts.append(convert(items[0].draggingFrame, to: nil))
+    return nil
+  }
+  func resetForRecycle(newId: UInt32) { bindDragLink(self, nil, nil) }
 }
 
 @MainActor
@@ -64,15 +120,126 @@ MainActor.assumeIsolated {
   host.views[9] = link
 
   let point = NSPoint(x: 40, y: 90)
-  @MainActor func bind() { bindSpringLink(link, scene.published, scene) }
+  @MainActor func bind() {
+    bindSpringLink(link, scene.published, scene)
+    bindDragLink(link, scene.published, scene)
+  }
+  @MainActor func drag() -> LinkDrag {
+    let drags = link.gestureRecognizers.compactMap { $0 as? LinkDrag }
+    precondition(drags.count == 1)
+    return drags[0]
+  }
   @MainActor func start() { precondition(link.updateSpring(1, at: point) == .enabled) }
   @MainActor func activate() { link.activateSpring(1, at: point) }
   bind()
   precondition(link.registeredDraggedTypes.contains(.fileURL))
   let child = NSView(frame: link.bounds)
   link.addSubview(child)
+  let initial = drag()
+  bind()
+  precondition(drag() === initial)
+  let id = scene.published.node
+  @MainActor func actionPair() -> LinkLift? {
+    LinkLift(LinkOffer(scene, id)!, host, scene, id, scene.published.generation)
+  }
+  precondition(actionPair() == nil)
+  scene.offer?.drag_start = 1
+  scene.offer?.drag_end = 1
+  host.refuseStart = true
+  let refused = actionPair()!
+  refused.begin()
+  refused.finish()
+  refused.finish()
+  precondition(host.actions == [.dragend])
+  host.refuseStart = false
+  scene.offer?.drag_start = 0
+  let endOnly = actionPair()!
+  endOnly.begin()
+  endOnly.finish()
+  precondition(host.actions == [.dragend, .dragend])
+  scene.offer?.drag_start = 1
+  scene.offer?.drag_end = 0
+  let startOnly = actionPair()!
+  startOnly.begin()
+  startOnly.finish()
+  precondition(host.actions == [.dragend, .dragend, .dragstart])
+  scene.offer?.drag_end = 1
+  host.actions.removeAll()
+  let oldSession = actionPair()!
+  oldSession.begin()
+  scene.header.generation += 1
+  oldSession.finish()
+  precondition(host.actions == [.dragstart])
+  host.actions.removeAll()
+  let cancelled = actionPair()!
+  cancelled.finish()
+  precondition(host.actions.isEmpty)
+  let actions = actionPair()!
+  actions.begin()
+  actions.begin()
+  scene.header.revision += 1
+  actions.finish()
+  actions.finish()
+  precondition(host.actions == [.dragstart, .dragend])
+  let stale = actionPair()!
+  stale.begin()
+  scene.published.generation += 1
+  stale.finish()
+  scene.published.generation -= 1
+  let replaced = actionPair()!
+  scene.header.session += 1
+  replaced.begin()
+  replaced.finish()
+  precondition(host.actions == [.dragstart, .dragend, .dragstart])
+  scene.offer = ExactSceneDragOffer()
+  @MainActor func press(_ recognizer: LinkDrag, at point: NSPoint) {
+    // A background window can have no event server. Supply the recognition
+    // callback and intercept AppKit at the start of its tracking session.
+    let down = NSEvent.mouseEvent(
+      with: .leftMouseDown, location: point, modifierFlags: [], timestamp: 0,
+      windowNumber: window.windowNumber, context: nil, eventNumber: 1, clickCount: 1,
+      pressure: 1)!
+    link.setPressed(true)
+    recognizer.mouseDown(with: down)
+  }
+  if #available(macOS 27, *) {
+    press(initial, at: point)
+    initial.beginLift()
+    initial.beginLift()
+    precondition(link.lifts.count == 1, "expected one AppKit drag")
+    precondition(link.lifts[0] == link.convert(link.bounds, to: nil))
+  }
+  let retained = initial.source(at: point)!
+  precondition(retained.responds(to: #selector(NSDraggingSource.draggingSession(_:willBeginAt:))))
+  precondition(
+    retained.responds(to: #selector(NSDraggingSource.draggingSession(_:endedAt:operation:))))
+  precondition(Set(retained.item.types) == [.string, .html])
+  precondition(retained.localTransfer?.type == "type" && retained.localTransfer?.data == "42")
+  scene.offer = nil
+  precondition(initial.source(at: point) == nil)
+  bind()
+  precondition(link.gestureRecognizers.isEmpty)
+  scene.bytes = Data("<b>A</b>".utf8) as NSData
+  scene.offer = ExactSceneDragOffer(plain_end: 0, html_end: 8, type_end: 8)
+  bind()
+  precondition(drag().source(at: point)?.item.types == [.html])
+  scene.bytes = Data("new".utf8) as NSData
+  scene.offer = ExactSceneDragOffer(plain_end: 3, html_end: 3, type_end: 3)
+  bind()
+  precondition(initial.source(at: point) == nil)
+  let updated = drag().source(at: point)!
+  precondition(updated.item.types == [.string] && updated.localTransfer == nil)
+  precondition(updated.item.string(forType: .string) == "new")
+  scene.published.flags = SceneFlag.disabled
+  precondition(drag().source(at: point) == nil)
+  scene.published.flags = 0
+  let inner = NSButton(frame: link.bounds)
+  link.addSubview(inner)
+  precondition(drag().source(at: point) == nil)
+  inner.removeFromSuperview()
   start()
   link.pointerEventsNone = true
+  precondition(drag().source(at: point) == nil)
   precondition(host.hitTest(point) === child)
   activate()
   precondition(link.presses == 0, "a hittable child bypassed the link pointer policy")
@@ -91,14 +258,17 @@ MainActor.assumeIsolated {
   precondition(link.updateSpring(1, at: .zero).isEmpty)
   start()
   link.frame.origin.y += 200
+  precondition(drag().source(at: point) == nil)
   activate()
   link.frame.origin.y -= 200
   start()
   scene.covered = true
+  precondition(drag().source(at: point) == nil)
   activate()
   scene.covered = false
   start()
   scene.published.generation += 1
+  precondition(drag().source(at: point) == nil)
   activate()
   bind()
   start()
@@ -106,8 +276,12 @@ MainActor.assumeIsolated {
   bind()
   activate()
   start()
+  let recycled = drag()
   link.resetForRecycle(newId: 9)
   bind()
+  precondition(recycled.source(at: point) == nil)
+  precondition(retained.item.string(forType: .string) == "山")
+  precondition(retained.item.data(forType: .html) == Data("<b>A</b>".utf8))
   activate()
   precondition(link.presses == 1)
   start()
@@ -152,17 +326,29 @@ MainActor.assumeIsolated {
   link.frame.origin.y = top - link.bounds.height
   let held = host.convert(NSPoint(x: link.frame.midX, y: top - 4), to: nil)
   precondition(link.updateSpring(3, at: held) == .enabled)
+  precondition(drag().source(at: held) != nil)
+  let exposed = link.convert(NSPoint(x: link.bounds.midX, y: link.bounds.midY), to: nil)
+  if #available(macOS 27, *) { press(drag(), at: exposed) }
   host.finishEditing = { window.toolbar = NSToolbar(identifier: "navigation") }
   link.activateSpring(3, at: held)
   precondition(host.hitTest(host.superview!.convert(held, from: nil)) === child)
   precondition(!window.contentLayoutRect.contains(held))
   precondition(link.presses == 3, "link opened through the toolbar")
   precondition(link.updateSpring(4, at: held).isEmpty)
+  precondition(drag().source(at: held) == nil, "drag lifted through the toolbar")
   // Extra safe padding can still contain interactive content.
   host.additionalSafeAreaInsets = NSEdgeInsets(
     top: link.bounds.height, left: 0, bottom: 0, right: 0)
-  let exposed = link.convert(NSPoint(x: link.bounds.midX, y: link.bounds.midY), to: nil)
   precondition(window.contentLayoutRect.contains(exposed))
   precondition(!host.safeAreaRect.contains(host.convert(exposed, from: nil)))
   precondition(link.updateSpring(4, at: exposed) == .enabled)
+  precondition(drag().source(at: exposed) != nil)
+  if #available(macOS 27, *) {
+    drag().beginLift()
+    precondition(link.lifts.count == 2)
+    let frame = link.convert(link.bounds, to: nil)
+    let crop = frame.intersection(window.contentLayoutRect)
+    precondition(crop.height < frame.height && crop.contains(exposed))
+    precondition(link.lifts.last == crop, "preview included the part behind the toolbar")
+  }
 }

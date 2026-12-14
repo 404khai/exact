@@ -83,6 +83,14 @@ extension ExactMacAppDelegate {
       }
     }
     let point = link.convert(NSPoint(x: link.bounds.midX, y: link.bounds.midY), to: nil)
+    guard let lift = link.gestureRecognizers.first(where: { $0 is LinkDrag }) as? LinkDrag,
+      let source = lift.source(at: point), source.localTransfer?.type == "x-exact/landmark",
+      source.localTransfer?.data == "0", Set(source.item.types) == [.string, .html]
+    else { fatalError("missing card offer at the opening safe edge") }
+    guard let actions = source.lift else { fatalError("missing drag actions") }
+    actions.begin()
+    actions.begin()
+    until("one drag start") { find("lift").flatMap { host.snapshot?.text($0) } == "0S" }
     let drag = HeldDrag(window, at: point)
     guard link.registeredDraggedTypes.contains(.string),
       link.springLoadingEntered(drag).contains(.enabled),
@@ -97,8 +105,16 @@ extension ExactMacAppDelegate {
     guard rect.contains(host.convert(point, from: nil)) else {
       fatalError("destination missed the held point")
     }
-    deliver(drag, "Landmark")
+    guard let text = source.item.string(forType: .string),
+      source.item.data(forType: .html) == Data("<b>Landmark</b>".utf8)
+    else { fatalError("source did not survive navigation") }
+    deliver(drag, text)
     until("drop") { result() == "1/1/Landmark" }
+    actions.finish()
+    actions.finish()
+    until("one drag end after navigation") {
+      find("finished").flatMap { host.snapshot?.text($0) } == "0S0E"
+    }
     guard field.activeEditor?.string == "Landmark", drops.dropCount == 1 else {
       fatalError("expected one insertion in the new editor")
     }

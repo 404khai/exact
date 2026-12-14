@@ -91,6 +91,10 @@ pub(super) fn unsupported(plan: &exact_plan::Plan) -> Vec<&'static str> {
         (dialogs, "alerts, dialogs or back guards"),
         (selection::field_submit(plan), "a field's `submit` handler"),
         (
+            selection::separator_keys(plan),
+            "a separator's `keydown` handler",
+        ),
+        (
             selection::field_handles(plan, EventKind::Key),
             "a field's `key` handler",
         ),

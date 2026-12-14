@@ -145,6 +145,8 @@ pub(crate) const fn disposition(id: PropId) -> Disposition {
         P::Autocapitalize => Attribute("autocapitalize", Printer::String, Target::Input),
         P::Autocorrect => Attribute("autocorrect", Printer::String, Target::Input),
         P::Spellcheck => Attribute("spellcheck", Printer::String, Target::Input),
+        P::Draggable | P::TransferText | P::TransferHtml | P::TransferType | P::TransferData =>
+            NotYet("link transfers require browser drag delivery"),
         P::Springload =>
             Inert("the browser owns drag navigation for ordinary links"),
         P::SearchResultsPlacement =>
@@ -1000,7 +1002,7 @@ pub(crate) fn expression_scoped(
     }
     if id == PropId::ImageSource && tag == "svg" {
         let attributes = |source: &str| -> Result<String, String> {
-            let (view_box, paths) = symbol(source)?;
+            let (view_box, paths) = symbol(plan, source)?;
             let role = if has_prop(plan, site, PropId::AccessibilityRole) {
                 ""
             } else {
@@ -1270,7 +1272,7 @@ pub(crate) fn attribute_at(
         return Err(RASTER_TINT.into());
     }
     if id == PropId::ImageSource && value.as_str().is_some_and(|s| s.starts_with("symbol:")) {
-        let (view_box, _) = symbol(value.as_str().unwrap())?;
+        let (view_box, _) = symbol(plan, value.as_str().unwrap())?;
         let hidden = has_prop(plan, site, PropId::AccessibilityLabel)
             && node
                 .props
@@ -1426,7 +1428,11 @@ pub(crate) fn href_runtime() -> String {
 
 /// Portable web artwork is declared in the schema under the repository's MIT licence.
 /// Opaque platform names with no web row remain a named build refusal.
-pub(crate) fn symbol(source: &str) -> Result<(String, String), String> {
+pub(crate) fn symbol(plan: &exact_plan::Plan, source: &str) -> Result<(String, String), String> {
+    let icon = (!plan.icons.is_empty()).then(|| {
+        exact_plan_kernel_helpers::bridge::icon_source(plan, PropId::ImageSource, source.into())
+    });
+    let source = icon.as_ref().and_then(PropValue::as_str).unwrap_or(source);
     let name = source
         .strip_prefix("symbol:")
         .ok_or("symbol source needs its namespace")?;

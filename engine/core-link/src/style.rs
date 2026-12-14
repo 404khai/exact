@@ -38,12 +38,12 @@ pub fn parse_literal_colours(
     parse_with_roles(plan, binding, value, false)
 }
 
-fn parse_with_roles(
+pub(crate) fn parse_with_roles_and_themes(
     plan: &Plan,
     binding: &BindingsRow,
     value: &Value,
     allow_roles: bool,
-) -> Option<Declaration> {
+) -> Option<(Declaration, Vec<Box<str>>)> {
     use exact_kernel_style::style::{metrics, scale, theme};
     // The setter reads a metric's name in the process's column, whoever wrote the row.
     if value.as_str().and_then(metrics::named).is_some() {
@@ -55,7 +55,16 @@ fn parse_with_roles(
     if read.iter().any(|name| scale::is_base(name)) {
         return None;
     }
-    declaration
+    declaration.map(|decl| (decl, read))
+}
+
+pub(crate) fn parse_with_roles(
+    plan: &Plan,
+    binding: &BindingsRow,
+    value: &Value,
+    allow_roles: bool,
+) -> Option<Declaration> {
+    parse_with_roles_and_themes(plan, binding, value, allow_roles).map(|(decl, _)| decl)
 }
 
 /// `value` as `column` has it, where a column decides it: a metric the compiler names on
@@ -190,6 +199,14 @@ fn set(
         style::relative::Unit, ColorValue, RowValue, StyleId as K, StyleProps,
     };
     let id = K::from_bit(u32::from(binding.id))?;
+    if matches!(id, K::Transition | K::LayoutTransition) {
+        if value.as_str()?.trim() != "none" {
+            return Some(Declaration::Clear);
+        }
+        return Some(Declaration::Paint(super::paint::PaintOp::skip_transition(
+            id == K::LayoutTransition,
+        )));
+    }
     if id == K::SafeArea {
         let policy = exact_kernel_style::safe_area::Ignore::from_plan(value.as_str()?)?;
         return Some(Declaration::Set(StyleValue::Keyword(policy.bits())));
@@ -278,6 +295,9 @@ fn set(
             .collect::<Option<Box<[_]>>>()?;
         return Some(Declaration::Shadows(ShadowList::new(layers)));
     }
+    if matches!(id, K::Animation | K::ExitAnimation) {
+        return paint_values::parse_keyframe_anim(plan, id, value);
+    }
     if let Some(field) = super::paint::field(id.name()) {
         if matches!(value, Value::Option(None)) || unsets(binding.id, value) {
             return Some(Declaration::Clear);
@@ -316,11 +336,12 @@ fn set(
     {
         return None;
     }
-    // A bound `display` chooses between a flex box shown and a box hidden, by those two
-    // words alone. Any other is refused before it is read as a declaration: one that
-    // unsets the property, and one that is no word of it, would be one too, and under a
-    // bound `grid` a text loses its first-line baseline.
-    if id == K::Display && !matches!(value.as_str(), Some("flex" | "none")) {
+    // A bound grid loses a text's first-line baseline. An unset or invalid
+    // keyword could change which solver the product needs.
+    if id == K::Display && !matches!(value.as_str(), Some("block" | "flex" | "none")) {
+        return None;
+    }
+    if id == K::OverflowX && !matches!(value.as_str(), Some("auto" | "scroll")) {
         return None;
     }
     let resolved;
@@ -847,6 +868,32 @@ fn plan_theme_table(plan: &Plan) -> exact_kernel_style::style::theme::Table {
     )
 }
 
+// A token can resolve to another binding's literal. Sort aliases after all
+// authored values so the literal keeps its own declaration.
+pub(super) fn guards(
+    p: &Plan,
+    id: exact_kernel_style::StyleId,
+    v: &Value,
+) -> Option<impl Iterator<Item = (bool, String)>> {
+    let mut alias = None;
+    let guard = match v {
+        Value::Option(None) => "matches!(v, exact_plan::Value::Option(None))".into(),
+        Value::Number(n) => format!(
+            "matches!(v, exact_plan::Value::Number(n) if n.to_bits() == {})",
+            n.to_bits()
+        ),
+        s => {
+            let raw = s.as_str()?;
+            // Display consumes the keyword itself. A token's colour is never a display value.
+            alias = super::theme_fixed_literal(p, raw)
+                .filter(|&resolved| id != exact_kernel_style::StyleId::Display && resolved != raw)
+                .map(|resolved| (true, format!("v.as_str() == Some({resolved:?})")));
+            format!("v.as_str() == Some({raw:?})")
+        }
+    };
+    Some(std::iter::once((false, guard)).chain(alias))
+}
+
 /// A class choice can return a literal inset on one arm and compute a
 /// number on the other. The scalar fallback cannot parse the literal.
 /// Emit only strings returned directly, never operands of a predicate.
@@ -854,8 +901,7 @@ pub(super) fn open_padding(
     plan: &Plan,
     binding: &BindingsRow,
     parse: fn(&Plan, &BindingsRow, &Value) -> Option<Declaration>,
-    guard: fn(&Plan, &Value) -> Option<String>,
-    arm: &mut impl FnMut(String, Declaration) -> Option<()>,
+    arm: &mut impl FnMut(&Value, Declaration) -> Option<()>,
 ) -> Option<()> {
     use exact_kernel_style::StyleId::{PaddingBottom, PaddingLeft, PaddingRight, PaddingTop};
     use exact_plan::{Opcode, StrId};
@@ -876,7 +922,7 @@ pub(super) fn open_padding(
                 if let Some(d @ Declaration::Set(StyleValue::Math(_) | StyleValue::Inset(_))) =
                     parse(plan, binding, &value)
                 {
-                    arm(guard(plan, &value)?, d)?;
+                    arm(&value, d)?;
                 }
             }
         }

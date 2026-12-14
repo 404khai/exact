@@ -156,7 +156,9 @@ internal class ExactFieldHost(
         var fontWeight: Int = -1
         var italic: Boolean = false
         var textColor: Int = 0
+        var textColorSet: Boolean = false
         var hintColor: Int = 0
+        var hintColorSet: Boolean = false
         var hint: String = ""
         var contentDesc: String = ""
         var testId: String = ""
@@ -226,8 +228,8 @@ internal class ExactFieldHost(
             val node = scene.nodes[id] ?: continue
             if (node.inert || node.isCovered || (node.isDialogRoot && rootOverride != id) || node.opacity <= 0f || node.width <= 0f || node.height <= 0f) continue
 
-            var absX = if (rootOverride != 0 && id == rootOverride) 0f else node.x + (scene.columnOf(id)?.colX ?: 0f)
-            var absY = if (rootOverride != 0 && id == rootOverride) 0f else node.y
+            var absX = if (rootOverride != 0 && id == rootOverride) 0f else node.x + scene.transforms.dx(node) + (scene.columnOf(id)?.colX ?: 0f)
+            var absY = if (rootOverride != 0 && id == rootOverride) 0f else node.y + scene.transforms.dy(node)
             var hidden = false
             val axHidden = scene.isEffectivelyAxHidden(id)
             var matchedOverride = rootOverride == 0 || id == rootOverride
@@ -255,8 +257,8 @@ internal class ExactFieldHost(
                     hidden = true
                     break
                 }
-                absX += p.x + (scene.columnOf(pid)?.colX ?: 0f) - if (p.isScrollable) p.scrollX else 0f
-                absY += p.y - if (p.isScrollable) p.scrollY else 0f
+                absX += p.x + scene.transforms.dx(p) + (scene.columnOf(pid)?.colX ?: 0f) - if (p.isScrollable) p.scrollX else 0f
+                absY += p.y + scene.transforms.dy(p) - if (p.isScrollable) p.scrollY else 0f
                 val nextPid = p.parentId
                 if (nextPid == pid) {
                     hidden = true
@@ -866,8 +868,9 @@ internal class ExactFieldHost(
                 edit.typeface = fonts.resolveTypeface(node.fontFamily, fWeight, node.italic)
             }
         }
-        val tColor = if (node.textColor != 0) node.textColor else if (darkMode) 0xFFF8FAFC.toInt() else 0xFF0F172A.toInt()
-        if (binding.textColor != tColor) {
+        val tColor = if (node.hasTextColor) node.textColor else if (darkMode) 0xFFF8FAFC.toInt() else 0xFF0F172A.toInt()
+        if (!binding.textColorSet || binding.textColor != tColor) {
+            binding.textColorSet = true
             binding.textColor = tColor
             edit.setTextColor(tColor)
         }
@@ -879,7 +882,8 @@ internal class ExactFieldHost(
         } else {
             0xFF64748B.toInt()
         }
-        if (binding.hintColor != hColor) {
+        if (!binding.hintColorSet || binding.hintColor != hColor) {
+            binding.hintColorSet = true
             binding.hintColor = hColor
             edit.setHintTextColor(hColor)
         }

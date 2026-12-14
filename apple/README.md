@@ -65,9 +65,10 @@ can take. Choose `auto`, `none`, `pan-x` or `pan-y`. For a sheet, put
 `id="sheet" height=sheetPx box-sizing="border-box"`. An upward drag grows it.
 The action receives the height and its velocity in points per second. Set
 `sheetPx` to the chosen height in that action. To start a downward resize from
-a list, put the handle on the list or around it. The list keeps upward pans
-and pans that start below its adjusted top. Cancelling restores the starting
-height. For a sheet with fixed snap points, `detents(..., scroll=handoff)`
+a list, put the handle on the list or around it. Each vertical list under the
+touch keeps upward pans. A downward pan resizes the sheet once all enclosing
+lists inside the handle start at their adjusted top. Cancelling restores the
+starting height. For a sheet with fixed snap points, `detents(..., scroll=handoff)`
 can transfer the same contact between the list and the sheet.
 
 For a photo, place the moving box inside a clipping box. Give the moving

@@ -15,21 +15,11 @@ final class SpringLink: NSObject, UISpringLoadedInteractionBehavior {
   }
 
   func target(_ interaction: UISpringLoadedInteraction, at point: CGPoint) -> UIControl? {
-    guard let host, let view = interaction.view as? UIControl, host.views[id] === view,
-      let window = view.window, view.isEnabled, view.isUserInteractionEnabled,
-      view.point(inside: view.convert(point, from: window), with: nil), let scene = host.snapshot,
-      scene.acceptsTarget(id, generation: generation), !scene.inert(id),
-      let node = scene.node(id), node.flags & SceneFlag.disabled == 0,
+    guard let host, let scene = host.snapshot,
       let row: ExactSceneHref = scene.row(id, .href), row.springload != 0, row.external == 0,
       scene.hrefValue(id).utf8.elementsEqual(destination.utf8)
     else { return nil }
-    // The pointer can stay still while a scroll view moves the link beneath it.
-    var hit = window.hitTest(point, with: nil)
-    while let child = hit, child !== view {
-      if child is UIControl { return nil }
-      hit = child.superview
-    }
-    return hit === view ? view : nil
+    return host.linkAtPoint(interaction.view, point, id, generation)
   }
 
   func shouldAllow(

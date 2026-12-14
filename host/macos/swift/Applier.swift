@@ -52,6 +52,7 @@ extension SessionView {
     }
     var focusTopologyChanged = whole || !removed.isEmpty
     var inertRoots: [UInt32] = []
+    var accessibilityRoots: [UInt32] = []
     var reorderedParents: [UInt32] = []
     var placementSet = Set<UInt32>()
     var movedParents = Set<UInt32>()
@@ -65,6 +66,13 @@ extension SessionView {
         let before = snapshot.node(row.node)
         if row.children_count > 0 {
           let next = children.dropFirst(Int(row.children_offset)).prefix(Int(row.children_count))
+          if snapshot.hasHiddenRoots {
+            // A retained subtree can move out of a hidden parent without a role change.
+            for child in next
+            where snapshot.parent(child) != Int64(row.node) && snapshot.node(child) != nil {
+              accessibilityRoots.append(child)
+            }
+          }
           let reordered = row.children_count > 1 && !snapshot.children(row.node).elementsEqual(next)
           if reordered { reorderedParents.append(row.node) }
           if before?.generation != row.generation || before?.x != row.x || before?.y != row.y {
@@ -87,7 +95,7 @@ extension SessionView {
         }
       }
     }
-    try snapshot.apply(revision)
+    accessibilityRoots += try snapshot.apply(revision)
     let changedRoots = routeRoots.update(self, snapshot, revision)
     refreshShownAuthority(session!, snapshot)
 
@@ -163,6 +171,9 @@ extension SessionView {
       if !inertRoots.isEmpty {
         set.formUnion(snapshot.subtree(inertRoots))
         focusTopologyChanged = true
+      }
+      if !accessibilityRoots.isEmpty {
+        set.formUnion(snapshot.subtree(accessibilityRoots))
       }
       touched = set
       updates = Array(set)
@@ -418,11 +429,11 @@ extension SessionView {
         return existing
       }
       retireView(id)
-      let created = makeMacFieldView(id, multiline: multiline, hints: hints, host: self)
-      views[id] = created
-      createdViewCount += 1
+      let (field, reused) = makeMacFieldView(id, multiline: multiline, hints: hints, host: self)
+      views[id] = field
+      if reused { recycledViewCount += 1 } else { createdViewCount += 1 }
       focusChanged = true
-      return created
+      return field
     case .scroll:
       if let existing = views[id], isMacScrollView(existing) { return existing }
       retireView(id)
@@ -468,12 +479,61 @@ extension SessionView {
     return created
   }
 
+  private struct ButtonCaption {
+    var owner: UInt32
+    var title = ""
+    var symbol: UInt32?
+    var leading = false
+  }
+
+  private func buttonCaption(_ id: UInt32, in snapshot: Snapshot) -> ButtonCaption? {
+    let children = snapshot.children(id)
+    for child in children {
+      if let cn = snapshot.node(child), cn.width > 0.5 && cn.height > 0.5,
+        snapshot.tier(cn) != .nothing
+      {
+        return nil
+      }
+    }
+    // Match layout. The first nonempty text sets the title style, even with a leading symbol.
+    var caption = ButtonCaption(owner: id)
+    for child in snapshot.subtree(children) {
+      guard let kind = snapshot.node(child)?.kind else { continue }
+      if isImageSceneKind(kind) {
+        caption.symbol = child
+        caption.leading = caption.title.isEmpty
+      } else if kind == SceneKind.text.rawValue {
+        let text = captionText(snapshot.text(child))
+        guard !text.isEmpty else { continue }
+        if caption.title.isEmpty {
+          caption.owner = child
+          caption.title = text
+        } else {
+          caption.title += " " + text
+        }
+      }
+    }
+    return caption
+  }
+
+  private func captionText(_ text: String) -> String {
+    let scalars = text.unicodeScalars
+    guard
+      scalars.first?.properties.isWhitespace == true
+        || scalars.last?.properties.isWhitespace == true
+    else { return text }
+    guard let first = scalars.firstIndex(where: { !$0.properties.isWhitespace }),
+      let last = scalars.lastIndex(where: { !$0.properties.isWhitespace })
+    else { return "" }
+    return String(scalars[first...last])
+  }
+
   private func configureView(
     _ view: NSView, id: UInt32, node: ExactSceneNode, snapshot: Snapshot
   ) {
     let disabled = (node.flags & SceneFlag.disabled) != 0
     let inert = snapshot.inert(id)
-    let axHidden = snapshot.isAccessibilityHidden(id)
+    let axHidden = inert || snapshot.hiddenByAuthor(id)
     let pressable = (node.flags & SceneFlag.pressable) != 0
     let focusable = (node.flags & SceneFlag.focusable) != 0
 
@@ -519,11 +579,16 @@ extension SessionView {
       return
     }
 
-    if configureMacFieldView(view, id, node, snapshot, self, disabled, inert, testIds[id]) {
-      return
-    }
-
-    if configureMacFormControlView(view, id, node, snapshot, self, disabled, inert, testIds[id]) {
+    if configureMacFieldView(view, id, node, snapshot, self, disabled, inert, testIds[id])
+      || configureMacFormControlView(view, id, node, snapshot, self, disabled, inert, testIds[id])
+    {
+      // AppKit exposes the cell of a field or button, but the view of a switch or text area.
+      let target = macFocusTargetView(view)
+      let cell: NSAccessibilityProtocol? = (target as? NSControl)?.cell
+      let element = cell ?? target
+      if element.isAccessibilityElement() == axHidden {
+        element.setAccessibilityElement(!axHidden)
+      }
       return
     }
 
@@ -642,7 +707,7 @@ extension SessionView {
       return
     }
 
-    if configureMacScrollView(view, id, snapshot, self, testIds[id]) {
+    if configureMacScrollView(view, id, snapshot, self, testIds[id], axHidden) {
       return
     }
 
@@ -696,42 +761,36 @@ extension SessionView {
       } else {
         role = mapAppKitRole(snapshot.role(id), pressable: pressable)
       }
+      let caption = node.kind == SceneKind.button.rawValue ? buttonCaption(id, in: snapshot) : nil
+      let label: String
+      if let caption, (snapshot.row(id, .label) as ExactSceneLabel?) == nil {
+        label = caption.title
+      } else {
+        label = snapshot.name(id)
+      }
       box.syncAccessibility(
-        role: role, label: snapshot.name(id), identifier: testIds[id] ?? "",
+        role: role, label: label, identifier: testIds[id] ?? "",
         enabled: !disabled && !inert, hidden: axHidden)
 
       if let control = box as? SceneControlView {
+        bindDragLink(control, node, snapshot)
         bindSpringLink(control, node, snapshot)
         syncMacChoice(control, snapshot)
         control.onPress = { [weak self] in
           _ = self?.performAccessiblePress(id)
         }
-        let isNativeButton = node.kind == SceneKind.button.rawValue
-        let hasRenderedChild = snapshot.children(id).contains { cid in
-          guard let cn = snapshot.node(cid) else { return false }
-          return snapshot.tier(cn) != .nothing && cn.width > 0.5 && cn.height > 0.5
-        }
-        if isNativeButton && !hasRenderedChild {
-          var ids = snapshot.subtree([id])
-          // Even a missing symbol owns its font. Never use it for the title.
-          let index = ids.firstIndex { child in
-            snapshot.node(child).map { isImageSceneKind($0.kind) } ?? false
-          }
-          let symbol = index.map { ids.remove(at: $0) }
-          let title = ids.map { snapshot.text($0) }.filter { !$0.isEmpty }.joined(separator: " ")
-          let size = CGFloat(
-            ids.compactMap { snapshot.font($0) }.first ?? Float(NSFont.systemFontSize))
-          let ts: ExactSceneTextStyle? = ids.compactMap { snapshot.row($0, .textstyle) }.first
-          let ink: ExactSceneTextColour? = ids.compactMap { snapshot.row($0, .textcolour) }.first
+        if let caption {
+          let owner = caption.owner
+          let size = CGFloat(snapshot.font(owner) ?? Float(NSFont.systemFontSize))
+          let ts: ExactSceneTextStyle? = snapshot.row(owner, .textstyle)
+          let ink: ExactSceneTextColour? = snapshot.row(owner, .textcolour)
           let font = resolveMacFont(
             size: size, weight: ts?.weight ?? 0, slant: 0, numeric: 0, family: 0)
           let hasBackdrop =
             macosHasMaterial && control.subviews.first.map(isAppBackdropSubview) == true
           let face = control.applyNativeButton(
-            title: title, font: font, ink: ink, drawBezel: paint == nil && !hasBackdrop)
-          let leading =
-            index.map { i in !ids.prefix(i).contains { !snapshot.text($0).isEmpty } } ?? false
-          configureMacButtonSymbol(face, symbol, leading: leading, snapshot, self)
+            title: caption.title, font: font, ink: ink, drawBezel: paint == nil && !hasBackdrop)
+          configureMacButtonSymbol(face, caption.symbol, leading: caption.leading, snapshot, self)
         } else {
           control.clearNativeButton()
         }

@@ -22,6 +22,29 @@ use serde_json::{json, Value};
 use std::{collections::BTreeMap, path::Path};
 
 #[test]
+fn an_unclosed_condition_cannot_release_a_refresh() {
+    use exact_plan::{asm::Asm, builder::PlanBuilder, ResourcesId};
+
+    let source = include_str!("../../apps/web-fixture/requests/resource.contract")
+        .replace("  view:", "  action again:\n    retry answer\n  view:");
+    let mut builder = PlanBuilder::from_plan(contract::compile(&source).unwrap());
+    let mut body = Asm::new();
+    let done = body.label();
+    let resource = ResourcesId(0);
+    body.failed_resource(resource)
+        .jump_if_false(done)
+        .refresh(resource)
+        .place(done);
+    let code = builder.code(body);
+    let mut plan = builder.finish().unwrap();
+    plan.actions[0].body = code;
+    assert_eq!(
+        super::expr::expr(&crate::plan::Plan::new(&plan), code).unwrap_err(),
+        "unclosed resource branch"
+    );
+}
+
+#[test]
 fn lexical_concat_checks_at_most_one_pass_over_the_operands() {
     use super::expr::{Helper, Helpers};
     let helper = Helpers::default()
@@ -974,6 +997,43 @@ fn bytes(html: &str) -> Vec<String> {
         }
     }
     failures
+}
+
+#[test]
+fn page_failure_text_requires_a_scalar_field() {
+    use exact_plan::{
+        asm::{Arg, Asm},
+        builder::PlanBuilder,
+    };
+
+    let plan = contract::compile(
+        r#"component App:
+  resource rows = read(c) pages c: string next p => some(p) limit 2 as shape string
+  view:
+    text rows.length.toString()
+"#,
+    )
+    .unwrap();
+    let mut builder = PlanBuilder::from_plan(plan);
+    for op in [Opcode::FailureResource, Opcode::FailureMoreResource] {
+        // Drop the field read that the compiler requires before converting a failure to text.
+        let [record, code] = [false, true].map(|project| {
+            let mut body = Asm::new();
+            body.op(op, &[Arg::Idx(0)]).simple(Opcode::Unwrap);
+            if project {
+                body.field(0);
+            }
+            body.call(Stdlib::ToString);
+            builder.code(body)
+        });
+        let plan = crate::plan::Plan::new(builder.plan());
+        assert_eq!(
+            crate::expr::expr(&plan, record).unwrap_err(),
+            "resource text needs a scalar projection",
+            "{op:?}"
+        );
+        crate::expr::expr(&plan, code).unwrap();
+    }
 }
 
 #[test]

@@ -132,3 +132,18 @@ pub(crate) fn extent(_: &Tables) -> (u64, u64) {
 pub(crate) fn fault(e: exact_core::CoreFault) -> String {
     format!("published scene: {e:?}")
 }
+
+/// The side tables in the order every revision builder visits them.
+struct Order(Vec<u32>);
+impl exact_scene::Visit for Order {
+    fn side<R: exact_scene::Side>(&mut self) {
+        self.0.push(R::TABLE as u32);
+    }
+}
+
+pub(super) fn sort_removals(removals: &mut [exact_scene::Removal]) {
+    let mut order = Order(Vec::new());
+    exact_scene::each_side(&mut order);
+    let rank = |table: u32| order.0.iter().position(|&t| t == table);
+    removals.sort_by_key(|r| (rank(r.table), r.key));
+}

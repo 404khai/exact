@@ -127,6 +127,7 @@ fn seeded_resource_delivery_keeps_replies_without_a_mutation_queue() {
         "mutations:mutations.map",
         "function conclude(",
         "mutation.waiting",
+        "mutation.due=sample()",
         "turn(m.then)",
     ] {
         assert!(!resources.contains(queued), "{queued}");

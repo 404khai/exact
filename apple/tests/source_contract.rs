@@ -173,6 +173,7 @@ fn swift_files_are_formatted() {
         "native-views",
         "glass",
         "shadow",
+        "motion",
         "tabs",
         "fonts",
         "worker",
@@ -540,8 +541,13 @@ fn apple_multi_window_and_split_host_w1_invariants_hold_1212_003() {
 
     // 3. Retired ModalOnCompact groups are dismissed & cleared before column sync.
     let dismiss_pos = nav
-        .find("modals.retire(keeping:")
-        .expect("modals.retire call in presentEntries");
+        .find("modals.retire(")
+        .filter(|&pos| {
+            nav[pos + "modals.retire(".len()..]
+                .trim_start()
+                .starts_with("keeping:")
+        })
+        .expect("modals.retire(keeping: ...) call in presentEntries");
     let sync_pos = nav
         .find("syncSplitColumns(")
         .expect("syncSplitColumns call in presentEntries");
@@ -1104,13 +1110,15 @@ fn apple_ios_host_lifecycle_safety_and_parity_contracts_hold() {
     let dialogs = include_str!("../swift/Dialogs.swift");
     assert!(chrome.contains("weak var controller: UIViewController?"));
     assert!(chrome.contains("func prune(liveControllers:"));
-    assert!(chrome.contains(
-        "controller.navigationItem.leftItemsSupplementBackButton = !sig.leading.isEmpty"
+    assert!(chrome.split_whitespace().collect::<Vec<_>>().join(" ").contains(
+        "controller.navigationItem.leftItemsSupplementBackButton = sig.back == nil && !sig.leading.isEmpty"
     ));
     assert!(nav.contains("modalEntryGroups().first(where: { $0.group == entry.modal_group })"));
     assert!(carrier.contains("guard let status = UInt16(exactly: response.statusCode) else"));
     assert!(!carrier.contains("exact_carrier_response(UInt16(response.statusCode))"));
     assert!(!dialogs.contains("UIAlertAction.Style(rawValue: Int(part.style))!"));
     assert!(dialogs.contains("UIAlertAction.Style(rawValue: Int(part.style)) ?? .default"));
-    assert!(dialogs.contains("coordinator.animate(alongsideTransition: nil) { _ in completed?() }"));
+    assert!(dialogs.contains(
+        "alongsideTransition: nil, completion: { _ in DispatchQueue.main.async { finishOnce() } }"
+    ));
 }

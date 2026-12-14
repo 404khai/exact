@@ -7,6 +7,50 @@ private final class RangeProbeClip: NSClipView {
   }
 }
 
+private final class RecycledBox: SceneBoxView {
+  var appearanceWrites = 0
+  var visibilityWrites = 0
+  override var appearance: NSAppearance? {
+    didSet { appearanceWrites += 1 }
+  }
+  override var isHidden: Bool {
+    didSet { visibilityWrites += 1 }
+  }
+  override var alphaValue: CGFloat {
+    didSet { visibilityWrites += 1 }
+  }
+}
+
+@MainActor private func checkRowReset(_ host: SessionView) {
+  let old = UInt32.max
+  let box = RecycledBox(nodeId: old)
+  precondition(host.views[old] == nil)
+  func recycle(_ view: NSView) {
+    host.views[old] = view
+    let removed = host.detachMacRecycledViews([(old, old - 1)])
+    precondition(removed.count == 1 && removed.first?.view === view && host.views[old] == nil)
+    precondition(view.appearance == nil && view.accessibilityIdentifier() == "")
+    precondition(view.alphaValue == 1 && !view.isHidden)
+  }
+  box.appearance = NSAppearance(named: .darkAqua)
+  box.setAccessibilityIdentifier("prior")
+  box.appearanceWrites = 0
+  box.visibilityWrites = 0
+  recycle(box)
+  guard box.appearanceWrites == 1, box.visibilityWrites == 0 else {
+    fatalError(
+      "recycled row wrote appearance \(box.appearanceWrites) times and default visibility \(box.visibilityWrites) times"
+    )
+  }
+  for view in [SceneTextView(frame: .zero), NSView(frame: .zero)] {
+    view.appearance = NSAppearance(named: .aqua)
+    view.setAccessibilityIdentifier("prior")
+    view.alphaValue = 0.25
+    view.isHidden = true
+    recycle(view)
+  }
+}
+
 extension ExactMacAppDelegate {
   @MainActor func exerciseWindow() {
     applicationDidFinishLaunching(Notification(name: NSApplication.didFinishLaunchingNotification))
@@ -99,6 +143,26 @@ extension ExactMacAppDelegate {
     repeatKey("k", 7)
     expect("selection", "53")
     waitForOffset("rows", 2108)
+    func snap(_ name: String, _ offset: Double, _ target: Double) {
+      move(name, offset)
+      waitForOffset(name, target)
+    }
+    snap("pages", 180, 200)
+    snap("other-pages", 200, 180)
+    snap("pages", 300, 200)
+    press("advance")
+    expect("stage", "1")
+    snap("pages", 230, 400)
+    snap("other-pages", 220, 190)
+    press("advance")
+    expect("stage", "2")
+    snap("pages", 420, 600)
+    press("advance")
+    expect("stage", "3")
+    snap("pages", 420, 420)
+    snap("pages", 550, 600)
+    snap("other-pages", 230, 230)
+    snap("other-pages", 490, 360)
     let strip = host.views[find("strip")!] as! SceneScrollView
     strip.automaticallyAdjustsContentInsets = false
     strip.contentInsets = NSEdgeInsets(top: 0, left: 0, bottom: 0, right: 84)
@@ -128,6 +192,7 @@ extension ExactMacAppDelegate {
       fatalError("invalid range replaced queued scroll with \(String(describing: pending))")
     }
     host.views[id] = strip
+    checkRowReset(host)
     print("Checked scroll callbacks, pagination, key repeat, list alignment and element reveal")
   }
 }

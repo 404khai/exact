@@ -1076,9 +1076,9 @@ impl<const EDITS: bool, const ROUTES: bool, const SELECT: u32>
                     ))
                 }
             }
-            (true, Reply::Response { status, body, .. }) if (200..300).contains(&status) => session
-                .decode_http(cap.record, &body)
-                .ok_or_else(|| session.body_failure(target, &body)),
+            (true, Reply::Response { status, body, .. }) if (200..300).contains(&status) => {
+                session.http_answer(cap.record, &body)
+            }
             (true, Reply::Response { status, .. }) => {
                 let row = self.plan.fetch_named(source).expect("declared HTTP source");
                 Err(WorkFailure::new(
@@ -1103,9 +1103,14 @@ impl<const EDITS: bool, const ROUTES: bool, const SELECT: u32>
                 let ty = session
                     .call_type(cap.record)
                     .expect("live source signature");
-                match exact_plan::Value::from_bytes(&bytes) {
-                    Ok(value) if value.conforms(&self.plan, ty) => Ok(value),
-                    other => {
+                let decoded = match session.call_page_budget(cap.record) {
+                    Some(room) => exact_plan::Value::from_bytes_bounded(&bytes, room),
+                    None => exact_plan::Value::from_bytes(&bytes).map(Some),
+                };
+                match decoded.transpose() {
+                    None => Err(WorkFailure::page_limit()),
+                    Some(Ok(value)) if value.conforms(&self.plan, ty) => Ok(value),
+                    Some(other) => {
                         invalid = true;
                         let seen = other.map_or_else(
                             |e| e.to_string(),
@@ -1244,6 +1249,16 @@ impl<const EDITS: bool, const ROUTES: bool, const SELECT: u32>
             let landed = match target {
                 WorkTarget::Member { family, .. } => {
                     session.member_call_write(family).map(|v| (family, v))
+                }
+                // A page reply belongs to the chain. It is never a scalar slot write.
+                WorkTarget::Resource(index)
+                    if SELECT & exact_core_plan::PAGINATED != 0
+                        && self
+                            .plan
+                            .pagination(exact_plan::ResourcesId(index as u32))
+                            .is_some() =>
+                {
+                    None
                 }
                 _ => resource.map(|i| (i, answer)),
             };
@@ -1460,25 +1475,5 @@ impl<const EDITS: bool, const ROUTES: bool, const SELECT: u32>
             facts.activities_linked = linked;
             facts.activities_json = json.map(Into::into);
         })
-    }
-}
-
-impl<const EDITS: bool, const ROUTES: bool, const SELECT: u32> Calls
-    for CoreEngine<true, EDITS, ROUTES, SELECT>
-{
-    fn take_calls(&mut self) -> Vec<Call<Self::Capability>> {
-        let calls = self
-            .session
-            .as_mut()
-            .map_or_else(Vec::new, |s| s.take_calls());
-        calls
-            .into_iter()
-            .map(|issued| Call {
-                capability: self.capability(issued.capability),
-                target: issued.call.target,
-                source: issued.call.source,
-                args: issued.call.args,
-            })
-            .collect()
     }
 }

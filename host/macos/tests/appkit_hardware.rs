@@ -4,6 +4,7 @@
 #![cfg(target_os = "macos")]
 
 use exact_macos::{build_app, MacosBuildOptions};
+use package::WindowMode;
 use std::{
     fs,
     path::{Path, PathBuf},
@@ -1279,7 +1280,12 @@ fn exercise_window(
     exercise: &str,
     visible: bool,
 ) -> tempfile::TempDir {
-    let home = build_window_fixture(app, out, name, exercise, false);
+    let mode = if visible {
+        WindowMode::Visible
+    } else {
+        WindowMode::Offscreen
+    };
+    let home = build_window_fixture(app, out, name, exercise, mode);
     run_window(&home, name, (!visible).then_some("--exact-background"));
     home
 }
@@ -1289,8 +1295,9 @@ fn build_window_fixture(
     out: &Path,
     name: &str,
     exercise: &str,
-    live: bool,
+    mode: WindowMode,
 ) -> tempfile::TempDir {
+    let live = matches!(mode, WindowMode::Live);
     let ws = workspace_root();
     let product = build_app(app, &release_in(out.to_owned())).unwrap();
     let (plan, _) = exact_macos::build::compile_app_plan(app).unwrap();
@@ -1304,17 +1311,7 @@ fn build_window_fixture(
     let executable = contents.join("MacOS").join(name);
     fs::create_dir_all(executable.parent().unwrap()).unwrap();
     let shipped = product.bundle.join("Contents");
-    fs::copy(shipped.join("Info.plist"), contents.join("Info.plist")).unwrap();
-    let suite = format!(
-        "test.{name}.{}",
-        root.file_name().unwrap().to_string_lossy().replace('.', "")
-    );
-    assert!(Command::new("/usr/bin/plutil")
-        .args(["-replace", "CFBundleIdentifier", "-string", &suite])
-        .arg(contents.join("Info.plist"))
-        .status()
-        .unwrap()
-        .success());
+    package::window_plist(&shipped, &contents, &root, name, mode);
     assert!(Command::new("/bin/cp")
         .arg("-R")
         .arg(shipped.join("Resources"))
@@ -1430,6 +1427,7 @@ fn build_window_fixture(
         compile.arg(ws.join("apple/transport/Carrier.swift"));
     }
     if selected.worker_engine {
+        compile.args(["-D", "TEST_WORKER_ENGINE"]);
         compile.arg(ws.join("apple/worker/CoreTextMeasure.swift"));
     }
     if selected.video {

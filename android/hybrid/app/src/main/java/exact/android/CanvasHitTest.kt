@@ -71,15 +71,16 @@ internal fun hitTestScene(
         val root = scene.nodes[renderRootOverride]
         if (root != null) {
             val colX = scene.columnOf(renderRootOverride)?.colX ?: 0f
-            val offX = root.x + colX
+            val offX = root.x + colX + scene.transforms.dx(root)
+            val offY = root.y + scene.transforms.dy(root)
             hitTestNode(
                 scene,
                 transformFor,
                 root,
                 xDp + offX,
-                yDp + root.y,
+                yDp + offY,
                 -offX,
-                -root.y,
+                -offY,
                 result,
                 hasActiveModal = hasActiveModal,
                 allowDialogRoot = true,
@@ -116,24 +117,26 @@ private fun hitTestNode(
     val ny: Float
     val sx: Float
     val sy: Float
+    val dxNode = node.x + scene.transforms.dx(node)
+    val dyNode = node.y + scene.transforms.dy(node)
     if (gt != null && gt.hasNonIdentity()) {
         val cx = node.width * 0.5f
         val cy = effH * 0.5f
-        val dx = localX - (node.x + colX + gt.tx + cx)
-        val dy = localY - (node.y + gt.ty + cy)
+        val dx = localX - (dxNode + colX + gt.tx + cx)
+        val dy = localY - (dyNode + gt.ty + cy)
         val rad = -gt.rotateDeg * (Math.PI / 180.0)
         val c = cos(rad).toFloat()
         val s = sin(rad).toFloat()
         val sc = gt.scale.coerceAtLeast(0.05f)
         nx = (dx * c - dy * s) / sc + cx
         ny = (dx * s + dy * c) / sc + cy
-        sx = screenOffsetX + node.x + colX + gt.tx
-        sy = screenOffsetY + node.y + gt.ty
+        sx = screenOffsetX + dxNode + colX + gt.tx
+        sy = screenOffsetY + dyNode + gt.ty
     } else {
-        nx = localX - node.x - colX
-        ny = localY - node.y
-        sx = screenOffsetX + node.x + colX
-        sy = screenOffsetY + node.y
+        nx = localX - dxNode - colX
+        ny = localY - dyNode
+        sx = screenOffsetX + dxNode + colX
+        sy = screenOffsetY + dyNode
     }
     if (effH <= 0f) return false
     val inside = nx >= 0f && ny >= 0f && nx <= node.width && ny <= effH
@@ -145,7 +148,7 @@ private fun hitTestNode(
     val childSx = if (node.isScrollable) sx - node.scrollX else sx
     val childSy = if (node.isScrollable) sy - node.scrollY else sy
     // Children outside a clipping container's rect are not drawn, so they are not hit.
-    val clipped = !node.isScrollable && node.clipEnabled &&
+    val clipped = node.kind == KIND_SVG || !node.isScrollable && node.clipEnabled &&
         (nx < node.clipX || ny < node.clipY || nx > node.clipX + node.clipW || ny > node.clipY + node.clipH)
     for (i in node.children.size - 1 downTo 0) {
         if (clipped) break
@@ -153,7 +156,7 @@ private fun hitTestNode(
         if (hitTestNode(scene, transformFor, child, childX, childY, childSx, childSy, out, hasActiveModal = hasActiveModal)) {
             if (!node.inert) {
                 out.include(node)
-                if (inside && out.pressableId == 0 && node.isPressable && !node.isDisabled) {
+                if (inside && out.pressableId == 0 && node.isPressable && !node.isDisabled && !node.isPointerNone) {
                     out.pressableId = node.id
                     out.pressableGen = node.generation
                     out.pressableX = sx
@@ -165,11 +168,11 @@ private fun hitTestNode(
             return true
         }
     }
-    if (node.inert || !inside) return false
+    if (node.inert || !inside || node.isPointerNone) return false
     if (!node.hasGesture && !node.isReorderHandle && !node.isScrollable &&
         node.bgColor == 0 && (!node.isPressable || node.isDisabled) && (node.motion?.touch ?: 0) == 0) return false
     out.include(node)
-    if (node.isPressable && !node.isDisabled && out.pressableId == 0) {
+    if (node.isPressable && !node.isDisabled && !node.isPointerNone && out.pressableId == 0) {
         out.pressableId = node.id
         out.pressableGen = node.generation
         out.pressableX = sx

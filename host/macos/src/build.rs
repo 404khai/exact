@@ -279,6 +279,8 @@ fn build_compiled(
         .out_dir
         .clone()
         .unwrap_or_else(|| app_dir.join(".exact/build/macos"));
+    crate::admit::refuse_unsupported_motion(&plan)?;
+    crate::admit::refuse_pull_to_refresh(&plan)?;
     // Keep build caches outside the disposable generation.
     let work_dir = compiler_work_dir(&out_dir)?;
     if let Some(id) = generation {
@@ -578,6 +580,7 @@ fn build_compiled(
     }
     if selected.worlds {
         swift_sources.push(ws.join("apple/world/swift/WorldAudio.swift"));
+        swift_sources.push(ws.join("apple/world/swift/WorldGamepads.swift"));
         swift_sources.push(swift_dir.join("WorldView.swift"));
     }
     if selected.field {
@@ -958,7 +961,9 @@ pub fn build_or_stamp_dev_host_generation(
 
     let config = MacosAppConfig::load(&app_dir)?;
     let compiled = compile_app_or_origin(&app_dir)?;
+    crate::admit::refuse_unsupported_motion(&compiled.0)?;
     let (plan, _, origin_envelope) = &compiled;
+    crate::admit::refuse_pull_to_refresh(plan)?;
     let needs_tier2 = selection::needs_tier2_text(plan);
     let has_worlds = app_has_worlds(&app_dir)?;
     // These capabilities need a per-app archive or generated bindings (LLP 1258.002 D2).

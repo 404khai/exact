@@ -788,3 +788,72 @@ fn calls_without_locals_keep_later_parameters_and_bindings_numbered() {
     assert_eq!(later.params[0].name, "value@c8");
     assert!(matches!(&later.body[0], crate::ast::Stmt::Let { name, .. } if name == "copy@b9"));
 }
+
+#[test]
+fn route_screens_and_their_subsections_refuse_visit_owned_pages() {
+    for screen in ["Screen", "Feed"] {
+        let file = crate::parse(&format!(
+            r#"routes nav:
+  home "/" {screen}
+component App:
+  view:
+    outlet
+component Screen:
+  view:
+    Feed()
+component Feed:
+  resource rows = fetch(cursor)
+    pages cursor: string
+    next page => some(page)
+    limit 3
+    as shape string
+  view:
+    text rows.length.toString()
+"#
+        ))
+        .unwrap();
+        let error = super::expand(&file).unwrap_err();
+        assert_eq!(error.id, "syntax-resource-pages-for", "{screen}: {error}");
+        assert_eq!(
+            error.span,
+            file.components.last().unwrap().resources[0].span
+        );
+    }
+}
+
+#[test]
+fn paginated_child_binders_cannot_capture_parent_arguments() {
+    let file = crate::parse(
+        r#"component App:
+  state cursor = "a"
+  state page = 2
+  view:
+    Feed(keyName=cursor, step=page)
+component Feed(keyName: string, step: number):
+  derive jump = step + 1
+  resource rows = fetch(cursor, keyName)
+    pages cursor: number
+    next (page, prior) => page.more ? some((prior ?? 0) + jump) : none
+    limit 3
+    as shape Page
+  action fetchNext:
+    more rows
+    retry rows
+  view:
+    text "rows"
+"#,
+    )
+    .unwrap();
+    let expanded = super::expand(&file).unwrap();
+    let r = &expanded.root.resources[0];
+    let pages = r.pages.as_ref().unwrap();
+    assert_ne!(pages.cursor, "cursor");
+    assert_ne!(pages.page, "page");
+    assert_eq!(
+        r.request_reads(),
+        ["cursor".to_owned(), "page".to_owned()].into()
+    );
+    let action = &expanded.root.actions[0];
+    assert!(matches!(&action.body[0], crate::Stmt::More { target, .. } if *target == r.name));
+    assert!(matches!(&action.body[1], crate::Stmt::Retry { target, .. } if *target == r.name));
+}

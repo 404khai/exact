@@ -147,17 +147,15 @@ final class SceneImageView: UIImageView {
     (deferredLazyLoad, deferredLazySize) = (false, nil)
     (source, image, pixels, natural) = ("", nil, .zero, .zero)
   }
-  #if BACK_GUARDS
-    func retireImage(keepingDisplay: Bool) {
-      if !keepingDisplay {
-        cancelImage()
-        return
-      }
-      cancelImageRequest()
-      loader = nil
-      onNatural = nil
+  func retireImage(keepingDisplay: Bool) {
+    if !keepingDisplay {
+      cancelImage()
+      return
     }
-  #endif
+    cancelImageRequest()
+    loader = nil
+    onNatural = nil
+  }
   private func cancelImageRequest() {
     if !source.isEmpty { notifyImageMountRemoved(cancelled: interest != nil) }
     identity = UUID()

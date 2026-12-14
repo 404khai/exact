@@ -6,6 +6,9 @@ component App:
   state opened = 0
   state edits = 0
   state received = ""
+  state phases = ""
+  action mark(i: number, phase: string):
+    phases = phases + `${i}${phase}`
   action accept(s: string):
     received = s
     edits = edits + 1
@@ -23,8 +26,9 @@ component App:
               list virtualized=true listStyle="none" width=240 height=240 estimated-item-height=96:
                 for i in rows key=`r${i}`:
                   row height=96:
-                    link href="/detail" springload=true testId=`link-${i}` width=240 height=96:
+                    link href="/detail" springload=true draggable=true dataTransfer=DataTransfer(text="Landmark", html="<b>Landmark</b>", type="x-exact/landmark", data=`${i}`) dragstart=mark(i, "S") dragend=mark(i, "E") testId=`link-${i}` width=240 height=96:
                       text `Collection ${i}`
+              text phases testId="lift"
         if e.name == "detail":
           column navigationKey=`${e.id}` position="absolute" inset=0 navigationBar="auto":
             header:
@@ -34,3 +38,4 @@ component App:
               input aria-label="Draft" change=accept testId="draft" width=240 height=48
               textarea aria-label="Notes" change=accept testId="notes" width=240 height=96
               text `${opened}/${edits}/${received}` testId="result"
+              text phases testId="finished"

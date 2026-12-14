@@ -151,6 +151,10 @@ pub const CONTEXTUAL: &[(&str, &str)] = &[
     ("beforeinput", "plain text `input` or `textarea`"),
     ("name", "`input type=\"radio\"` or `iframe`"),
     ("markup", "`text` or `textarea`"),
+    ("draggable", "`link` with `href` and `dataTransfer`"),
+    ("dataTransfer", "`link` with `href` and `draggable`"),
+    ("dragstart", "a draggable `link` with `dataTransfer`"),
+    ("dragend", "a draggable `link` with `dataTransfer`"),
     // @ref LLP 1098 D1, D2 — the media session's, `media::check_session`.
     ("metadata", "`audio` or `video`"),
     ("seekbackward", "an `audio` or `video` with `metadata=`"),
@@ -247,6 +251,14 @@ pub fn tag_note(name: &str) -> Option<&'static str> {
         .find(|(n, _)| *n == name)
         .map(|(_, note)| *note)
 }
+
+/// A link offer binds these public field names to private kernel columns.
+pub const TRANSFER_FIELDS: [(&str, PropId); 4] = [
+    ("text", PropId::TransferText),
+    ("html", PropId::TransferHtml),
+    ("type", PropId::TransferType),
+    ("data", PropId::TransferData),
+];
 
 /// The open set of tags: app modules and declared package views.
 pub const MODULE_NOTE: &str = concat!(

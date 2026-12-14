@@ -15,8 +15,8 @@ extension SessionView {
       applyingFieldRevision = true
       defer { applyingFieldRevision = false }
     #endif
-    #if NAVIGATION && BACK_GUARDS
-      defer { finishGuardedPops() }
+    #if NAVIGATION
+      defer { finishPendingPops() }
     #endif
     #if IMAGES && DEVELOPMENT
       let imageStart = CACurrentMediaTime()
@@ -268,10 +268,13 @@ extension SessionView {
     mountedRoots = newRoots
     entryByNode.removeAll(keepingCapacity: true)
     for entry in snapshot.entries where entry.node != 0 { entryByNode[entry.node] = entry }
-    #if NAVIGATION && BACK_GUARDS
-      retainDepartingLayers(removedEntries, replacing: whole ? oldEntries : [], with: snapshot)
-      defer { departingLayers.removeAll() }
+    #if NAVIGATION
+      retainDepartingLayers(
+        removedEntries, replacing: whole ? oldEntries : [], with: snapshot,
+        animated: prevAnim && !whole)
     #endif
+    retainDepartingDialogLayers(self, replaced: generations, animated: prevAnim && !whole)
+    defer { clearDepartingLayers() }
     #if APPEARANCE
       var tierChanged: [UInt32] = []
       for id in revision.raising + movedChildren
@@ -289,7 +292,7 @@ extension SessionView {
     adoptRecycledViews(recycled)
     let pairedChildSet = recycledPairedChildren(recycle, snapshot)
     #if NAVIGATION
-      if navChanged { try presentEntries(animatePush: prevAnim) }
+      if navChanged { try presentEntries(animatePush: prevAnim && !whole) }
       #if BACK_GUARDS && RESIDENT
         if usesBackGuards { applyBackGuards(revision.entries) }
       #elseif BACK_GUARDS
@@ -624,6 +627,7 @@ extension SessionView {
       var itemRoutes = removedChromeItemRoutes
       for row in revision.chrome_items { itemRoutes.insert(row.route) }
       applyNavigationChrome(changed: chromeChanged, coverage: coverage, itemRoutes: itemRoutes)
+      refreshChromeBadges(self, touched, ancestors)
     #endif
     #if VIEWPORT
       fitViewport(cover: cover)
@@ -643,7 +647,7 @@ extension SessionView {
     #endif
     announceModal()
     #if ALERTS
-      dialogues.refresh(replaced: Set(generations))
+      dialogues.refresh(replaced: Set(generations), animated: prevAnim && !whole)
     #endif
     #if STATUS_ANNOUNCEMENTS
       postStatus(inertNodes)
@@ -653,7 +657,10 @@ extension SessionView {
     #endif
     syncReorderScene()
     syncTabBarHostHook(self)
+    flushPendingBeginRefreshingHook(self)
     applyTransformDeltaHook(self, revision)
+    syncMotionApplyHook(self, touched.union(gates))
+    reapplyMotionTransformsHook(self, revision)
     finishRowRasterApply(self, snapshot)
     #if REPORTS && SCROLL
       recordMountedScrollOrigins(scrolls)
@@ -698,8 +705,9 @@ extension SessionView {
     return out
   }
   func remove(_ id: UInt32) {
+    prepareExitMotionHook(self, id)
     #if IMAGES
-      #if !(NAVIGATION && BACK_GUARDS)
+      #if !(NAVIGATION || ALERTS)
         (views[id] as? SceneImageView)?.cancelImage()
       #endif
       pendingImageSizes.removeValue(forKey: id)
@@ -719,37 +727,41 @@ extension SessionView {
       liveRegionCadence.removeValue(forKey: id)
     #endif
     accessCustom.remove(id)
+    #if NAVIGATION || ALERTS
+      let departing = views[id].map { retireNavigationView($0) } ?? false
+    #else
+      let departing = false
+    #endif
     if let view = views[id] {
       containerAccess.remove(ObjectIdentifier(view))
       bindSpringLink(self, view, nil)
+      bindDragLink(self, view, nil)
       detachGestureBridge(id)
       retireVideo(self, view)
       retireNativeView(self, view)
-      retireMaterial(self, id, view)
+      retireMaterial(self, id, view, keepingDisplay: departing)
       retireBoxShadowHook(self, id)
       retireTransformHook(self, id)
       retireTabBarAccessoryHook(self, id)
       worked("removed", id)
     }
+    retireMotionHook(self, id)
     let view = views.removeValue(forKey: id)
     #if REPORTS
       if view is UIScrollView { reports.retire(id) }
     #endif
-    #if NAVIGATION && BACK_GUARDS
-      let departing = view.map { retireNavigationView($0) } ?? false
-    #else
-      let departing = false
-    #endif
+    if let view { retireRefreshHook(self, id, view, departing) }
     #if SCROLL && VIEWPORT
       retireScrollInset(id, view, keepingDisplay: departing)
     #endif
+    retireScrollEdgeHook(self, id, view, departing)
     if let view, !nativeSearchField(view) && !departing && !poolRemovedView(id, view) {
       view.removeFromSuperview()
     }
     #if APPEARANCE
       if let layer = layers.removeValue(forKey: id) {
         paintCache.removeValue(forKey: ObjectIdentifier(layer))
-        #if NAVIGATION && BACK_GUARDS
+        #if NAVIGATION || ALERTS
           if !keepsDepartingAttachment(layer) { poolRemovedLayer(layer) }
         #else
           poolRemovedLayer(layer)
@@ -865,6 +877,7 @@ extension SessionView {
         type = selectType
       }
       #if ACCESSIBILITY
+        type = separatorViewType(self, id, type)
         if let progress = progressType(n) { type = progress }
         if recreatesOnState(id) { remove(id) }
       #endif
@@ -880,6 +893,7 @@ extension SessionView {
           type = PlainTypographyLabel.self
         }
       #endif
+      type = foregroundTextType(self, id, type)
       if let held = views[id], Swift.type(of: held) != type { remove(id) }
       #if APPEARANCE
         if layers[id] != nil && views[id] == nil { remove(id) }
@@ -929,13 +943,16 @@ extension SessionView {
       }
       updateHover(view, n)
       bindSpringLink(self, view, n)
+      bindDragLink(self, view, n)
       if !skipAccess { syncAccess(view, id, n, snapshot) }
     }
     style(id)
     if let label = views[id] as? UILabel { applyLabel(label, id) }
+    applyForegroundBlur(self, id)
     prepareButtonMaterialHook(self, id)
     controlFace(id)
     selectFaceHook(self, id)
+    bindPressFeedback(self, id)
     vectorFace(id)
     hrefFace(id)
     gestureFace(id)
@@ -945,6 +962,8 @@ extension SessionView {
     videoFace(self, id)
     nativeViewFace(self, id)
     materialFace(self, id)
+    scrollEdgeFaceHook(self, id)
+    refreshFaceHook(self, id)
     #if APPEARANCE
       if let layer = layers[id], views[id] == nil && layer.superlayer == nil { mount(id) }
     #endif
@@ -1204,7 +1223,7 @@ private func prepareButtonMaterialHook<T: UIView>(_: T, _: UInt32) {}
 @inline(__always)
 private func materialMountTargetHook<T: UIView>(_: T, _ view: UIView) -> UIView { view }
 @inline(__always)
-private func retireMaterial<T: UIView>(_: T, _: UInt32, _: UIView) {}
+private func retireMaterial<T: UIView>(_: T, _: UInt32, _: UIView, keepingDisplay: Bool) {}
 @inline(__always) private func resolveFontFamilyHook<T: UIView>(_: T, _: UInt32, _ f: UIFont)
   -> UIFont
 { f }
@@ -1220,6 +1239,7 @@ private func retireMaterial<T: UIView>(_: T, _: UInt32, _: UIView) {}
 @inline(__always) private func makeSelectViewHook<T: UIView>(_: T, _: UIView.Type) -> UIView? {
   nil
 }
+@inline(__always) private func bindPressFeedback<T: UIView>(_: T, _: UInt32) {}
 @inline(__always) private func selectFaceHook<T: UIView>(_: T, _: UInt32) {}
 @inline(__always) func syncBoxShadowTransformHook<T: UIView>(
   _: T, _: UInt32, _: CATransform3D
@@ -1230,7 +1250,32 @@ private func retireMaterial<T: UIView>(_: T, _: UInt32, _: UIView) {}
 @inline(__always) private func applyTransformDeltaHook<T: UIView>(_: T, _: SceneRevision) {}
 @inline(__always) private func syncTransformHook<T: UIView>(_: T, _: UInt32) {}
 @inline(__always) private func retireTransformHook<T: UIView>(_: T, _: UInt32) {}
+@inline(__always) private func scrollEdgeFaceHook<T: UIView>(_: T, _: UInt32) {}
+@inline(__always) private func retireScrollEdgeHook<T: UIView>(
+  _: T, _: UInt32, _: UIView?, _: Bool
+) {}
+@MainActor @inline(__always) private func flushPendingBeginRefreshingHook<T: UIView>(_: T) {}
+@inline(__always) private func refreshFaceHook<T: UIView>(_: T, _: UInt32) {}
+@inline(__always) private func retireRefreshHook<T: UIView>(
+  _: T, _: UInt32, _: UIView, _: Bool
+) {}
+@inline(__always) private func syncMotionApplyHook<T: UIView>(_: T, _: Set<UInt32>) {}
+@inline(__always) func reapplyMotionTransformsHook<T: UIView>(_: T, _: SceneRevision) {}
+@inline(__always) private func prepareExitMotionHook<T: UIView>(_: T, _: UInt32) {}
+@inline(__always) private func retireMotionHook<T: UIView>(_: T, _: UInt32) {}
 @inline(__always) private func acceptsOwner<T: UIView>(_: T, _: UInt32) -> Bool { false }
 @inline(__always) private func refreshFitDetents<T: UIView>(_: T, _: [UInt32]) {}
 
 @inline(__always) private func publishShownInputs<T>(_: T, _: UnsafeMutableRawPointer?) {}
+@inline(__always) private func retainDepartingDialogLayers<T: UIView>(
+  _: T, replaced _: [UInt32], animated _: Bool
+) {}
+
+@inline(__always) private func separatorViewType<T: UIView>(_: T, _: UInt32, _ type: UIView.Type)
+  -> UIView.Type
+{ type }
+
+@inline(__always) private func foregroundTextType<T: UIView>(_: T, _: UInt32, _ type: UIView.Type)
+  -> UIView.Type
+{ type }
+@inline(__always) private func applyForegroundBlur<T: UIView>(_: T, _: UInt32) {}

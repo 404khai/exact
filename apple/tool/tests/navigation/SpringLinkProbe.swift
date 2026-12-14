@@ -1,4 +1,21 @@
 import UIKit
+import UniformTypeIdentifiers
+
+struct ExactSceneDragOffer {
+  var drag_start: UInt32 = 0
+  var drag_end: UInt32 = 0
+  var plain_end: UInt32 = 3
+  var html_end: UInt32 = 11
+  var type_end: UInt32 = 15
+}
+enum SceneTable: UInt32 { case dragoffer }
+func exact_snapshot_side_text(_ scene: Snapshot, _ table: UInt32, _ id: UInt64, _ count: inout Int)
+  -> UnsafePointer<UInt8>?
+{
+  precondition(table == SceneTable.dragoffer.rawValue && id == 9)
+  count = scene.bytes.length
+  return scene.bytes.bytes.assumingMemoryBound(to: UInt8.self)
+}
 
 enum SceneFlag { static let disabled: UInt32 = 2 }
 enum Table { case href }
@@ -11,7 +28,19 @@ struct ExactSceneHref {
   var springload: UInt32 = 1
   var external: UInt32 = 0
 }
+enum SceneNativeEvent: UInt32 { case dragstart, dragend }
+struct ExactSceneTarget {
+  let revision: UInt64
+  let node: UInt32
+  let generation: UInt32
+}
 final class Snapshot {
+  var header = (session: UInt64(2), generation: UInt32(3), revision: UInt64(4))
+  func nativeTarget(_ id: UInt32) -> UInt32? { id }
+  var raw: Snapshot { self }
+  var bytes = Data("山<b>A</b>type42".utf8) as NSData
+  var offer: ExactSceneDragOffer? = ExactSceneDragOffer()
+  func row(_ id: UInt32, _ table: SceneTable) -> ExactSceneDragOffer? { offer }
   var link = ExactSceneHref()
   var published = ExactSceneNode()
   var path = "/first"
@@ -25,6 +54,14 @@ final class Snapshot {
   func hrefValue(_ id: UInt32) -> String { path }
 }
 final class SessionView: UIView {
+  var refuseStart = false
+  var actions: [SceneNativeEvent] = []
+  func nativeInput(_ id: UInt32, _ kind: SceneNativeEvent) -> Bool {
+    precondition(id == 9)
+    if refuseStart && kind == .dragstart { return false }
+    actions.append(kind)
+    return true
+  }
   var snapshot: Snapshot?
   var views: [UInt32: UIView] = [:]
   var presses = 0
@@ -109,6 +146,97 @@ enum Probe {
     precondition(installed() != nil)
     bindSpringLink(host, control, nil)
     precondition(installed() == nil && unrelated.view === control)
+    func bindLift() { bindDragLink(host, control, scene.published) }
+    bindLift()
+    let lift = control.interactions.compactMap { $0 as? UIDragInteraction }.first!
+    bindLift()
+    precondition(lift.isEnabled && lift.view === control)
+    func item() -> UIDragItem? { host.linkDragItem(lift, at: point) }
+    let held = item()!
+    let id = scene.published.node
+    func actionPair() -> LinkLift? {
+      LinkLift(LinkOffer(scene, id)!, host, scene, id, scene.published.generation)
+    }
+    precondition(actionPair() == nil)
+    scene.offer?.drag_start = 1
+    scene.offer?.drag_end = 1
+    host.refuseStart = true
+    let refused = actionPair()!
+    refused.begin()
+    refused.finish()
+    refused.finish()
+    precondition(host.actions == [.dragend])
+    host.refuseStart = false
+    scene.offer?.drag_start = 0
+    let endOnly = actionPair()!
+    endOnly.begin()
+    endOnly.finish()
+    precondition(host.actions == [.dragend, .dragend])
+    scene.offer?.drag_start = 1
+    scene.offer?.drag_end = 0
+    let startOnly = actionPair()!
+    startOnly.begin()
+    startOnly.finish()
+    precondition(host.actions == [.dragend, .dragend, .dragstart])
+    scene.offer?.drag_end = 1
+    host.actions.removeAll()
+    let oldSession = actionPair()!
+    oldSession.begin()
+    scene.header.generation += 1
+    oldSession.finish()
+    precondition(host.actions == [.dragstart])
+    host.actions.removeAll()
+    let cancelled = actionPair()!
+    cancelled.finish()
+    precondition(host.actions.isEmpty)
+    let actions = actionPair()!
+    actions.begin()
+    actions.begin()
+    scene.header.revision += 1
+    actions.finish()
+    actions.finish()
+    precondition(host.actions == [.dragstart, .dragend])
+    let stale = actionPair()!
+    stale.begin()
+    scene.published.generation += 1
+    stale.finish()
+    scene.published.generation -= 1
+    let replaced = actionPair()!
+    scene.header.session += 1
+    replaced.begin()
+    replaced.finish()
+    precondition(host.actions == [.dragstart, .dragend, .dragstart])
+    scene.offer = ExactSceneDragOffer()
+    scene.covered = true
+    precondition(item() == nil)
+    scene.covered = false
+    scene.offer?.html_end = 99
+    precondition(item() == nil)
+    scene.offer = ExactSceneDragOffer()
+    scroll.contentOffset.y = 120
+    precondition(item() == nil)
+    scroll.contentOffset.y = 0
+    scene.published.generation += 1
+    precondition(item() == nil)
+    bindLift()
+    precondition(lift.view == nil)
+    scene.offer = nil
+    scene.bytes = NSData()
+    bindLift()
+    precondition(!control.interactions.contains { $0 is UIDragInteraction })
+    precondition((held.localObject as? LocalLinkTransfer)?.data == "42")
+    let provider = held.itemProvider
+    precondition(provider.hasItemConformingToTypeIdentifier(UTType.plainText.identifier))
+    precondition(!provider.registeredTypeIdentifiers.contains("type"))
+    var received: Data?
+    provider.loadDataRepresentation(forTypeIdentifier: UTType.html.identifier) { bytes, _ in
+      DispatchQueue.main.async { received = bytes }
+    }
+    let deadline = Date(timeIntervalSinceNow: 3)
+    while received == nil && Date() < deadline {
+      RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.01))
+    }
+    precondition(received == Data("<b>A</b>".utf8))
     print("Spring link passed")
   }
 }

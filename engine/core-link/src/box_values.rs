@@ -31,6 +31,7 @@ pub(super) fn supports(p: P) -> bool {
                 | P::ALIGN_CONTENT
                 | P::JUSTIFY
                 | P::DISPLAY
+                | P::OVERFLOW_X
                 | P::POSITION
                 | P::WHITE_SPACE
                 | P::TEXT_OVERFLOW
@@ -65,13 +66,9 @@ pub(super) fn lower(
     Some(match patch.get(k) {
         RowValue::Dimension(d) => match d {
             Dimension::Auto => V::Auto,
-            Dimension::Points(n) => units(n, 64.).map(V::Length).or_else(|| {
-                let signed = p.margin_side().is_some()
-                    || p.scroll_margin()
-                    || matches!(p, P::TOP | P::RIGHT | P::BOTTOM | P::LEFT);
-                (p.font_relative_length() && n.is_finite() && (n >= 0. || signed))
-                    .then(|| V::Points(n.to_bits()))
-            })?,
+            Dimension::Points(n) => units(n, 64.)
+                .map(V::Length)
+                .or_else(|| literal::fractional_points(p, n))?,
             Dimension::Percent(n) => {
                 if let Some(s) = original.as_str().and_then(|s| s.trim().strip_suffix('%')) {
                     let bits = literal::basis_points(s.strip_prefix('-').unwrap_or(s))?;

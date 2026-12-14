@@ -475,7 +475,7 @@ printf '%s' "$out_apk"
                 .join("\n");
             let exports = |body: &str| {
                 let probe = format!(
-                    "set -eu\nroot=/tmp\npkg=org.exact.app\nclang=fake-clang\nrustflags='-C link-arg=-Wl,--gc-sections'\nrun_locked_cdylib_build() {{ :; }}\n{body}\nprintf '%s' \"${{RUSTFLAGS:-}}\"\n"
+                    "set -eu\nroot=/tmp\npkg=org.exact.app\nclang=fake-clang\nar_bin=fake-ar\nrustflags='-C link-arg=-Wl,--gc-sections'\nrun_locked_cdylib_build() {{ :; }}\n{body}\nprintf '%s' \"${{RUSTFLAGS:-}}\"\n"
                 );
                 let out = Command::new("/bin/sh")
                     .env_remove("RUSTFLAGS")

@@ -194,6 +194,9 @@ fn exercise_scroll_actions(worker: bool) {
   state position = "-"
   state page = "-"
   state selected = 50
+  state stage = 0
+  action advance
+    stage = stage + 1
   action step(keyName: string)
     let next = selected + (keyName == "j" ? 1 : -1)
     selected = next
@@ -243,6 +246,21 @@ fn exercise_scroll_actions(worker: bool) {
         button "Earlier" press=seek("r50", 4) testId="earlier"
         button "Missing" press=seek("absent", 2) testId="missing"
         button "Reveal" press=reveal testId="reveal"
+      button "Change targets" press=advance testId="advance"
+      text `${stage}` testId="stage"
+      scroll width=200 height=40 overflow-x="auto" overflow-y="hidden" scroll-snap-type=(stage == 3 ? "x proximity" : "x mandatory") testId="pages"
+        row width=800 height=40 flex-shrink=0
+          column width=200 height=40 scroll-snap-align="start"
+          column width=200 height=40 scroll-snap-align=(stage == 0 ? "start" : "none")
+          if stage < 2
+            column width=200 height=40 scroll-snap-align="start"
+          else
+            column width=200 height=40
+          column width=200 height=40 scroll-snap-align="start"
+      scroll width=200 height=40 overflow-x="auto" overflow-y="hidden" scroll-snap-type="x mandatory" testId="other-pages"
+        row width=800 height=40 flex-shrink=0
+          column width=(stage == 0 ? 180 : 190) height=40
+          column width=(stage == 3 ? 370 : 200) height=40 scroll-snap-align="start"
 "#,
     ).unwrap();
     fs::write(
@@ -684,7 +702,13 @@ pub(super) fn live_entry(source: String) -> String {
 }
 
 fn live_mail(app: &Path, out: &Path, mode: &str, worker: bool) {
-    let home = build_window_fixture(app, out, "MailBench", include_str!("MailLive.swift"), true);
+    let home = build_window_fixture(
+        app,
+        out,
+        "MailBench",
+        include_str!("MailLive.swift"),
+        WindowMode::Live,
+    );
     let bundle = home.path().join("MailBench.app");
     assert!(Command::new("/usr/bin/codesign")
         .args(["--force", "--sign", "-"])
@@ -715,6 +739,11 @@ fn live_mail(app: &Path, out: &Path, mode: &str, worker: bool) {
     if matches!(mode, "replay" | "acceleration") {
         let count = if mode == "replay" { 400 } else { 254 };
         assert_eq!(report["sweep"]["dispatch"]["n"], count);
+        assert_eq!(report["sweep"]["to_next_target"]["n"], count);
+        assert_eq!(
+            report["frame_intervals"]["n"],
+            report["callback_intervals"]["n"]
+        );
         assert!(report["callback_intervals"]["n"].as_u64().unwrap() >= count);
         assert!(report["offset"].as_f64().unwrap().abs() <= 1.0);
         assert_eq!(report["idle_scroll_posts"], 0);

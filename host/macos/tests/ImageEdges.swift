@@ -42,6 +42,8 @@ extension MacImageLoader {
         data: nil, width: width, height: width / 2, bitsPerComponent: 8, bytesPerRow: 0,
         space: CGColorSpaceCreateDeviceRGB(),
         bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+      context.setFillColor(CGColor(gray: 1, alpha: 1))
+      context.fill(CGRect(x: 0, y: 0, width: width, height: width / 2))
       let bitmap = MacLoadedImage(cgImage: context.makeImage()!, natural: natural)
       for key in ["asset:\(source)", url] {
         loader.remember(bitmap, loader.cacheKey(key, pixels, fit))
@@ -55,15 +57,46 @@ extension MacImageLoader {
     for kind: UInt32 in [1, 0] {
       view.resetForRecycle(newId: 3 + kind)
       view.frame.size = CGSize(width: 96, height: 96)
-      func configure(_ fit: UInt32, _ scale: CGFloat = 1) {
+      func configure(_ fit: UInt32, _ scale: CGFloat = 1, tint: NSColor? = nil) {
         view.configure(
-          source: kind == 1 ? source : url, kind: kind, fit: fit, tint: nil, label: "Photo",
+          source: kind == 1 ? source : url, kind: kind, fit: fit, tint: tint, label: "Photo",
           hintSize: CGSize(width: 64, height: 64), scale: scale, loader: loader, onNatural: nil)
       }
       configure(2)
       precondition(view.currentImage?.width == 64, "Use the incoming size before placement")
       view.frame.size = CGSize(width: 64, height: 64)
+      let layer = view.layer!.sublayers!.first!
+      func rendered() -> CGImage { layer.contents as! CGImage }
+      view.applyBoxChrome(cornerRadius: 6, backgroundColor: NSColor.white.cgColor)
+      view.layout()
+      configure(2)
+      precondition(rendered() === view.currentImage)
+      precondition(view.layer!.backgroundColor == NSColor.white.cgColor)
+      configure(2, tint: .red)
+      let red = rendered()
+      precondition(red !== view.currentImage)
+      view.applyBoxChrome(
+        cornerRadius: 8, backgroundColor: nil, borderWidth: 1, borderColor: NSColor.red.cgColor)
+      precondition(view.layer!.masksToBounds && view.layer!.borderWidth == 1)
+      precondition(
+        view.layer!.backgroundColor == nil && view.layer!.borderColor == NSColor.red.cgColor)
+      precondition(rendered() === red, "A border change redrew the tinted pixels")
+      view.layout()
+      configure(2, tint: .red)
+      precondition(rendered() === red, "Layout or a repeated tint redrew the same pixels")
+      view.frame.size = CGSize(width: 52, height: 52)
+      view.layout()
+      precondition(rendered() === red && layer.frame == view.bounds)
+      view.frame.size = CGSize(width: 64, height: 64)
+      configure(2, tint: .blue)
+      let blue = rendered()
+      precondition(blue.dataProvider!.data! as Data != red.dataProvider!.data! as Data)
+      view.applyBoxChrome(cornerRadius: 0, backgroundColor: nil)
+      precondition(!view.layer!.masksToBounds && view.layer!.borderWidth == 0)
+      configure(3, tint: .blue)
+      precondition(rendered().width == 128 && rendered() !== view.currentImage)
       configure(3)
+      precondition(rendered() === view.currentImage && view.layer!.masksToBounds)
       precondition(view.currentImage?.width == 128, "Cover needs more detail than contain")
       configure(3, 2)
       precondition(view.currentImage?.width == 256, "Decode for the new display scale")
@@ -76,6 +109,12 @@ extension MacImageLoader {
       precondition(view.currentImage?.width == 384, "Keep a sufficient bitmap on shrink")
       configure(4)
       precondition(view.currentImage?.width == 512, "Center the full original")
+      view.configure(
+        source: "", kind: kind, fit: 2, tint: nil, label: "", scale: 1,
+        loader: loader, onNatural: nil)
+      precondition(
+        layer.contents == nil && !view.layer!.masksToBounds,
+        "Empty image retained the previous crop")
       precondition(!loader.hasPendingLoads)
     }
     loader.expectNoNetwork()

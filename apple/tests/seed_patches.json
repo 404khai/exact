@@ -684,8 +684,8 @@
         "image-retired-view"
       ],
       "infrastructure": false,
-      "find": "    #if IMAGES\n      #if !(NAVIGATION && BACK_GUARDS)\n",
-      "replace": "    #if IMAGES\n      if views[id] is SceneImageView && seeded(\"image-retired-view\") { return }\n      #if !(NAVIGATION && BACK_GUARDS)\n"
+      "find": "    #if IMAGES\n      #if !(NAVIGATION || ALERTS)\n",
+      "replace": "    #if IMAGES\n      if views[id] is SceneImageView && seeded(\"image-retired-view\") { return }\n      #if !(NAVIGATION || ALERTS)\n"
     },
     {
       "file": "ApplierApply.swift",
@@ -721,8 +721,8 @@
         "keeps-class"
       ],
       "infrastructure": false,
-      "find": "      #endif\n      if let held = views[id], Swift.type(of: held) != type { remove(id) }\n      #if APPEARANCE\n",
-      "replace": "      #endif\n      if let held = views[id], Swift.type(of: held) != type && !seeded(\"keeps-class\") { remove(id) }\n      #if APPEARANCE\n"
+      "find": "      type = foregroundTextType(self, id, type)\n      if let held = views[id], Swift.type(of: held) != type { remove(id) }\n      #if APPEARANCE\n",
+      "replace": "      type = foregroundTextType(self, id, type)\n      if let held = views[id], Swift.type(of: held) != type && !seeded(\"keeps-class\") { remove(id) }\n      #if APPEARANCE\n"
     },
     {
       "file": "ApplierApply.swift",
@@ -897,8 +897,8 @@
         "chrome-large"
       ],
       "infrastructure": false,
-      "find": "        }\n        nav.navigationBar.prefersLargeTitles = colGroup.contains { chrome($0.node)?.large == 1 }\n        for entry in colGroup {\n",
-      "replace": "        }\n        nav.navigationBar.prefersLargeTitles =\n          !seeded(\"chrome-large\") && colGroup.contains { chrome($0.node)?.large == 1 }\n        for entry in colGroup {\n"
+      "find": "        let hidden = syncChromeBackBindings(for: colGroup)\n        nav.navigationBar.prefersLargeTitles = colGroup.contains { chrome($0.node)?.large == 1 }\n        for entry in colGroup {\n",
+      "replace": "        let hidden = syncChromeBackBindings(for: colGroup)\n        nav.navigationBar.prefersLargeTitles =\n          !seeded(\"chrome-large\") && colGroup.contains { chrome($0.node)?.large == 1 }\n        for entry in colGroup {\n"
     },
     {
       "file": "Chrome.swift",
@@ -924,8 +924,8 @@
         "chrome-bar"
       ],
       "infrastructure": false,
-      "find": "          colGroup.last.flatMap { chrome($0.node) }.map { $0.bar == 2 } ?? (colGroup.count <= 1)\n        nav.setNavigationBarHidden(hidden, animated: false)\n        nav.view.layoutIfNeeded()\n",
-      "replace": "          colGroup.last.flatMap { chrome($0.node) }.map { $0.bar == 2 } ?? (colGroup.count <= 1)\n        nav.setNavigationBarHidden(seeded(\"chrome-bar\") ? !hidden : hidden, animated: false)\n        nav.view.layoutIfNeeded()\n"
+      "find": "        if col != 0 || !deferPendingNavigationBarHidden(self, outlet: outlet, hidden: hidden) {\n          nav.setNavigationBarHidden(hidden, animated: false)\n          nav.view.layoutIfNeeded()\n",
+      "replace": "        if col != 0 || !deferPendingNavigationBarHidden(self, outlet: outlet, hidden: hidden) {\n          nav.setNavigationBarHidden(seeded(\"chrome-bar\") ? !hidden : hidden, animated: false)\n          nav.view.layoutIfNeeded()\n"
     },
     {
       "file": "Chrome.swift",
@@ -1042,8 +1042,8 @@
         "presents-dialog-twice"
       ],
       "infrastructure": false,
-      "find": "          guard presented[node] == nil else { continue }\n          show(node)\n        } else if presented[node] != nil {\n          close(node, timing: .afterPostedTurn)\n",
-      "replace": "          guard presented[node] == nil else { continue }\n          #if DEVELOPMENT\n            if host?.seeded(\"presents-dialog-twice\") == true { duplicateAfterPresentation = node }\n          #endif\n          show(node)\n        } else if presented[node] != nil {\n          #if DEVELOPMENT\n            if host?.seeded(\"ignores-dialog-close\") == true { continue }\n          #endif\n          close(node, timing: .afterPostedTurn)\n"
+      "find": "          guard presented[node] == nil || controllers[node].map(isRetiring) == true else {\n            continue\n          }\n          show(node)\n        } else {\n          removePendingShow(node)\n          if presented[node] != nil, controllers[node].map(isRetiring) != true {\n            close(node, timing: .afterPostedTurn)\n          }\n",
+      "replace": "          guard presented[node] == nil || controllers[node].map(isRetiring) == true else {\n            continue\n          }\n          #if DEVELOPMENT\n            if host?.seeded(\"presents-dialog-twice\") == true { duplicateAfterPresentation = node }\n          #endif\n          show(node)\n        } else {\n          removePendingShow(node)\n          if presented[node] != nil, controllers[node].map(isRetiring) != true {\n            #if DEVELOPMENT\n              if host?.seeded(\"ignores-dialog-close\") == true { continue }\n            #endif\n            close(node, timing: .afterPostedTurn)\n          }\n"
     },
     {
       "file": "Dialogs.swift",
@@ -1167,8 +1167,8 @@
       "file": "Dialogs.swift",
       "seeds": [],
       "infrastructure": true,
-      "find": "        self.focusSheet(\"show\", controller.view)\n        if let content = owner?.viewIfLoaded as? SceneContent {\n",
-      "replace": "        self.focusSheet(\"show\", controller.view)\n        #if DIALOG_COMMANDS && DEVELOPMENT\n          self.repeatPresentation(id, controller)\n        #endif\n        if let content = owner?.viewIfLoaded as? SceneContent {\n"
+      "find": "          self.focusSheet(\"show\", controller.view)\n          if let content = owner?.viewIfLoaded as? SceneContent {\n",
+      "replace": "          self.focusSheet(\"show\", controller.view)\n          #if DIALOG_COMMANDS && DEVELOPMENT\n            self.repeatPresentation(id, controller)\n          #endif\n          if let content = owner?.viewIfLoaded as? SceneContent {\n"
     },
     {
       "file": "Dialogs.swift",
@@ -1186,8 +1186,8 @@
         "dismisses-covered-dialog-directly"
       ],
       "infrastructure": false,
-      "find": "  func close(_ id: UInt32, timing: AlertClose = .immediate) {\n    guard let controller = controllers[id] else { return }\n    let raw = rawChain()\n    let start = raw.last?.0 == id ? raw.count - 1 : raw.firstIndex { $0.0 == id }\n    if let start, raw.count > 1 || controller.presentedViewController != nil,\n      controller.presentingViewController != nil, !controller.isBeingDismissed\n    {\n",
-      "replace": "  func close(_ id: UInt32, timing: AlertClose = .immediate) {\n    guard let host = host, let controller = controllers[id] else { return }\n    if host.seeded(\"alert-keeps-open\") { return }\n    let raw = rawChain()\n    let start = raw.last?.0 == id ? raw.count - 1 : raw.firstIndex { $0.0 == id }\n    let directSeed = host.seeded(\"dismisses-covered-dialog-directly\")\n    if let start, raw.count > 1 || controller.presentedViewController != nil,\n      controller.presentingViewController != nil, !controller.isBeingDismissed, !directSeed\n    {\n"
+      "find": "  func close(_ id: UInt32, timing: AlertClose = .immediate) {\n    removePendingShow(id)\n    guard let controller = controllers[id], !hasActiveDismiss(controller) else { return }\n    let raw = rawChain()\n    let start = raw.last?.0 == id ? raw.count - 1 : raw.firstIndex { $0.0 == id }\n    if let start, raw.count > 1 || controller.presentedViewController != nil,\n      controller.presentingViewController != nil, !controller.isBeingDismissed\n    {\n",
+      "replace": "  func close(_ id: UInt32, timing: AlertClose = .immediate) {\n    removePendingShow(id)\n    guard let host = host, let controller = controllers[id], !hasActiveDismiss(controller) else {\n      return\n    }\n    if host.seeded(\"alert-keeps-open\") { return }\n    let raw = rawChain()\n    let start = raw.last?.0 == id ? raw.count - 1 : raw.firstIndex { $0.0 == id }\n    let directSeed = host.seeded(\"dismisses-covered-dialog-directly\")\n    if let start, raw.count > 1 || controller.presentedViewController != nil,\n      controller.presentingViewController != nil, !controller.isBeingDismissed, !directSeed\n    {\n"
     },
     {
       "file": "Dialogs.swift",
@@ -1203,8 +1203,8 @@
         "dialog-reuses-current-generation"
       ],
       "infrastructure": false,
-      "find": "    guard let host else { return }\n    if timing == .afterPostedTurn {\n      // The posted turn frees queue room before Close delivers the dismissed dialog's target.\n      DispatchQueue.main.async { [weak host] in host?.nativeInput(target, .close) }\n    } else {\n      host.nativeInput(target, .close)\n    }\n",
-      "replace": "    guard let host else { return }\n    let captured =\n      host.seeded(\"dialog-reuses-current-generation\")\n      ? host.snapshot?.nativeTarget(target.target.node) ?? target : target\n    if timing == .afterPostedTurn && !host.seeded(\"alert-drops-full-close\") {\n      // The posted turn frees queue room before Close delivers the dismissed dialog's target.\n      DispatchQueue.main.async { [weak host] in host?.nativeInput(captured, .close) }\n    } else {\n      host.nativeInput(captured, .close)\n    }\n"
+      "find": "    guard let host else { return }\n    if timing == .afterPostedTurn {\n      if barrierSeq > 0 { pendingPostedCloses.append(barrierSeq) }\n      // The posted turn frees queue room before Close delivers the dismissed dialog's target.\n      DispatchQueue.main.async { [weak self, weak host] in\n        for (_, target) in targets { host?.nativeInput(target, .close) }\n        if let self, barrierSeq > 0 {\n          if let index = self.pendingPostedCloses.firstIndex(of: barrierSeq) {\n            self.pendingPostedCloses.remove(at: index)\n          }\n          self.flushRetirements()\n        }\n      }\n    } else {\n      let barrier = closeBarrierSeq()\n      for (seq, target) in targets {\n        if barrier > seq {\n          deferredRetirements.append((seq, target))\n        } else {\n          host.nativeInput(target, .close)\n        }\n      }\n    }\n",
+      "replace": "    guard let host else { return }\n    let captured = targets.map { seq, target in\n      (\n        seq,\n        host.seeded(\"dialog-reuses-current-generation\")\n          ? host.snapshot?.nativeTarget(target.target.node) ?? target : target\n      )\n    }\n    if timing == .afterPostedTurn && !host.seeded(\"alert-drops-full-close\") {\n      if barrierSeq > 0 { pendingPostedCloses.append(barrierSeq) }\n      // The posted turn frees queue room before Close delivers the dismissed dialog's target.\n      DispatchQueue.main.async { [weak self, weak host] in\n        for (_, target) in captured { host?.nativeInput(target, .close) }\n        if let self, barrierSeq > 0 {\n          if let index = self.pendingPostedCloses.firstIndex(of: barrierSeq) {\n            self.pendingPostedCloses.remove(at: index)\n          }\n          self.flushRetirements()\n        }\n      }\n    } else {\n      let barrier = closeBarrierSeq()\n      for (seq, target) in captured {\n        if barrier > seq {\n          deferredRetirements.append((seq, target))\n        } else {\n          host.nativeInput(target, .close)\n        }\n      }\n    }\n"
     },
     {
       "file": "Dialogs.swift",
@@ -1928,11 +1928,11 @@
         "skips-guarded-pop-animation"
       ],
       "infrastructure": false,
-      "find": "        guard let nav = navigation[outlet] else { continue }\n        nav.popViewController(animated: true)\n        #if DEVELOPMENT\n",
-      "replace": "        guard let nav = navigation[outlet] else { continue }\n        nav.popViewController(animated: !seeded(\"skips-guarded-pop-animation\"))\n        #if DEVELOPMENT\n"
+      "find": "      guard let nav = navigation[outlet] else { continue }\n      nav.popViewController(animated: !UIAccessibility.isReduceMotionEnabled)\n      #if DEVELOPMENT\n",
+      "replace": "      guard let nav = navigation[outlet] else { continue }\n      nav.popViewController(\n        animated: !UIAccessibility.isReduceMotionEnabled && !seeded(\"skips-guarded-pop-animation\"))\n      #if DEVELOPMENT\n"
     },
     {
-      "file": "Navigation.swift",
+      "file": "Applier.swift",
       "seeds": [
         "clears-departing-image"
       ],
@@ -1941,7 +1941,7 @@
       "replace": "      #if IMAGES\n        (view as? SceneImageView)?.retireImage(\n          keepingDisplay: departing && !seeded(\"clears-departing-image\"))\n      #endif\n"
     },
     {
-      "file": "Navigation.swift",
+      "file": "Applier.swift",
       "seeds": [
         "duplicates-pop-attachment-check"
       ],
@@ -1950,7 +1950,7 @@
       "replace": "      #if DEVELOPMENT\n        if !departingLayers.isEmpty {\n          worked(\"back-pop-removed-attachment\", 0)\n          if seeded(\"duplicates-pop-attachment-check\") { _ = leavesWithPop(layer) }\n        }\n      #endif\n"
     },
     {
-      "file": "Navigation.swift",
+      "file": "Applier.swift",
       "seeds": [
         "rechecks-pop-content"
       ],
@@ -2060,8 +2060,8 @@
         "root-paint-clears-nonfill"
       ],
       "infrastructure": false,
-      "find": "          }\n          let clear =\n            backing.flatMap {\n              (layers[UInt32($0.tag)]?.backgroundColor ?? $0.layer.backgroundColor)?.alpha\n            } == 1\n          let backingEntry = destination\n          for entry in nav.viewControllers {\n            #if BACK_GUARDS\n",
-      "replace": "          }\n          let clear =\n            backing.flatMap {\n              (layers[UInt32($0.tag)]?.backgroundColor ?? $0.layer.backgroundColor)?.alpha\n            } == 1\n            || (backing != nil && seeded(\"root-paint-clears-nonfill\"))\n          #if BACK_GUARDS\n            let backingEntry =\n              seeded(\"keeps-outgoing-backing\") ? nav.topViewController : destination\n          #else\n            let backingEntry = destination\n          #endif\n          for entry in nav.viewControllers\n          where entry === backingEntry || !seeded(\"keeps-covered-backing\") {\n            #if BACK_GUARDS\n"
+      "find": "          }\n          let clear =\n            backing.flatMap {\n              (layers[UInt32($0.tag)]?.backgroundColor ?? $0.layer.backgroundColor)?.alpha\n            } == 1\n          let backingEntry = destination\n          for entry in nav.viewControllers {\n            if pendingPops[outlet] != nil && entry === nav.topViewController\n",
+      "replace": "          }\n          let clear =\n            backing.flatMap {\n              (layers[UInt32($0.tag)]?.backgroundColor ?? $0.layer.backgroundColor)?.alpha\n            } == 1\n            || (backing != nil && seeded(\"root-paint-clears-nonfill\"))\n          let backingEntry =\n            seeded(\"keeps-outgoing-backing\") ? nav.topViewController : destination\n          for entry in nav.viewControllers\n          where entry === backingEntry || !seeded(\"keeps-covered-backing\") {\n            if pendingPops[outlet] != nil && entry === nav.topViewController\n"
     },
     {
       "file": "Navigation.swift",

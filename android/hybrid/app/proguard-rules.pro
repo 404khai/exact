@@ -21,6 +21,9 @@
     public static native <methods>;
     public static <methods>;
 }
+-keep class exact.android.DynamicPaletteNative {
+    public static native <methods>;
+}
 -keep class exact.android.TextMeasurer {
     public java.lang.Object tier2Shaper;
     public void measure(java.lang.String, float, int, int, boolean, float, boolean, float, float[]);

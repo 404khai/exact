@@ -1,5 +1,61 @@
 use super::*;
 
+pub(super) enum WindowMode {
+    Offscreen,
+    Visible,
+    Live,
+}
+
+pub(super) fn window_plist(
+    shipped: &Path,
+    contents: &Path,
+    root: &Path,
+    name: &str,
+    mode: WindowMode,
+) {
+    let plist = contents.join("Info.plist");
+    fs::copy(shipped.join("Info.plist"), &plist).unwrap();
+    let stamp = |args: [&str; 4]| {
+        assert!(Command::new("/usr/bin/plutil")
+            .args(args)
+            .arg(&plist)
+            .status()
+            .unwrap()
+            .success());
+    };
+    let suite = format!(
+        "test.{name}.{}",
+        root.file_name().unwrap().to_string_lossy().replace('.', "")
+    );
+    stamp(["-replace", "CFBundleIdentifier", "-string", &suite]);
+    // Text input can wait for the login session even with a deferred window.
+    // Live bundles can be staged and launched again in the foreground.
+    if matches!(mode, WindowMode::Offscreen) {
+        stamp(["-insert", "LSBackgroundOnly", "-bool", "YES"]);
+    }
+}
+
+#[test]
+fn only_offscreen_fixtures_are_background_only() {
+    let root = tempfile::tempdir().unwrap();
+    let shipped = root.path();
+    let config = exact_macos::MacosAppConfig::defaults_for("Sample");
+    let info = exact_macos::plist::render_info_plist(&config).unwrap();
+    fs::write(shipped.join("Info.plist"), &info).unwrap();
+    let contents = shipped.join("fixture");
+    fs::create_dir(&contents).unwrap();
+    for mode in [WindowMode::Offscreen, WindowMode::Visible, WindowMode::Live] {
+        let background = matches!(mode, WindowMode::Offscreen);
+        window_plist(shipped, &contents, root.path(), "Sample", mode);
+        let fixture = fs::read_to_string(contents.join("Info.plist")).unwrap();
+        assert_eq!(fixture.contains("LSBackgroundOnly"), background);
+        assert_eq!(
+            fs::read_to_string(shipped.join("Info.plist")).unwrap(),
+            info
+        );
+    }
+}
+
 #[test]
 fn seeded_bundle_damage_preserves_the_previous_release() {
     check_damaged_bundle(false);

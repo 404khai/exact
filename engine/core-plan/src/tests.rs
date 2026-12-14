@@ -31,7 +31,9 @@ pub(crate) const DYNAMIC: Links = Links {
     run: Some(exact_core_eval::run),
     styles: Some(&StyleUnit {
         borders: Some(exact_core::layout_seam::read_border),
+        block: Some(unsupported_blocks::<true>),
         grid: Some(grid::LINK),
+        offsets: Some(&OFFSET_BASES),
         math: Some(dynamic_style::math::attach),
         font_math: Some(dynamic_style::math::resolve_font),
         typography: Some(exact_core_layout::with_typography),
@@ -44,8 +46,8 @@ pub(crate) const DYNAMIC: Links = Links {
         bind: Some(bind_painted_style),
     }),
     routes: Some(ROUTES),
-    regions: Some(KEYED_REGIONS),
-    clips: Some(CLIPS),
+    regions: Some(KEYED_REGIONS.with_descriptions()),
+    clips: Some(bound_clips::<true>()),
     data: Some(
         &SOURCES
             .with_members()
@@ -70,6 +72,30 @@ pub(crate) fn boot(plan: &Plan, session_id: u64, space: Constraints) -> Result<S
 fn hello() -> Plan {
     let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../apps/hello/app.contract");
     Plan::decode(&contract::compile_path(&path).unwrap().encode()).unwrap()
+}
+
+#[test]
+fn a_page_table_requires_explicit_admission_even_without_tail_opcodes() {
+    let plan = contract::compile(
+        "component App:\n  resource feed = fetch() pages c: string next p => none limit 3 as shape string\n  view:\n    text \"ready\"\n",
+    ).unwrap();
+    let links = Links {
+        property_mask: DYNAMIC.property_mask | CONTROLS,
+        ..DYNAMIC
+    };
+    assert!(links.admit(&plan).is_err());
+
+    let key = "table.resource_pages";
+    assert!(support::lookup(key).is_none());
+    let pages = Links {
+        property_mask: links.property_mask | PAGINATED,
+        data: Some(const { &SOURCES.with_pages() }),
+        ..links
+    };
+    assert!(pages.lookup::<0>()(key).is_none());
+    let admission = pages.admit(&plan).unwrap();
+    assert_eq!(admission.used.get(key), Some(&1));
+    assert!(!admission.missing.contains_key(key));
 }
 
 #[test]
@@ -349,9 +375,29 @@ component App:
     let clock = &poll_plan.resources[0];
     assert_eq!((clock.args.len, clock.context), (1, 1));
     let poll_adm = DYNAMIC.admit(&poll_plan).unwrap();
+    assert_eq!(poll_adm.used.get("resources.context"), Some(&1));
     assert!(poll_adm.missing.is_empty(), "{:?}", poll_adm.missing);
     keys.extend(
         poll_adm
+            .used
+            .keys()
+            .filter(|k| support::keys().any(|name| name == k.as_str()))
+            .cloned(),
+    );
+    let refresh_src = r#"
+component App:
+  state busy = false
+  action reload:
+    busy = true
+  view:
+    scroll refresh=reload refreshing=busy height=200:
+      text "Feed"
+"#;
+    let refresh_plan = Plan::decode(&contract::compile(refresh_src).unwrap().encode()).unwrap();
+    let refresh_adm = DYNAMIC.admit(&refresh_plan).unwrap();
+    assert!(refresh_adm.missing.is_empty(), "{:?}", refresh_adm.missing);
+    keys.extend(
+        refresh_adm
             .used
             .keys()
             .filter(|k| support::keys().any(|name| name == k.as_str()))
@@ -379,13 +425,15 @@ component App:
             .filter(|f| exact_core_eval::calls::handler(*f).is_some())
             .map(|f| format!("stdlib.{}", f.name())),
     );
-    // Only AppKit supports caret paint and scroll reveal insets.
-    let ios_styles = [
+    // Both transition styles have paint slots. Only UIKit uses the layout one.
+    assert!(positive.remove("style.layout_transition"));
+    let ios_keys = [
+        "handlers.event.pan",
         "style.layout_transition",
         "style.rotate",
         "style.rotate_axis",
     ];
-    keys.extend(ios_styles.map(String::from));
+    keys.extend(ios_keys.map(String::from));
     for host in [
         AdmissionHost::AppKit,
         AdmissionHost::UIKit,
@@ -402,7 +450,17 @@ component App:
         }
         let mut expected = positive.clone();
         if host == AdmissionHost::UIKit {
-            expected.extend(ios_styles.map(String::from));
+            expected.extend(ios_keys.map(String::from));
+            assert!(matches!(lookup("style.transition"), Some(Lower::Paint(_))));
+            assert!(matches!(
+                lookup("style.layout_transition"),
+                Some(Lower::Paint(_))
+            ));
+        } else {
+            assert!(matches!(lookup("style.transition"), Some(Lower::Metadata)));
+            assert!(lookup("style.layout_transition").is_none());
+            assert!(expected.remove("style.press_haptic"));
+            assert!(expected.remove("style.filter"));
         }
         if host != AdmissionHost::AppKit {
             assert!(expected.remove("style.caret_color"));

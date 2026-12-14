@@ -1,6 +1,7 @@
 //! Producer registration: what a capability declares once when added to a renderer.
 
 use super::{Array, GeometryId, Pipeline, PipelineId, Registered, Role};
+use crate::gpu::{Gpu, Image};
 use crate::pixel::{install_pixel, PixelConfig, UniformWrite};
 use crate::records::Geometry;
 use exact_game_core::math::Pose;
@@ -139,8 +140,60 @@ impl Registrar<'_> {
 
     /// A texture the producer samples, at a binding of its group: `rgba` is its
     /// pixels, four bytes each, row by row from the top.
+    #[inline]
     pub fn texture(&mut self, binding: u32, size: [u32; 2], rgba: Vec<u8>) {
-        self.registered.textures.push((binding, size, rgba));
+        self.registered.textures.push(Image {
+            binding,
+            size,
+            rgba,
+            levels: 1,
+            make: Gpu::immutable::<false>,
+        });
+    }
+
+    /// An immutable `texture_2d<f32>` in the same RGBA8 format as [`Self::texture`].
+    /// Supply tightly packed rows, top first, for each level starting at `size`.
+    /// Each side halves, rounding down to at least one. The chain may stop early.
+    /// The renderer keeps the pixels and uploads them once per device generation.
+    ///
+    /// # Panics
+    /// If a side is zero, the chain is empty or extends past 1×1, a level has
+    /// the wrong byte length, or the chain exceeds the frame's 32-bit byte range.
+    #[inline(never)]
+    pub fn mip_texture(&mut self, binding: u32, size: [u32; 2], levels: Vec<Vec<u8>>) {
+        let refuse =
+            || -> ! { crate::refusal::mip_texture(binding, size[0], size[1], levels.len()) };
+        let max_levels = u32::BITS - size[0].max(size[1]).leading_zeros();
+        if size.contains(&0) || levels.is_empty() || levels.len() > max_levels as usize {
+            refuse();
+        }
+        let mut total = 0;
+        let mut extent = size;
+        for rgba in &levels {
+            let [width, height] = extent;
+            let Some(bytes) = width.checked_mul(4).and_then(|row| row.checked_mul(height)) else {
+                refuse();
+            };
+            if bytes as usize != rgba.len() || !Image::fits(total, rgba.len()) {
+                refuse();
+            }
+            total += rgba.len();
+            extent = super::next_mip(extent);
+        }
+        let count = levels.len() as u32;
+        let mut levels = levels.into_iter();
+        let mut rgba = levels.next().unwrap();
+        rgba.reserve_exact(total - rgba.len());
+        for level in levels {
+            rgba.extend_from_slice(&level);
+        }
+        self.registered.textures.push(Image {
+            binding,
+            size,
+            rgba,
+            levels: count,
+            make: Gpu::immutable::<true>,
+        });
     }
 
     /// An array texture of `layers` layers of `size` pixels at a binding of the

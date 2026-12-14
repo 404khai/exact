@@ -2,8 +2,8 @@ use super::{entry, function, function_helper, known, opcode, Checked, Dispositio
 use crate::plan::Plan;
 use crate::resource::{guarded, quote};
 use exact_plan::bytecode::{
-    js_binary_operator, js_number_literal, stdlib_returns_option, Instruction, MAX_VALUE_BYTES,
-    MAX_VALUE_DEPTH, MAX_VALUE_NODES,
+    js_binary_operator, js_number_literal, stdlib_list_stepped, stdlib_returns_option, Instruction,
+    MAX_VALUE_BYTES, MAX_VALUE_DEPTH, MAX_VALUE_NODES,
 };
 use exact_plan::{Opcode, Stdlib, Value};
 
@@ -114,6 +114,14 @@ pub(super) fn unprojected_payload(js: String) -> Entry {
     Entry {
         needs_resource_projection: true,
         ..entry(js, false)
+    }
+}
+
+pub(super) fn resource_failure(js: String) -> Entry {
+    Entry {
+        failure: true,
+        option: true,
+        ..unprojected_payload(js)
     }
 }
 
@@ -266,6 +274,102 @@ pub(super) fn can_refuse(plan: &Plan, instruction: &Instruction) -> bool {
     }
 }
 
+pub(crate) fn page_read(op: Opcode, id: u32) -> Option<String> {
+    let field = match op {
+        Opcode::CurrentResource => "current",
+        Opcode::HasMoreResource => "hasMore",
+        Opcode::CappedResource => "capped",
+        Opcode::PendingMoreResource => "pendingMore",
+        Opcode::FailedMoreResource => "failedMore",
+        Opcode::FailureMoreResource => "failureMore",
+        _ => return None,
+    };
+    Some(format!("resources[{id}].{field}"))
+}
+
+pub(crate) fn request_expr(plan: &Plan, code: exact_plan::Code) -> Checked<String> {
+    let page = !plan.resource_pages.is_empty();
+    let scope = super::Scope {
+        page,
+        turns: page,
+        ..Default::default()
+    };
+    super::lower(plan, code, &scope)
+}
+
+// Each evaluation gets one counter, shared by calls and their nested callbacks.
+pub(super) fn page_budget(ops: &[Instruction], out: &mut String) {
+    let callbacks = ops
+        .iter()
+        .any(|i| matches!(i.op, Opcode::Map | Opcode::Filter));
+    if callbacks
+        || ops.iter().any(|i| {
+            i.op == Opcode::Call
+                && Stdlib::from_wire(i.args[0] as u8).is_some_and(stdlib_list_stepped)
+        })
+    {
+        out.push_str(
+            "let $left=pageSteps;const $step=n=>{if(($left-=n)<0)throw Error('IterationLimit');};",
+        );
+    }
+    if callbacks {
+        out.push_str(concat!(
+            "const $each=(items,filter,fn)=>{let size;const kept=[];",
+            "for(let i=0;i<items.length;i++){$step(1);const v=fn(items[i],i);",
+            "if(filter&&!v)continue;const item=filter?items[i]:v;",
+            "size=pageSize(item,size);kept.push(item)}return kept};"
+        ));
+    }
+}
+
+fn page_list_call(plan: &Plan, f: Stdlib, args: &[Entry]) -> Checked<Entry> {
+    use Stdlib::*;
+    let body = match f {
+        Range => {
+            Helper::Range.require(plan);
+            "if(Number.isInteger(a)&&a>=0)$step(a);return $range(a)"
+        }
+        Join => {
+            Helper::CheckedJoin.require(plan);
+            return Ok(entry(format!(
+                "((a,b)=>{{$step(a.length);return $checkedJoin(a,b,{})}})({},{})",
+                exact_plan::strings::MAX_STRING, args[0].js, args[1].js
+            ), true));
+        }
+        Sum => "$step(a.length);return a.reduce((s,x)=>s+x,0)",
+        Concat => "$step(a.length+b.length);return a.concat(b)",
+        Flat => "$step(a.length);for(const list of a)$step(list.length);return a.flat()",
+        Split => "const parts=a.split(b,$left+1);$step(parts.length);return parts.map(p=>p.toWellFormed())",
+        Slice => concat!(
+            "if(typeof a==='string')return a.slice(b,c).toWellFormed();",
+            "const index=n=>{n=Math.trunc(n)||0;return n<0?Math.max(a.length+n,0):Math.min(n,a.length)};",
+            "$step(Math.max(0,index(c)-index(b)));return a.slice(b,c)"
+        ),
+        Includes => concat!(
+            "if(typeof a==='string')return a.includes(b);",
+            "for(const x of a){$step(1);if(x===b||x!==x&&b!==b)return true}return false"
+        ),
+        IndexOf => concat!(
+            "if(typeof a==='string')return a.indexOf(b);",
+            "for(let i=0;i<a.length;i++){$step(1);if(a[i]===b)return i}return -1"
+        ),
+        _ => return Err(format!("unhandled stepped page function {f:?}")),
+    };
+    let args = args
+        .iter()
+        .map(|v| v.js.as_str())
+        .collect::<Vec<_>>()
+        .join(",");
+    let mut value = entry(
+        format!("((a,b,c)=>{{{body}}})({args})"),
+        matches!(f, Sum | Includes | IndexOf),
+    );
+    if matches!(f, Concat | Flat | Split) {
+        value.js = format!("pageValue({})", value.js);
+    }
+    Ok(value)
+}
+
 /// A standard call, folded where its arguments are constant, else printed by its disposition.
 pub(super) fn call(
     plan: &Plan,
@@ -273,10 +377,15 @@ pub(super) fn call(
     id: u32,
     traps: &mut bool,
     ordered: bool,
+    page: bool,
     analysed: Option<&Entry>,
 ) -> Checked<Entry> {
     let f = Stdlib::from_wire(id as u8).ok_or("resource standard function")?;
     let args = stack.split_off(stack.len().checked_sub(f.arity()).ok_or("call arguments")?);
+    if page && stdlib_list_stepped(f) {
+        *traps = true;
+        return page_list_call(plan, f, &args);
+    }
     let folded = match analysed {
         Some(value) => value.value.clone(),
         None => {

@@ -7,8 +7,14 @@ use std::path::Path;
 #[cfg(target_os = "macos")]
 #[test]
 fn appkit_navigation_scroll_keeps_native_range_and_indicator_clearance() {
+    // On a logged-in Mac the native wheel implementation can start a
+    // tracking loop that needs real input before it returns.
+    let scroll = include_str!("../swift/Scroll.swift").replace(
+        "final class SceneScrollView: NSScrollView",
+        "final class SceneScrollView: RecordingScrollView",
+    );
     run_appkit(&[
-        include_str!("../swift/Scroll.swift"),
+        &scroll,
         include_str!("../swift/SectionHeaders.swift"),
         include_str!("../swift/Reveal.swift"),
         include_str!("ScrollInsets.swift"),
@@ -24,8 +30,19 @@ fn spring_link_rechecks_the_window_hit_and_presented_destination() {
     assert!(spring.contains("acceptsPointerPress(at: point)"));
     run_appkit(&[
         include_str!("../swift/WindowHit.swift"),
+        include_str!("../../../apple/swift/LinkOffer.swift"),
+        include_str!("../swift/DragLinks.swift"),
         spring,
         include_str!("SpringLinkProbe.swift"),
+    ]);
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn appkit_frame_wakes_follow_the_active_display_link() {
+    run_appkit(&[
+        include_str!("../swift/Wake.swift"),
+        include_str!("FrameWindow.swift"),
     ]);
 }
 

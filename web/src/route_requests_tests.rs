@@ -17,10 +17,8 @@ fn seeded_route_request_templates_refuse_missing_and_duplicate_hooks() {
             assert!(wire_transport(
                 &template.replacen(anchor, &seed, 1),
                 true,
-                None,
+                Transport::default(),
                 true,
-                false,
-                false,
                 false,
             )
             .is_err());
@@ -430,20 +428,26 @@ component App:
         "keyed source plan must still launch root resource: {}",
         launched_keyed.html
     );
-    let wired = wire_transport(
-        include_str!("mutation.js"),
-        true,
-        None,
-        true,
-        true,
-        false,
-        false,
-    )
-    .unwrap();
-    assert!(
-        wired.contains("resources[e.resource]?.family??e.resource"),
-        "keyed transport must promote via declared family index"
-    );
+    for mutations in [false, true] {
+        let wired = wire_transport(
+            include_str!("mutation.js"),
+            true,
+            Transport {
+                keyed: true,
+                mutations,
+                ..Default::default()
+            },
+            true,
+            false,
+        )
+        .unwrap();
+        assert!(
+            wired.contains("resources[e.resource]?.family??e.resource"),
+            "keyed transport must promote via declared family index"
+        );
+        assert_eq!(wired.contains("sourceNames[entry.source]"), mutations);
+        assert_eq!(wired.contains("origins[entry.source]"), mutations);
+    }
 
     // 3. Typed `SafeUint`/`SafeInt`/`Number` and `Bool` source parameters emit launch scripts
     //    with type-matching coercions (`Number(...)` / `(...)==='true'`).

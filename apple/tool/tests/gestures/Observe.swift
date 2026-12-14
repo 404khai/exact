@@ -195,10 +195,77 @@ final class Observe: XCTestCase {
   }
 
   @MainActor
+  func testPanUnderBadgeOverlay() throws {
+    continueAfterFailure = false
+    let app = XCUIApplication(bundleIdentifier: "org.exact.skeleton.map-overlay-core.release")
+    app.launch()
+    defer { app.terminate() }
+    let reading = app.staticTexts["reading"]
+    XCTAssertTrue(reading.waitForExistence(timeout: 8))
+    typealias Sample = (latitude: Double, longitude: Double, right: CGFloat, bottom: CGFloat)
+    func sample(_ state: String, when ready: (Sample) -> Bool = { _ in true }) throws -> Sample {
+      let deadline = Date().addingTimeInterval(5)
+      var label = ""
+      repeat {
+        label = reading.label
+        let parts = label.split(separator: " ")
+        if parts.count == 5, parts[0] == state,
+          let lat = Double(parts[1]), let lon = Double(parts[2]),
+          let x = Double(parts[3]), let y = Double(parts[4])
+        {
+          let result: Sample = (lat, lon, x, y)
+          if ready(result) { return result }
+        }
+        Thread.sleep(forTimeInterval: 0.05)
+      } while Date() < deadline
+      return try XCTUnwrap(nil, "No \(state) map reading matching the gesture. Last was \(label)")
+    }
+    func badge(_ name: String, at safe: Sample) -> XCUIElement {
+      let button = app.buttons["toggle-badges"]
+      XCTAssertTrue(button.waitForExistence(timeout: 5))
+      XCTAssertEqual(button.label, name)
+      XCTAssertTrue(button.isHittable)
+      XCTAssertEqual(button.frame.midX, safe.right - 53, accuracy: 0.5)
+      XCTAssertEqual(button.frame.width, 48, accuracy: 0.5)
+      XCTAssertEqual(button.frame.height, 46, accuracy: 0.5)
+      XCTAssertEqual(button.frame.maxY, safe.bottom - 16, accuracy: 0.5)
+      return button
+    }
+    func checkCenter(_ a: Sample, _ b: Sample) {
+      XCTAssertEqual(a.latitude, b.latitude, accuracy: 0.0001)
+      XCTAssertEqual(a.longitude, b.longitude, accuracy: 0.0001)
+    }
+    let left = app.coordinate(withNormalizedOffset: CGVector(dx: 0.25, dy: 0.5))
+    let mid = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+    let right = app.coordinate(withNormalizedOffset: CGVector(dx: 0.75, dy: 0.5))
+    // Use MapKit’s fitted latitude within the requested span as the baseline.
+    let start = try sample("closed") {
+      abs($0.longitude + 122.4) < 0.001 && abs($0.latitude - 37.79) < 0.1
+    }
+    _ = badge("Show badges", at: start)
+    right.press(forDuration: 0.15, thenDragTo: left, withVelocity: 260, thenHoldForDuration: 0.3)
+    let east = try sample("closed") { $0.longitude > start.longitude + 0.005 }
+    badge("Show badges", at: east).tap()
+    let opened = try sample("open")
+    checkCenter(east, opened)
+    _ = badge("Hide badges", at: opened)
+    // A shorter return pan must leave the center east of its original location.
+    left.press(forDuration: 0.15, thenDragTo: mid, withVelocity: 260, thenHoldForDuration: 0.3)
+    let middle = try sample("open") { $0.longitude < east.longitude - 0.005 }
+    XCTAssertGreaterThan(middle.longitude, start.longitude + 0.005)
+    badge("Hide badges", at: middle).tap()
+    let closed = try sample("closed")
+    checkCenter(middle, closed)
+    _ = badge("Show badges", at: closed)
+  }
+
+  @MainActor
   func testSpringLoadedDrop() {
     continueAfterFailure = false
     let app = XCUIApplication(bundleIdentifier: "org.exact.skeleton.spring-links-core.release")
-    for name in ["Plain", "Collections"] {
+    for (name, card) in [
+      ("Plain", false), ("Plain", true), ("Collections", false), ("Collections", true),
+    ] {
       app.launch()
       defer { app.terminate() }
       let field = app.textFields["Source"]
@@ -207,20 +274,27 @@ final class Observe: XCTestCase {
       XCTAssertEqual(field.frame.minY, sourceEdge + 16, accuracy: 0.5)
       XCTAssertEqual(field.value as? String, "Landmark")
 
-      // Select the word and keep the same drag alive through any navigation.
-      let word = field.coordinate(withNormalizedOffset: .zero)
-        .withOffset(CGVector(dx: 34, dy: field.frame.height / 2))
-      word.doubleTap()
+      let start: XCUICoordinate
+      if card {
+        start = app.links["Card"].coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+      } else {
+        start = field.coordinate(withNormalizedOffset: .zero)
+          .withOffset(CGVector(dx: 34, dy: field.frame.height / 2))
+        start.doubleTap()
+      }
       let link = app.links[name]
       XCTAssertTrue(link.isHittable)
       let center = link.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
       let held = center.screenPoint
-      word.press(forDuration: 0.8, thenDragTo: center, withVelocity: 280, thenHoldForDuration: 2.5)
+      start.press(forDuration: 0.8, thenDragTo: center, withVelocity: 280, thenHoldForDuration: 2.5)
 
       let destination = app.textFields["Destination"]
       if name == "Plain" {
         XCTAssertTrue(link.isHittable)
         XCTAssertFalse(destination.exists)
+        if card {
+          XCTAssertTrue(app.staticTexts["Card phases SE"].waitForExistence(timeout: 5))
+        }
       } else {
         XCTAssertTrue(app.staticTexts["Opened 1"].waitForExistence(timeout: 5))
         let detailEdge = app.navigationBars["Detail"].frame.maxY
@@ -228,9 +302,13 @@ final class Observe: XCTestCase {
           "Spring-loaded drop, source bar ends at \(sourceEdge), detail bar ends at \(detailEdge), field begins at \(destination.frame.minY)"
         )
         XCTAssertEqual(destination.frame.minY, detailEdge, accuracy: 0.5)
-        XCTAssertTrue(app.staticTexts["Received Landmark"].waitForExistence(timeout: 5))
-        XCTAssertEqual(destination.value as? String, "Landmark")
+        let expected = card ? "Sierra" : "Landmark"
+        XCTAssertTrue(app.staticTexts["Received \(expected)"].waitForExistence(timeout: 5))
+        XCTAssertEqual(destination.value as? String, expected)
         XCTAssertTrue(destination.frame.contains(held))
+        if card {
+          XCTAssertTrue(app.staticTexts["Detail phases SE"].waitForExistence(timeout: 5))
+        }
       }
     }
   }
