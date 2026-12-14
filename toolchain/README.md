@@ -15,6 +15,15 @@ prepared artifacts have identical bytes.
 `pack.json` records raw tar, compressed and per-file sizes. Individual gzip
 sizes do not sum to the archive's size.
 
+To publish the managed compiler, pass `--managed-rust DIRECTORY` or set
+`EXACT_TOOLCHAIN_MANAGED_RUST` for an hourly pack. Prepare the archive tree
+under `DIRECTORY/rust`, with the release compiler at `bin/rustc` (Windows
+uses `bin/rustc.exe`), its runtime libraries and the standard libraries for
+the app targets. Include Cargo in the same `bin` directory for Cargo builds.
+The packer checks the host commands and pins the compiler archive's digest
+and compressed size in both core and the release record. A core-only install
+downloads zero compiler bytes.
+
 The core contains one Exact executable, `bin/exact`, the generated reference and
 unchanged hello and notes examples. `exact --static-web build APP --out DIRECTORY`
 runs the existing static builder. `exact --session APP DIRECTORY` starts the

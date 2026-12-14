@@ -19,17 +19,40 @@ fn seeded_windows_pack_requires_verified_exe_entries() {
         commit: "b".repeat(40),
         target: "x86_64-pc-windows-msvc".into(),
     };
-    let mut pe = [0u8; 88];
+    let mut pe = [0u8; 1024];
     pe[..2].copy_from_slice(b"MZ");
     pe[60] = 64;
     pe[64..70].copy_from_slice(b"PE\0\0\x64\x86");
+    pe[70..72].copy_from_slice(&1u16.to_le_bytes()); // One section.
+    pe[84..86].copy_from_slice(&112u16.to_le_bytes()); // PE32+ header without data directories.
+    pe[86] = 2; // IMAGE_FILE_EXECUTABLE_IMAGE
+    pe[88..90].copy_from_slice(&0x20bu16.to_le_bytes());
+    pe[104..108].copy_from_slice(&0x1000u32.to_le_bytes()); // Entry RVA.
+    pe[200..205].copy_from_slice(b".text");
+    pe[208..212].copy_from_slice(&512u32.to_le_bytes());
+    pe[212..216].copy_from_slice(&0x1000u32.to_le_bytes());
+    pe[216..220].copy_from_slice(&512u32.to_le_bytes());
+    pe[220..224].copy_from_slice(&512u32.to_le_bytes());
+    pe[236..240].copy_from_slice(&0x60000020u32.to_le_bytes());
+    let mut dll = pe;
+    dll[87] |= 0x20; // IMAGE_FILE_DLL
+    dll[104..108].fill(0); // A resource DLL can have no entry point.
     for (component, entry) in [
         (Component::Core, "bin/exact.exe"),
         (Component::Javascript, "bin/bun.exe"),
+        (Component::ManagedRust, "rust/bin/rustc.exe"),
     ] {
         let pack = || pack_component_verified(&request, component, BTreeMap::new());
         let file = stage.join(entry);
+        fs::create_dir_all(file.parent().unwrap()).unwrap();
+        fs::write(file.with_file_name("runtime.dll"), dll).unwrap();
         fs::write(&file, pe).unwrap();
+        if component == Component::ManagedRust {
+            let cargo = file.with_file_name("cargo.exe");
+            fs::write(&cargo, dll).unwrap();
+            assert_eq!(pack().unwrap_err().code, "toolchain.payload-invalid");
+            fs::write(&cargo, pe).unwrap();
+        }
         let packed = pack().expect("Windows pack");
         let archive = fs::read(request.origin.join(format!("{}.tar.gz", packed.hash))).unwrap();
         let (manifest, _) = crate::unpack(&archive, &packed.hash, &request.target).unwrap();
@@ -52,6 +75,20 @@ fn seeded_windows_pack_requires_verified_exe_entries() {
                     .code,
                 "toolchain.unsafe-path",
                 "{alias}"
+            );
+        }
+        for invalid in [&dll[..], &pe[..88], &pe[..511]] {
+            fs::write(&file, invalid).unwrap();
+            assert_eq!(pack().unwrap_err().code, "toolchain.payload-invalid");
+        }
+        for (at, word) in [(68, 0xaa64u16), (86, 0), (88, 0x10b), (104, 0), (196, 1)] {
+            let mut wrong = pe;
+            wrong[at..at + 2].copy_from_slice(&word.to_le_bytes());
+            fs::write(&file, wrong).unwrap();
+            assert_eq!(
+                pack().unwrap_err().code,
+                "toolchain.payload-invalid",
+                "{at}"
             );
         }
         fs::write(&file, b"not PE").unwrap();

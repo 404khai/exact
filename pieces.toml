@@ -1664,6 +1664,8 @@ grow = [[64, "Enroll a distributor root through the bootstrap, preserve trust fl
   [-14, "Share published object names between the directory and HTTPS origin readers."],
   [3, "Check all five published request paths in a local origin fixture on Windows and Unix."],
   [3, "Read enrolled app release floors through the shared catalog reader on Windows and Unix."],
+  [58, "Check Windows command and DLL image roles and expose the managed compiler from its archive entry (LLP 1214.002 D2)."],
+  [22, "Validate the host Cargo command and executable modes in published compiler packs (LLP 1209.002 D1)."],
 ]
 
 [[piece]]

@@ -86,6 +86,24 @@ fn is_link(meta: &fs::Metadata) -> bool {
     meta.is_symlink()
 }
 
+fn archive_executable(path: &Path, metadata: &fs::Metadata, target: &str) -> bool {
+    if target == Target::WindowsX64.tag() {
+        path.extension()
+            .is_some_and(|ext| ext.eq_ignore_ascii_case("exe"))
+    } else {
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            metadata.permissions().mode() & 0o111 != 0
+        }
+        #[cfg(windows)]
+        {
+            let _ = metadata;
+            false
+        }
+    }
+}
+
 fn walk(root: &Path, dir: &Path, files: &mut Files, target: &str) -> Result<()> {
     for entry in fs::read_dir(dir).map_err(io)? {
         let path = entry.map_err(io)?.path();
@@ -101,18 +119,7 @@ fn walk(root: &Path, dir: &Path, files: &mut Files, target: &str) -> Result<()> 
         if !meta.is_file() || name == "manifest.json" || name == ".complete.json" {
             return Err(refuse("toolchain.unsafe-path", name));
         }
-        let executable = if target == Target::WindowsX64.tag() {
-            path.extension()
-                .is_some_and(|ext| ext.eq_ignore_ascii_case("exe"))
-        } else {
-            #[cfg(unix)]
-            {
-                use std::os::unix::fs::PermissionsExt;
-                meta.permissions().mode() & 0o111 != 0
-            }
-            #[cfg(windows)]
-            false
-        };
+        let executable = archive_executable(&path, &meta, target);
         files.insert(name, (fs::read(path).map_err(io)?, executable));
     }
     Ok(())
@@ -185,11 +192,11 @@ fn pack_component_inner(
             "toolchain.extra-executable",
             format!(
                 "pack only {} and use its session and static-web modes",
-                required_file(Component::Core, &p.target)
+                component_entry(Component::Core, &p.target)
             ),
         ));
     }
-    if !files.contains_key(required_file(component, &p.target)) {
+    if !files.contains_key(component_entry(component, &p.target)) {
         return Err(refuse(
             "toolchain.manifest-mismatch",
             "the component entry point is required",
@@ -323,7 +330,8 @@ fn unpack(bytes: &[u8], expected: &str, target: &str) -> Result<(Manifest, Files
     }
     Ok((m, files))
 }
-fn required_file(component: Component, target: &str) -> &'static str {
+/// The entry shipped by an archive for its declared target.
+pub fn component_entry(component: Component, target: &str) -> &'static str {
     let windows = target == Target::WindowsX64.tag();
     match component {
         Component::Core if windows => "bin/exact.exe",
@@ -382,7 +390,9 @@ fn validate_manifest_structure(m: &Manifest) -> Result<()> {
     }
     if m.version != 2
         || !hex(&m.commit, 40)
-        || !m.files.contains_key(required_file(m.component, &m.target))
+        || !m
+            .files
+            .contains_key(component_entry(m.component, &m.target))
         || m.files.keys().any(|p| p.starts_with("bin/exact-"))
         || (m.component != Component::Core && !m.parts.is_empty())
         || m.parts.iter().any(|(name, part)| {

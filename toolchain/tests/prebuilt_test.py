@@ -96,12 +96,13 @@ def examine_pack(pack):
                 raise AssertionError("non-system Mach-O dylib dependency was not refused")
     else:
         assert " INTERP " not in passed(command("readelf", "-lW", bootstrap))
-    assert set(record["parts"]) == {"javascript", "browser"}
+    assert {"javascript", "browser"} <= record["parts"].keys() <= {"javascript", "browser", "managed-rust"}
     print(f"pack {record['commit']}, bootstrap {record['bootstrap_bytes']} bytes {record['bootstrap_sha256']}")
     required = {
         "core": {"bin/exact", "docs/REFERENCE.md", "examples/hello/app.contract",
                  "examples/hello/app.json", "examples/notes/app.contract",
                  "examples/notes/app.json", "examples/notes/app.forma"},
+        "managed-rust": {"rust/bin/rustc"},
         "javascript": {"bin/bun"},
         "browser": {"session/web/helper.mjs", "tools/browser/app.schema.json", "plan/tables/format.json"},
     }
@@ -919,10 +920,14 @@ class Prebuilt(unittest.TestCase):
             authorized = command(release, parts_app, s.origin, parts_cache, "--airgapped-origin",
                                  "--", *browser, env=parts_env)
             assert "toolchain.origin-invalid" not in authorized.stdout + authorized.stderr
-            for part in record["parts"].values():
-                assert (parts_cache / part["hash"] / ".complete.json").is_file(), authorized
+            for part_name, part in record["parts"].items():
+                directory = parts_cache / part["hash"]
                 name = f"{part['hash']}.tar.gz"
-                assert (parts_cache / name).read_bytes() == (s.origin / name).read_bytes()
+                if part_name in ("javascript", "browser"):
+                    assert (directory / ".complete.json").is_file(), authorized
+                    assert (parts_cache / name).read_bytes() == (s.origin / name).read_bytes()
+                else:
+                    assert not directory.exists() and not (parts_cache / name).exists(), authorized
 
             if HAS_STRACE:
                 moved_app = app_copy("hello", "current-move")
