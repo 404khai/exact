@@ -48,12 +48,14 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
   var window: UIWindow?
   private func activityLocation(_ activity: NSUserActivity) -> String? {
     if let raw = activity.userInfo?["exactUrl"] as? String, !raw.isEmpty { return raw }
-    if let web = activity.webpageURL {
-      let path = web.path.isEmpty ? "/" : web.path
-      if let query = web.query, !query.isEmpty { return "\(path)?\(query)" }
-      return path
-    }
-    return nil
+    guard let web = activity.webpageURL,
+      let parts = URLComponents(url: web, resolvingAgainstBaseURL: true)
+    else { return nil }
+    var path = parts.percentEncodedPath
+    if path.isEmpty { path = "/" }
+    if let query = parts.percentEncodedQuery, !query.isEmpty { path += "?\(query)" }
+    if let fragment = parts.percentEncodedFragment, !fragment.isEmpty { path += "#\(fragment)" }
+    return path
   }
   // A launch by URL carries it here, never to scene(_:openURLContexts:).
   func scene(
