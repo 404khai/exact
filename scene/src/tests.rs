@@ -342,11 +342,10 @@ fn projected_change(producer: &mut Producer, base: &mut Box<Tables>, value: &str
     producer
         .publish_projected_delta(
             base,
-            &[],
-            text(value).sides,
-            vec![],
+            (),
+            |_| (vec![], text(value).sides, vec![]),
             |held, _| assert_eq!(held.as_ref(), &before),
-            |projection, rows, removed| {
+            |projection, (), rows, removed| {
                 assert!(removed.is_empty());
                 projection.sides = rows;
                 Ok(())
@@ -365,11 +364,10 @@ fn the_projected_base_survives_an_effect_and_a_return_to_whole_comparison() {
     let bad = Item { node: Node { node: 2, generation: 2, ..Node::default() }, children: vec![] };
     let refused = producer.publish_projected_delta(
         &mut base,
-        &[&bad],
-        Sides::default(),
-        vec![],
+        bad,
+        |bad| (vec![bad], Sides::default(), vec![]),
         |_, _| {},
-        |_, _, _| panic!("installed a refused change"),
+        |_, _, _, _| panic!("installed a refused change"),
     );
     assert!(refused.is_err());
     assert_eq!(producer.snapshot().tables(), text("a"));
@@ -674,7 +672,8 @@ fn motion_tables_append_after_glyph_lines_preserving_base_discriminants_across_c
     assert_eq!(pos("Refresh"), 56);
     assert_eq!(pos("PressFeedback"), 57);
     assert_eq!(pos("KeyframeAnim"), 58);
-    assert_eq!(pos("ColourRoles"), 59);
+    assert_eq!(pos("LinearGradient"), 59);
+    assert_eq!(pos("ColourRoles"), 60);
     assert_eq!(tables[pos("KeyframeAnim")]["text_codec"].as_str(), Some("exka"));
 
     // The runtime catalogue includes the selected tables. The vectors header always
@@ -685,7 +684,7 @@ fn motion_tables_append_after_glyph_lines_preserving_base_discriminants_across_c
         [(admission, cfg!(exact_vectors), cfg!(exact_tier2_text)), (vectors, true, false)]
     {
         let mut number = 42;
-        for row in &tables[42..=58] {
+        for row in &tables[42..=59] {
             let name = row["name"].as_str().unwrap().to_ascii_lowercase();
             let prefix = format!("case `{name}` = ");
             if (name == "vectorpaint" && !paint) || (name == "glyphlines" && !glyphs) {

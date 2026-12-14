@@ -135,7 +135,8 @@ pub(crate) fn emit_optional_host_links(
     if selected.choice_states {
         swift.push_str(include_str!("../swift/Choices.swift"));
     } else {
-        swift.push_str(r#"@inline(__always) func syncMacChoice(_ view: SceneControlView, _ snapshot: Snapshot) {}
+        swift.push_str(r#"typealias MacChoiceBox = SceneBoxView
+@inline(__always) func syncMacChoice(_ view: SceneControlView, _ snapshot: Snapshot) {}
 @inline(__always) func paintMacChoice(_ view: SceneControlView, _ layer: CALayer, _ pressed: Bool) {}
 "#);
     }

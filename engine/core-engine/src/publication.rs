@@ -46,8 +46,6 @@ pub(super) struct Sites<const SELECT: u32> {
     #[cfg(exact_native)]
     pub native_views: bool,
     #[cfg(exact_native)]
-    text_selection: bool,
-    #[cfg(exact_native)]
     pub field_policy: bool,
     #[cfg(exact_native)]
     pub hover: bool,
@@ -150,8 +148,6 @@ impl<const SELECT: u32> Sites<SELECT> {
             columns: links.columns,
             #[cfg(exact_native)]
             native: links.native,
-            #[cfg(exact_native)]
-            text_selection: exact_core_plan::uses_text_selection::<SELECT>(plan),
             #[cfg(exact_native)]
             presentation: links
                 .native
@@ -461,7 +457,7 @@ impl<const SELECT: u32> Sites<SELECT> {
         }
         #[cfg(exact_native)]
         if SELECT & exact_core_plan::PROPERTY_WORDS != 0 && self.dialogs {
-            dialogs.publish(&mut tables, native_links, numbers, &rows)?;
+            dialogs.publish(&mut tables, native_links, numbers, &rows, &reader)?;
         }
         #[cfg(exact_native)]
         if self.reorder {
@@ -671,8 +667,13 @@ impl<const SELECT: u32> Sites<SELECT> {
         }
         #[cfg(exact_native)]
         if SELECT & exact_core_plan::PROPERTY_WORDS != 0 && self.dialogs {
-            next.dialogs
-                .publish(&mut next.tables, self.native.copied(), numbers, &next.rows)?;
+            next.dialogs.publish(
+                &mut next.tables,
+                self.native.copied(),
+                numbers,
+                &next.rows,
+                &reader,
+            )?;
         }
         Ok(next)
     }
@@ -686,7 +687,7 @@ impl<const SELECT: u32> Sites<SELECT> {
     pub(super) fn update_in_place(
         &self,
         core: &exact_core_plan::paint::Reader<'_>,
-        numbers: &mut NodeNumbers,
+        numbers: &NodeNumbers,
         last: &Projection,
         updates: Vec<exact_core::scene_delta::TextNode>,
         navigation: bool,
@@ -708,7 +709,12 @@ impl<const SELECT: u32> Sites<SELECT> {
         };
         let mut fresh = exact_scene::Sides::default();
         for (at, row) in changes {
-            let node = numbers.number(&reader, row.id).map_err(fault)?;
+            let held = &last.tables.items[at];
+            let node = held.node.node;
+            // Only an existing mount can keep its number without staging a new one.
+            if reader.number(row.id) != Some(node) || numbers.held(row.id) != Some(node) {
+                return Ok(None);
+            }
             // A keyed row, a back action or an entry's node is the structural builder's.
             let entries = &last.tables.sides.entries;
             if navigation && (navigates(&row) || last.keyed.holds(node))
@@ -718,7 +724,6 @@ impl<const SELECT: u32> Sites<SELECT> {
             {
                 return Ok(None);
             }
-            let held = &last.tables.items[at];
             // The record reads only whether the node has children; its children stay.
             let stand_in = held.children.first().map_or(Vec::new(), |&c| vec![c]);
             let host = HostRow::update(node, row, stand_in).map_err(fault)?;
@@ -732,7 +737,7 @@ impl<const SELECT: u32> Sites<SELECT> {
                 if !last.dialogs.independent(scene, node, Some(&entry)) {
                     return Ok(None);
                 }
-                if let Some(menu) = last.dialogs.menu_for(node, &entry) {
+                if let Some(menu) = last.dialogs.menu_for(scene, node, &entry) {
                     side(&mut fresh, menu);
                 }
                 staged.dialog_updates.push((node, entry));
@@ -931,13 +936,6 @@ impl<const SELECT: u32> Sites<SELECT> {
             }
         }
         #[cfg(exact_native)]
-        if self.text_selection && site.declaration != exact_core_plan::lists::VIEW {
-            let declared = self.plan.node(exact_plan::NodesId(site.declaration));
-            if let Some(enabled) = exact_core_plan::text_selection(&self.plan, &declared) {
-                side(sides, exact_scene::TextSelection::new(node, enabled.into()));
-            }
-        }
-        #[cfg(exact_native)]
         let presentation = self
             .presentation
             .binary_search_by_key(&site.declaration, |(declaration, _)| *declaration)
@@ -946,6 +944,7 @@ impl<const SELECT: u32> Sites<SELECT> {
         #[cfg(exact_native)]
         crate::native::present::<SELECT>(
             sides,
+            [width, height],
             node,
             kind,
             row,

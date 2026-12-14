@@ -3,13 +3,16 @@
 pub use crate::splices::coalesce_splices;
 mod storage;
 use crate::{CoreFault, SlotId};
-use alloc::{vec, vec::Vec};
+use alloc::vec::Vec;
 #[cfg(debug_assertions)]
 use core::cell::Cell;
 use core::cell::{Ref, RefMut};
 
 const FANOUT: usize = 32;
 const MIN: usize = FANOUT / 2;
+// Only the root may have fewer than MIN entries. Each additional level
+// multiplies the minimum row count by MIN, and the count fits in a u32.
+const LEVELS: usize = 1 + u32::BITS as usize / MIN.ilog2() as usize;
 #[derive(Default, Copy, Clone, Debug, PartialEq, Eq)]
 pub struct OrderCounters {
     pub tree_steps: u64,
@@ -39,7 +42,7 @@ fn orphan() -> ! {
 /// blocks hold at least `MIN` entries is at most eight blocks deep.
 #[derive(Default, Copy, Clone)]
 struct Path {
-    blocks: [(u64, usize); 8],
+    blocks: [(u64, usize); LEVELS],
     depth: usize,
     before: Counts,
 }
@@ -552,36 +555,51 @@ impl CountedOrderTree {
         Ok(result)
     }
     pub fn iter(&self) -> OrderCursor<'_> {
+        let mut blocks = [0; LEVELS];
+        blocks[0] = self.block_index(self.root);
         OrderCursor {
             tree: self,
-            stack: vec![(self.block_index(self.root), 0)],
+            blocks,
+            positions: [0; LEVELS],
+            depth: 1,
+            remaining: self.len() as usize,
         }
     }
 }
 pub struct OrderCursor<'a> {
     tree: &'a CountedOrderTree,
-    stack: Vec<(usize, usize)>,
+    blocks: [usize; LEVELS],
+    positions: [u8; LEVELS],
+    depth: usize,
+    remaining: usize,
 }
 impl Iterator for OrderCursor<'_> {
     type Item = SlotId;
     fn next(&mut self) -> Option<SlotId> {
-        loop {
-            let (block, at) = self.stack.last_mut()?;
-            let next = self
-                .tree
-                .storage
-                .block(*block)
-                .entries
-                .get(*at)
-                .map(|e| e.target);
-            *at += 1;
-            match next {
-                None => {
-                    self.stack.pop();
+        while self.depth > 0 {
+            let level = self.depth - 1;
+            let block = self.tree.storage.block(self.blocks[level]);
+            let Some(entry) = block.entries.get(usize::from(self.positions[level])) else {
+                self.depth -= 1;
+                continue;
+            };
+            self.positions[level] += 1;
+            match entry.target {
+                Target::Row(h) => {
+                    self.remaining -= 1;
+                    return Some(h);
                 }
-                Some(Target::Row(h)) => return Some(h),
-                Some(Target::Child(id)) => self.stack.push((self.tree.block_index(id), 0)),
+                Target::Child(id) => {
+                    self.blocks[self.depth] = self.tree.block_index(id);
+                    self.positions[self.depth] = 0;
+                    self.depth += 1;
+                }
             }
         }
+        None
+    }
+    fn size_hint(&self) -> (usize, Option<usize>) {
+        (self.remaining, Some(self.remaining))
     }
 }
+impl ExactSizeIterator for OrderCursor<'_> {}

@@ -420,6 +420,8 @@ grow = [
   [24, "Look up row roots in the projected index and keep moved views out of recycling (LLP 1251.000 D2)."],
   [26, "Share cycle checks across nested list rows and name a live node on refusal (LLP 1172.023.000 R6)."],
   [27, "Share one membership check across side tables for consecutive node removals (LLP 1172.023.000 R6)."],
+  [-8, "Pack whole and incremental scenes directly from borrowed rows and child lists (LLP 1172.023.000 R7)."],
+  [37, "Generate repeated stop records and matching layout readers. LLP 1263."],
 ]
 
 [[piece]]
@@ -898,6 +900,9 @@ grow = [
   [3, "Prune retired Back bindings only on navigation changes and removals. LLP 1172.007 E7."],
   [5, "Keep native selection heights and widths within the text on each displayed line."],
   [3, "Share custom word breaks between drawn text and native selection geometry."],
+  [408, "Admit and present route-owned link menus with current checkmarks. LLP 1245.000 S4."],
+  [105, "Animate the current native background after UIKit paints. LLP 1172.012 E4."],
+  [144, "Paint selected linear backgrounds with the local native appearance. LLP 1263."],
 ]
 
 [[piece]]
@@ -1326,6 +1331,15 @@ grow = [
   [1, "Admit string conversion in a closed display guard. LLP 1190 C7."],
   [45, "Admit literal UIKit selection owners and send their boundaries with the native scene."],
   [6, "Distinguish a disabled route Back control from an absent one and share guard selection. LLP 1172.023.000 section 9."],
+  [75, "Publish ranges of created list rows in preorder and check edits across moved subtrees (LLP 1250.003 D1)."],
+  [-5, "Borrow staged items when publishing native changes (LLP 1250.003 D1)."],
+  [275, "Validate menu ownership in each mounted entry and publish nested invocations. LLP 1245.000 S4."],
+  [-4, "Borrow host node numbers for in-place edits and dialog targets (LLP 1250.003 D1)."],
+  [8, "Resolve and gate background timing separately from layout. LLP 1172.012 E4."],
+  [2, "Register boxes promoted out of a caption in table order (LLP 1186.000 S12)."],
+  [9, "Match borrowed list keys once and retain each match through placement (LLP 1250.003 D1)."],
+  [125, "Resolve linear backgrounds at link time and publish typed stops. LLP 1263."],
+  [5, "Walk mounted subtrees with one pending stack and retire dropped slots in order (LLP 1190 C3)."],
 ]
 
 [[piece]]
@@ -2241,6 +2255,8 @@ grow = [
   [4, "Check cross-axis stretch on the flex fast path and during incremental reuse (LLP 1186.000 S5.5)."],
   [24, "Resolve intrinsic ratio-only leaf sizes against a definite offer, including positioned stretch and inline margins (LLP 1186.000 S3.3, S5.3)."],
   [11, "Reuse box dependencies for local width flags and count length scans on measured rows (LLP 1186.001 Wave 8A)."],
+  [34, "Track the new generation of reused layout slots and check rollback through two replacements (LLP 1186 section 3.4)."],
+  [1, "Keep intrinsic sizing keywords with their consuming flex parent (LLP 1186 section 3.4)."],
 ]
 
 [[piece]]
@@ -2306,6 +2322,7 @@ grow = [
   [13, "Validate item alignment and track changes in computed layout (LLP 1190 C7)."],
   [5, "Read parent links directly and check that keyed traversal skips layout output (LLP 1190 C3)."],
   [72, "Reuse a completed keyed style calculation after checking its inputs in one tree walk (LLP 1190 C4)."],
+  [18, "Keep the counted order path in the cursor and reuse sibling storage (LLP 1190 C3)."],
 ]
 
 [[piece]]
@@ -2822,6 +2839,9 @@ grow = [
   [33, "Reuse matching system fonts while updating Mac labels, links and buttons (LLP 1252 section 8)."],
   [59, "Recognize layout pans and deliver window deltas and release speed on Mac pointer capture (LLP 1215.003 D3 and LLP 1252)."],
   [2, "Keep the UIKit menu reader out of AppKit archives. LLP 1245.000 S4."],
+  [29, "Clear recycled Mac choice state without querying unchanged controls (LLP 1252 D3)."],
+  [53, "Track background timing through deferred AppKit paint and reuse. LLP 1172.012 E4."],
+  [24, "Apply the native gradient to the current box fill. LLP 1263."],
 ]
 
 [[piece]]

@@ -3,7 +3,6 @@
 #[cfg(exact_core_no_std)]
 #[allow(unused_imports)]
 use crate::no_std_prelude::*;
-use crate::walk::Sink;
 use crate::*;
 
 pub(crate) fn range<T>(table: &[T], offset: u32, count: u32) -> Refused<&[T]> {
@@ -11,14 +10,25 @@ pub(crate) fn range<T>(table: &[T], offset: u32, count: u32) -> Refused<&[T]> {
     range.ok_or_else(|| "a record points outside its revision's arena; republish whole".into())
 }
 
-/// Each side row into a sink.
-pub(crate) struct Feed<'a, S>(pub &'a mut S, pub &'a Sides, pub Refusal);
+/// Append the borrowed side rows to the outgoing revision in key order.
+pub(crate) struct Feed<'a>(pub &'a mut Revision, pub &'a Sides, pub Refusal);
 
-impl<S: Sink> Visit for Feed<'_, S> {
+impl Visit for Feed<'_> {
     fn side<R: Side>(&mut self) {
-        for (row, text) in R::of(self.1).values() {
-            self.2 = self.2.clone().and_then(|()| self.0.row(*row, text.clone()));
+        let rows = R::of(self.1);
+        if rows.is_empty() || self.2.is_err() {
+            return;
         }
+        let r = &mut self.0;
+        r.header.tables |= 1u64 << R::TABLE as u32;
+        R::rows_mut(r).reserve_exact(rows.len());
+        self.2 = rows.values().try_for_each(|(row, text)| {
+            let mut row = *row;
+            row.set_text((len32(r.utf8.len())?, len32(text.len())?));
+            r.utf8.extend_from_slice(text.as_bytes());
+            R::rows_mut(r).push(row);
+            Ok(())
+        });
     }
 }
 

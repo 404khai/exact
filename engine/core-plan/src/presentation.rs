@@ -13,6 +13,8 @@ pub type Policies = Box<[(u32, Presentation)]>;
 #[derive(Debug, Default, Clone, Copy)]
 pub struct Presentation {
     pub continuous: bool,
+    /// A local selection boundary. Unspecified children inherit from their owner.
+    pub selection: Option<bool>,
     pub rotation: Option<([f32; 3], f32)>,
     /// Low two bits select auto, none, pan-x or pan-y. Bits 2 and 3
     /// request incremental pan deltas and the matching release velocity.
@@ -23,6 +25,8 @@ pub struct Presentation {
     pub timing: [TransitionTiming; 4],
     /// Bit 4 governs the box independently of CSS property transitions.
     pub layout: TransitionTiming,
+    /// Bit 6 animates the native layer that paints the background.
+    pub background: TransitionTiming,
     /// A handle carries the distance to its ancestor, never a global id.
     pub depth: u32,
     pub photo: bool,
@@ -131,6 +135,11 @@ impl Presentation {
                 TransitionProperty::Property(Property::Opacity) => 1,
                 TransitionProperty::Property(Property::Translate) => 2,
                 TransitionProperty::Property(Property::Height) => 3,
+                TransitionProperty::Property(Property::BackgroundColor) => {
+                    self.background = Self::timing(row)?;
+                    self.transitions |= 64;
+                    continue;
+                }
                 _ => return None,
             };
             // As in Transitions::matching, the last declaration for a property wins.
@@ -208,10 +217,10 @@ pub fn carries(plan: &Plan, binding: &BindingsRow) -> bool {
             || (selects(binding) && Presentation::default().style(plan, binding).is_some()))
 }
 
-/// AppKit plays layout, scale, opacity and translation on the backing layer.
+/// AppKit plays layout, scale, opacity, translation and background color on native layers.
 pub(crate) fn appkit_transition(plan: &Plan, binding: &BindingsRow) -> bool {
     let mut policy = Presentation::default();
-    policy.style(plan, binding).is_some() && policy.transitions & !(16 | 0b111) == 0
+    policy.style(plan, binding).is_some() && policy.transitions & !(64 | 16 | 0b111) == 0
 }
 
 /// A gesture node uses its gesture row for transforms. Its affine matrix has no x or y axis rotation.
@@ -288,6 +297,7 @@ pub fn invalid_handles(plan: &Plan) -> impl Iterator<Item = (u32, &'static str)>
 
 pub fn resolve(plan: &Plan) -> Policies {
     let mut rows = BTreeMap::<u32, Presentation>::new();
+    let selection = crate::uses_text_selection::<{ u32::MAX }>(plan);
     for (i, node) in plan.nodes.iter().enumerate() {
         let mut row = Presentation::default();
         for b in node
@@ -319,7 +329,10 @@ pub fn resolve(plan: &Plan) -> Policies {
                 4
             };
         }
-        if row.styled() || row.depth != 0 {
+        if selection {
+            row.selection = crate::text_selection(plan, &node);
+        }
+        if row.styled() || row.depth != 0 || row.selection.is_some() {
             let entry = rows.entry(i as u32).or_default();
             row.target = entry.target;
             *entry = row;

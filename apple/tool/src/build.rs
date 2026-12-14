@@ -1230,13 +1230,20 @@ fn build_at(
         has_acceptance = hooks.has_acceptance();
         hooks.select_header_search(search && origin.is_none(), &mut sources);
         hooks.select_chrome_badges(nav_chrome, &mut sources);
-        if nav_chrome {
-            if bar_menus && alerts {
-                sources.push(root().join("apple/swift/BarMenu.swift"));
-            } else {
-                registry += "@MainActor @inline(__always) func barMenu(_ host: SessionView, _ id: UInt32, _ item: UIBarButtonItem) -> UIMenu? { nil }\n";
-            }
-        }
+        swift_hooks::window_hooks::select_menus(
+            &mut registry,
+            &mut sources,
+            nav_chrome,
+            bar_menus && alerts,
+            hrefs
+                && (resident.is_some()
+                    || dynamic_core
+                    || crate::selection::native_property(
+                        &plan,
+                        &[exact_schema::PropId::ContextPopover],
+                    )),
+            images,
+        );
         hooks.pinned_headers = appearance
             && (dynamic_core || ordinary_resident || crate::selection::pinned_headers(&plan));
         if hooks.pinned_headers {
