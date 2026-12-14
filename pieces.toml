@@ -408,6 +408,7 @@ grow = [
   [13, "Read the first text baseline when the linked scene typography reports it."],
   [854, "Generate the scene wire format and validate native keyframe data in Rust and Swift (LLP 1172.012 E1)."],
   [1, "Exercise native pointer targets in the full scene fixture used by incremental apply tests (LLP 1172.023.000 R6)."],
+  [16, "Exercise drag offers, press cues and foreground blur in the full native scene fixture and both generated Swift catalogues (LLP 1172.023.000)."],
 ]
 
 [[piece]]
