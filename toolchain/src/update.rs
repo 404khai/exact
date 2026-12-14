@@ -8,7 +8,7 @@ use crate::{
     local::{keep, located, read_app_at, require_origin, separate},
     pin_from,
     release::{
-        commit_path, signed_message, trusted_key, unix_time, verify_head, CommitRecord,
+        commit_name, signed_message, trusted_key, unix_time, verify_head, CommitRecord,
         ReleaseReceipt,
     },
     TARGET,
@@ -356,7 +356,7 @@ fn update_selected(
         return Ok(result);
     }
     lock.unlock().map_err(io)?;
-    let record = source.record(&commit_path(&result.commit)?)?;
+    let record = source.record(&commit_name(&result.commit)?)?;
     if digest(&record) != head.record_sha256 {
         return Err(refuse(
             "toolchain.hash-mismatch",

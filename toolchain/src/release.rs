@@ -134,13 +134,17 @@ pub fn observe(operation: &str, kind: &str, bytes: usize) {
 }
 
 pub fn commit_path(commit: &str) -> Result<PathBuf> {
+    commit_name(commit).map(PathBuf::from)
+}
+
+pub(crate) fn commit_name(commit: &str) -> Result<String> {
     if !hex(commit, 40) {
         return Err(refuse(
             "toolchain.commit-invalid",
             "use a 40-digit commit hash",
         ));
     }
-    Ok(PathBuf::from(format!("{commit}.json")))
+    Ok(format!("{commit}.json"))
 }
 
 pub fn read_record(root: &File, path: &Path) -> Result<Vec<u8>> {
@@ -155,7 +159,11 @@ pub fn read_record(root: &File, path: &Path) -> Result<Vec<u8>> {
 }
 
 pub fn blob_path(hash: &str) -> PathBuf {
-    PathBuf::from(format!("{hash}.tar.gz"))
+    blob_name(hash).into()
+}
+
+pub(crate) fn blob_name(hash: &str) -> String {
+    format!("{hash}.tar.gz")
 }
 
 pub fn read_blob(root: &File, hash: &str, size: Option<u64>) -> Result<Vec<u8>> {
