@@ -137,11 +137,31 @@ component Panel:
     };
     let framed = captured(source);
     let framed_tabs = captured(&tabbed);
+    let wrapped = |s: &str| {
+        s.replace(r#"Panel(kind="leaf")"#, "Outer()")
+            .replacen("Outer()", "Outer():\n          view height=1", 1)
+            .replace(
+                "component Panel(kind: string):",
+                r#"component Outer:
+  slot
+  view:
+    column:
+      children
+      Panel(kind="leaf")
+      if false:
+        Panel(kind="other")
+component Panel(kind: string):"#,
+            )
+    };
+    let nested = wrapped(&framed);
+    let nested_tabs = wrapped(&framed_tabs);
     for (source, panels, props) in [
         (source, 0, 0),
         (tabbed.as_str(), 1, 0),
         (framed.as_str(), 0, 1),
         (framed_tabs.as_str(), 1, 1),
+        (nested.as_str(), 0, 1),
+        (nested_tabs.as_str(), 1, 1),
     ] {
         // A second child prevents the inner region from owning the whole row.
         let seed = source.replace("      for i in", "      view height=0\n      for i in");
@@ -151,8 +171,18 @@ component Panel:
                 let plan =
                     contract::compile_at_tier(&contract, contract::ComponentTier::Frames).unwrap();
                 assert_eq!(crate::tab_panels(&plan), panels);
-                let panel = plan.component_uses[0].def;
-                assert_eq!(plan.str(plan.component_def(panel).name), "Panel");
+                let panel = plan
+                    .component_uses
+                    .iter()
+                    .find(|u| plan.str(plan.component_def(u.def).name) == "Panel")
+                    .unwrap()
+                    .def;
+                if source.contains("component Outer:") {
+                    assert!(plan
+                        .component_use_frames
+                        .iter()
+                        .any(|f| f.slot_arm.is_some()));
+                }
                 assert_eq!(plan.component_def(panel).props.len, props);
                 if props > 0 {
                     assert!(plan.def_frame(panel).is_some());

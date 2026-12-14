@@ -141,7 +141,7 @@ impl<'a> ScopePath<'a> {
         match link {
             ComponentLink::Frame(frame) => Self {
                 chain: Some(frame),
-                ..self
+                call: None,
             },
             ComponentLink::Call(call) => Self {
                 call: Some(call),
