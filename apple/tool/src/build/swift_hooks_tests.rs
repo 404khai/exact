@@ -636,6 +636,16 @@ component App
             true,
             false,
         ),
+        (
+            "padding-top=\"var(--exact-safe-area-corners-inset-top, 0px)\"",
+            true,
+            false,
+        ),
+        (
+            "padding-left=\"max(16px, var(--exact-layout-margins-inset-left))\"",
+            true,
+            false,
+        ),
         ("interactive-widget=\"resizes-content\"", true, false),
         ("interactive-widget=\"resizes-visual\"", true, true),
         ("interactive-widget=\"overlays-content\"", true, true),
@@ -658,6 +668,11 @@ component App
             ..Default::default()
         }
         .emit(&mut out);
+        assert_eq!(
+            out.contains("func usesOwnerRegions("),
+            attribute.contains("corners-") || attribute.contains("layout-margins-"),
+            "{attribute}"
+        );
         assert_eq!(
             out.contains("exact_session_scroll_clearance"),
             attribute.contains("var("),

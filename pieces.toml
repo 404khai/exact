@@ -833,6 +833,7 @@ grow = [
   [119, "Share scroll arbitration with one UIKit layout pan recognizer and check movement, cancellation and target selection (LLP 1215.003 D1)."],
   [143, "Link SDK-specific frameworks for app views and present menu indicators and viewport insets in UIKit."],
   [18, "Coordinate UIKit sheet drags with scrollable content insets and the window-space pan (LLP 1215.003)."],
+  [105, "Report the measured controller regions in one placement and test asymmetric margins on UIKit (LLP 1263.000 D2)."],
   [32, "Select native transform presentation and preserve authored rotation with scale (LLP 1172.012)."],
   [17, "Preserve the layout edge and layer anchor during a UIKit height drag (LLP 1215.003)."],
   [76, "Commit scale and translation with their animations and check the first frame in the UIKit appearance probe (LLP 1172.012 E1)."],
