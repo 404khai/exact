@@ -19,6 +19,74 @@ fn compile_ios_plan(source: &str) -> (tempfile::TempDir, exact_plan::Plan) {
 }
 
 #[test]
+fn uikit_rotation_refusals_agree_before_product_links_are_checked() {
+    use exact_plan::Opcode;
+    use exact_schema::StyleId::{Rotate, RotateAxis};
+    let (app, base) = compile_ios_plan(
+        r#"component App:
+  state turned = false
+  state raw = "{}"
+  view:
+    view gesture="pan" rotate=(turned ? "90deg" : "none")
+"#,
+    );
+    let mut builder = exact_plan::builder::PlanBuilder::from_plan(base);
+    let opacity = builder.constant(&exact_plan::Value::Number(1.));
+    let other = builder.constant(&exact_plan::Value::str("-30deg"));
+    let mut opaque = exact_plan::asm::Asm::new();
+    opaque.load_slot(exact_plan::SlotsId(1));
+    let dataset = builder.code(opaque);
+    let plan = builder.finish().unwrap();
+    let field = |style| {
+        plan.bindings
+            .iter()
+            .position(|b| b.kind == BindingKind::Style && b.id == style as u16)
+            .unwrap()
+    };
+    let (angle, axis) = (field(Rotate), field(RotateAxis));
+    let check = |plan: &Plan, expected: &[(u32, &str)]| {
+        let wire = Plan::decode(&plan.encode()).unwrap();
+        assert_eq!(crate::selection::style_refusals(&wire), expected);
+        let preflight = check_ios_plan(&wire, app.path(), false, false);
+        assert_eq!(preflight.is_ok(), expected.is_empty(), "{preflight:?}");
+        assert_eq!(
+            exact_apple_stamp::classify::uikit_style_refusals(&wire),
+            expected
+        );
+        assert_eq!(
+            exact_core_link::admit_ios(&wire, false).is_ok(),
+            expected.is_empty()
+        );
+    };
+    check(&plan, &[]);
+    let mut missing = plan.clone();
+    missing.bindings.to_mut()[axis].id = exact_schema::StyleId::Opacity as u16;
+    missing.bindings.to_mut()[axis].expr = opacity;
+    check(&missing, &[(0, "rotate")]);
+    let both = [(0, "rotate"), (0, "rotate_axis")];
+    let mut mismatch = plan.clone();
+    mismatch.bindings.to_mut()[axis].expr = other;
+    check(&mismatch, &both);
+    let mut invalid = plan.clone();
+    let pc = plan
+        .binding(exact_plan::BindingsId(angle as u32))
+        .expr
+        .offset as usize;
+    assert_eq!(plan.code[pc], Opcode::LoadSlot as u8);
+    invalid.code.to_mut()[pc] = Opcode::Str as u8;
+    check(&invalid, &both);
+    let mut unknown = plan;
+    unknown
+        .bindings
+        .to_mut()
+        .iter_mut()
+        .find(|b| b.kind == BindingKind::Prop && b.id == exact_schema::PropId::Dataset as u16)
+        .unwrap()
+        .expr = dataset;
+    check(&unknown, &both);
+}
+
+#[test]
 fn refuses_uikit_unpresented_aria_roles_and_admits_presented_roles() {
     let (dir, alert_plan) = compile_ios_plan(
         "component App:\n  view:\n    main:\n      row(role=\"alert\"):\n        text(\"Failed\")\n",

@@ -42,7 +42,7 @@ pub fn rotates(b: &BindingsRow) -> bool {
 
 /// Both fields come from one expression. Repeated declarations must agree in
 /// order so the winning angle keeps its own axis.
-pub(crate) fn rotation_on_node<const SELECT: u32>(p: &Plan, node: &NodesRow) -> bool {
+pub fn rotation_on_node<const SELECT: u32>(p: &Plan, node: &NodesRow) -> bool {
     let fields = |style| {
         node.bindings
             .iter()
@@ -57,7 +57,7 @@ pub(crate) fn rotation_on_node<const SELECT: u32>(p: &Plan, node: &NodesRow) -> 
         axes.next()
             .is_some_and(|axis| p.code(axis.expr) == p.code(angle.expr))
             && (SELECT & crate::BOUND_STYLE == 0 || crate::code::scalar_choice(p, node.arm, &angle))
-            && (gesture == Gesture::Absent || carries_on_gesture(p, &angle))
+            && (gesture == Gesture::Absent || rotation_choices(p, &angle, true).is_some())
     }) && axes.next().is_none()
 }
 
@@ -256,10 +256,6 @@ pub fn carries(plan: &Plan, binding: &BindingsRow) -> bool {
 pub(crate) fn appkit_transition(plan: &Plan, binding: &BindingsRow) -> bool {
     let mut policy = Presentation::default();
     policy.style(plan, binding).is_some() && policy.transitions & !0b111 == 0
-}
-
-pub fn carries_on_gesture(plan: &Plan, binding: &BindingsRow) -> bool {
-    rotates(binding) && rotation_choices(plan, binding, true).is_some()
 }
 
 fn drag(plan: &Plan, handle: NodesId, photo: bool) -> Option<(NodesId, u32)> {

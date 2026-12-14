@@ -1,6 +1,6 @@
 use exact_core_plan::presentation;
 pub use exact_core_plan::presentation::has_gesture;
-use exact_plan::{BindingKind, BindingsRow, EventKind, Plan};
+use exact_plan::{BindingKind, BindingsRow, EventKind, NodesRow, Plan};
 use exact_schema::StyleId;
 
 /// A named drag handle needs the bridge even when it has no gesture program of its own.
@@ -22,13 +22,21 @@ pub fn needs_gesture_bridge(plan: &Plan) -> bool {
         })
 }
 
-/// Gesture nodes apply rotation through an affine matrix and own their geometry.
-pub fn presentation_style(plan: &Plan, b: &BindingsRow, gesture: bool) -> bool {
-    match StyleId::from_bit(b.id.into()) {
-        Some(StyleId::Rotate | StyleId::RotateAxis) if gesture => {
-            presentation::carries_on_gesture(plan, b)
+/// Check paired declarations once per node, even before product links exist.
+pub fn presentation_styles(
+    plan: &Plan,
+    node: NodesRow,
+    gesture: bool,
+) -> impl FnMut(&BindingsRow) -> bool + '_ {
+    let mut rotation = None;
+    move |b| {
+        if presentation::rotates(b)
+            && !*rotation.get_or_insert_with(|| {
+                presentation::rotation_on_node::<{ exact_core_plan::BOUND_STYLE }>(plan, &node)
+            })
+        {
+            return false;
         }
-        Some(StyleId::LayoutTransition) if gesture => false,
-        _ => presentation::carries(plan, b),
+        !(gesture && b.id == StyleId::LayoutTransition as u16) && presentation::carries(plan, b)
     }
 }

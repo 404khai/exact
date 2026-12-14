@@ -770,6 +770,8 @@ pub(crate) fn style_refusals_for_product(
         .filter(|(i, _)| !vectors.contains(&(*i as u32)))
         .flat_map(|(i, n)| {
             let gesture = exact_apple_stamp::gesture::has_gesture(plan, &n);
+            let mut presentation =
+                exact_apple_stamp::gesture::presentation_styles(plan, n, gesture);
             let reorder_handle = has_reorder_handle(plan, &n);
             let competing_pan = n
                 .handlers
@@ -802,7 +804,7 @@ pub(crate) fn style_refusals_for_product(
                         return Some((i as u32, name));
                     }
                     let carried = carried
-                        || exact_apple_stamp::gesture::presentation_style(plan, &b, gesture)
+                        || presentation(&b)
                         || exact_core_plan::presentation::scale_origin(plan, &n, &b)
                         || exact_scene::uikit_style(id).is_some_and(|r| r.1)
                         || exact_apple_stamp::classify::native_row_default(plan, &b, tier2)
