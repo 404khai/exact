@@ -254,8 +254,9 @@ pub(super) fn checkpoint(
     )
 }
 
-pub(super) fn request_template(source: &str, writes: bool) -> String {
-    crate::routes::select_template(source, "writes", writes)
+pub(super) fn request_template(source: &str, writes: bool, scheduled: bool) -> String {
+    let source = crate::routes::select_template(source, "scheduled", writes && scheduled);
+    crate::routes::select_template(&source, "writes", writes)
 }
 
 pub(super) fn local_request_rows(plan: &Plan) -> Checked<()> {
@@ -299,7 +300,7 @@ pub(crate) fn plan_transaction(plan: &Plan) -> String {
 #[cfg(test)]
 fn test_transaction(source: &str, local: bool, writes: bool) -> Checked<String> {
     transaction_with_requests(
-        &reply_recovery(&request_template(source, writes), true, false)?,
+        &reply_recovery(&request_template(source, writes, true), true, false)?,
         local,
         false,
         crate::routes::requests::Transport {
