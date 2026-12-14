@@ -75,12 +75,27 @@ class SceneBoxView: SceneIdentifiedView {
     return listensKey || (isPressable ? NSApp.isFullKeyboardAccessEnabled : super.canBecomeKeyView)
   }
 
-  /// Painted pressables in `.fullSizeContentView` titlebars must receive clicks instead of dragging
-  /// the window (`Exact2 #4124`).
+  override func keyDown(with event: NSEvent) {
+    guard event.keyCode == 48, acceptsFirstResponder, let window, window.firstResponder === self,
+      event.modifierFlags.isDisjoint(with: [.command, .control, .option])
+    else {
+      super.keyDown(with: event)
+      return
+    }
+    if event.modifierFlags.contains(.shift) {
+      window.selectKeyView(preceding: self)
+    } else {
+      window.selectKeyView(following: self)
+    }
+  }
+
+  // A click on a control in the title bar must reach it without dragging the window.
   override var mouseDownCanMoveWindow: Bool {
     var cur: NSView? = self
     while let box = cur as? SceneBoxView {
-      if (box.isPressable || box.pointerTarget.listens) && !box.isDisabled { return false }
+      if (box.isPressable || box.isFocusableNode || box.pointerTarget.listens) && !box.isDisabled {
+        return false
+      }
       cur = box.superview
     }
     return true
@@ -571,7 +586,7 @@ class SceneBoxView: SceneIdentifiedView {
       }
     }
     guard !maskClipped, !pointerEventsNone, expandedHitBounds.contains(local),
-      isPressable || listensHover || pointerTarget.hits || headerFace.pinned
+      isPressable || isFocusableNode || listensHover || pointerTarget.hits || headerFace.pinned
         || (listensContextMenu && appContextClick(self)) || isLocalDropHit(self), !isDisabled
     else { return nil }
     return self
@@ -701,14 +716,6 @@ class SceneControlView: MacChoiceBox {
       return
     }
     let modifiers = event.modifierFlags.intersection([.command, .shift, .control, .option])
-    if event.keyCode == 48 && (modifiers.isEmpty || modifiers == .shift) {
-      if modifiers.contains(.shift) {
-        window?.selectKeyView(preceding: self)
-      } else {
-        window?.selectKeyView(following: self)
-      }
-      return
-    }
     let enter = event.keyCode == 36 || event.keyCode == 76
     if modifiers.isEmpty
       && (event.keyCode == 49 || (enter && (axRole == .link || macReturnPresses(self))))
