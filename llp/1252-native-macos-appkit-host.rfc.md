@@ -1270,6 +1270,11 @@ children or finishing the gesture. The mail test exercises overlap,
 overflow, clipped avatars, expanded hit areas, controls, the exact row
 boundary, accessibility and settlement.
 
+Updating the window title after a row change can walk the entire
+list. Ask for reading order only to break a tie among the deepest
+active titles (LLP 1172.001 E5). A later focus traversal can still
+request the current order from the applied snapshot.
+
 The live mail exercise observes wheel events as the window forwards
 them to AppKit. Keep the selected host event handler in place. Count
 display callbacks with newly mounted or recycled views and record how
