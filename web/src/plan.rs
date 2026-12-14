@@ -364,17 +364,6 @@ impl<'p> Plan<'p> {
         }
     }
 
-    #[cfg(test)]
-    #[allow(dead_code)]
-    pub(crate) fn copy_program(&self) -> exact_plan::Plan {
-        #[cfg(test)]
-        {
-            let rows = &self.facts.publication_work.copied_route_rows;
-            rows.set(rows.get() + self.routes.len());
-        }
-        self.plan.clone()
-    }
-
     fn cached_routes(&self, cache: &RouterCache) -> Result<Option<Rc<Routes>>, String> {
         cache
             .routes
@@ -411,11 +400,14 @@ impl<'p> Plan<'p> {
     pub(crate) fn boot(&self, url: &str) -> Result<DevStyleSnapshot, Box<exact_diag::Diagnostic>> {
         let fresh = RouterCache::default();
         let cache = self.router_cache.unwrap_or(&fresh);
+        let index = &self.facts.snapshot_index;
         #[cfg(test)]
-        let cache = if self.facts.publication_work.rebuild_router {
-            &fresh
+        let fresh_index = OnceCell::new();
+        #[cfg(test)]
+        let (cache, index) = if self.facts.publication_work.rebuild_router {
+            (&fresh, &fresh_index)
         } else {
-            cache
+            (cache, index)
         };
         let unsupported = |error| {
             Box::new(crate::projection::unsupported(format!(
@@ -428,10 +420,14 @@ impl<'p> Plan<'p> {
             work.launch_visits
                 .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         }
-        let index = self
-            .facts
-            .snapshot_index
-            .get_or_init(|| Rc::new(PlanIndex::new(Arc::new(self.plan.clone()))));
+        let index = index.get_or_init(|| {
+            #[cfg(test)]
+            {
+                let rows = &self.facts.publication_work.copied_route_rows;
+                rows.set(rows.get() + self.routes.len());
+            }
+            Rc::new(PlanIndex::new(Arc::new(self.plan.clone())))
+        });
         project_static_snapshot_indexed(index, url, routes, &[]).map_err(unsupported)
     }
 
