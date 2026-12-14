@@ -102,9 +102,20 @@ pub(super) fn guard_payload<const COMPONENTS: bool, const FILLS: bool>(
     })
 }
 
-// The most restrictive input determines where a derive can run.
-// Window replay restores enclosing items and captured slots. It cannot enter
-// a component frame. A caller-only derive also loses its frame in a slot fill.
+fn needs_live_call(p: &Plan, owner: ArmsId) -> bool {
+    let needs = |u: &exact_plan::ComponentUsesRow, frame| {
+        p.component_def(u.def).arm == owner
+            && exact_core_regions::template::needs_component_call(u, frame)
+    };
+    // Scan the sparse fill table once, even for a body with many callers.
+    p.component_uses.iter().any(|u| needs(u, None))
+        || p.component_use_frames
+            .iter()
+            .any(|f| f.slot_arm == Some(owner) || needs(p.component_use(f.use_id), Some(f)))
+}
+
+// Window replay loses live calls. A caller-only derive also loses its frame
+// in a slot fill. The most restrictive input determines where a derive can run.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub(super) enum Readiness {
     Early,
@@ -251,7 +262,7 @@ pub fn display_in_scope<const COMPONENTS: bool>(
                     // also checks the owner's position in the live frame chain.
                     if !scope.windows.is_empty()
                         && (nested || derive.is_some())
-                        && p.is_component_region(p.arm(owner).region)
+                        && needs_live_call(p, owner)
                     {
                         ready = ready.max(Component);
                     }

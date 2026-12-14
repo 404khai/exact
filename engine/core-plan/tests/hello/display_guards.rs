@@ -1117,6 +1117,22 @@ component Panel(query: string):
         "  state word = \"hi\"",
         "  state word = \"hi\"\n  derive ok = word.length > 0",
     );
+    let derived = derived.replace(
+        "display=(query.length > 0",
+        "testId=`guard-${k}` display=(ok",
+    );
+    let independent = derived
+        .replace(panel, "component Panel:")
+        .replace(r#"Panel(query="hello")"#, "Panel()")
+        .replace(r#"Panel(query="")"#, "Panel()");
+    // The second call supplies children. The shared body must be safe at both sites.
+    let with_fill = independent
+        .replace(
+            "        Panel()",
+            "        Panel():\n          view height=8",
+        )
+        .replace("component Panel:", "component Panel:\n  slot")
+        .replace("      for k in", "      children\n      for k in");
     let forwarded = source.replace(
         "          view height=12 display=(query.length > 0 ?",
         r#"          Tile(word=query)
@@ -1141,8 +1157,12 @@ component Tile(word: string):
     for (source, replayable) in [
         (source.to_owned(), false),
         (local.clone(), false),
+        (independent, true),
+        (with_fill, false),
+        // The compiler drops unused arguments. Initializing word from query retains it.
+        (derived.clone(), true),
         (
-            derived.replace("display=(query.length > 0", "display=(ok"),
+            derived.replace("state word = \"hi\"", "state word = query"),
             false,
         ),
         (forwarded, false),
@@ -1158,51 +1178,77 @@ component Tile(word: string):
             initial.replace("Tile(word=query)", "Tile(word=\"ok\")"),
             true,
         ),
-        (lazy, false),
-        (framed, true),
+        (lazy.clone(), true),
+        (
+            lazy.replace("state word = \"hi\"", "state word = query"),
+            false,
+        ),
+        (
+            framed.replace("state word = \"hi\"", "state word = query"),
+            true,
+        ),
         (source.replace("query.length", "[k].length"), true),
         (local.replace("query.length", "word.length"), true),
     ] {
         let mut plan = contract::compile_at_tier(&source, contract::ComponentTier::Frames).unwrap();
         exact_core_link::emit(&plan).unwrap();
         let owner = plan.component_def(plan.component_uses[0].def).arm;
-        let wire = window_in_component(&mut plan);
-        if replayable {
-            exact_core_link::emit(&wire).unwrap();
-            let mut live = super::boot(
-                &wire,
-                1,
-                exact_core::layout_seam::Constraints::new(320 * 64, 640 * 64),
-                StyleColumn::Web,
-            )
-            .unwrap();
-            let port = live.target("port").unwrap();
-            assert!(live.target("row-99").is_none());
-            while let Some(revision) = live.take_revision() {
-                live.acknowledge(revision.epoch).unwrap();
+        let has_derive = source.contains("derive ok");
+        let check = |wire: Plan| {
+            if replayable {
+                exact_core_link::emit(&wire).unwrap();
+                let mut live = super::boot(
+                    &wire,
+                    1,
+                    exact_core::layout_seam::Constraints::new(320 * 64, 640 * 64),
+                    StyleColumn::Web,
+                )
+                .unwrap();
+                let port = live.target("port").unwrap();
+                assert!(live.target("row-99").is_none());
+                while let Some(revision) = live.take_revision() {
+                    live.acknowledge(revision.epoch).unwrap();
+                }
+                live.report_window(port, 2400.).unwrap();
+                assert!(live.target("row-99").is_some());
+                if has_derive {
+                    let guard = live.target("guard-99").unwrap();
+                    let scene = live.reader();
+                    assert_eq!(
+                        scene.get(guard).unwrap().layout.unwrap().rect.height,
+                        12 * 64
+                    );
+                }
+            } else {
+                reject_display(&wire);
+                assert!(exact_core_link::emit(&wire).is_err());
+                let mut host = exact_core_link::dynamic(StyleColumn::Web);
+                host.property_mask |= exact_core_plan::CONTROLS;
+                host.property_mask &= !exact_core_plan::WINDOWS;
+                let gaps = host.admit(&wire).unwrap().missing;
+                assert_eq!(gaps.get("style-binding.computed"), Some(&1), "{gaps:?}");
+                assert!(exact_core_plan::boot_selected(
+                    &wire,
+                    1,
+                    Default::default(),
+                    "/",
+                    0.,
+                    host
+                )
+                .is_err());
             }
-            live.report_window(port, 2400.).unwrap();
-            assert!(live.target("row-99").is_some());
-        } else {
-            reject_display(&wire);
-            assert!(exact_core_link::emit(&wire).is_err());
-            let mut host = exact_core_link::dynamic(StyleColumn::Web);
-            host.property_mask |= exact_core_plan::CONTROLS;
-            host.property_mask &= !exact_core_plan::WINDOWS;
-            let gaps = host.admit(&wire).unwrap().missing;
-            assert_eq!(gaps.get("style-binding.computed"), Some(&1), "{gaps:?}");
-            assert!(
-                exact_core_plan::boot_selected(&wire, 1, Default::default(), "/", 0., host)
-                    .is_err()
-            );
-        }
-        if let Some(i) = plan.derives.iter().position(|d| plan.str(d.name) == "ok") {
-            // Even a row-owned derive needs the component frame to reach its slot.
+        };
+        check(window_in_component(&mut plan));
+        if has_derive {
+            let i = plan
+                .derives
+                .iter()
+                .position(|d| plan.str(d.name) == "ok")
+                .unwrap();
+            // A row-owned derive also needs the carrier frame to reach the slot.
             let row = plan.regions.iter().find(|r| r.arm == Some(owner)).unwrap();
             plan.derives[i].owner = row.arms.iter().next();
-            let wire = Plan::decode(&plan.encode()).unwrap();
-            reject_display(&wire);
-            assert!(exact_core_link::emit(&wire).is_err());
+            check(Plan::decode(&plan.encode()).unwrap());
         }
     }
 }

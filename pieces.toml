@@ -1286,6 +1286,7 @@ grow = [
   [6, "Validate display guard continuations even without local reads and refuse empty callback bodies (LLP 1190)."],
   [5, "Refresh a virtual window when an enclosing call supplies new arguments (LLP 1190)."],
   [5, "Check arm-local initializers reached by display guards even in plans without component calls (LLP 1190)."],
+  [16, "Share the component call requirement between row replay and display admission (LLP 1190)."],
 ]
 
 [[piece]]

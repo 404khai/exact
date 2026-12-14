@@ -125,6 +125,15 @@ enum ComponentLink<'a> {
     Call(SlotLink<'a>),
 }
 
+/// A saved enclosing frame can restore the carrier and its local state.
+/// Arguments and supplied children need the original component call.
+pub fn needs_component_call(
+    caller: &exact_plan::ComponentUsesRow,
+    frame: Option<&exact_plan::ComponentUseFramesRow>,
+) -> bool {
+    caller.args.len != 0 || frame.is_some_and(|f| f.slot_arm.is_some())
+}
+
 #[derive(Clone, Copy, Default)]
 struct ScopePath<'a> {
     chain: Option<&'a Link<'a>>,
@@ -1108,9 +1117,7 @@ impl Forest {
             )?;
         }
         let slot_arm = use_frame.and_then(|f| f.slot_arm.map(|a| a.0));
-        // With no arguments or supplied children, an ordinary enclosing frame
-        // restores the carrier depth and local state for independent row replay.
-        let link = if args.is_empty() && slot_arm.is_none() {
+        let link = if !needs_component_call(u, use_frame) {
             ComponentLink::Frame(Link {
                 frame: Enclosing {
                     region: frame.carrier_region,
