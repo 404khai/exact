@@ -1163,8 +1163,7 @@ fn macos_wave5_dogfood_regressions_hold() {
     assert!(scroll.contains("hovView.isDescendant(of: scroll)"));
     assert!(applier.contains("appRowRecycleContainsOld(recyclePlan, hov)"));
 
-    // 5. Toolbar-covered header buttons stay hit-testable via `Snapshot.acceptsTarget`, and
-    //    attaching/detaching `win.toolbar` preserves `SessionView` content size.
+    // 5. Preserve toolbar hit testing and the content size across toolbar changes.
     assert!(snapshot.contains("func acceptsTarget(_ id: UInt32, generation: UInt32) -> Bool"));
     assert!(input.contains("snapshot.acceptsTarget(id, generation: node.generation)"));
     let mut sel_all = select_for_plan(&minmax_plan, &MacosAppConfig::defaults_for("links"), false);
@@ -1176,6 +1175,7 @@ fn macos_wave5_dogfood_regressions_hold() {
     let links_all = emit_links(&sel_all).1;
     assert!(links_all.contains("win.setContentSize(prevSize)"));
     assert!(links_all.contains("func snapMacScrollTarget("));
+    assert!(!links_all.contains(".all."), "snap scanned unrelated nodes");
     assert!(links_all.contains("(view as? SceneVideoView)?.prepareForSnapshot()"));
 
     // 6. Tier-1 multi-run fallback text, block-link default LinkText ink, video box paint +
