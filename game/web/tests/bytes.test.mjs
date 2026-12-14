@@ -1175,7 +1175,10 @@ describe('delivery JavaScript bundling and minification', () => {
       pageSeams(sources, { ...await selectGame(['--game', 'drift']), frameRate: true });
       sources['./host.mjs'] = sources['./host.mjs'].replace('    firstFrame:', "    development: (topic, bytes) => request('development', { topic, bytes: [...bytes] }),\n    firstFrame:");
       assert.equal(await readFile(join(dev.dir, 'host.mjs'), 'utf8'), marked(soundGate(sources['./host.mjs'].replace('/* BRIDGE_IMPORTS */', ''), false)));
-      assert.equal(await readFile(join(dev.dir, 'ring/ring.mjs'), 'utf8'), (await readFile('gpu/ring/ring.mjs', 'utf8')).replaceAll('EXACT_GPU_TIMESTAMPS', 'true'));
+      const ring = (await readFile('gpu/ring/ring.mjs', 'utf8'))
+        .replaceAll('EXACT_GPU_TIMESTAMPS', 'true')
+        .replace(/\/\* WARMUP \*\/.*?\/\* WARMUP_END \*\/\s*/gs, '');
+      assert.equal(await readFile(join(dev.dir, 'ring/ring.mjs'), 'utf8'), ring);
     } finally {
       await rm(dev.dir, { recursive: true, force: true });
     }
