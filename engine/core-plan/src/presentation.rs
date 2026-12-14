@@ -44,7 +44,8 @@ pub(crate) struct RotationChecks {
 }
 
 impl crate::paint::PaintUnit {
-    /// A choice of another paint property does not need the rotation guard checker.
+    /// `CHOICES` links guard checks for computed rotations. `PHOTO` links the
+    /// ancestor check for a plan with a `transformDragFor` handle.
     pub const fn with_rotation<const CHOICES: bool, const PHOTO: bool>(mut self) -> Self {
         self.rotation = Some(
             &const {

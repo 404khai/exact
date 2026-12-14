@@ -127,6 +127,44 @@ fn uikit_rotation_checks_the_box_of_a_vector_root() {
 }
 
 #[test]
+fn uikit_rotation_guides_a_component_prop_to_its_caller() {
+    let source = |wrapper, label| {
+        format!(
+            r#"component App:
+  state turned = true
+  view:
+    column:
+      view {wrapper}:
+        Chevron(open=turned)
+      Chevron(open=false)
+component Chevron(open: bool):
+  view:
+    text (open ? "Up" : "Down") {label}
+"#
+        )
+    };
+    let body = source("", r#"rotate=(open ? "90deg" : "none")"#);
+    let caller = source(r#"rotate=(turned ? "90deg" : "none")"#, "");
+    let (app, _) = compile_ios_plan(&body);
+    let framed = |s: &str| contract::compile_at_tier(s, contract::ComponentTier::Frames).unwrap();
+    let plan = framed(&body);
+    assert!(!plan.component_defs.is_empty());
+    let errors = check_ios_plan(&plan, app.path(), false, false).unwrap_err();
+    assert!(
+        errors.iter().any(|r| {
+            r.key
+                .as_deref()
+                .is_some_and(|k| k.ends_with(".style.rotate"))
+                && r.guidance
+                    .as_deref()
+                    .is_some_and(|s| s.contains("caller") && s.contains("prop"))
+        }),
+        "{errors:?}"
+    );
+    check_ios_plan(&framed(&caller), app.path(), false, true).unwrap();
+}
+
+#[test]
 fn uikit_rotation_refusals_agree_before_product_links_are_checked() {
     use exact_plan::Opcode;
     use exact_schema::StyleId::{Rotate, RotateAxis};
