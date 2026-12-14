@@ -875,6 +875,7 @@ grow = [
   [98, "Apply link lift outlines and return to the current UIKit controller (LLP 1263.003 D1)."],
   [245, "Offer embedded photos and ordered files from native Apple links (LLP 1263.003 D1)."],
   [23, "Resolve presented editors against the current window and mounted view for keyboard delivery and dismissal (LLP 1263.002 D1–D2)."],
+  [30, "Route editable hits through the scene and expose the mounted search editor outside the navigation bar (LLP 1263.002 D1)."],
 ]
 
 [[piece]]

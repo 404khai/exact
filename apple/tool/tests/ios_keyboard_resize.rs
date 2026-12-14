@@ -164,6 +164,9 @@ struct FocusScene {
   weak var host: SessionView?
   let id: UInt32 = 7
 }
+final class HeaderSearch: UISearchController {
+  let events = SearchEvents()
+}
 final class SearchEditor: UISearchTextField, TextInputView {
   var textInputHost: SessionView? { searchFieldOwner(self) }
   var textInputIsEnabled: Bool { true }
@@ -574,12 +577,35 @@ struct KeyboardResizeMain {
       let search = SearchEditor()
       session.addSubview(search)
       check(KeyboardHost.owns(search, in: session), "unbound search uses ordinary ancestry")
-      let binding = SearchEvents()
+      let searchController = HeaderSearch(searchResultsController: nil)
+      let binding = searchController.events
       binding.host = session
       binding.editor = search
       search.tag = Int(binding.id)
       session.views[binding.id] = search
       objc_setAssociatedObject(search, SearchEvents.key, binding, .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
+      let page = UIViewController()
+      let nav = UINavigationController(rootViewController: page)
+      page.navigationItem.searchController = searchController
+      nav.view.addSubview(search)
+      check(floatingSearchEditor(nav) === search, "floating field missing from accessibility")
+      search.accessibilityElementsHidden = true
+      check(floatingSearchEditor(nav) == nil, "covered editor remained accessible")
+      search.accessibilityElementsHidden = false
+      let searchWrapper = UIView()
+      nav.view.addSubview(searchWrapper)
+      searchWrapper.addSubview(search)
+      searchWrapper.isHidden = true
+      check(floatingSearchEditor(nav) == nil, "hidden search container leaked the editor")
+      searchWrapper.isHidden = false
+      check(floatingSearchEditor(nav) === search, "visible container lost the editor")
+      nav.navigationBar.addSubview(search)
+      check(floatingSearchEditor(nav) == nil, "navigation bar published the editor twice")
+      nav.view.addSubview(search)
+      session.views.removeValue(forKey: binding.id)
+      check(floatingSearchEditor(nav) == nil, "retired field remained accessible")
+      session.views[binding.id] = search
+      session.addSubview(search)
       NotificationCenter.default.post(name: UITextField.textDidBeginEditingNotification, object: search)
       postKeyboard(UIResponder.keyboardWillShowNotification, screenRect: openRect)
       let replacementSearch = UISearchTextField()
@@ -792,7 +818,9 @@ fn ios_keyboard_notifications_resize_viewport_and_update_fold_host() {
     let focus = fs::read_to_string(swift_dir.join("FieldFocus.swift")).unwrap();
     let autofocus = fs::read_to_string(swift_dir.join("FieldAutofocus.swift")).unwrap();
     let search = include_str!("../../swift/HeaderSearch.swift");
-    let start = search.find("@MainActor\nfunc nativeSearchField(").unwrap();
+    let start = search
+        .find("@MainActor\nfunc floatingSearchEditor(")
+        .unwrap();
     let end = search.find("@MainActor\nfunc applySearchGate(").unwrap();
     let owners = &search[start..end];
     let kb_src = format!("{kb_src}\n{field_src}\n{focus}\n{autofocus}\n{owners}");
@@ -994,6 +1022,12 @@ fn ios_keyboard_notifications_resize_viewport_and_update_fold_host() {
     let ancestry = kb_src.replacen("if nativeSearchField(input) { return false }", "", 1);
     assert_ne!(ancestry, kb_src);
     let ancestry_bin = compile_full(tmp.path(), &ancestry, "keyboard_search_ancestry");
+    let duplicate = kb_src.replacen("view === nav.navigationBar || ", "", 1);
+    assert_ne!(duplicate, kb_src);
+    let duplicate_bin = compile_full(tmp.path(), &duplicate, "keyboard_duplicate");
+    let hidden = kb_src.replacen(" || view.accessibilityElementsHidden", "", 1);
+    assert_ne!(hidden, kb_src);
+    let hidden_bin = compile_full(tmp.path(), &hidden, "keyboard_hidden");
     let sim = Simulator::fresh_named("keyboard-resize").expect("owned simulator");
     let res = run_on_sim(&sim, &bin);
     let stdout = String::from_utf8_lossy(&res.stdout);
@@ -1004,6 +1038,8 @@ fn ios_keyboard_notifications_resize_viewport_and_update_fold_host() {
     );
 
     for (binary, failure) in [
+        (&hidden_bin, "covered editor remained accessible"),
+        (&duplicate_bin, "navigation bar published the editor twice"),
         (
             &ancestry_bin,
             "retired search cannot regain ownership by ancestry",

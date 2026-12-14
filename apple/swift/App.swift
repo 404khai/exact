@@ -352,9 +352,12 @@ final class ScreenController: LaunchScreen {
     private func rootAccessibilityCore(_ content: () -> [Any]) -> [Any] {
       #if NAVIGATION
         if !navigation.isEmpty, let snapshot {
-          let bars =
-            mountOrder(snapshot.all).compactMap { navigation[$0]?.navigationBar }
-            + splitColumnNavs().map(\.navigationBar)
+          let controllers =
+            mountOrder(snapshot.all).compactMap { navigation[$0] } + splitColumnNavs()
+          var bars: [Any] = controllers.map(\.navigationBar)
+          for controller in controllers {
+            if let editor = floatingSearchEditor(controller) { bars.append(editor) }
+          }
           return bars + content()
         }
       #endif
@@ -470,6 +473,8 @@ private func ensureSharedExactApp<T: UIResponder>(
 ) -> UnsafeMutableRawPointer? { nil }
 @inline(__always)
 private func destroySharedExactApp<T: UIResponder>(_: T, _ slot: inout UnsafeMutableRawPointer?) {}
+@inline(__always)
+private func floatingSearchEditor<T: UIViewController>(_: T) -> UIView? { nil }
 @inline(__always)
 private func appendTabBarAccessibility<T: UIView>(_: T, _ base: [Any]) -> [Any] { base }
 @inline(__always)
