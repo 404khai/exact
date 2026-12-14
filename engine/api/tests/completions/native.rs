@@ -110,6 +110,7 @@ fn legacy_native_identity_matrix() {
             | NativeEvent::ControlChange
             | NativeEvent::Load
             | NativeEvent::Message
+            | NativeEvent::IntrinsicSize
             | NativeEvent::Submit
             | NativeEvent::PointerDown
             | NativeEvent::PointerMove
