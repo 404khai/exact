@@ -1386,6 +1386,7 @@ grow = [
   [2, "Register boxes promoted out of a caption in table order (LLP 1186.000 S12)."],
   [9, "Match borrowed list keys once and retain each match through placement (LLP 1250.003 D1)."],
   [-11, "Check the full operand stack at rotation guard joins (LLP 1172.012 E1)."],
+  [-1, "Share the rotation binding check when both result arms agree (LLP 1172.012 E1)."],
 ]
 
 [[piece]]

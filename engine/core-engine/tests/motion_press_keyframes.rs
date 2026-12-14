@@ -482,6 +482,29 @@ component Panel:
         }
 
         #[test]
+        fn uikit_rotation_preserves_the_single_result_of_a_choice() {
+            let (mut engine, mut scene) = open_ios(
+                r#"component App:
+  state turned = false
+  action turn:
+    turned = !turned
+  view:
+    column:
+      button (turned ? "Back" : "Turn") press=turn testId="turn"
+      text "Fixed" testId="fixed" rotate=(turned ? "30deg" : "30deg")
+"#,
+            );
+            let node = find_by_test_id(&mut engine, "turn");
+            let fixed = find_by_test_id(&mut engine, "fixed");
+            let expected = Some(([0., 0., 1.], 30.));
+            assert_eq!(rotation(&scene, fixed), expected);
+            assert_eq!(engine.post(Event::Press { node }), Verdict::Queued);
+            assert_eq!(engine.run(), Verdict::Accepted);
+            apply_next(&mut engine, &mut scene);
+            assert_eq!(rotation(&scene, fixed), expected);
+        }
+
+        #[test]
         fn uikit_rotation_replays_nested_numeric_alternatives() {
             let (mut engine, mut scene) = open_ios(
                 r#"component App:

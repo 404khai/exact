@@ -45,6 +45,12 @@ impl Rotation {
     }
 }
 
+pub fn rotates(b: &exact_plan::BindingsRow) -> bool {
+    use crate::vocab::StyleId;
+    b.kind == BindingKind::Style
+        && (b.id == StyleId::Rotate as u16 || b.id == StyleId::RotateAxis as u16)
+}
+
 pub fn rotation(value: &exact_plan::Value) -> Option<([f32; 3], f32)> {
     match value {
         exact_plan::Value::Number(n) if (*n as f32).is_finite() => Some(([0., 0., 1.], *n as f32)),

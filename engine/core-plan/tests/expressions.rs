@@ -566,6 +566,31 @@ fn uikit_rotation_types_signed_literal_items_and_payloads() {
 }
 
 #[test]
+fn uikit_rotation_validates_both_arms_even_when_they_agree() {
+    let program = |angle: &str| {
+        contract::compile(&format!(
+            r#"component App:
+  state turned = false
+  view:
+    view rotate=(turned ? "30deg" : "{angle}")
+"#
+        ))
+        .unwrap()
+    };
+    let plan = program("30deg");
+    exact_core_link::admit_ios(&plan, false).unwrap();
+    let product = exact_core_link::emit_uikit(&plan, false, false, true, false).unwrap();
+    assert_eq!(product.matches("PaintOp::rotation(").count(), 1);
+    let mut late = plan;
+    late.slots[0].late = true;
+    refuse_rotation(&late);
+    let mut bad = program("60deg");
+    let id = bad.strings.iter().position(|s| s == "30deg").unwrap();
+    bad.strings.set(id, "invalid");
+    refuse_rotation(&bad);
+}
+
+#[test]
 fn uikit_rotation_keeps_all_nested_numeric_alternatives() {
     for (expression, angles) in [
         ("a ? 15 : (b ? 30 : 0)", &[15, 30, 0][..]),

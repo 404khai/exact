@@ -1,5 +1,6 @@
 //! Apple timings are resolved once per plan and gated per mounted row. Rotation, scale,
 //! opacity and dimensions come from the mounted row, including in keyed lists.
+pub use crate::paint::rotates;
 use crate::sites::{enclosing, literal_prop};
 use exact_motion::{Easing, Property, TimingFunction, Transition, TransitionProperty, Transitions};
 use exact_plan::{
@@ -34,14 +35,6 @@ pub struct Presentation {
 
 pub fn hears_pan(plan: &Plan) -> bool {
     plan.handlers.iter().any(|h| h.event == EventKind::Pan)
-}
-
-pub fn rotates(b: &BindingsRow) -> bool {
-    b.kind == BindingKind::Style
-        && matches!(
-            StyleId::from_bit(b.id.into()),
-            Some(StyleId::Rotate | StyleId::RotateAxis)
-        )
 }
 
 pub(crate) struct RotationChecks {

@@ -470,7 +470,7 @@ mod domain {
             }
             let mut values = Vec::new();
             branch::<SELECT>(p, b, &steps, ret, &mut values, &mut BTreeSet::new(), 0)?;
-            if values.len() < 2 && !allow_identical_arms {
+            if values.len() < 2 && !allow_identical_arms && !crate::paint::rotates(b) {
                 return None;
             }
             return values.into_iter().try_for_each(add);
