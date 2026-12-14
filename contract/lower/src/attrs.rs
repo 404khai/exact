@@ -78,6 +78,37 @@ fn lift_geometry(a: &Attr) -> Option<(Expr, Expr)> {
 }
 
 impl Lowerer<'_> {
+    fn encode_drag_list(
+        &mut self,
+        field: &str,
+        span: contract_syntax::Span,
+        ty: &Ty,
+        asm: &mut Asm,
+        depth: &mut u16,
+    ) -> Result<(), LowerError> {
+        if !matches!(ty, Ty::List(t) | Ty::BoundedList(t, _) if matches!(**t, Ty::String | Ty::Unknown))
+        {
+            return err(
+                "lower-attr-type",
+                format!("{field} takes a list of strings"),
+                span,
+            );
+        }
+        // Each string owns its terminator so [] and [""] stay distinct.
+        let end = asm.label();
+        asm.each_item(exact_plan::Opcode::Map, end);
+        let base = crate::next_local(depth, span)?;
+        crate::next_local(depth, span)?;
+        asm.load_local(base);
+        asm.call(exact_plan::Stdlib::EncodeURIComponent);
+        asm.str(self.b.str("\n"));
+        asm.simple(exact_plan::Opcode::Concat);
+        asm.place(end);
+        asm.str(self.b.str(""));
+        asm.call(exact_plan::Stdlib::Join);
+        Ok(())
+    }
+
     fn bind_transfer(
         &mut self,
         a: &Attr,
@@ -87,7 +118,7 @@ impl Lowerer<'_> {
     ) -> Result<(), LowerError> {
         use exact_kernel_style::PropId::*;
         const GUIDE: &str =
-            "use DataTransfer(text=...) with optional html and paired type and data strings";
+            "use DataTransfer(text=...) with optional html, pictures for html and paired type and data, or DataTransfer(files=..., names=...)";
         let Expr::Call(name, fields, _) = &a.value else {
             return err("lower-attr-value", GUIDE, a.span);
         };
@@ -117,12 +148,25 @@ impl Lowerer<'_> {
                 );
             }
             seen.push(prop);
-            let code = compile_positional_prop(self, &a.name, value, prop, scope, locals)?;
+            let code = if matches!(prop, TransferPictures | TransferFiles | TransferNames) {
+                let (mut asm, mut depth) = (Asm::new(), locals);
+                let ty = expr::compile(self, &mut asm, value, scope, &mut depth)?;
+                self.encode_drag_list(key, *span, &ty, &mut asm, &mut depth)?;
+                self.b.code(asm)
+            } else {
+                compile_positional_prop(self, &a.name, value, prop, scope, locals)?
+            };
             bindings.push(prop_row(prop, code, a.written));
         }
-        if !seen.contains(&TransferText)
-            || seen.contains(&TransferType) != seen.contains(&TransferData)
-        {
+        let files = seen.contains(&TransferFiles) || seen.contains(&TransferNames);
+        let valid = if files {
+            seen.len() == 2 && seen.contains(&TransferFiles) && seen.contains(&TransferNames)
+        } else {
+            seen.contains(&TransferText)
+                && (!seen.contains(&TransferPictures) || seen.contains(&TransferHtml))
+                && seen.contains(&TransferType) == seen.contains(&TransferData)
+        };
+        if !valid {
             return err("lower-attr-value", GUIDE, a.span);
         }
         Ok(())
@@ -534,26 +578,7 @@ impl Lowerer<'_> {
                 let (mut asm, mut depth) = (Asm::new(), locals);
                 let mut ty = expr::compile(self, &mut asm, value, scope, &mut depth)?;
                 if prop == PropId::DropReject {
-                    if !matches!(&ty, Ty::List(t) | Ty::BoundedList(t, _) if matches!(**t, Ty::String | Ty::Unknown))
-                    {
-                        return err(
-                            "lower-attr-type",
-                            "dropReject takes a list of strings",
-                            a.span,
-                        );
-                    }
-                    // Each id owns its terminator so [] and [""] stay distinct.
-                    let end = asm.label();
-                    asm.each_item(exact_plan::Opcode::Map, end);
-                    let base = crate::next_local(&mut depth, a.span)?;
-                    crate::next_local(&mut depth, a.span)?;
-                    asm.load_local(base);
-                    asm.call(exact_plan::Stdlib::EncodeURIComponent);
-                    asm.str(self.b.str("\n"));
-                    asm.simple(exact_plan::Opcode::Concat);
-                    asm.place(end);
-                    asm.str(self.b.str(""));
-                    asm.call(exact_plan::Stdlib::Join);
+                    self.encode_drag_list(&a.name, a.span, &ty, &mut asm, &mut depth)?;
                     ty = Ty::String;
                 }
                 // @ref LLP 1125 D8 — `midiinputs=[…]` as the prop carries it, joined by newlines.

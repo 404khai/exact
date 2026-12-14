@@ -259,11 +259,14 @@ pub fn tag_note(name: &str) -> Option<&'static str> {
 }
 
 /// A link offer binds these public field names to private kernel columns.
-pub const TRANSFER_FIELDS: [(&str, PropId); 4] = [
+pub const TRANSFER_FIELDS: [(&str, PropId); 7] = [
     ("text", PropId::TransferText),
     ("html", PropId::TransferHtml),
     ("type", PropId::TransferType),
     ("data", PropId::TransferData),
+    ("pictures", PropId::TransferPictures),
+    ("files", PropId::TransferFiles),
+    ("names", PropId::TransferNames),
 ];
 
 /// The open set of tags: app modules and declared package views.

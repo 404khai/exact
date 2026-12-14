@@ -1257,7 +1257,11 @@ fn build_at(
         images::refresh_assets(
             &bundle,
             app_dir,
-            images || canvas || video || !app_fonts.is_empty(),
+            images
+                || canvas
+                || video
+                || !app_fonts.is_empty()
+                || crate::selection::drag_assets(&plan),
         )?;
         haptics.stage(&bundle)?;
         let stacks_file = bundle.join("font-stacks.json");

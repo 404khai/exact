@@ -1,4 +1,5 @@
 import AppKit
+import UniformTypeIdentifiers
 
 // AppKit supplies a stable sequence and window location across the route change.
 @MainActor
@@ -92,7 +93,8 @@ extension ExactMacAppDelegate {
     let point = link.convert(NSPoint(x: link.bounds.midX, y: link.bounds.midY), to: nil)
     guard let lift = link.gestureRecognizers.first(where: { $0 is LinkDrag }) as? LinkDrag,
       let source = lift.source(at: point), source.localTransfer?.type == "x-exact/landmark",
-      source.localTransfer?.data == "0", Set(source.item.types) == [.string, .html]
+      source.localTransfer?.data == "0",
+      Set(source.item.types) == [.string, .html, .init(UTType.flatRTFD.identifier)]
     else { fatalError("missing card offer at the opening safe edge") }
     guard let actions = source.lift else { fatalError("missing drag actions") }
     actions.begin()
@@ -266,7 +268,15 @@ extension ExactMacAppDelegate {
       fatalError("destination missed the held point")
     }
     guard let text = source.item.string(forType: .string),
-      source.item.data(forType: .html) == Data("<b>Landmark</b>".utf8)
+      let html = source.item.data(forType: .html),
+      String(decoding: html, as: UTF8.self).contains("data:image/png;base64,"),
+      let rich = source.item.data(forType: .init(UTType.flatRTFD.identifier)),
+      let textBody = try? NSAttributedString(
+        data: rich,
+        options: [.documentType: NSAttributedString.DocumentType.rtfd], documentAttributes: nil),
+      let attachment = textBody.attribute(.attachment, at: 9, effectiveRange: nil)
+        as? NSTextAttachment,
+      let png = attachment.fileWrapper?.regularFileContents, NSImage(data: png) != nil
     else { fatalError("source did not survive navigation") }
     deliver(drag, text)
     until("drop") { result() == "1/1/Landmark" }
