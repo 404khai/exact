@@ -271,13 +271,10 @@ pub(super) fn populate_all_sides_for_node(
             key,
             (Effect { node, opacity: 1.0, interactive: 1, disabled_styled: 0 }, String::new()),
         );
-        sides.snapports.insert(
-            key,
-            (SnapPort { node, axes: 1, mandatory: 0, width: 100.0, height: 40.0 }, String::new()),
-        );
+        sides.snapports.insert(key, (SnapPort { node, axes: 1, mandatory: 0 }, String::new()));
         sides.snapareas.insert(
             key,
-            (SnapArea { node, owner: outlet, axes: 1, ..SnapArea::default() }, String::new()),
+            (SnapArea { node, owner: outlet, x_align: 1, ..SnapArea::default() }, String::new()),
         );
         sides.hrefs.insert(
             key,
