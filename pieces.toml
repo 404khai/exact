@@ -1310,6 +1310,7 @@ grow = [
   [-17, "Share presentation policy selection between the build tool and the native scene (LLP 1172.012 E1)."],
   [37, "Keep the stacking context of a zero angle distinct from the reset that clears a gesture (LLP 1172.012 E1)."],
   [3, "Check the UIKit presenter on every product generation path (LLP 1172.012 E1)."],
+  [2, "Keep mounted rotation choices through a design change (LLP 1172.012 E1)."],
 ]
 
 [[piece]]

@@ -438,6 +438,55 @@ mod native_projection {
         }
 
         #[test]
+        #[cfg(feature = "development")]
+        fn uikit_rotation_preserves_the_current_choice_during_design_replacement() {
+            let source = r#"component App:
+  state turned = false
+  action toggle:
+    turned = !turned
+  view:
+    column:
+      button "Turn" press=toggle testId="turn"
+      text "Arrow" rotate=(turned ? "90deg" : "none") testId="label"
+      view height="17px" testId="marker"
+"#;
+            let mut plan = compile(source);
+            let height = plan.strings.iter().position(|s| s == "17px").unwrap();
+            plan.strings.set(height, "box.height");
+            let mut builder = exact_plan::builder::PlanBuilder::from_plan(plan);
+            let token = builder.theme_token("box.height", "", "17px", 1, &[]);
+            let mut plan = builder.finish().unwrap();
+            let host = HostInputs {
+                viewport: exact_engine_api::DEFAULT_VIEWPORT,
+                platform: Box::new(FixedMeasure),
+                column: StyleColumn::Ios,
+            };
+            let mut engine = CoreEngine::new(&plan, 1, host).unwrap();
+            let mut scene = Snapshot::default();
+            engine.open("/").unwrap();
+            apply_next(&mut engine, &mut scene);
+            let marker = find_by_test_id(&mut engine, "marker");
+            assert_eq!(scene.item(marker).unwrap().node.height, 17.);
+            let turn = find_by_test_id(&mut engine, "turn");
+            let label = find_by_test_id(&mut engine, "label");
+            assert_eq!(engine.post(Event::Press { node: turn }), Verdict::Queued);
+            assert_eq!(engine.run(), Verdict::Accepted);
+            apply_next(&mut engine, &mut scene);
+            assert_eq!(rotation(&scene, label), Some(([0., 0., 1.], 90.)));
+            plan.strings
+                .set(plan.theme[token.0 as usize].value.0 as usize, "29px");
+            engine.replace_design_plan(&plan.encode()).unwrap();
+            apply_next(&mut engine, &mut scene);
+            assert_eq!(scene.item(marker).unwrap().node.height, 29.);
+            assert_eq!(find_by_test_id(&mut engine, "label"), label);
+            assert_eq!(rotation(&scene, label), Some(([0., 0., 1.], 90.)));
+            assert_eq!(engine.post(Event::Press { node: turn }), Verdict::Queued);
+            assert_eq!(engine.run(), Verdict::Accepted);
+            apply_next(&mut engine, &mut scene);
+            assert_eq!(rotation(&scene, label), None);
+        }
+
+        #[test]
         fn uikit_rotation_moves_with_an_optional_gesture() {
             let (mut engine, mut scene) = open_ios(
                 r#"component App:
