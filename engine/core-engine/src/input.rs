@@ -875,7 +875,7 @@ where
         let surface_messages = Self::collect_surface_messages(session);
         self.view.status.changed(false);
         #[cfg(not(exact_core_no_std))]
-        self.collect_host_commands();
+        self.collect_host_commands(Some(id));
         #[cfg(all(
             feature = "development",
             not(exact_core_no_std),
@@ -979,7 +979,7 @@ where
         let surface_messages = Self::collect_surface_messages(session);
         self.view.status.changed(false);
         #[cfg(not(exact_core_no_std))]
-        self.collect_host_commands();
+        self.collect_host_commands(Some(id));
         #[cfg(all(
             feature = "development",
             not(exact_core_no_std),
@@ -1145,7 +1145,7 @@ where
         let surface_messages = Self::collect_surface_messages(session);
         self.view.status.changed(false);
         #[cfg(not(exact_core_no_std))]
-        self.collect_host_commands();
+        self.collect_host_commands(Some(id));
         #[cfg(all(
             feature = "development",
             not(exact_core_no_std),

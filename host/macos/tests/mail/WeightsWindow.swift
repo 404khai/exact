@@ -136,7 +136,49 @@ extension ExactMacAppDelegate {
     }
   }
 
+  private func checkUpdateFonts() {
+    var lookups = 0
+    func lookup(
+      _ size: CGFloat, _ weight: UInt32, _ slant: UInt32, _ numeric: UInt32, _ family: UInt32
+    )
+      -> NSFont
+    {
+      lookups += 1
+      return resolveMacFont(
+        size: size, weight: weight, slant: slant, numeric: numeric, family: family)
+    }
+    var fonts = MacUpdateFonts()
+    func face(
+      _ size: CGFloat = 13, _ weight: UInt32 = 400, _ slant: UInt32 = 0,
+      _ numeric: UInt32 = 0, _ family: UInt32 = 0
+    ) -> NSFont {
+      fonts.resolve(
+        size: size, weight: weight, slant: slant, numeric: numeric, family: family,
+        using: lookup)
+    }
+    let first = face()
+    for _ in 0..<24 {
+      _ = face(14)
+      _ = face(13, 425)
+      _ = face(13, 400, 1)
+      _ = face(13, 400, 0, 1)
+      _ = face(13, 400, 0, 0, 6)
+      precondition(face() === first)
+    }
+    precondition(lookups == 6, "resolved \(lookups) faces for six distinct styles")
+    _ = face(15)
+    _ = face(16)
+    _ = face(17)
+    _ = face(17)
+    precondition(lookups == 10, "cached more than eight faces")
+    precondition(face() === first && lookups == 10)
+    fonts = MacUpdateFonts()
+    _ = face()
+    precondition(lookups == 11, "retained a font after the update")
+  }
+
   @MainActor func exerciseWindow() {
+    checkUpdateFonts()
     checkLabelMeasurements()
     #if TEST_WORKER_ENGINE
       checkPreviewMeasurements()

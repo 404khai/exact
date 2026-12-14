@@ -43,6 +43,7 @@ extension ExactMacAppDelegate {
     precondition(processStart > 0)
     let launch =
       (CFAbsoluteTimeGetCurrent() + kCFAbsoluteTimeIntervalSince1970 - processStart) * 1000
+    if !visible { materials.checkHelp(host, find, open: false, deferred: true) }
     let rows = host.testIds.values.filter { $0.hasPrefix("thread-") }.count
     precondition((1..<200).contains(rows), "expected a virtualized window, got \(rows)")
     let list = find("rows")!
@@ -179,6 +180,10 @@ extension ExactMacAppDelegate {
     let menuStart = ProcessInfo.processInfo.systemUptime
     RunLoop.main.run(until: Date().addingTimeInterval(0.2))
     let settleTime = (ProcessInfo.processInfo.systemUptime - menuStart) * 1000
+    if !visible {
+      until("idle field editor") { window.fieldEditor(false, for: nil) != nil }
+      materials.checkHelp(host, find, open: false)
+    }
     func labelImage(_ row: Int, _ column: Int) -> AnyObject {
       let child = host.snapshot!.children(find("thread-\(row)")!)[column]
       let label = host.views[child] as! SceneTextView
@@ -486,12 +491,16 @@ extension ExactMacAppDelegate {
         if pasteboard.clearContents() > 0 {
           let html = """
             <p>Meet <strong>海🌊</strong> &amp; <em>review</em><br><a href="https://example.test/a">Plan</a></p>
+            <table><tr><th>Time</th><th>Place</th></tr><tr><td>9</td><td>Bay</td></tr></table>
+            <ul><li>Bring<ul><li>Map</li></ul></li></ul>
             """
           precondition(pasteboard.setString("plain alternative", forType: .string))
           precondition(pasteboard.setString(html, forType: .html))
           editor.setSelectedRange(NSRange(location: 1, length: 3))
           precondition(editor.readSelection(from: pasteboard))
-          let expected = "aMeet **海🌊** & *review*\n[Plan](https://example.test/a)"
+          let expected =
+            "aMeet **海🌊** & *review*\n[Plan](https://example.test/a)"
+            + "\n\n| Time | Place |\n| --- | --- |\n| 9 | Bay |\n\n- Bring\n  - Map"
           guard editor.string == expected else {
             fatalError("rich paste produced \(editor.string)")
           }
@@ -710,6 +719,7 @@ extension ExactMacAppDelegate {
       until("acknowledged showModal") { appOpenDialogsCount(host) == 1 }
       let panel = host.views[find("shortcuts")!]!.window as! NSPanel
       precondition(panel.title == "Keyboard Shortcuts" && panel.canBecomeKey)
+      materials.checkHelp(host, find, open: true)
       if visible { until("attached help panel") { panel.sheetParent === window } }
       return panel
     }
@@ -726,6 +736,7 @@ extension ExactMacAppDelegate {
     guard helpKey("\u{1B}", code: 53) else { fatalError("dialog missed Escape") }
     until("preventDefault") { text("hint") == "Press Escape to dismiss" }
     precondition(appOpenDialogsCount(host) == 1 && macInputWindow(host) === help)
+    materials.checkHelp(host, find, open: true)
     help.cancelOperation(nil)
     until("close without a cancel edit") {
       appOpenDialogsCount(host) == 0 && text("help-closes") == "Closed 1"
@@ -743,6 +754,7 @@ extension ExactMacAppDelegate {
     until("acknowledged close") {
       appOpenDialogsCount(host) == 0 && text("help-closes") == "Closed 2"
     }
+    materials.checkHelp(host, find, open: false)
     print("Checked dialog commands, cancel veto, dismissal and reopen on the mail window")
     // A layout may produce different characters at the same physical key position.
     // Check this after the cold shortcut measurement to avoid initializing keyboard services.

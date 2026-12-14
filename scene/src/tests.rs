@@ -162,6 +162,31 @@ fn an_acknowledgement_of_a_replaced_revision_is_refused_by_name() {
 }
 
 #[test]
+fn presentation_reports_the_first_kind_before_roles_even_with_a_drawer() {
+    let mut revision = Revision {
+        nodes: vec![
+            Node { kind: Kind::Canvas as u32, node: 9, ..Node::default() },
+            Node { kind: u32::MAX, node: 7, ..Node::default() },
+        ],
+        roles: vec![Authored::new(9, u32::MAX, 0, 0)],
+        ..Revision::default()
+    };
+    let check = |result: Refusal, name: &str, node: u32| {
+        assert_eq!(
+            result.unwrap_err(),
+            format!("appkit does not present {name} (node {node}); see scene/tables/scene.json")
+        );
+    };
+    let unknown = "a value outside the scene's table";
+    check(revision.presentable(Host::Appkit), "Canvas", 9);
+    check(revision.presentable_with_canvas(Host::Appkit), unknown, 7);
+    revision.nodes.pop();
+    check(revision.presentable_with_canvas(Host::Appkit), unknown, 9);
+    revision.nodes[0].kind = Kind::Text as u32;
+    check(revision.presentable(Host::Appkit), unknown, 9);
+}
+
+#[test]
 fn only_uikit_with_a_canvas_drawer_admits_a_canvas() {
     let mut fixture = Revision {
         nodes: vec![Node { kind: Kind::Canvas as u32, node: 4, ..Node::default() }],
@@ -320,7 +345,7 @@ fn projected_change(producer: &mut Producer, base: &mut Box<Tables>, value: &str
             &[],
             text(value).sides,
             vec![],
-            |held, _| assert_eq!(*held, before),
+            |held, _| assert_eq!(held.as_ref(), &before),
             |projection, rows, removed| {
                 assert!(removed.is_empty());
                 projection.sides = rows;

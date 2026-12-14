@@ -34,18 +34,27 @@ extension ExactMacAppDelegate {
       expected += owner
       until(expected) { text("log").count == expected.count }
     }
+    let openingCapture = expectsWorker ? "OKeyNOKeyOOKeyIOKeyNOEscape" : ""
     if expectsWorker {
       if !window.isKeyWindow { window.becomeKey() }
       precondition(host.snapshot == nil, "expected the worker to still be opening")
       type("p", 35)
       window.resignKey()
       window.becomeKey()
+      type("p", 35)
+      type("n", 45)
+      type("o", 31)
+      precondition(window.performKeyEquivalent(with: stroke("a", 0, .command)))
+      type("i", 34)
+      type("n", 45)
+      type("\u{1b}", 53)
       type("j", 38)
       type("k", 40)
       type("u", 32, .command)
       type("j", 38)
       expected = "IKP"
       until("input before the first scene", timeout: 20) { text("log") == expected }
+      precondition(text("command") == "in" && text("capture-log") == openingCapture)
       press("show", "palette", "Open")
     }
     until("panes") { find("own") != nil }
@@ -265,21 +274,23 @@ extension ExactMacAppDelegate {
     type("j", 38)
     type("\u{f701}", 125)
     until("palette text and arrow") {
-      text("command") == "j" && text("capture-log") == "OKeyJOArrowDown"
+      text("command") == "j" && text("capture-log") == openingCapture + "OKeyJOArrowDown"
     }
     guard let second = find("secondary-field").flatMap({ host.views[$0] }),
       window.makeFirstResponder(second), host.activeFocusedMacNodeId() == find("secondary-field")
     else { fatalError("missing second field") }
     type("k", 40)
     until("capture before target") {
-      text("capture-log") == "OKeyJOArrowDownOKeyKT" && text("secondary") == "k"
+      text("capture-log") == openingCapture + "OKeyJOArrowDownOKeyKT" && text("secondary") == "k"
     }
     type("\u{1b}", 53)
     type("j", 38)
     until("list after palette dismissal") {
       find("capture-panel") == nil && text("log") == expected + "IIII" && text("command") == "j"
     }
-    guard text("ran").isEmpty, text("capture-log") == "OKeyJOArrowDownOKeyKTOEscape" else {
+    guard text("ran").isEmpty,
+      text("capture-log") == openingCapture + "OKeyJOArrowDownOKeyKTOEscape"
+    else {
       fatalError("dismissal delivered to a removed field: \(text("capture-log"))")
     }
     type("p", 35)

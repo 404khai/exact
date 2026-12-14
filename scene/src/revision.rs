@@ -162,21 +162,31 @@ impl Revision {
     /// Refuse, by name, the first kind or authored role in this revision that `host` does not
     /// present, so that a host never shows a node it would draw or expose wrongly.
     pub fn presentable(&self, host: Host) -> Refusal {
-        let kinds = self
-            .nodes
-            .iter()
-            .map(|n| (Kind::of(n.kind).map(|k| (k.presented(host), k.name())), n.node));
-        let roles = self
-            .roles
-            .iter()
-            .map(|r| (Role::of(r.role).map(|r| (r.presented(host), r.name())), r.node));
-        match kinds.chain(roles).find(|(r, _)| !matches!(r, Some((true, _)))) {
-            None => Ok(()),
-            Some((r, node)) => Err(format!(
-                "{} does not present {} (node {node}); see scene/tables/scene.json",
-                host.name(),
-                r.map_or("a value outside the scene's table", |r| r.1)
-            )),
-        }
+        self.check_presentation(host, |_| false)
     }
+
+    fn check_presentation(&self, host: Host, drawn: impl Fn(Kind) -> bool) -> Refusal {
+        for n in &self.nodes {
+            let kind = Kind::of(n.kind);
+            if !kind.is_some_and(|k| k.presented(host) || drawn(k)) {
+                return Err(unpresented(host, n.node, kind.map(Kind::name)));
+            }
+        }
+        for r in &self.roles {
+            let role = Role::of(r.role);
+            if !role.is_some_and(|v| v.presented(host)) {
+                return Err(unpresented(host, r.node, role.map(Role::name)));
+            }
+        }
+        Ok(())
+    }
+}
+
+#[cold]
+fn unpresented(host: Host, node: u32, name: Option<&str>) -> String {
+    format!(
+        "{} does not present {} (node {node}); see scene/tables/scene.json",
+        host.name(),
+        name.unwrap_or("a value outside the scene's table")
+    )
 }

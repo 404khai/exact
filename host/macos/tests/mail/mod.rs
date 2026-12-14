@@ -543,7 +543,7 @@ fn exercise_list_fixture(
     let app = tempfile::tempdir().unwrap();
     let dir = app.path();
     fs::write(dir.join("app.contract"), contract).unwrap();
-    if case == "Spring" {
+    if case == "Spring" || case == "Share" {
         fs::create_dir(dir.join("assets")).unwrap();
         fs::write(
             dir.join("assets/sender.png"),
@@ -981,5 +981,26 @@ component Cards:
             -exact-layout-transition=(still ? "none" : "-exact-spring(438.6, 41.9, 1)")
 "#,
         include_str!("CollectionWindow.swift"),
+    );
+}
+
+#[test]
+#[ignore = "checks native sharing after a worker scene acknowledgement"]
+fn list_share_on_appkit() {
+    exercise_list_share(true);
+}
+
+#[test]
+#[ignore = "checks native sharing on a direct AppKit session"]
+fn list_share_on_main() {
+    exercise_list_share(false);
+}
+
+fn exercise_list_share(worker: bool) {
+    exercise_list_fixture(
+        worker,
+        "Share",
+        include_str!("share.contract"),
+        include_str!("ShareWindow.swift"),
     );
 }

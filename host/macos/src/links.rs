@@ -1231,6 +1231,10 @@ fn emit_media_and_vector_links(selected: &SelectedPlan, header: &mut String, swi
             r#"@inline(__always) func isImageSceneKind(_ kind: UInt32) -> Bool {{ kind == SceneKind.image.rawValue }}
 func makeMacImageView(_ id: UInt32) -> NSView {{ SceneImageView(nodeId: id, frame: .zero) }}
 func isMacImageView(_ view: NSView) -> Bool {{ view is SceneImageView }}
+func macPictureReady(_ view: NSView) -> Bool {{
+  guard let image = view as? SceneImageView else {{ return true }}
+  return image.currentImage != nil
+}}
 func macClippedRowImage(_ view: NSView) -> Bool {{
   guard let image = view as? SceneImageView else {{ return false }}
   return image.imageEdges == 0 && image.layer?.masksToBounds == true
@@ -1302,6 +1306,7 @@ func configureMacImageView(
 @inline(__always) func isImageSceneKind(_ kind: UInt32) -> Bool { false }
 @inline(__always) func makeMacImageView(_ id: UInt32) -> NSView { SceneBoxView(nodeId: id, frame: .zero) }
 @inline(__always) func isMacImageView(_ view: NSView) -> Bool { false }
+@inline(__always) func macPictureReady(_ view: NSView) -> Bool { true }
 @inline(__always) func macClippedRowImage(_ view: NSView) -> Bool { false }
 @inline(__always) func macImagesPending(_ host: SessionView) -> Bool { false }
 @inline(__always) func resetRecycledMacImage(_ view: NSView, newId: UInt32) {}

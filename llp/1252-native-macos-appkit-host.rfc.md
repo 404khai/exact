@@ -992,6 +992,12 @@ The AppKit tests `mail::scroll_actions_on_appkit` and
 edge twice as the list grows, return to the start, repeat a position
 and page a horizontal strip.
 
+Within one scene update or appearance refresh, reuse the first eight
+system fonts requested by labels, links and button titles. Match the
+size, weight, slant, digit spacing and family. Resolve additional
+faces normally. Release the lookup table at the end of the pass so
+the next update can use the current system settings.
+
 A list can use a bundled face, an installed family or a stack that falls
 back to a system design. The window and worker resolve the same face,
 glyph fallback order and digit spacing. Cache up to 64 resolved custom

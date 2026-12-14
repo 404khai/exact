@@ -37,15 +37,20 @@ impl Visit for Decode<'_> {
             let text = bytes
                 .and_then(|b| String::from_utf8(b).map_err(|_| "a string is not UTF-8".into()))
                 .and_then(|t| row.validate_text(&t).map(|()| t));
-            let (mut r, table) = (*row, R::TABLE.name());
+            let mut r = *row;
             r.set_text((0, 0));
             match text.map(|t| R::of_mut(&mut self.1).insert(r.key(), (r, t))) {
                 Ok(None) => {}
-                Ok(Some(_)) => self.2 = Err(format!("{table} {} has two rows", r.key())),
+                Ok(Some(_)) => self.2 = Err(duplicate(R::TABLE, r.key())),
                 Err(e) => self.2 = Err(e),
             }
         }
     }
+}
+
+#[cold]
+fn duplicate(table: Table, key: u64) -> String {
+    format!("{} {key} has two rows", table.name())
 }
 
 /// Roots, nodes with their child lists, and side rows.
