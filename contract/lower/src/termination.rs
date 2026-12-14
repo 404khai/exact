@@ -51,8 +51,10 @@ pub enum Input {
     Locale(SlotsId),
     /// An input admitted by an action parameter.
     Parameter(ActionsId, u16),
-    /// The selected route or its navigation stack.
+    /// Data read from the URL or router.
     Route,
+    /// The number of visits returned by `stack(nav)`.
+    RouteStack,
     /// The values of a path parameter along the selected stack.
     RouteParameter(Option<StrId>),
     /// A URL query value and its key when the plan names one.

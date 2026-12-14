@@ -310,11 +310,13 @@ pub(crate) struct OwnerPolicy {
     pub enabled: bool,
     pub keep_height: bool,
     pub owner_keyboard: bool,
+    pub regions: bool,
     pub inspector: bool,
     pub search_detail: bool,
     pub inset_padding: bool,
     pub dynamic_inset_padding: bool,
     pub reorder_padding: bool,
+    pub element_scroll: bool,
     pub scroll_indicators: bool,
     pub scroll_completion: bool,
     pub routed: bool,
@@ -330,8 +332,12 @@ pub(crate) fn owner_policy(plan: &exact_plan::Plan) -> OwnerPolicy {
         })
         .and_then(|b| crate::selection::literal_string(plan, b.expr));
     use exact_schema::StyleId::{self, PaddingBottom, PaddingLeft, PaddingRight, PaddingTop};
+    let region = exact_kernel_style::style::env::reads_local_region;
+    let regions = crate::selection::style_reads(plan, |_, _, s| region(s));
     let reads_local = |s: &str| {
-        s.contains("--exact-safe-area-inset-") || s.contains("--exact-keyboard-inset-bottom")
+        s.contains("--exact-safe-area-inset-")
+            || s.contains("--exact-keyboard-inset-bottom")
+            || region(s)
     };
     let reads_window = |s: &str| s.contains("env(safe-area-inset-");
     let local = crate::selection::style_reads(plan, |_, _, s| reads_local(s));
@@ -365,6 +371,7 @@ pub(crate) fn owner_policy(plan: &exact_plan::Plan) -> OwnerPolicy {
                 }));
     OwnerPolicy {
         enabled: widget.is_some() || local || owner_keyboard,
+        regions,
         routed,
         owner_keyboard,
         inspector,
@@ -381,6 +388,7 @@ pub(crate) fn owner_policy(plan: &exact_plan::Plan) -> OwnerPolicy {
         inset_padding,
         dynamic_inset_padding,
         reorder_padding,
+        element_scroll: exact_core_link::plan_uses_element_scroll(plan),
         keep_height: owner_keyboard
             || matches!(widget, Some("overlays-content" | "resizes-visual")),
     }
@@ -437,6 +445,9 @@ pub(super) fn emit_owner_hooks(out: &mut String, hooks: &super::SwiftHooks) {
     if owner && hooks.window_host && hooks.owner.routed {
         out.push_str("@MainActor func usesOwnerViewport(_ view: SessionView) -> Bool { true }\n");
     }
+    if hooks.owner.regions && hooks.window_host {
+        out.push_str("@MainActor func usesOwnerRegions(_ view: SessionView) -> Bool { true }\n");
+    }
     if hooks.owner.owner_keyboard && hooks.window_host {
         out.push_str(
             r#"@MainActor func usesOwnerKeyboard(_ view: SessionView) -> Bool { true }
@@ -454,9 +465,9 @@ pub(super) fn emit_owner_hooks(out: &mut String, hooks: &super::SwiftHooks) {
     if hooks.owner.keep_height {
         out.push_str("@MainActor func keepsViewportHeight(_ view: SessionView) -> Bool { true }\n");
     }
-    let drag_padding =
-        hooks.gestures && hooks.owner.reorder_padding && hooks.scroll && hooks.viewport;
-    if drag_padding {
+    let needs_credit = (hooks.gestures && hooks.owner.reorder_padding)
+        || (hooks.owner.element_scroll && hooks.owner.inset_padding);
+    if needs_credit && hooks.scroll && hooks.viewport {
         out.push_str(
             r#"struct ReorderClearance: Equatable { let edges: UIEdgeInsets }
 @MainActor func reorderCredit(_ view: SessionView, _ id: UInt32) -> UIEdgeInsets {
@@ -468,7 +479,7 @@ pub(super) fn emit_owner_hooks(out: &mut String, hooks: &super::SwiftHooks) {
         if hooks.scroll && hooks.viewport {
             out.push_str("struct ReorderClearance: Equatable { @inline(__always) init(edges: UIEdgeInsets) {} }\n");
         }
-        if hooks.gestures {
+        if hooks.gestures || hooks.owner.element_scroll {
             out.push_str("@inline(__always) func reorderCredit(_ view: SessionView, _ id: UInt32) -> UIEdgeInsets { .zero }\n");
         }
     }
@@ -534,6 +545,20 @@ pub(super) fn emit_owner_hooks(out: &mut String, hooks: &super::SwiftHooks) {
         })
         .collect();
     if !fit.is_empty() {
+        if hooks.appearance {
+            out.push_str(include_str!("../../../swift/FitSheet.swift"));
+            let _ = writeln!(
+                out,
+                r#"@MainActor func paintFitSheet(_ host: SessionView, _ id: UInt32) {{
+  guard !host.modals.navigation.isEmpty, let entry = host.entryByNode[id],
+    entry.modal_group != 0, ({fit:?} as [UInt32]).contains(entry.route),
+    let content = host.controllers[entry.visit]?.viewIfLoaded,
+    let frame = host.snapshot?.node(id)?.frame
+  else {{ return }}
+  applyFitSheetGround(content, frame, host.layers[id] ?? host.views[id]?.layer)
+}}"#
+            );
+        }
         let _ = writeln!(
             out,
             r#"@MainActor func refreshFitDetents(_ view: SessionView, _ geometry: [UInt32]) {{
@@ -631,7 +656,20 @@ pub(crate) fn attach_effect_hosts(
 ) -> (bool, bool, bool) {
     let reloadable = resident || dynamic_core;
     if !canvas && (reloadable || exact_core_plan::uses_text_selection(plan)) {
-        sources.push(crate::root().join("apple/selection/SelectableParagraph.swift"));
+        if reloadable
+            || plan.nodes.iter().enumerate().any(|(i, _)| {
+                exact_core_plan::selectable_text::<{ u32::MAX }>(
+                    plan,
+                    exact_plan::NodesId(i as u32),
+                )
+            })
+        {
+            sources.push(crate::root().join("apple/selection/SelectableParagraph.swift"));
+        }
+        if reloadable || exact_core_plan::uses_selection_group(plan) {
+            sources.push(crate::root().join("apple/swift/TextSelection.swift"));
+            sources.push(crate::root().join("apple/swift/TextSelectionLayout.swift"));
+        }
     }
     if !canvas && (reloadable || exact_core_link::plan_uses_gradient(plan)) {
         sources.push(crate::root().join("apple/gradient/NativeGradient.swift"));

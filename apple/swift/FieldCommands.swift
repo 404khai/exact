@@ -1,6 +1,9 @@
 import UIKit
 
 extension SessionView {
+  // Concrete overloads are linked only for the commands the plan uses.
+  @inline(__always) private func revealElement<T>(_ batch: T) {}
+
   @discardableResult
   func applyFieldCommands(_ owner: UnsafeMutableRawPointer, _ ack: ExactSceneAcknowledgement?)
     -> Bool
@@ -20,14 +23,22 @@ extension SessionView {
     }
     var sharing = shareCommands(self)
     var explicit = false
-    for (kind, argument) in commands {
+    var start = commands.startIndex
+    for (index, command) in commands.enumerated() {
       guard session == owner else { return true }
-      if kind == 2 || kind == 3 {
+      let (kind, argument) = command
+      switch kind {
+      case 2, 3:
         explicit = true
         applyEditorCommand(kind, argument)
-      } else {
+      case 16...47, 56:
+        revealElement(commands[start...index])
+      case 48...52, 54, 55:
+        continue
+      default:
         sharing.apply(self, kind, argument)
       }
+      start = index + 1
     }
     return explicit
   }

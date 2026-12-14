@@ -1059,6 +1059,22 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         // P1: syncing again at identical bounds produces zero extra calls and schedules no pending sync.
         let countBeforeNoop = recorder.calls.count
         let takesBeforeNoop = host.takeCount
+        let body = CGRect(origin: .zero, size: CGSize(width: vc.view.bounds.width, height: 100))
+        let layer = CALayer()
+        for colour in [UIColor.blue, UIColor.yellow] {
+          layer.backgroundColor = colour.cgColor
+          applyFitSheetGround(vc.view, body, layer)
+          check(vc.view.backgroundColor?.cgColor == colour.cgColor, "stale fit sheet ground")
+        }
+        applyFitSheetGround(vc.view, body.insetBy(dx: 16, dy: 0), layer)
+        check(vc.view.backgroundColor == .systemBackground, "inset card painted the sheet")
+        layer.backgroundColor = UIColor.blue.withAlphaComponent(0.5).cgColor
+        applyFitSheetGround(vc.view, body, layer)
+        check(vc.view.backgroundColor == .systemBackground, "translucent fill painted twice")
+        layer.backgroundColor = UIColor.blue.cgColor
+        applyFitSheetGround(vc.view, body, layer)
+        applyFitSheetGround(vc.view, body, nil)
+        check(vc.view.backgroundColor == .systemBackground, "removed fill stayed on the sheet")
         host.syncModalContainerBounds()
         if let content = vc.view as? SceneContent { host.sceneContentDidLayout(content) }
         check(

@@ -108,6 +108,7 @@ pub(super) fn from_core_env(env: &exact_core::layout_seam::LayoutEnv, font: f32)
         },
         keyboard_height: env.keyboard_height,
         fold: from_core_fold(env.fold),
+        preferences: 0,
     }
 }
 
@@ -142,7 +143,7 @@ where
 
     /// Supply a mounted route's allocation, or withdraw it to resume projected sizing.
     pub fn update_owner(&mut self, owner: ContentOwnerId, report: Option<OwnerSample>) -> Verdict {
-        self.report_owner(owner, report, None, None)
+        self.report_owner(owner, report, None, None, None)
     }
 
     /// Report physical occupancy in the mounted controller's own coordinates.
@@ -152,7 +153,7 @@ where
         report: Option<OwnerSample>,
         keyboard: f32,
     ) -> Verdict {
-        self.report_owner(owner, report, Some(keyboard), None)
+        self.report_owner(owner, report, Some(keyboard), None, None)
     }
 
     /// Report one controller's allocation and physical minimum margins atomically.
@@ -163,7 +164,23 @@ where
         keyboard: Option<f32>,
         minimum: [f32; 2],
     ) -> Verdict {
-        self.report_owner(owner, Some(report), keyboard, Some(minimum))
+        self.report_owner(owner, Some(report), keyboard, Some(minimum), None)
+    }
+
+    /// Submit the measured regions with the same allocation and keyboard sample.
+    pub fn update_controller_regions(
+        &mut self,
+        owner: ContentOwnerId,
+        report: OwnerSample,
+        keyboard: Option<f32>,
+        minimum: [f32; 2],
+        regions: exact_engine_api::LayoutRegions,
+    ) -> Verdict {
+        let bands = to_core_regions(regions).units();
+        if regions.present && bands.is_none() {
+            return Verdict::AppRefused;
+        }
+        self.report_owner(owner, Some(report), keyboard, Some(minimum), bands)
     }
 
     fn report_owner(
@@ -172,6 +189,7 @@ where
         report: Option<OwnerSample>,
         keyboard: Option<f32>,
         minimum: Option<[f32; 2]>,
+        regions: Option<[[i32; 4]; 5]>,
     ) -> Verdict {
         let next = if let Some(sample) = report {
             if sample.cover > 1 {
@@ -186,6 +204,7 @@ where
             ) else {
                 return Verdict::AppRefused;
             };
+            block.regions = regions;
             if let Some(height) = keyboard {
                 if !height.is_finite() || height < 0. || height > sample.height {
                     return Verdict::AppRefused;
@@ -629,7 +648,9 @@ where
         let viewport_changed = next != self.window.viewport
             || body != self.window.body
             || self.window.points.is_some_and(|old| points != old);
-        let env_changed = core_env != prev_env || next_insets != self.window.insets;
+        let env_changed = core_env != prev_env
+            || next_insets != self.window.insets
+            || sample_in.preferences != self.window.preferences();
         let next_split_geom = routing::viewport_geometry_from_fold(next, &core_env.fold);
         let prev_split_geom = self.window.split_geometry();
         let split_changed = ROUTES
@@ -671,7 +692,10 @@ where
                 session.set_change_key(Some(now));
             }
             let epoch = session.reader().epoch();
-            let vp_sample = exact_core_plan::viewport_data::Sample::from_env(&core_env);
+            let vp_sample = exact_core_plan::viewport_data::Sample {
+                preferences: sample_in.preferences,
+                ..exact_core_plan::viewport_data::Sample::from_env(&core_env)
+            };
             let resized = session.resize_env_sample(
                 &self.view.sites.roots,
                 next,
@@ -728,6 +752,7 @@ where
         if core_env.regions.present
             || core_env.fold != default_fold
             || core_env.keyboard_height != 0.0
+            || sample_in.preferences != 0
             || self.window.env.is_some()
         {
             self.window.env = Some(Box::new(state::BoxedEnv {
@@ -737,6 +762,7 @@ where
                     .as_ref()
                     .map_or(0., |v| v.announced_keyboard),
                 env: core_env,
+                preferences: sample_in.preferences,
                 font: sample_in.font,
             }));
         }
@@ -785,7 +811,10 @@ where
     /// Return the current committed [`ViewportSample`] held by this engine (`LLP 1245.000` S1).
     pub fn viewport_sample(&self) -> ViewportSample {
         let env = self.window.layout_env();
-        from_core_env(&env, self.window.font_points())
+        ViewportSample {
+            preferences: self.window.preferences(),
+            ..from_core_env(&env, self.window.font_points())
+        }
     }
 
     /// Return the current committed canonical [`exact_engine_api::ViewportFold`].
@@ -1340,7 +1369,9 @@ pub(super) fn publish_overflow<const SELECT: u32>(
     if item.flags & exact_scene::flag::SCROLLS == 0 {
         // An overflow clip can have no scrollport. Its padding edge is
         // the inner edge of each painted border, even without travel.
-        if !host.children.is_empty() {
+        // Module children live in the platform view tree.
+        if !host.children.is_empty() || (cfg!(exact_native) && item.kind == Kind::NativeView as u32)
+        {
             let [top, right, bottom, left] = extended
                 .map_or_else(Default::default, |e| e.border)
                 .widths

@@ -33,7 +33,11 @@ fn repo_root() -> PathBuf {
         .to_path_buf()
 }
 
-const MODAL_BOUNDS_HARNESS: &str = include_str!("ModalBoundsHarness.swift");
+const MODAL_BOUNDS_HARNESS: &str = concat!(
+    include_str!("../../../swift/FitSheet.swift"),
+    "\n",
+    include_str!("ModalBoundsHarness.swift")
+);
 
 fn build_probe_app(
     dir: &Path,

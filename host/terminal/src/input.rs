@@ -65,24 +65,7 @@ where
 
         // Tab / Shift+Tab traverse focusable controls in modal scope.
         if key == Key::Named("Tab") || key == Key::BackTab {
-            let order = self.focusable_order();
-            if !order.is_empty() {
-                let next = match self.focus.and_then(|f| order.iter().position(|&x| x == f)) {
-                    Some(idx) if key == Key::BackTab => {
-                        if idx == 0 {
-                            order.len() - 1
-                        } else {
-                            idx - 1
-                        }
-                    }
-                    Some(idx) => (idx + 1) % order.len(),
-                    None => 0,
-                };
-                self.focus = Some(order[next]);
-                self.sync_caret_to_end(order[next]);
-                self.scroll_node_into_view(order[next], "nearest");
-                self.generation = self.generation.wrapping_add(1);
-            }
+            self.move_focus(key == Key::BackTab);
             return Ok(After::Continue);
         }
 
@@ -150,17 +133,13 @@ where
         let in_modal = self.has_layer() && self.focusable_order().len() > 1;
         match key {
             Key::Named("ArrowDown") | Key::Char('j') => {
-                if in_modal {
-                    self.move_focus(1);
-                } else if !self.scroll_primary(ROW) {
-                    self.move_focus(1);
+                if in_modal || !self.scroll_primary(ROW) {
+                    self.move_focus(false);
                 }
             }
             Key::Named("ArrowUp") | Key::Char('k') => {
-                if in_modal {
-                    self.move_focus(-1);
-                } else if !self.scroll_primary(-ROW) {
-                    self.move_focus(-1);
+                if in_modal || !self.scroll_primary(-ROW) {
+                    self.move_focus(true);
                 }
             }
             Key::Named("PageDown") => {
@@ -306,20 +285,21 @@ where
         Ok(Some(After::Continue))
     }
 
-    fn move_focus(&mut self, delta: isize) {
-        let order = self.focusable_order();
-        if order.is_empty() {
-            return;
+    fn move_focus(&mut self, back: bool) {
+        let mut order = self.focusable_order();
+        if back {
+            order.reverse();
         }
-        let cur = self
-            .focus
-            .and_then(|f| order.iter().position(|&x| x == f))
-            .unwrap_or(0) as isize;
-        let next = (cur + delta).rem_euclid(order.len() as isize) as usize;
-        self.focus = Some(order[next]);
-        self.sync_caret_to_end(order[next]);
-        self.scroll_node_into_view(order[next], "nearest");
-        self.generation = self.generation.wrapping_add(1);
+        // Start after the current control even if only an explicit focus can reach it.
+        if let Some(at) = order.iter().position(|&node| Some(node) == self.focus) {
+            order.rotate_left(at + 1);
+        }
+        if let Some(node) = order.into_iter().find(|&node| self.allows_traversal(node)) {
+            self.focus = Some(node);
+            self.sync_caret_to_end(node);
+            self.scroll_node_into_view(node, "nearest");
+            self.generation = self.generation.wrapping_add(1);
+        }
     }
 
     fn match_shortcut(&self, chord: &str) -> Option<u32> {

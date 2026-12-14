@@ -345,9 +345,10 @@ pub(super) fn inspect_selected<const DATA: bool, const SELECT: u32>(
             }
         }
     }
-    if code::derive_order::<DATA, SELECT>(p, false).is_err() {
-        mapped("derives.cycle".into(), 1);
-    }
+    let (order, _) = code::derive_order::<DATA, SELECT>(p, false).unwrap_or_else(|reason| {
+        mapped(reason.into(), 1);
+        Default::default()
+    });
     if !p.component_defs.is_empty()
         && (SELECT & COMPONENTS == 0 || links.property_mask & COMPONENTS == 0)
     {
@@ -413,6 +414,12 @@ pub(super) fn inspect_selected<const DATA: bool, const SELECT: u32>(
         None
     };
     let mut has_block = false;
+    let display_scope = styles.and_then(|unit| unit.display_scope);
+    let mut scope = DisplayScope {
+        plan: p,
+        order: &order,
+        inputs: None,
+    };
     let grid_guard = styles.and_then(|unit| unit.grid?.guard_in_scope);
     let mut refused_layout = 0;
     let binding_gap = |paint: bool, closed: bool| {
@@ -628,9 +635,7 @@ pub(super) fn inspect_selected<const DATA: bool, const SELECT: u32>(
                         });
                     // The entry's own selection reads the guard, whatever binder its links name.
                     let unchecked_environment = rule.style().zip(styles).filter(|(prop, unit)| {
-                        unit.insets.is_none()
-                            || (*prop == exact_core::style_ir::StylePropId::FONT_SIZE
-                                && unit.font_math.is_none())
+                        unit.insets.is_none() || (prop.font_math() && unit.font_math.is_none())
                     });
                     let mut environment_gap = None;
                     // Explicit lines and spans can leave holes in an automatic row.
@@ -675,7 +680,7 @@ pub(super) fn inspect_selected<const DATA: bool, const SELECT: u32>(
                     if let Some(gap) = environment_gap.filter(|_| closed) {
                         mapped(gap.into(), 1);
                     }
-                    // Display needs a closed choice even when the host masks a compiled guard.
+                    // A controls host cannot supply guard calls that it masks.
                     let masked = SELECT & GUARD_CALLS != 0
                         && links.property_mask & GUARD_CALLS == 0
                         && style == Some(P::DISPLAY)
@@ -1107,6 +1112,8 @@ pub(super) fn inspect_selected<const DATA: bool, const SELECT: u32>(
             if const { SELECT & support::PLAIN_TEXT_NONE != 0 }
                 && bindings[id.0 as usize].rule.is_some()
                 && plain_text_style(p, &n, &b) == Some(false)
+                && !(native_tables::uikit_scene(host, links.style_column)
+                    && selectable_group(p, exact_plan::NodesId(i as u32), &b))
                 && !(host == AdmissionHost::AppKit && style_selection::outline_none(p, &b))
                 && !((host == AdmissionHost::AppKit
                     || native_tables::uikit_scene(host, links.style_column))
@@ -1122,13 +1129,18 @@ pub(super) fn inspect_selected<const DATA: bool, const SELECT: u32>(
             let CheckedBinding {
                 computed,
                 themed_display,
+                block_choice,
                 ..
             } = bindings[id.0 as usize];
             if SELECT & BOUND_STYLE != 0 && computed && b.kind == BindingKind::Style {
                 let grid = b.id == crate::vocab::StyleId::GridTemplateColumns as u16;
                 let display = b.id == crate::vocab::StyleId::Display as u16;
-                // Keyed rows also resolve other theme names before publishing their fields.
-                if themed_display && in_region(n) {
+                // The block reader checks its own narrower set of root guards and theme names.
+                if display
+                    && block_choice.is_none()
+                    && ((themed_display && in_region(n))
+                        || !display_scope.is_some_and(|check| check(&mut scope, &n, &b)))
+                {
                     site(location, "style-binding.computed");
                     refused_layout += 1;
                 }
@@ -1265,6 +1277,24 @@ pub(super) fn inspect_selected<const DATA: bool, const SELECT: u32>(
     // Count unproved bindings and panels even when host controls supply the style rows.
     if refused_layout != 0 {
         a.count("style-binding.computed".into(), refused_layout, false);
+    }
+    // Mount selects windows from SELECT even when a controls host masks them.
+    if const { SELECT & WINDOWS != 0 && SELECT & COMPONENTS != 0 } && !p.component_slots.is_empty()
+    {
+        let mut filled = alloc::collections::BTreeSet::new();
+        let windows = lists::window_arms(p, theme::contextual(links), &mut filled);
+        for slot in p.component_slots.iter() {
+            let Some(list) = slot
+                .arm
+                .and_then(|a| windows.get(a.0 as usize).copied().flatten())
+            else {
+                continue;
+            };
+            if filled.contains(&slot.def) {
+                site(AdmissionSite::Node(list), "list.window-slot");
+                a.count("list.window-slot".into(), 1, false);
+            }
+        }
     }
     // Only unproved children count as missing. The generator also needs the proved uses.
     if zero_minima != 0 {

@@ -1126,7 +1126,7 @@ fn reparented_subtree_between_unchanged_scopes_invalidates_inherited_colours_and
         ColourRole, ColourRoles, ColourScope, Kind, Node, Paint, Revision, ScopeAccent,
         ScopeScheme, Snapshot,
     };
-    use std::collections::{BTreeMap, HashMap};
+    use std::collections::HashMap;
 
     // Build a synthetic scene:
     //   Root 1 -> ScopeA (2: light + accent #0A84FF) and ScopeB (3: dark + accent #FF3B30)
@@ -1256,12 +1256,15 @@ fn reparented_subtree_between_unchanged_scopes_invalidates_inherited_colours_and
     snap.apply(&rev1).expect("initial apply");
 
     let mut sent_scopes = HashMap::new();
-    let mut tracked = BTreeMap::new();
+    let mut tracked = crate::dynamic_colours::DynamicColourState::default();
     for id in 1..=8 {
         crate::material::record_whole_scope(&snap, id, &mut sent_scopes);
         crate::dynamic_colours::record_whole_accent_text(&snap, id, &mut tracked);
     }
-    assert_eq!(tracked.get(&6).map(Vec::as_slice), Some(&[6, 4, 2, 1][..]));
+    assert_eq!(
+        tracked.accent_text_nodes.get(&6).map(Vec::as_slice),
+        Some(&[6, 4, 2, 1][..])
+    );
 
     // Unrelated revision with zero paint/scope/topology changes exits O(0) with empty invalidations.
     let empty = Revision::default();
@@ -1324,7 +1327,10 @@ fn reparented_subtree_between_unchanged_scopes_invalidates_inherited_colours_and
         &mut tracked,
     );
     assert!(role_inv.contains(&6));
-    assert_eq!(tracked.get(&6).map(Vec::as_slice), Some(&[6, 4, 3, 1][..]));
+    assert_eq!(
+        tracked.accent_text_nodes.get(&6).map(Vec::as_slice),
+        Some(&[6, 4, 3, 1][..])
+    );
 
     // Verify full Session::encode_delta incremental output matches whole encoding after reparenting.
     let plan = contract::compile("component App\n  view\n    text \"Base\"\n")
@@ -1360,4 +1366,69 @@ fn reparented_subtree_between_unchanged_scopes_invalidates_inherited_colours_and
             .any(|w| w == 0xFFFF_3B30u32.to_le_bytes()),
         "whole delta must encode AccentColor under ScopeB (#FF3B30)"
     );
+}
+
+#[test]
+fn back_if_visit_drains_pre_queued_press_and_reports_back_verdict() {
+    const ROUTE_APP: &str = r#"
+routes nav:
+  home "/"
+  detail "/detail"
+  extra "/extra"
+
+component App:
+  action goDetail:
+    nav = push(nav, "/detail")
+  action goExtra:
+    nav = push(nav, "/extra")
+  view:
+    main navigationKey=`${top(nav).id}` navigationBack="back":
+      for e in stack(nav) key=e.id:
+        if e.name == "home":
+          button "Detail" testId="open-detail" press=goDetail
+        if e.name == "detail":
+          button "Extra" testId="open-extra" press=goExtra
+        if e.name == "extra":
+          text "Extra"
+"#;
+    let plan = contract::compile(ROUTE_APP).unwrap().encode();
+    let vp = Viewport {
+        width: 390.0,
+        height: 844.0,
+        font: 16.0,
+    };
+    let mut sess = Session::boot(&plan, 1, vp, SafeAreaInsets::default(), FixedMeasure).unwrap();
+    let _ = sess.take_and_acknowledge_delta().expect("home delta");
+    let open_detail = sess
+        .test_ids
+        .iter()
+        .find_map(|(&id, name)| (name == "open-detail").then_some(id))
+        .expect("open-detail");
+    let detail_gen = sess.snapshot().item(open_detail).unwrap().node.generation;
+    assert!(sess.press(sess.snapshot().header.revision, open_detail, detail_gen, 10));
+    let _ = sess.take_and_acknowledge_delta().expect("detail delta");
+    let detail_visit = sess.back_top_visit().expect("detail visit");
+    let open_extra = sess
+        .test_ids
+        .iter()
+        .find_map(|(&id, name)| (name == "open-extra").then_some(id))
+        .expect("open-extra");
+    assert_eq!(
+        sess.engine_mut().post(Event::Press { node: open_extra }),
+        Verdict::Queued
+    );
+    assert!(
+        !sess.back_if_visit(detail_visit, 20),
+        "pre-queued press pushing Extra must cause back_if_visit(detail) to drop and return false"
+    );
+    #[cfg(any(exact_back_fence, exact_dialogs))]
+    {
+        let extra_visit = sess.back_top_visit().expect("Extra must remain on top");
+        assert_ne!(extra_visit, detail_visit);
+    }
+    #[cfg(not(any(exact_back_fence, exact_dialogs)))]
+    {
+        // Without exact_back_fence / exact_dialogs, post_back_fenced fails closed before draining.
+        assert_eq!(sess.back_top_visit(), Some(detail_visit));
+    }
 }

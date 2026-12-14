@@ -471,6 +471,25 @@ func commit(
   }
 }
 
+@MainActor func reorderCredit(_ view: SessionView, _ id: UInt32) -> UIEdgeInsets {
+  UIEdgeInsets(top: 6, left: 0, bottom: 0, right: 0)
+}
+
+// A scroll-only plan links the command drain without fields or KeyboardHost.
+typealias ReceiveCommand = @convention(c) (UnsafeMutableRawPointer?, UInt32, UInt32) -> Void
+@MainActor var pendingScroll: [(UInt32, UInt32)] = []
+@MainActor func takeFieldCommands(
+  _: UnsafeMutableRawPointer, _ buffer: UnsafeMutableRawPointer, _ receive: ReceiveCommand
+) -> UInt32 {
+  defer { pendingScroll.removeAll() }
+  for (kind, bits) in pendingScroll { receive(buffer, kind, bits) }
+  return UInt32(pendingScroll.count)
+}
+func acknowledgeFieldCommands(
+  _: UnsafeMutableRawPointer, _: inout ExactSceneAcknowledgement, _: UnsafeMutableRawPointer,
+  _: ReceiveCommand
+) -> UInt32 { 0 }
+
 @main
 struct ScrollEdgeProbe {
   @MainActor
@@ -622,9 +641,52 @@ struct ScrollEdgeProbe {
     require(scrollA.bottomEdgeEffect.style == .automatic && scrollA.bottomEdgeEffect.isHidden, "hidden only")
     require(scrollA.leftEdgeEffect.style == .automatic && !scrollA.leftEdgeEffect.isHidden, "clear previous sides")
 
+    // An element's frame can be relative to a layout-only box. The native
+    // content inset and the safe edge already paid by padding each count once.
+    test_scene_set_node(13, 1, SceneKind.box.rawValue, 0, 0, 430, 390, 200, 10, SceneRole.none.rawValue)
+    test_scene_set_node(14, 1, SceneKind.box.rawValue, 0, 0, 70, 100, 40, 13, SceneRole.none.rawValue)
+    commit(revision: 11, whole: false, nodes: [13, 14])
+    takeAndAck()
+    scrollA.contentInsetAdjustmentBehavior = .never
+    scrollA.contentInset = UIEdgeInsets(top: 14, left: 0, bottom: 10, right: 0)
+    scrollA.contentSize = CGSize(width: 390, height: 1200)
+    session.revealElement([
+      (48, 14), (49, 4 * 64), (50, 0), (51, 0), (52, 0),
+      (48, 10), (49, 16 * 64), (50, 0), (51, 0), (52, 0), (28, 14),
+    ])
+    require(scrollA.contentOffset.y == 460, "reveal start pays target margin and scroll padding")
+    session.revealElement([(31, 14)])
+    require(scrollA.contentOffset.y == 460, "nearest keeps a visible row still")
+    session.revealElement([(29, 14)])
+    require(scrollA.contentOffset.y == 365, "center in the unobscured port with fresh insets")
+    session.revealElement([(30, 14)])
+    require(scrollA.contentOffset.y == 250, "end at the trailing content inset")
+    session.revealElement([(28, 999)])
+    require(scrollA.contentOffset.y == 250, "a missing target leaves the scroll position alone")
+    func move(_ id: UInt32, _ dx: Float, _ dy: Float) {
+      session.revealElement([(54, id), (55, dx.bitPattern), (56, dy.bitPattern)])
+    }
+    scrollA.contentSize.width = 800
+    pendingScroll = [
+      (54, 10), (55, Float(12).bitPattern), (56, Float(-40).bitPattern),
+      (54, 10), (55, Float(18).bitPattern), (56, Float(16).bitPattern),
+    ]
+    require(!session.applyFieldCommands(session.session!, nil), "scroll commands stole focus")
+    require(scrollA.contentOffset == CGPoint(x: 30, y: 226), "relative movements accumulate in order")
+    move(14, 10, 10)
+    move(999, 10, 10)
+    move(10, 20, .nan)
+    session.revealElement([(54, 10), (56, Float(5).bitPattern)])
+    require(scrollA.contentOffset == CGPoint(x: 30, y: 226), "invalid movement changed the scroll view")
+    move(10, 9999, 9999)
+    require(scrollA.contentOffset.x == 800 - scrollA.bounds.width
+      && scrollA.contentOffset.y == 1210 - scrollA.bounds.height, "trailing clamping")
+    move(10, -9999, -9999)
+    require(scrollA.contentOffset == CGPoint(x: 0, y: -14), "leading clamping")
+
     // 8. SessionView.dispose() -> closeScrollEdgeHost resets active views and detaches host (P12)
     test_scene_set_scroll_edge(10, 1)
-    commit(revision: 11, whole: false, edges: [10])
+    commit(revision: 12, whole: false, edges: [10])
     takeAndAck()
     checkUniform(scrollA, style: .soft, hidden: false, label: "before-dispose")
     require(ScrollEdgeHost.attached(to: session) != nil, "host must be attached before dispose")
@@ -818,6 +880,8 @@ fn compile_real_session_probe(dir: &Path, name: &str, host_swift: &Path) -> Path
         root().join("apple/swift/ApplierApply.swift"),
         root().join("apple/swift/Snapshot.swift"),
         root().join("apple/swift/Reports.swift"),
+        root().join("apple/swift/FieldCommands.swift"),
+        root().join("apple/swift/Reveal.swift"),
         root().join("apple/swift/RowRecycle.swift"),
         host_swift.to_path_buf(),
         harness_swift,

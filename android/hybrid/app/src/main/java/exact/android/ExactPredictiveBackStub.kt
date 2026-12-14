@@ -1,3 +1,5 @@
+@file:Suppress("UNUSED_PARAMETER")
+
 package exact.android
 
 import android.graphics.Canvas
@@ -41,33 +43,33 @@ internal object ExactPredictiveBack {
     fun isReducedMotion(): Boolean = false
 
     fun absOriginPx(
-        @Suppress("UNUSED_PARAMETER") scene: SceneState,
-        @Suppress("UNUSED_PARAMETER") nodeId: Int,
-        @Suppress("UNUSED_PARAMETER") density: Float,
+        scene: SceneState,
+        nodeId: Int,
+        density: Float,
     ): Long = 0L
 
-    fun unpackOriginX(@Suppress("UNUSED_PARAMETER") packed: Long): Float = 0f
-    fun unpackOriginY(@Suppress("UNUSED_PARAMETER") packed: Long): Float = 0f
+    fun unpackOriginX(packed: Long): Float = 0f
+    fun unpackOriginY(packed: Long): Float = 0f
 
     fun isDescendantOrSelf(
-        @Suppress("UNUSED_PARAMETER") scene: SceneState,
-        @Suppress("UNUSED_PARAMETER") nodeId: Int,
-        @Suppress("UNUSED_PARAMETER") ancestorId: Int,
+        scene: SceneState,
+        nodeId: Int,
+        ancestorId: Int,
     ): Boolean = false
 
     fun computeLocalFieldClip(
-        @Suppress("UNUSED_PARAMETER") scene: SceneState,
-        @Suppress("UNUSED_PARAMETER") fieldNodeId: Int,
-        @Suppress("UNUSED_PARAMETER") outgoingRootId: Int,
-        @Suppress("UNUSED_PARAMETER") fieldLeftPx: Int,
-        @Suppress("UNUSED_PARAMETER") fieldTopPx: Int,
-        @Suppress("UNUSED_PARAMETER") fieldWidthPx: Int,
-        @Suppress("UNUSED_PARAMETER") fieldHeightPx: Int,
-        @Suppress("UNUSED_PARAMETER") density: Float,
-        @Suppress("UNUSED_PARAMETER") outClip: IntArray,
-        @Suppress("UNUSED_PARAMETER") frame: StackFrame? = null,
-        @Suppress("UNUSED_PARAMETER") outgoingAbsXPx: Float = 0f,
-        @Suppress("UNUSED_PARAMETER") outgoingAbsYPx: Float = 0f,
+        scene: SceneState,
+        fieldNodeId: Int,
+        outgoingRootId: Int,
+        fieldLeftPx: Int,
+        fieldTopPx: Int,
+        fieldWidthPx: Int,
+        fieldHeightPx: Int,
+        density: Float,
+        outClip: IntArray,
+        frame: StackFrame? = null,
+        outgoingAbsXPx: Float = 0f,
+        outgoingAbsYPx: Float = 0f,
     ): Boolean = false
 }
 
@@ -79,100 +81,100 @@ internal class PredictiveBackController {
     val swipeEdge: Int = ExactPredictiveBack.EDGE_LEFT
     val commitExitProgress: Float = 0f
 
-    fun isIncomingNode(@Suppress("UNUSED_PARAMETER") nodeId: Int): Boolean = false
-    fun isBypassCacheNode(@Suppress("UNUSED_PARAMETER") nodeId: Int): Boolean = false
+    fun isIncomingNode(nodeId: Int): Boolean = false
+    fun isBypassCacheNode(nodeId: Int): Boolean = false
 
     fun onStarted(
-        @Suppress("UNUSED_PARAMETER") scene: SceneState,
-        @Suppress("UNUSED_PARAMETER") swipeEdge: Int,
-        @Suppress("UNUSED_PARAMETER") touchYPx: Float,
-        @Suppress("UNUSED_PARAMETER") reducedMotion: Boolean,
-        @Suppress("UNUSED_PARAMETER") hasOpenDialog: Boolean,
-        @Suppress("UNUSED_PARAMETER") renderConflict: Boolean = false,
+        scene: SceneState,
+        swipeEdge: Int,
+        touchYPx: Float,
+        reducedMotion: Boolean,
+        hasOpenDialog: Boolean,
+        renderConflict: Boolean = false,
     ): Boolean = false
 
     fun suppressVisualPreviewKeepSwipe() {}
 
     fun onProgressed(
-        @Suppress("UNUSED_PARAMETER") progress: Float,
-        @Suppress("UNUSED_PARAMETER") swipeEdge: Int,
-        @Suppress("UNUSED_PARAMETER") touchYPx: Float,
+        progress: Float,
+        swipeEdge: Int,
+        touchYPx: Float,
     ): Boolean = false
 
-    fun onCancelled(@Suppress("UNUSED_PARAMETER") nowMs: Long): Boolean = false
-    fun stepAnimation(@Suppress("UNUSED_PARAMETER") nowMs: Long): Boolean = false
+    fun onCancelled(nowMs: Long): Boolean = false
+    fun stepAnimation(nowMs: Long): Boolean = false
     fun onInvoked(): Long = -1L
 
     fun onSceneUpdated(
-        @Suppress("UNUSED_PARAMETER") scene: SceneState,
-        @Suppress("UNUSED_PARAMETER") hasOpenDialog: Boolean,
-        @Suppress("UNUSED_PARAMETER") nowMs: Long = 0L,
-        @Suppress("UNUSED_PARAMETER") videoAncestorCheck: ((Int) -> Boolean)? = null,
+        scene: SceneState,
+        hasOpenDialog: Boolean,
+        nowMs: Long = 0L,
+        videoAncestorCheck: ((Int) -> Boolean)? = null,
     ): Boolean = false
 
     fun onCommitSettled(
-        @Suppress("UNUSED_PARAMETER") token: Long,
-        @Suppress("UNUSED_PARAMETER") scene: SceneState,
-        @Suppress("UNUSED_PARAMETER") hasOpenDialog: Boolean,
-        @Suppress("UNUSED_PARAMETER") nowMs: Long,
-        @Suppress("UNUSED_PARAMETER") videoAncestorCheck: ((Int) -> Boolean)? = null,
+        token: Long,
+        scene: SceneState,
+        hasOpenDialog: Boolean,
+        nowMs: Long,
+        videoAncestorCheck: ((Int) -> Boolean)? = null,
     ): Boolean = false
 
     fun onCallbackUnregistered() {}
 
     fun currentFrame(
-        @Suppress("UNUSED_PARAMETER") containerWidthPx: Float,
-        @Suppress("UNUSED_PARAMETER") containerHeightPx: Float,
-        @Suppress("UNUSED_PARAMETER") density: Float,
+        containerWidthPx: Float,
+        containerHeightPx: Float,
+        density: Float,
     ): ExactPredictiveBack.StackFrame? = null
 
-    fun onCommitTimeout(@Suppress("UNUSED_PARAMETER") token: Long): Boolean = false
-    fun resetImmediate(@Suppress("UNUSED_PARAMETER") clearGestureFence: Boolean = false) {}
+    fun onCommitTimeout(token: Long): Boolean = false
+    fun resetImmediate(clearGestureFence: Boolean = false) {}
 }
 
 internal class ExactPredictiveBackRenderer(
-    @Suppress("UNUSED_PARAMETER") density: Float,
-    @Suppress("UNUSED_PARAMETER") onStep: () -> Unit,
+    density: Float,
+    onStep: () -> Unit,
 ) {
     val stepRunnable: Runnable = Runnable {}
 
     fun drawIncomingPreview(
-        @Suppress("UNUSED_PARAMETER") canvas: Canvas,
-        @Suppress("UNUSED_PARAMETER") scene: SceneState,
-        @Suppress("UNUSED_PARAMETER") node: SceneNode,
-        @Suppress("UNUSED_PARAMETER") isDarkMode: Boolean,
-        @Suppress("UNUSED_PARAMETER") xPx: Float,
-        @Suppress("UNUSED_PARAMETER") yPx: Float,
-        @Suppress("UNUSED_PARAMETER") wPx: Float,
-        @Suppress("UNUSED_PARAMETER") hPx: Float,
-        @Suppress("UNUSED_PARAMETER") colClipWPx: Float,
-        @Suppress("UNUSED_PARAMETER") viewHeightPx: Float,
-        @Suppress("UNUSED_PARAMETER") density: Float,
-        @Suppress("UNUSED_PARAMETER") gt: GestureController.TransformState?,
-        @Suppress("UNUSED_PARAMETER") pbFrame: ExactPredictiveBack.StackFrame,
-        @Suppress("UNUSED_PARAMETER") drawBody: (Canvas) -> Unit,
+        canvas: Canvas,
+        scene: SceneState,
+        node: SceneNode,
+        isDarkMode: Boolean,
+        xPx: Float,
+        yPx: Float,
+        wPx: Float,
+        hPx: Float,
+        colClipWPx: Float,
+        viewHeightPx: Float,
+        density: Float,
+        gt: GestureController.TransformState?,
+        pbFrame: ExactPredictiveBack.StackFrame,
+        drawBody: (Canvas) -> Unit,
     ) {}
 
     fun drawOutgoingPreview(
-        @Suppress("UNUSED_PARAMETER") canvas: Canvas,
-        @Suppress("UNUSED_PARAMETER") scene: SceneState,
-        @Suppress("UNUSED_PARAMETER") node: SceneNode,
-        @Suppress("UNUSED_PARAMETER") isDarkMode: Boolean,
-        @Suppress("UNUSED_PARAMETER") xPx: Float,
-        @Suppress("UNUSED_PARAMETER") yPx: Float,
-        @Suppress("UNUSED_PARAMETER") wPx: Float,
-        @Suppress("UNUSED_PARAMETER") hPx: Float,
-        @Suppress("UNUSED_PARAMETER") colClipWPx: Float,
-        @Suppress("UNUSED_PARAMETER") viewHeightPx: Float,
-        @Suppress("UNUSED_PARAMETER") pbFrame: ExactPredictiveBack.StackFrame,
-        @Suppress("UNUSED_PARAMETER") hasVideoDescendant: Boolean,
-        @Suppress("UNUSED_PARAMETER") drawBody: (Canvas) -> Unit,
+        canvas: Canvas,
+        scene: SceneState,
+        node: SceneNode,
+        isDarkMode: Boolean,
+        xPx: Float,
+        yPx: Float,
+        wPx: Float,
+        hPx: Float,
+        colClipWPx: Float,
+        viewHeightPx: Float,
+        pbFrame: ExactPredictiveBack.StackFrame,
+        hasVideoDescendant: Boolean,
+        drawBody: (Canvas) -> Unit,
     ) {}
 
     fun drawCommitExitOverlay(
-        @Suppress("UNUSED_PARAMETER") canvas: Canvas,
-        @Suppress("UNUSED_PARAMETER") density: Float,
-        @Suppress("UNUSED_PARAMETER") pb: PredictiveBackController,
+        canvas: Canvas,
+        density: Float,
+        pb: PredictiveBackController,
     ) {}
 
     fun discardExitSnapshot() {}
@@ -180,9 +182,9 @@ internal class ExactPredictiveBackRenderer(
 
 internal object Api34PredictiveBack {
     fun create(
-        @Suppress("UNUSED_PARAMETER") onStarted: (swipeEdge: Int, touchYPx: Float) -> Unit,
-        @Suppress("UNUSED_PARAMETER") onProgressed: (progress: Float, swipeEdge: Int, touchYPx: Float) -> Unit,
-        @Suppress("UNUSED_PARAMETER") onCancelled: () -> Unit,
+        onStarted: (swipeEdge: Int, touchYPx: Float) -> Unit,
+        onProgressed: (progress: Float, swipeEdge: Int, touchYPx: Float) -> Unit,
+        onCancelled: () -> Unit,
         onInvoked: () -> Unit,
     ): OnBackInvokedCallback = OnBackInvokedCallback { onInvoked() }
 }

@@ -49,8 +49,8 @@ def build_targets():
     system, machine = platform.system(), platform.machine()
     if system == "Windows" and machine.lower() in ("amd64", "x86_64"):
         return (WINDOWS_X64,) * 2
-    if (system, machine) == ("Linux", "x86_64"):
-        return "x86_64-unknown-linux-gnu", "x86_64-unknown-linux-musl"
+    if system == "Linux" and machine in ("x86_64", "aarch64"):
+        return f"{machine}-unknown-linux-gnu", f"{machine}-unknown-linux-musl"
     if (system, machine) == ("Darwin", "arm64"):
         return ("aarch64-apple-darwin",) * 2
     raise SystemExit(f"toolchain.unsupported-host: cannot pack on {system} {machine}")

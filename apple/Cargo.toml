@@ -5,10 +5,6 @@ version.workspace = true
 license.workspace = true
 publish = false
 
-[lib]
-name = "exact_apple_session"
-crate-type = ["staticlib", "rlib"]
-
 [features]
 clipboard-writer = ["dep:exact-pkg-clipboard"]
 captured-archive = []

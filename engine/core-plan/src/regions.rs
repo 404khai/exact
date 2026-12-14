@@ -6,7 +6,7 @@ use crate::vocab::no_std_prelude::*;
 use core::any::Any;
 use exact_core::keyed::{instances::Instances, schedule::Interval, tree::Node};
 use exact_core::{CoreFault, SlotId, Turn};
-use exact_core_regions::template::Template;
+use exact_core_regions::template::{component_scopes, Template};
 use exact_plan::{NodesId, Plan, Value};
 
 pub(crate) type RegionTemplate = fn(
@@ -75,8 +75,8 @@ pub(crate) fn in_forest(
     }
 }
 
-/// The template of a plan's regions. `ROWS` are the rows with no unit an arm may declare:
-/// the bits of [`crate::UNREAD_ROWS`] its product selects.
+/// The template of a plan's regions. `ROWS` selects the bindings, layout kinds
+/// and component calls an arm can declare.
 pub(crate) fn shape<const LISTS: bool, const ROWS: u32>(
     p: &Plan,
     unit: Option<&crate::StyleUnit>,
@@ -84,6 +84,11 @@ pub(crate) fn shape<const LISTS: bool, const ROWS: u32>(
 ) -> Result<Template, &'static str> {
     Template::declared(
         p,
+        if const { ROWS & crate::COMPONENTS != 0 } {
+            component_scopes(p)
+        } else {
+            Vec::new()
+        },
         |n| selected_layout_kind::<LISTS, ROWS>(p, n),
         |b| {
             // A literal no host here reads is nobody's: an arm publishes none, and the
@@ -203,8 +208,8 @@ impl crate::RegionLinks {
         self
     }
 
-    /// This link for a plan that declares the rows with no unit `ROWS` names. Not the
-    /// panel link's, whose lowering wraps this one ([`crate::tab_regions_with`]).
+    /// Select the same regional features for admission and lowering.
+    /// [`crate::tab_regions_with`] wraps the lowering to place panels.
     pub(crate) const fn with_rows<const ROWS: u32>(self) -> Self {
         Self {
             shape: check::<false, ROWS>,

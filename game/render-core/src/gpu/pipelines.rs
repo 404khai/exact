@@ -271,35 +271,28 @@ impl Gpu {
         color_only: bool,
         samples: SampleCount,
     ) -> PipelineDesc {
-        let over = BlendComponent {
-            src: BlendFactor::SrcAlpha,
-            dst: BlendFactor::OneMinusSrcAlpha,
+        use BlendFactor::{One, OneMinusSrcAlpha, SrcAlpha, Zero};
+        let add = |src, dst| BlendComponent {
+            src,
+            dst,
             operation: BlendOp::Add,
         };
-        let alpha = BlendComponent {
-            src: BlendFactor::One,
-            ..over.clone()
-        };
         let blend = match pipeline.blend {
-            Blend::Alpha if !self.fault(RenderFault::BlendIgnored) => {
-                Some(BlendState { color: over, alpha })
-            }
-            Blend::Add if !self.fault(RenderFault::BlendIgnored) => Some(BlendState {
-                color: BlendComponent {
-                    src: BlendFactor::SrcAlpha,
-                    dst: BlendFactor::One,
-                    operation: BlendOp::Add,
-                },
-                alpha: BlendComponent {
-                    src: if self.fault(RenderFault::AddAlphaChanges) {
-                        BlendFactor::One
-                    } else {
-                        BlendFactor::Zero
-                    },
-                    dst: BlendFactor::One,
-                    operation: BlendOp::Add,
-                },
+            Blend::Alpha if !self.fault(RenderFault::BlendIgnored) => Some(BlendState {
+                color: add(SrcAlpha, OneMinusSrcAlpha),
+                alpha: add(One, OneMinusSrcAlpha),
             }),
+            Blend::Add if !self.fault(RenderFault::BlendIgnored) => {
+                let src = if self.fault(RenderFault::AddAlphaChanges) {
+                    One
+                } else {
+                    Zero
+                };
+                Some(BlendState {
+                    color: add(SrcAlpha, One),
+                    alpha: add(src, One),
+                })
+            }
             _ => None,
         };
         let targets = match pipeline.role {
@@ -358,11 +351,7 @@ impl Gpu {
             topology: Topology::TriangleList,
             strip_index: None,
             samples,
-            cull: if pipeline.cull_back {
-                Cull::Back
-            } else {
-                Cull::None
-            },
+            cull: pipeline.cull_mode(),
             front: FrontFace::Ccw,
         }
     }
@@ -384,13 +373,25 @@ impl Gpu {
             let row = self.lazy.get_mut(i);
             row.and_then(|row| row.get_mut(p as usize)?.take())
         };
-        let Some((layout, shader, color_only)) = pending else {
+        let Some(pending) = pending else {
             return;
         };
         self.lazy_left -= 1;
+        self.write_pipeline(w, i, p as usize, slot, pending);
+    }
+
+    fn write_pipeline(
+        &self,
+        w: &mut Writer,
+        i: usize,
+        p: usize,
+        slot: &Slot,
+        (layout, shader, color_only): PendingPipeline,
+    ) {
+        let pipeline = &slot.registered.pipelines[p];
         let samples = self.pipeline_samples(&slot.registered, pipeline);
         let desc = self.describe(w, pipeline, layout, shader, color_only, samples);
-        let handle = self.made[i].pipelines[p as usize].handle;
+        let handle = self.made[i].pipelines[p].handle;
         w.push(Command::CreateRenderPipeline(handle, desc));
     }
 
@@ -411,6 +412,34 @@ impl Gpu {
             }
         }
         None
+    }
+}
+
+impl crate::Renderer {
+    /// Describes pending default pipelines for one producer after its resources
+    /// have been made. The preferred vertex entry comes first. These commands
+    /// are hints only. Never submit them as a frame or publish their handles.
+    pub fn pipeline_hints(&self, producer: &str, first: &str) -> Frame {
+        let mut w = Writer::default();
+        for (i, row) in self.gpu.lazy.iter().enumerate() {
+            let slot = &self.slots[i];
+            if slot.registered.name != producer {
+                continue;
+            }
+            for priority in [true, false] {
+                for (p, pending) in row.iter().enumerate() {
+                    if let Some(pending) = pending {
+                        if (slot.registered.pipelines[p].vertex == first) == priority {
+                            self.gpu.write_pipeline(&mut w, i, p, slot, *pending);
+                        }
+                    }
+                }
+            }
+        }
+        Frame {
+            commands: w.commands,
+            bytes: w.bytes,
+        }
     }
 }
 

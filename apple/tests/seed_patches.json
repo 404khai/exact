@@ -712,8 +712,8 @@
         "keeps-tier"
       ],
       "infrastructure": false,
-      "find": "    #endif\n    let shownTier = tier\n    switch shownTier {\n    case .nothing:\n      remove(id)\n",
-      "replace": "    #endif\n    #if DOCUMENT_HEAD\n      let shownTier =\n        n.kind == SceneKind.head.rawValue && seeded(\"head-mounts-view\") ? SceneTier.view : tier\n    #else\n      let shownTier = tier\n    #endif\n    switch shownTier {\n    case .nothing:\n      if seeded(\"keeps-tier\") { return }\n      remove(id)\n"
+      "find": "    #endif\n    let shownTier = textSelectionTier(self, id, tier)\n    switch shownTier {\n    case .nothing:\n      remove(id)\n",
+      "replace": "    #endif\n    #if DOCUMENT_HEAD\n      let shownTier =\n        n.kind == SceneKind.head.rawValue && seeded(\"head-mounts-view\") ? SceneTier.view : textSelectionTier(self, id, tier)\n    #else\n      let shownTier = textSelectionTier(self, id, tier)\n    #endif\n    switch shownTier {\n    case .nothing:\n      if seeded(\"keeps-tier\") { return }\n      remove(id)\n"
     },
     {
       "file": "ApplierApply.swift",
@@ -906,8 +906,8 @@
         "chrome-large"
       ],
       "infrastructure": false,
-      "find": "          c.title = chromeTitle(entry.node)\n          c.navigationItem.largeTitleDisplayMode = r?.large == 1 ? .always : .never\n          let zeroIsView = allowZeroScrollSeed()\n",
-      "replace": "          c.title = chromeTitle(entry.node)\n          c.navigationItem.largeTitleDisplayMode =\n            r?.large == 1 && !seeded(\"chrome-large\") ? .always : .never\n          let zeroIsView = allowZeroScrollSeed()\n"
+      "find": "    c.navigationItem.largeTitleDisplayMode = row?.large == 1 ? .always : .never\n",
+      "replace": "    c.navigationItem.largeTitleDisplayMode = row?.large == 1 && !seeded(\"chrome-large\") ? .always : .never\n"
     },
     {
       "file": "Chrome.swift",
@@ -915,8 +915,8 @@
         "chrome-scroll"
       ],
       "infrastructure": false,
-      "find": "          }\n          c.setContentScrollView(scroll, for: .top)\n          if r?.mode == 2 {\n",
-      "replace": "          }\n          c.setContentScrollView(seeded(\"chrome-scroll\") ? nil : scroll, for: .top)\n          if r?.mode == 2 {\n"
+      "find": "          c.setContentScrollView(scroll, for: .top)\n",
+      "replace": "          c.setContentScrollView(seeded(\"chrome-scroll\") ? nil : scroll, for: .top)\n"
     },
     {
       "file": "Chrome.swift",
@@ -1314,8 +1314,8 @@
         "field-reports-reverted-change"
       ],
       "infrastructure": false,
-      "find": "        let draft = changeDrafts.removeValue(forKey: id),\n        let owner = draft.owner\n      else { return }\n      let value = readField(id, field)\n      if draft.original?.utf8.elementsEqual(value.utf8) == true {\n        settleFields()\n",
-      "replace": "        let draft = changeDrafts.removeValue(forKey: id),\n        let owner = draft.owner,\n        !seeded(\"field-drops-change\")\n      else { return }\n      let value = readField(id, field)\n      if draft.original?.utf8.elementsEqual(value.utf8) == true\n        && !seeded(\"field-reports-reverted-change\")\n      {\n        settleFields()\n"
+      "find": "        let draft = changeDrafts.removeValue(forKey: id),\n        let owner = draft.owner\n      else { return }\n      let value = readTextInput(id, input)\n      if draft.original?.utf8.elementsEqual(value.utf8) == true {\n        settleFields()\n",
+      "replace": "        let draft = changeDrafts.removeValue(forKey: id),\n        let owner = draft.owner,\n        !seeded(\"field-drops-change\")\n      else { return }\n      let value = readTextInput(id, input)\n      if draft.original?.utf8.elementsEqual(value.utf8) == true\n        && !seeded(\"field-reports-reverted-change\")\n      {\n        settleFields()\n"
     },
     {
       "file": "Field.swift",
@@ -2356,8 +2356,8 @@
       "file": "Typography.swift",
       "seeds": [],
       "infrastructure": true,
-      "find": "    if let prev = cached?.applied, prev == next { return }\n    if !hyphenate && height == nil && spacing == 0 && dec == 0 && dir == .natural\n      && typo?.hadTracking != true && !text.contains(\"\\t\")\n      && isCleanParagraph(text, SceneKernelWhiteSpace(rawValue: white)!)\n    {\n",
-      "replace": "    if let prev = cached?.applied, prev == next { return }\n    if !hyphenate && height == nil && spacing == 0 && dec == 0 && dir == .natural && !dropUL\n      && typo?.hadTracking != true && !text.contains(\"\\t\")\n      && (!collapse || isCleanParagraph(text, SceneKernelWhiteSpace(rawValue: white)!))\n    {\n"
+      "find": "    if let prev = cached?.applied, prev == next { return }\n    typo?.wrapHints = prewrap && needsPrewrapHints(text)\n    if !hyphenate && height == nil && spacing == 0 && dec == 0 && dir == .natural\n      && typo?.wrapHints != true\n      && typo?.hadTracking != true && !text.contains(\"\\t\")\n      && isCleanParagraph(text, SceneKernelWhiteSpace(rawValue: white)!)\n    {\n",
+      "replace": "    if let prev = cached?.applied, prev == next { return }\n    typo?.wrapHints = prewrap && needsPrewrapHints(text)\n    if !hyphenate && height == nil && spacing == 0 && dec == 0 && dir == .natural && !dropUL\n      && typo?.wrapHints != true\n      && typo?.hadTracking != true && !text.contains(\"\\t\")\n      && (!collapse || isCleanParagraph(text, SceneKernelWhiteSpace(rawValue: white)!))\n    {\n"
     },
     {
       "file": "Typography.swift",

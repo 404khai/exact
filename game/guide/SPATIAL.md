@@ -257,6 +257,81 @@ Run `cargo run -- --held --ticks 0 --input resize.script --screenshot resized.pn
 
 Use this shortcut for a fixed camera and a regular row. For a moving camera or irregular terrain, try `Solids::cull()` for chunk culling. If you select chunks yourself, include geometry needed during interpolation and any offscreen shadow casters or reflections. Each view owns a separate set of these records. Keep shared scenery in `present` when all views need it.
 
+## Lower the world resolution and keep the HUD sharp
+
+On a 1280 × 720 page at device pixel ratio 2, the default canvas has 2560 × 1440 pixels.
+Leave the page's `renderScale` at 1. With `scene_scale(view, 80)`, the world uses
+2048 × 1152 pixels. The HUD still draws at 2560 × 1440. Keep camera framing, pointer
+and touch coordinates, and safe-area placement in their usual units. Never multiply
+input coordinates by the scene percentage.
+
+Use `ScaledScene` for a custom producer that writes display colours in `Role::Color`.
+It occupies the renderer's one post slot. Lit views and effect chains need `Post`
+and their own depth and colour transfers.
+
+```rust
+use exact_game_2d::{HudAnchor, HudText, Sprites};
+use exact_game_core::{Registration, ViewTick, math::Vec2};
+use exact_game_post::{ScaledScene, scene_scale, scene_scale_list};
+use exact_game_render_core::{Renderer, SampleCount};
+use exact_game_web::Capabilities;
+
+fn registration() -> Registration {
+    Registration::new()
+        .list(scene_scale_list())
+        .list(exact_game_2d::hud_list())
+}
+
+fn renderer(capabilities: Capabilities, generation: u32, lifetime: u64) -> Renderer {
+    Renderer::for_post(capabilities, generation, lifetime)
+}
+
+fn producers(renderer: &mut Renderer) {
+    renderer.msaa(SampleCount::Four);
+    renderer.add(ScaledScene::default());
+    renderer.add(Sprites::screen_hud());
+}
+
+fn overlay(view: &mut ViewTick, percent: u8) {
+    scene_scale(view, percent);
+    let origin = HudAnchor::TopLeft.place(
+        view.size_points(), view.safe_area(), Vec2::new(80., 20.), Vec2::splat(8.),
+    );
+    view.instance("score").look(HudText::new("12", origin, 16., [255; 4]));
+}
+```
+
+Add your world looks and producer to these registrations. Call `overlay` from
+`Game::view` after choosing the camera. The percentage applies to each dimension,
+rounded down to at least one pixel. For a 3840 × 2160 view, 40 gives a 1536 × 864
+world. Use 100 or omit `scene_scale` to draw straight to the view. Only a smaller
+world needs a colour texture and a bilinear fullscreen draw. At 4× MSAA the
+world resolves before filtering. The HUD needs neither depth nor a resolve.
+
+Choose the percentage before the first draw to save texture memory. Switching
+to 100 releases the scaled target. After a full-size draw the renderer can keep
+the view's full-size depth and multisample attachments for reuse until resize
+or detach, even if you lower the percentage again.
+
+On the web, implement both `WebGame::renderer` and `WebGame::producers` as above.
+Use the [3D starter's page configuration](../starter/3d/page.mjs) as a reference.
+The 2D starter's `check.singleView` requires a fixed renderer without the pipeline
+variants needed here. Give custom looks a public label such as
+`r.named_look::<Layer>("landscape")` to keep Rust type names in the sidecar.
+
+Name the passes in `Producer::register`. A world producer uses `r.passes(&["color"])`.
+A producer without a pass list can also draw during the HUD pass. If one producer
+owns both, use `r.passes(&["color", "post.hud"])` and choose batches by `pass.name()`
+in `Producer::draw`. Keep depth-tested foreground and sprites in `"color"`. Draw
+screen controls in `"post.hud"`, where the origin is the top left in logical points.
+`pass.view_pixels()` gives the presentation size in both passes. In WGSL,
+`exact_globals.viewport` gives the current pass size.
+
+The [working example](../post/tests/lit_scene/scaled.rs) draws a world, a safe-area
+marker and text with the same schedule on native and WebGPU. Run
+`cargo test --manifest-path game/Cargo.toml -p exact-game-post --test suite scale::`
+to check its pixels, resizes and target lifetimes.
+
 ## Share one mesh between near and distant views
 
 Two triangles form a wall. A third adds trim that's too small to see from far away. The trim comes between the wall triangles in draw order, so append the two wall triangles to the index list in their original order and winding. All seven vertices stay in one buffer. If the faces you want are already consecutive, use their range directly.
@@ -288,6 +363,31 @@ fn draw_wall(pass: &mut Pass<'_>, [near, far]: &[Batch; 2], distant: bool) {
 `Batch::range(first, count)` counts index elements. Here the near draw uses `(0, 9)` and the distant draw uses `(9, 6)`. Omitting the range draws both lists. Switching ranges reuses the uploaded buffers and preserves every vertex attribute, including normals and texture coordinates in layouts that supply them.
 
 The renderer packs the whole list into 16-bit indices when its largest index is at most 65,535. In this example the distant list adds 12 bytes. The same ranges work with 32-bit indices.
+
+## Pack static meshes for delivery
+
+If a game embeds many rigid models, try packing each bake separately. Lantern Isle's crate has 1,008 vertices but only 15 distinct values on each position axis. The [runnable example](../asset-bake/tests/models/packing.rs) reduces its 42,600-byte bake to 10,132 bytes before compression. Run it from the repository root to compare every restored byte with the glTF bake.
+
+```sh
+cargo test --locked --manifest-path game/Cargo.toml -p exact-game-asset-bake --test gltf packing -- --nocapture
+```
+
+1. **In your game's `build.rs`**, pass the rigid record from `gltf::bake` to `pack`. Keep `exact-game-asset-bake` in build dependencies. Read each four-byte vertex field as a separate column of little-endian words. Using bits as keys keeps `-0.0` distinct from `0.0`. Vertices that share a position keep their own colours, normals and UVs.
+2. **Keep the face order.** For each triangle `(a, b, c)`, store `(a − previous_a, b − a, c − a)` with wrapping `u32` subtraction. Start with `previous_a = 0` for each model. One repeating triangle pattern takes one dictionary entry even when its first vertex changes.
+3. **Pack each column independently.** Assign slots in first-use order. A slot takes one byte for up to 256 entries and two bytes for up to 65,535. Skip the dictionary when it would save no bytes or overflow the count. Store wrapping differences between consecutive values and between consecutive slots. Group the low bytes together, then the next byte of each difference. This groups repeated bytes for Brotli.
+4. **Index the archive by model.** Store the byte range, original length and whether you packed it. Both forms start with the same header. Give a separate collision hull its own range so a physics load can skip the render mesh.
+5. **Load only the requested range.** For packed data, give `restore` that slice and a destination of the original length. It reconstructs the record and calls `ModelRecord::read`. Keep the destination alive while the model borrows it. For an original record, call `ModelRecord::read` directly.
+
+The asset catalogue still names the original records. Keep the original when packing costs more. Compare compressed delivery including reader code, peak memory and time to first draw on the target. Reuse a destination buffer once the previous model's borrows end.
+
+To measure your own rigid `.glb` files, use the same asset root as the game. Picture handles depend on paths relative to that root. Give an absolute path because Cargo runs the test in the crate directory.
+
+```sh
+EXACT_MODEL_CORPUS=/path/to/assets cargo test --locked --manifest-path game/Cargo.toml \
+  -p exact-game-asset-bake --test gltf external_models_bake -- --ignored --exact --nocapture
+```
+
+`CORPUS_PACKING` counts each distinct baked model once and reports raw and packed bytes before compression. The test checks every restored record against its bake after timing the import. Pictures and the archive index are outside both totals.
 
 ## Make a 3D scene look great
 

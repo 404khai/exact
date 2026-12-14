@@ -11,6 +11,7 @@ use super::*;
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) struct BoxedEnv {
     pub(super) announced_keyboard: f32,
+    pub(super) preferences: u32,
     pub(super) env: exact_core::layout_seam::LayoutEnv,
     pub(super) font: f32,
 }
@@ -42,6 +43,8 @@ pub enum HostCommand<Id = u32, Target = u32> {
     Reveal(Target, RevealPosition),
     /// A refused request still occupies its place in the ordered drain.
     Share(Option<Box<ShareRequest<Id>>>),
+    /// Named scroll view and signed x/y distances as finite float bits.
+    ScrollBy(Id, [u32; 2]),
 }
 
 #[cfg(not(exact_core_no_std))]
@@ -167,6 +170,10 @@ impl WindowState {
         }
     }
 
+    pub(super) fn preferences(&self) -> u32 {
+        self.env.as_deref().map_or(0, |b| b.preferences)
+    }
+
     pub(super) fn font_points(&self) -> f32 {
         self.env
             .as_deref()
@@ -290,6 +297,7 @@ impl HostConfig {
         inputs.viewport_points = window.points;
         inputs.insets = window.insets;
         inputs.layout_env = window.env.as_deref().map(|b| b.env);
+        inputs.viewport_preferences = window.preferences();
         inputs.native_button_sizing = self.native_button_sizing;
         #[cfg(exact_tier2_text)]
         if let Some(hook) = self.tier2_driver.as_mut() {

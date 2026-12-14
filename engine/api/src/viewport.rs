@@ -256,6 +256,8 @@ pub struct ViewportSample {
     pub regions: LayoutRegions,
     pub keyboard_height: f32,
     pub fold: ViewportFold,
+    /// System preferences in the bit order of plan analysis's viewport Preferences.
+    pub preferences: u32,
 }
 
 impl Default for ViewportSample {
@@ -279,6 +281,7 @@ impl ViewportSample {
             regions: LayoutRegions::none(),
             keyboard_height: 0.0,
             fold: ViewportFold::continuous(),
+            preferences: 0,
         }
     }
 
@@ -337,7 +340,7 @@ impl ViewportSample {
 
 /// Optional atomic viewport/environment receiver (`LLP 1245.000` S1).
 ///
-/// Applies `(width, height, font, safe_area, regions, keyboard_height, fold)` in one staged turn
+/// Applies `(width, height, font, safe_area, regions, keyboard_height, fold, preferences)` in one staged turn
 /// with full rollback on refusal, keeping `exactViewport()`, `env(...)`, and split column rects
 /// consistent without breaking existing `InsetViewport` implementors.
 pub trait EnvViewport: Engine {

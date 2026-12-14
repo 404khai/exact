@@ -180,6 +180,14 @@ pub fn bake(inputs: &Inputs, memo: &Memo, seeds: Seeds) -> Result<Baked, Vec<Ref
         match text(p, b).map(|t| settings::settings(&t)) {
             Err(r) => refused.push(r),
             Ok(Err(f)) => faults_at(p, f, &mut refused),
+            Ok(Ok(Settings {
+                pack_pcm: Some(line),
+                ..
+            })) if *kind != Kind::Sound => {
+                let message = "`pack-pcm` applies only to WAV files".into();
+                let fault = Fault::new("A-setting", message, "remove `pack-pcm` from this file");
+                refused.push(fault.at(at(p), line));
+            }
             Ok(Ok(s))
                 if (*kind == Kind::Sound || *kind == Kind::Model)
                     && (s.aseprite.is_some()
@@ -193,7 +201,7 @@ pub fn bake(inputs: &Inputs, memo: &Memo, seeds: Seeds) -> Result<Baked, Vec<Ref
                 } else {
                     "gives a sound a picture's setting"
                 };
-                let fault = Fault::new("A-setting", message.into(), "keep `group` alone");
+                let fault = Fault::new("A-setting", message.into(), "remove the picture settings");
                 refused.push(fault.at(at(p), 0));
             }
             Ok(Ok(s))
@@ -430,6 +438,7 @@ pub fn bake(inputs: &Inputs, memo: &Memo, seeds: Seeds) -> Result<Baked, Vec<Ref
         };
         let (s, _) = set.get(p).cloned().unwrap_or_default();
         let sampling = s.filter.unwrap_or(manifest.filter);
+        let packed = s.pack_pcm.is_some();
         let key = {
             let shape = format!(
                 "{kind:?} {} {LAYOUT} {sampling:?} {:?} {:?} {:?} {}",
@@ -441,6 +450,9 @@ pub fn bake(inputs: &Inputs, memo: &Memo, seeds: Seeds) -> Result<Baked, Vec<Ref
             );
             let mut h = Hasher::new();
             h.bytes(shape.as_bytes());
+            if packed {
+                h.bytes(b"pack-pcm");
+            }
             if kind == Kind::Model {
                 h.bytes(b"material-picture-factors");
                 h.bytes(p.as_bytes());
@@ -454,7 +466,6 @@ pub fn bake(inputs: &Inputs, memo: &Memo, seeds: Seeds) -> Result<Baked, Vec<Ref
         work.hashed += 1;
         // A record is taken from the memo only if its bytes are its digest's
         // and its reader accepts them: a file cut short is made again.
-        let sound = |r: &[u8]| record::sound(r).is_ok();
         let whole = |m: &&Made| {
             let reads = match kind {
                 Kind::Model => exact_game_asset::animation::AnimatedModel::read(&m.record)
@@ -465,7 +476,7 @@ pub fn bake(inputs: &Inputs, memo: &Memo, seeds: Seeds) -> Result<Baked, Vec<Ref
                                     .is_some_and(|a| a.id == c.id().0 && a.length == c.length())
                             })
                     }),
-                Kind::Sound => sound(&m.record),
+                Kind::Sound => record::sound(&m.record).is_ok_and(|r| r.packed == packed),
                 _ => record::picture(&m.record).is_ok(),
             };
             seeds.has(Seed::RecordTrusted) || (hash(&m.record) == m.digest && reads)
@@ -1012,7 +1023,12 @@ fn make(
         }
         Kind::Sound | Kind::Rectangle | Kind::Texture => {
             let w = wav::decode(bytes).map_err(decode)?;
-            Ok((record::write_sound(w.rate, w.channels, &w.samples), [0, 0]))
+            let write = if s.pack_pcm.is_some() {
+                record::write_packed_sound
+            } else {
+                record::write_sound
+            };
+            Ok((write(w.rate, w.channels, &w.samples), [0, 0]))
         }
         Kind::Picture => {
             let plan = layout::plan(

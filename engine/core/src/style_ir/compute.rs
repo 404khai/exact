@@ -145,14 +145,22 @@ impl StyleSite {
                         (StylePropId::FONT_SIZE, _) if let Some(font) = v.named_font() => {
                             named = Some(font)
                         }
-                        (StylePropId::FONT_SIZE, StyleValue::Math(id)) => {
+                        (_, StyleValue::Math(id)) if prop.font_math() => {
                             use crate::layout_seam::insets::{FONT_ROOT, FONT_VIEWPORT};
                             let font = environment
                                 .and_then(|e| e.font(id, body.points(), parent_font))
                                 .ok_or(MalformedStyle)?;
-                            style.set_font_points(font.points)?;
-                            if !font.reads_parent {
-                                style.inherits &= !2;
+                            if prop == StylePropId::LINE_HEIGHT {
+                                style.apply(
+                                    prop,
+                                    StyleValue::Points(font.points.to_bits()),
+                                    parent_font,
+                                )?;
+                            } else {
+                                style.set_font_points(font.points)?;
+                                if !font.reads_parent {
+                                    style.inherits &= !2;
+                                }
                             }
                             if font.reads_root {
                                 insets_read |= u16::from(FONT_ROOT);
@@ -350,11 +358,14 @@ mod tests {
         let prop = StylePropId::LINE_HEIGHT;
         let value = literal::value(prop, literal::Literal::Str("1.5rem")).unwrap();
         assert_eq!(value, StyleValue::Rem(1.5f32.to_bits()));
-        let ir = StyleIr::compile(&[rule(prop, value)]).unwrap();
-        assert_eq!(
-            StyleIr::decode(&ir.encode().unwrap()).unwrap().rules,
-            ir.rules
-        );
+        for operand in [value, StyleValue::Math(1)] {
+            let ir = StyleIr::compile(&[rule(prop, operand)]).unwrap();
+            assert_eq!(
+                StyleIr::decode(&ir.encode().unwrap()).unwrap().rules,
+                ir.rules
+            );
+        }
+        assert!(StyleIr::compile(&[rule(prop, StyleValue::Math(0))]).is_err());
         for n in [-1., f32::NAN, f32::INFINITY] {
             assert!(StyleIr::compile(&[rule(prop, StyleValue::Rem(n.to_bits()))]).is_err());
         }

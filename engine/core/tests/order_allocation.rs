@@ -337,6 +337,12 @@ impl exact_core::layout_seam::LayoutDriver for Fixed {
     fn retire(self: Box<Self>) -> exact_core::layout_seam::LayoutRetirement {
         Box::new(|| true)
     }
+    fn set_root_font(
+        &mut self,
+        _: exact_core::style_ir::BodyFont,
+    ) -> Result<bool, exact_core::CoreFault> {
+        Ok(false)
+    }
     fn set_text_source(&mut self, _: &exact_core::layout_seam::TextSource) {}
     fn begin(&mut self) {
         self.staged = self.committed;

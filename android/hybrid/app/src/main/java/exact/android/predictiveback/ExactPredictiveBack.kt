@@ -30,7 +30,6 @@ internal object ExactPredictiveBack {
     const val COMMIT_SAFETY_TIMEOUT_MS: Long = 500L
     const val SURFACE_DARK: Int = 0xFF0F172A.toInt()
     const val SURFACE_LIGHT: Int = 0xFFF8FAFC.toInt()
-    private const val ORDER_MASK: Int = 0x7FFF_FFFF
 
     internal enum class Phase {
         IDLE,
@@ -106,81 +105,39 @@ internal object ExactPredictiveBack {
     /** Ease-out curve for the 180 ms cancel settle back to identity. */
     fun easeCancelSettle(fraction: Float): Float = easeProgress(fraction)
 
-    /**
-     * Defensive mask stripping bit 31 from `entry.order`. Live wire rows from `entries_delta.rs`
-     * already serialize `entry.stack_order()` with bit 31 cleared.
-     */
-    internal fun stackOrderOf(entry: SceneEntry): Int = entry.order and ORDER_MASK
-
     /** Single Kotlin entry point delegating to [SceneState.backTopVisit] (`P11`/`P12`). */
     fun resolveBackTopVisit(scene: SceneState): Long = scene.backTopVisit()
 
     /**
-     * Resolve the outgoing top entry and revealed incoming entries for an Activity-level Predictive
-     * Back gesture from `scene.entries`, strictly anchored to the engine-authoritative `isBackTop`
-     * flag (`CoreEngine::back_top_visit`, `P3`/`P12`). Returns `null` when no unique poppable top
-     * exists or when the top entry has no drawable, uncovered, positive-sized node (callers then
-     * suppress only the visual preview while keeping the visit fence from [resolveBackTopVisit]).
+     * Resolve the outgoing top entry and revealed incoming entries directly from the
+     * engine-authoritative `isBackTop` and `isBackIncoming` flags projected in `ENTR`
+     * (`CoreEngine::back_top_visit`, `CoreEngine::back_popped_visits`, `P3`/`P12`). Returns `null`
+     * when no unique poppable top exists or when the top entry has no drawable, uncovered,
+     * positive-sized node (callers then suppress only the visual preview while keeping the visit
+     * fence from [resolveBackTopVisit]).
      */
     fun resolveStackTarget(scene: SceneState): StackTarget? {
         var outgoing: SceneEntry? = null
-        val selectedReal = ArrayList<SceneEntry>(scene.entries.size)
+        val incomingEntries = ArrayList<SceneEntry>(4)
         for (i in 0 until scene.entries.size) {
             val e = scene.entries[i]
             if (e.isBackTop) {
                 if (outgoing != null) return null
                 outgoing = e
+            } else if (e.isBackIncoming) {
+                incomingEntries.add(e)
             }
-            // Keep unmounted selected entries for predecessor ranking so an unmounted preceding
-            // modal or stack entry is never skipped to reveal a covered route behind it.
-            if (!e.selected || e.isPlaceholder) continue
-            selectedReal.add(e)
         }
         val top = outgoing ?: return null
         if (!top.selected || top.isPlaceholder || top.nodeId == 0) return null
         val outNode = scene.nodes[top.nodeId] ?: return null
         if (outNode.isCovered || outNode.isDialogRoot || outNode.width <= 0f || outNode.height <= 0f) return null
 
-        val incomingEntries = ArrayList<SceneEntry>(4)
-        if (!top.backGuarded) {
-            val outOrder = stackOrderOf(top)
-            if (top.modalGroup != 0) {
-                val prevInGroup = bestModalEntry(selectedReal) {
-                    it.modalGroup == top.modalGroup &&
-                        it.visit != top.visit &&
-                        it.nodeId != top.nodeId &&
-                        Integer.compareUnsigned(stackOrderOf(it), outOrder) < 0
-                }
-                if (prevInGroup != null) {
-                    incomingEntries.add(prevInGroup)
-                } else {
-                    val prevOtherModal = bestModalEntry(selectedReal) {
-                        it.modalGroup != 0 &&
-                            Integer.compareUnsigned(it.modalGroup, top.modalGroup) < 0 &&
-                            it.nodeId != top.nodeId
-                    }
-                    if (prevOtherModal != null) {
-                        incomingEntries.add(prevOtherModal)
-                    } else {
-                        collectBaseTopsBeneathModal(selectedReal, top, incomingEntries)
-                    }
-                }
-            } else {
-                val prev = bestNonModalEntry(selectedReal) {
-                    it.modalGroup == 0 &&
-                        it.visit != top.visit &&
-                        it.nodeId != top.nodeId &&
-                        Integer.compareUnsigned(stackOrderOf(it), outOrder) < 0 &&
-                        (top.outlet == 0 || it.outlet == 0 || it.outlet == top.outlet) &&
-                        it.column == top.column
-                }
-                if (prev != null) {
-                    incomingEntries.add(prev)
-                }
-            }
+        val validEntries = if (top.backGuarded) {
+            emptyList()
+        } else {
+            filterValidIncomingEntries(scene, top.nodeId, incomingEntries)
         }
-
-        val validEntries = filterValidIncomingEntries(scene, top.nodeId, incomingEntries)
         val incomingIds = if (validEntries.isEmpty()) {
             SceneNode.EMPTY_INTS
         } else {
@@ -200,48 +157,6 @@ internal object ExactPredictiveBack {
         )
     }
 
-    /**
-     * Collect the top selected non-modal entry in every `(outlet, column)` partition revealed when
-     * global modal coverage ends (`scene/src/entry_index.rs`). When an outlet has split geometry
-     * (`colW > 0`), exclude hidden columns (`colW <= 0`, such as column 0 on a 2-segment foldable)
-     * so they never paint full-width across the hinge seam.
-     */
-    private fun collectBaseTopsBeneathModal(
-        selectedReal: List<SceneEntry>,
-        outgoing: SceneEntry,
-        out: MutableList<SceneEntry>,
-    ) {
-        val splitOutlets = HashSet<Int>(2)
-        for (i in 0 until selectedReal.size) {
-            val e = selectedReal[i]
-            if (e.modalGroup == 0 && e.nodeId != outgoing.nodeId && e.colW > 0f) {
-                splitOutlets.add(e.outlet)
-            }
-        }
-        val bySlot = LinkedHashMap<Long, SceneEntry>(4)
-        for (i in 0 until selectedReal.size) {
-            val e = selectedReal[i]
-            if (e.modalGroup != 0 || e.nodeId == outgoing.nodeId) continue
-            if (splitOutlets.contains(e.outlet) && e.colW <= 0f) continue
-            val key = (e.outlet.toLong() shl 32) or (e.column.toLong() and 0xFFFFFFFFL)
-            val cur = bySlot[key]
-            if (cur == null || compareNonModalRank(e, cur) >= 0) {
-                bySlot[key] = e
-            }
-        }
-        for (entry in bySlot.values) {
-            if (entry.nodeId == 0) continue
-            var dup = false
-            for (i in 0 until out.size) {
-                if (out[i].nodeId == entry.nodeId) {
-                    dup = true
-                    break
-                }
-            }
-            if (!dup) out.add(entry)
-        }
-    }
-
     private fun filterValidIncomingEntries(
         scene: SceneState,
         outgoingNodeId: Int,
@@ -251,7 +166,7 @@ internal object ExactPredictiveBack {
         val valid = ArrayList<SceneEntry>(candidates.size)
         for (i in 0 until candidates.size) {
             val entry = candidates[i]
-            if (entry.nodeId == 0) continue
+            if (entry.nodeId == 0 || entry.isPlaceholder) continue
             val incNode = scene.nodes[entry.nodeId] ?: continue
             if (incNode.isCovered &&
                 !incNode.isDialogRoot &&
@@ -259,56 +174,17 @@ internal object ExactPredictiveBack {
                 incNode.height > 0f &&
                 isPaintedBefore(scene, entry.nodeId, outgoingNodeId)
             ) {
-                valid.add(entry)
+                var dup = false
+                for (j in 0 until valid.size) {
+                    if (valid[j].nodeId == entry.nodeId) {
+                        dup = true
+                        break
+                    }
+                }
+                if (!dup) valid.add(entry)
             }
         }
         return valid
-    }
-
-    private fun compareModalRank(a: SceneEntry, b: SceneEntry): Int {
-        val g = Integer.compareUnsigned(a.modalGroup, b.modalGroup)
-        if (g != 0) return g
-        val o = Integer.compareUnsigned(stackOrderOf(a), stackOrderOf(b))
-        if (o != 0) return o
-        return java.lang.Long.compareUnsigned(a.visit, b.visit)
-    }
-
-    private fun compareNonModalRank(a: SceneEntry, b: SceneEntry): Int {
-        val c = a.column.compareTo(b.column)
-        if (c != 0) return c
-        val o = Integer.compareUnsigned(stackOrderOf(a), stackOrderOf(b))
-        if (o != 0) return o
-        return java.lang.Long.compareUnsigned(a.visit, b.visit)
-    }
-
-    private inline fun bestModalEntry(
-        entries: List<SceneEntry>,
-        predicate: (SceneEntry) -> Boolean,
-    ): SceneEntry? {
-        var best: SceneEntry? = null
-        for (i in 0 until entries.size) {
-            val e = entries[i]
-            if (!predicate(e)) continue
-            if (best == null || compareModalRank(e, best) >= 0) {
-                best = e
-            }
-        }
-        return best
-    }
-
-    private inline fun bestNonModalEntry(
-        entries: List<SceneEntry>,
-        predicate: (SceneEntry) -> Boolean,
-    ): SceneEntry? {
-        var best: SceneEntry? = null
-        for (i in 0 until entries.size) {
-            val e = entries[i]
-            if (!predicate(e)) continue
-            if (best == null || compareNonModalRank(e, best) >= 0) {
-                best = e
-            }
-        }
-        return best
     }
 
     /** True when `firstId` paints strictly before (underneath) `secondId` in the scene tree. */
@@ -744,6 +620,8 @@ internal class PredictiveBackController {
     private var swipeActive: Boolean = false
     private var swipeExpectedVisit: Long = ExactPredictiveBack.UNSET_VISIT
     private var swipeInvalidated: Boolean = false
+    private var commitExpectedVisit: Long = ExactPredictiveBack.UNSET_VISIT
+    private var priorCommitVisit: Long = ExactPredictiveBack.UNSET_VISIT
     private var bypassCacheIds: IntArray = SceneNode.EMPTY_INTS
 
     private var cachedFrame: ExactPredictiveBack.StackFrame? = null
@@ -838,9 +716,17 @@ internal class PredictiveBackController {
         return true
     }
 
-    /** Drop visual preview on a mid-scrub render conflict while preserving commit visit fencing. */
+    /** Drop visual preview on a mid-scrub/commit render conflict while preserving visit and commit fencing. */
     fun suppressVisualPreviewKeepSwipe() {
+        val keepCommitting = phase == ExactPredictiveBack.Phase.COMMITTING
+        val savedCommitVisit = commitExpectedVisit
+        val savedPriorVisit = priorCommitVisit
         resetPreviewOnly()
+        if (keepCommitting) {
+            phase = ExactPredictiveBack.Phase.COMMITTING
+            commitExpectedVisit = savedCommitVisit
+            priorCommitVisit = savedPriorVisit
+        }
     }
 
     fun onProgressed(progress: Float, swipeEdge: Int, touchYPx: Float): Boolean {
@@ -940,11 +826,24 @@ internal class PredictiveBackController {
         swipeActive = false
         swipeExpectedVisit = ExactPredictiveBack.UNSET_VISIT
         commitToken++
+        val invokedVisit = lastInvokedExpectedVisit
         if (phase == ExactPredictiveBack.Phase.SCRUBBING && target != null) {
             phase = ExactPredictiveBack.Phase.COMMITTING
-        } else if (phase != ExactPredictiveBack.Phase.COMMITTING) {
+            priorCommitVisit = ExactPredictiveBack.UNSET_VISIT
+        } else if (phase == ExactPredictiveBack.Phase.COMMITTING) {
+            // A queued second swipe released before the first pop's delta arrived supersedes the
+            // stale first-commit visual target so the first pop's delta cannot prematurely release
+            // COMMITTING protection or clear the safety timer for the second commit.
+            val prevVisit = target?.outgoingVisit?.takeIf { it >= 0L } ?: commitExpectedVisit
             resetPreviewOnly()
+            phase = ExactPredictiveBack.Phase.COMMITTING
+            priorCommitVisit = prevVisit
+        } else {
+            resetPreviewOnly()
+            phase = ExactPredictiveBack.Phase.COMMITTING
+            priorCommitVisit = ExactPredictiveBack.UNSET_VISIT
         }
+        commitExpectedVisit = invokedVisit
         return commitToken
     }
 
@@ -974,7 +873,25 @@ internal class PredictiveBackController {
             reconcileActiveSwipe(scene, hasOpenDialog)
             return false
         }
-        val cur = target ?: return false
+        val cur = target
+        if (cur == null) {
+            if (phase == ExactPredictiveBack.Phase.COMMITTING) {
+                if (hasOpenDialog) {
+                    reconcileActiveSwipe(scene, true)
+                    resetPreviewOnly()
+                } else if (commitExpectedVisit >= 0L) {
+                    val nextVisit = scene.backTopVisit()
+                    if (nextVisit == commitExpectedVisit) {
+                        // Landed on the queued second commit's target; keep COMMITTING until it pops.
+                        priorCommitVisit = ExactPredictiveBack.UNSET_VISIT
+                    } else if (priorCommitVisit < 0L || nextVisit != priorCommitVisit) {
+                        reconcileActiveSwipe(scene, false)
+                        resetPreviewOnly()
+                    }
+                }
+            }
+            return false
+        }
         if (phase == ExactPredictiveBack.Phase.SETTLING_COMMIT) {
             reconcileActiveSwipe(scene, hasOpenDialog)
             if (hasOpenDialog) {
@@ -1011,14 +928,14 @@ internal class PredictiveBackController {
         }
         val next = ExactPredictiveBack.resolveStackTarget(scene)
         if (next == null || next.outgoingVisit != cur.outgoingVisit) {
+            if (ExactPredictiveBack.resolveBackTopVisit(scene) == cur.outgoingVisit) {
+                // The top visit is unchanged, but its node temporarily lost drawable geometry
+                // (e.g. zero height / unmounted during layout): drop only the preview while
+                // keeping swipe and commit visit fencing active.
+                suppressVisualPreviewKeepSwipe()
+                return true
+            }
             if (wasScrubbing) {
-                if (ExactPredictiveBack.resolveBackTopVisit(scene) == cur.outgoingVisit) {
-                    // The top visit is unchanged, but its node temporarily lost drawable geometry
-                    // (e.g. zero height / unmounted during layout): drop only the preview while
-                    // keeping swipe visit fencing active.
-                    suppressVisualPreviewKeepSwipe()
-                    return true
-                }
                 swipeInvalidated = true
                 swipeActive = false
                 swipeExpectedVisit = ExactPredictiveBack.UNSET_VISIT
@@ -1090,6 +1007,7 @@ internal class PredictiveBackController {
         if (onSceneUpdated(scene, hasOpenDialog, nowMs, videoAncestorCheck)) {
             return phase == ExactPredictiveBack.Phase.SETTLING_COMMIT
         }
+        reconcileActiveSwipe(scene, hasOpenDialog)
         if (reducedMotion || progress <= 0.001f) {
             resetPreviewOnly()
             return false
@@ -1227,6 +1145,8 @@ internal class PredictiveBackController {
         commitExitStartProgress = 0f
         commitExitStartMs = 0L
         commitExitProgress = 0f
+        commitExpectedVisit = ExactPredictiveBack.UNSET_VISIT
+        priorCommitVisit = ExactPredictiveBack.UNSET_VISIT
         bypassCacheIds = SceneNode.EMPTY_INTS
         invalidateCachedFrame()
     }

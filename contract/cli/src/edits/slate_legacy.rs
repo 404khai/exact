@@ -97,17 +97,11 @@ pub(crate) fn record_copy_replacement(
     span: contract_syntax::Span,
 ) -> Option<super::TextReplacement> {
     let (start, name_end) = super::span_byte_range(text, span)?;
-    use contract_syntax::lex_raw::{scan_raw, RawKind, RawToken};
+    use contract_syntax::lex_raw::{scan_raw, RawKind};
 
     let src = text.get(name_end..)?;
     let tokens = scan_raw(src);
-    let trivia = |t: &RawToken| {
-        matches!(
-            t.kind,
-            RawKind::Whitespace | RawKind::Newline | RawKind::Comment
-        )
-    };
-    let open = tokens.iter().position(|t| !trivia(t))?;
+    let open = tokens.iter().position(|t| !t.is_trivia())?;
     if tokens[open].text(src) != "(" {
         return None;
     }
@@ -151,7 +145,7 @@ pub(crate) fn record_copy_replacement(
         let mut cursor = base_end + 1;
         let mut updated = String::new();
         for (index, field) in fields.iter().enumerate() {
-            let mut significant = field.iter().filter(|t| !trivia(t));
+            let mut significant = field.iter().filter(|t| !t.is_trivia());
             let Some(name) = significant.next() else {
                 if index + 1 != fields.len() {
                     return None;

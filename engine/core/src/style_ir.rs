@@ -93,6 +93,9 @@ impl StylePropId {
     pub const SCROLL_MARGIN: [Self; 4] = [Self(80), Self(81), Self(82), Self(83)];
     pub const JUSTIFY_ITEMS: Self = Self(84);
     const LAST: Self = Self::JUSTIFY_ITEMS;
+    pub fn font_math(self) -> bool {
+        matches!(self, Self::FONT_SIZE | Self::LINE_HEIGHT)
+    }
     pub fn scroll_spacing(self) -> bool {
         (Self::SCROLL_PADDING[0]..=Self::SCROLL_MARGIN[3]).contains(&self)
     }
@@ -160,8 +163,10 @@ impl StylePropId {
     fn accepts(self, v: StyleValue) -> bool {
         use StyleValue::*;
         if let MathPx(id, bits) = v {
-            return matches!(self, Self::WIDTH | Self::HEIGHT)
-                && id != 0
+            return matches!(
+                self,
+                Self::WIDTH | Self::HEIGHT | Self::TOP | Self::RIGHT | Self::BOTTOM | Self::LEFT
+            ) && id != 0
                 && f64::from_le_bytes(bits).is_finite();
         }
         if let LengthRamp(id) = v {
@@ -258,7 +263,7 @@ impl StylePropId {
                 Factor(bits) | Rem(bits) => {
                     f32::from_bits(bits).is_finite() && f32::from_bits(bits) >= 0.
                 }
-                Auto => true,
+                Auto | Math(1..) => true,
                 _ => false,
             },
             Self::MARGIN_TOP | Self::MARGIN_LEFT | Self::MARGIN_RIGHT
@@ -413,7 +418,7 @@ pub enum StyleValue {
     AutoRatio([u32; 2]),
     /// A host-interned CSS math or environment expression (`min()`, `max()`, `clamp()`, `env()`).
     Math(u32),
-    /// A linked size calculation plus a finite offset in px (little-endian f64).
+    /// A linked size or position calculation with one finite px input (little-endian f64).
     MathPx(u16, [u8; 8]),
     /// Root-font-relative length (`rem`), stored as `f32` bits.
     Rem(u32),

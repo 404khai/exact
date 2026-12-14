@@ -91,6 +91,9 @@ fn grid_column_choices_require_the_guard_in_scope() {
 "#,
     );
     assert!(admit(&plan).unwrap().missing.is_empty());
+    assert!(exact_core_link::emit(&plan)
+        .unwrap()
+        .contains("grid_guard_in_scope::<false>"));
     plan.slots[0].owner = Some(plan.regions[0].arms.iter().next().unwrap());
     let wire = Plan::decode(&plan.encode()).unwrap();
     let missing = admit(&wire).unwrap().missing;
@@ -274,6 +277,9 @@ component Wrapper:
     assert!(wire.slots[0].owner.is_some());
     let original = admit(&wire).unwrap().missing;
     assert!(original.is_empty(), "{original:?}");
+    assert!(exact_core_link::emit(&wire)
+        .unwrap()
+        .contains("grid_guard_in_scope::<true>"));
     super::boot(
         &wire,
         1,

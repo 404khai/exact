@@ -18,6 +18,13 @@ builds, tests and native builds use stable. On a nightly a panic is a trap: the
 page reports `E0003` once and the loop stops. A refusal a capability raises keeps
 its sentence there: the capability writes its receipt before the trap.
 
+A page build requires at least 15 GiB free on each volume that holds
+Cargo targets, intermediate files, content bake outputs or the delivery
+directory (`GAME_WEB_DIST` when set). For a new directory the build checks
+the nearest existing parent. A low-space error names the destination,
+the path checked and the available GiB. Free space on that volume before
+retrying. Removing build files on another disk cannot help.
+
 Delivery builds run the pinned optimizer, the release's own `wasm-opt` 133, from
 `.cache/exact3/binaryen/version_133` under the home directory (or the directory
 `EXACT3_BINARYEN` names):
@@ -80,9 +87,14 @@ gzip's depend on the zlib a Bun is built with, so gzip is printed and not held.
 These are contributions to the line limits in `build.mjs`. The build column
 includes the comments counted when each allowance was set. The host and
 worker also have a combined limit, checked again in [the embed tests](tests/embed.test.mjs).
+The combined limit starts at 488 lines. It includes another 2 for suspension
+and gesture retries, 5 for device bindings, 17 for startup and frame pacing,
+2 for input timestamps, 2 for GPU features, 1 for gamepad polling, 2 for
+pointer capture, 3 for text and 19 for render scale.
 
 | What the lines cover | Rust | Shipped JS | Build script |
 |---|---:|---:|---:|
+| Optional lazy pipeline hints after the first committed picture | 15 | 8 | 6 |
 | Typed bridge input, callbacks, withdrawals, acknowledgements, bounded sends and held actions | 120 | 86 | 11 |
 | Page record stored with its save | | 1 | |
 | Tier allowance and asset maker named on failure | | | 1 + 1 |
@@ -180,14 +192,29 @@ generated `protocol.mjs`; unknown fields and invalid types are refused.
 `next_tick` reads the core's admission index: the number of completed ticks,
 before the next tick increments it. The host keeps no duplicate tick counter.
 
-In a development build, `await game.onFrame(listener)` subscribes to samples
-from the canvas worker. Pass `null` to stop. A sample spans at least 500 ms.
-The first picture sets the clock. Each subsequent GPU submission with a
-`Presentation` reply adds one interval in milliseconds to `intervals`.
-`frames` counts these intervals and `fps` divides that count by elapsed seconds.
-This measures submitted pictures, independent of display scanout and page callbacks.
-Changing the clock, suspending or losing the device starts a fresh sample.
+Set `frameRate: true` in `page.mjs` to measure how often the canvas worker
+submits a picture. A delivery leaves out the listener and its messages by
+default. Development pages always offer the listener.
 
+With an `<output id="rate">` beside the canvas, display the rate like this.
+
+```js
+const counter = document.querySelector('#rate')
+await game.onFrame(({ frames, fps }) => {
+  counter.textContent = `${fps.toFixed(1)} fps over ${frames} intervals`
+})
+```
+
+The first `Presentation` reply starts the clock. Each subsequent picture
+adds one interval. After at least 500 ms the worker sends `{ frames, fps }`
+and uses the last picture to start the next sample. `frames` counts intervals
+and `fps` divides that count by elapsed seconds. A commit without a picture
+doesn't count. This measures submissions independently of display scanout
+and the page's animation callbacks. The listener never starts a draw.
+Changing the clock, suspending, losing the device or replacing the listener
+starts a fresh sample. Call `await game.onFrame(null)` to stop measuring.
+
+Development pages also include each interval in milliseconds in `intervals`.
 `gpuFrames` counts the pictures whose pass timings arrived before the sample
 closed. Among these pictures, `gpuMs` is the mean sum of pass times and
 `passes` gives each pass ID's contribution in milliseconds per picture.
@@ -307,6 +334,31 @@ game_dir="$PWD"
 )
 ```
 
+## Preparing lazy pipelines
+
+A game can ask the web worker to prepare one likely next producer. Put
+the following beside `exact_game_web::export!` in the Wasm module.
+
+```rust
+exact_game_web::export_pipeline_warmup!("weather", "cloud_vs");
+```
+
+The first argument is the name passed to `Registrar::name`. The second is
+the vertex entry to try first. The renderer describes any remaining lazy
+default pipelines of that producer in registration order. Missing producers
+give no work. Alternate pass variants still compile on demand.
+
+Once the first playing frame commits, the worker reads the hints once for
+that device generation. It starts at most two speculative compilations at a
+time. Holding the device pauses new requests. A real draw takes precedence
+and may wait for an unfinished compilation. A rejected prediction leaves
+the draw to try again under its own error scopes. Only a submitted frame
+can publish a pipeline. Device loss drops the predictions.
+
+Choose a producer likely to draw soon. Unused predictions still cost GPU
+memory and compiler work. Omit the export to leave the worker and ring
+warmup code out of the page.
+
 ## Sound
 
 A game that makes sound invokes `exact_game_web_sound::export!` beside `export!`.
@@ -357,6 +409,21 @@ arguments through the shared encoder into a receipt reserved at start, which the
 worklet copies into a buffer it reserved and transfers. The page reads the
 sentence from the sidecar, once a page session, and names each id from the
 sounding game's `refusals.json` (`sounding/examples/sounds.rs`).
+
+On a page with sound, `await game.volume('master', 350)` sets this session to
+35% output gain. Use an integer from 0 (mute) to 1000 (the default). You can
+set it before the first gesture, while held or while suspended. A live change
+ramps over five milliseconds, including sounds already playing. A suspended
+output resumes at the chosen level from its first sample. Muting a running
+game lets its voices advance. Suspending it stops playback.
+
+The level survives a new audio device. With a page store it also survives
+reloads, and a failed settings write leaves the previous level in effect.
+Other bus names remain settings for the game. The player applies master
+volume after computing the mix digest, outside the world's tick, hash and save.
+For the same control on a native host, call `World::volume` with
+`exact_game_audio::BusId::MASTER.0`, or use `AudioRenderNode::set_master_volume`
+on a mobile output. Leave game cues and loop gains unchanged.
 
 The audio thread's clock is the player's (`game/audio/web/src/lib.rs`): two ticks
 behind the newest tick it holds, measured as the smallest delay that covers the

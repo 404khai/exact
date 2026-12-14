@@ -49,7 +49,7 @@ impl CoreLayoutDriver {
             env_before: _,
             covered: _,
             covered_before: _,
-            math: _,
+            math,
             math_slot: _,
             observations: _,
             observations_before: _,
@@ -139,6 +139,9 @@ impl CoreLayoutDriver {
             text_runs_before.is_some(),
             styled_before.is_some()
         );
+        if let Some(math) = math {
+            let _ = writeln!(out, "box math root {:?} kept {:?}", math.root, math.before);
+        }
         for (kind, computed, solved) in styled {
             let _ = writeln!(out, "styled {kind:?} {computed:?}\n  {solved:?}");
         }

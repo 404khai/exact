@@ -35,4 +35,5 @@ data class SceneEntry(
     val backGuarded: Boolean,
     val isPlaceholder: Boolean,
     val isBackTop: Boolean = false,
+    val isBackIncoming: Boolean = false,
 )

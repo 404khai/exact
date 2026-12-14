@@ -18,11 +18,11 @@ pub use catalog::IMAGE_NODES;
 /// The suffix of the census and ledger recorded for the selected admission catalogue.
 pub use catalog::{AdmissionHost, CATALOGUE};
 pub mod baked;
-pub use code::resource_evaluation_order;
+pub use code::{derive_evaluation_order, resource_evaluation_order};
 mod code;
 pub use code::{
-    binding_closed_values, closed_string_words, closed_words, display_toggles, literal_numbers,
-    optional_displays,
+    binding_closed_values, binding_literal_value, closed_string_words, closed_values, closed_words,
+    display_toggles, literal_numbers, optional_displays,
 };
 mod computed;
 pub mod paint;
@@ -236,8 +236,8 @@ impl Links {
             support::lookup_for(key, uikit, appkit)
                 .filter(|rule| {
                     (host == AdmissionHost::UIKit || !matches!(rule, Lower::Paint(id) if matches!(exact_schema::StyleId::from_bit(u32::from(*id)), Some(exact_schema::StyleId::PressHaptic | exact_schema::StyleId::Filter))))
-                        && (appkit || (!matches!(rule, Lower::Style(p) if p.scroll_spacing())
-                        && !matches!(rule, Lower::Paint(id) if *id == crate::vocab::StyleId::CaretColor as u16)))
+                        && (appkit || uikit || !matches!(rule, Lower::Style(p) if p.scroll_spacing()))
+                        && (appkit || !matches!(rule, Lower::Paint(id) if *id == crate::vocab::StyleId::CaretColor as u16))
                 })
                 .or_else(|| {
                     (host == AdmissionHost::UIKit
@@ -254,7 +254,9 @@ impl Links {
                 .or_else(|| {
                     (SELECT & self.property_mask & HOST_COMMANDS != 0
                         && ((host != AdmissionHost::Portable && key == "command.share")
-                            || (appkit && (key == "command.scrollIntoView" || key.strip_prefix("command.").is_some_and(appkit_command)))))
+                            || ((appkit || uikit) && key == "command.scrollIntoView")
+                            || (uikit && key == "command.scrollBy")
+                            || (appkit && key.strip_prefix("command.").is_some_and(appkit_command))))
                     .then_some(Lower::Metadata)
                 })
                 .or_else(|| {
@@ -400,16 +402,18 @@ pub use exact_core::vm::{Admission, Counts};
 
 pub use style_selection::{
     grid_column_count, grid_guard_in_scope, grid_style_links, grid_template_id, grid_templates,
-    measures_typography, needs_offset_bases, needs_paint_order, plain_text_style, selectable_text,
-    selection_binding, style_operand, suppress_focus_ring, unread_rows, unread_style,
-    unsupported_blocks, uses_text_selection, OffsetLink, OFFSET_BASES,
-    POSITIONED_VIEWPORT_GEOMETRY,
+    measures_typography, needs_offset_bases, needs_paint_order, plain_text_style, selectable_group,
+    selectable_text, selection_binding, style_operand, suppress_focus_ring, unread_rows,
+    unread_style, unsupported_blocks, uses_selection_group, uses_text_selection, OffsetLink,
+    OFFSET_BASES, POSITIONED_VIEWPORT_GEOMETRY,
 };
 pub use translate::{linked_declaration, linked_literal, names_text_style};
 mod style_selection;
 use style_selection::{binding_name, ordinal};
 pub(crate) use terminal::style as terminal_style;
 
+mod display_scope;
+pub use display_scope::{display_in_scope, DisplayScope};
 mod inspection;
 use inspection::inspect_selected;
 pub use native_tables::{is_refresh_owner, node_binds_refreshing};

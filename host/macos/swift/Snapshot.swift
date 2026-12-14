@@ -160,9 +160,6 @@ final class Snapshot {
       {
         return .view
       }
-      if exact_snapshot_row(raw, SceneTable.cliprect.rawValue, UInt64(n.node)) != nil {
-        return .view
-      }
     }
     return base
   }
