@@ -110,10 +110,22 @@ private final class BarBadge {
   }
 }
 
+// A plan without materials omits GlassHost and the material table.
+@inline(__always) private func barHasGlass<T: UIView>(_: T, _: UInt32) -> Bool { false }
+
 @MainActor
 func projectChromeBadge(_ host: SessionView, _ id: UInt32, _ item: UIBarButtonItem) {
   let old = objc_getAssociatedObject(item, BarBadge.key) as? BarBadge
-  guard let face = BarFace(host, id) else {
+  let face = BarFace(host, id)
+  if #available(iOS 26, *) {
+    // The bar supplies the glass itself. A filled face without glass needs
+    // only its image. A glass button keeps its own capsule beside a group.
+    let glass = barHasGlass(host, id)
+    let hides = face != nil && !glass
+    if item.hidesSharedBackground != hides { item.hidesSharedBackground = hides }
+    if item.sharesBackground == glass { item.sharesBackground = !glass }
+  }
+  guard let face else {
     if let old {
       item.image = old.image
       item.title = old.title

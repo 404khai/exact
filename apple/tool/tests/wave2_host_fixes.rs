@@ -1100,6 +1100,7 @@ final class SessionView: UIView {
   let modals = FakeModals()
   var entriesByOutlet: [UInt32: [ExactSceneEntry]] = [:]
   var pressed: [(UInt32, UInt32)] = []
+  var glassItems = Set<UInt32>()
 
   func packedColour(_ light: UInt32, _ dark: UInt32) -> UIColor {
     light == 0x0000ffff ? .blue : .red
@@ -1116,6 +1117,8 @@ final class SessionView: UIView {
     pressed.append((node, generation))
   }
 }
+
+@MainActor func barHasGlass(_ host: SessionView, _ id: UInt32) -> Bool { host.glassItems.contains(id) }
 
 @main
 @MainActor
@@ -1225,6 +1228,15 @@ struct ChromeBarItemsMain {
     session.applyNavigationChrome(changed: false, coverage: [], itemRoutes: [20])
     let profile = detailVC.navigationItem.leftBarButtonItem!
     let placeholder = profile.image
+    if #available(iOS 26, *) {
+      check(profile.hidesSharedBackground, "plain badge gained a glass background")
+      session.glassItems.insert(22)
+      refreshChromeBadges(session, [22], [])
+      check(!profile.sharesBackground && !profile.hidesSharedBackground, "badge needs its own glass")
+      check(profile.image === placeholder, "changing glass should reuse the badge image")
+      let neighbour = detailVC.navigationItem.rightBarButtonItem!
+      check(neighbour.sharesBackground && !neighbour.hidesSharedBackground, "the next item lost its group")
+    }
     check(placeholder?.size == CGSize(width: 36, height: 36) && (profile.title ?? "").isEmpty,
       "a loading badge became a text button")
     check(profile.accessibilityLabel == "Profile" && placeholder?.renderingMode == .alwaysOriginal,
@@ -1272,6 +1284,11 @@ struct ChromeBarItemsMain {
     snap.paints.removeValue(forKey: 25)
     refreshChromeBadges(session, [25], [22])
     check(profile.image == nil && profile.title == "Profile", "removed badge retained a stale image")
+    if #available(iOS 26, *) {
+      session.glassItems.remove(22)
+      refreshChromeBadges(session, [22], [])
+      check(profile.sharesBackground && !profile.hidesSharedBackground, "removed glass left a separate item")
+    }
     profile.primaryAction?.performWithSender(nil, target: nil)
     check(session.pressed.last?.0 == 22, "badge action lost its node")
 
@@ -1344,6 +1361,21 @@ fn chrome_projects_header_bar_buttons_and_refuses_drop_seed() {
     );
     let badge_src = fs::read_to_string(badge_path).unwrap();
     for (from, to, failure) in [
+        (
+            "let hides = face != nil && !glass",
+            "let hides = false",
+            "plain badge gained a glass background",
+        ),
+        (
+            "let glass = barHasGlass(host, id)",
+            "let glass = false",
+            "badge needs its own glass",
+        ),
+        (
+            "item.sharesBackground = !glass",
+            "item.sharesBackground = false",
+            "removed glass left a separate item",
+        ),
         (
             "let face = BarFace(host, id)",
             "let face: BarFace = nil",
