@@ -784,6 +784,7 @@ grow = [
   [19, "Measure the visible reorder rectangle separately from native scroll travel and row positions (LLP 1215.004)."],
   [56, "Present authored alerts and announce grouped error text at the requested priority (LLP 1209.005)."],
   [36, "Retain the applied padding deductions for UIKit reorder edges only when the plan needs both (LLP 1245.000 S3)."],
+  [2, "Carry the first insertion position through the existing snapshot visitor (LLP 1215.004)."],
 ]
 
 [[piece]]
@@ -1141,6 +1142,7 @@ grow = [
   [19, "Scan UTF-8 prefixes in blocks for turn writes and native properties (LLP 1172.005 E12)."],
   [28, "Initialize state slots in the enclosing arm of each repeated or conditional view during static publication."],
   [4, "Use the presenter to admit vertical virtual list padding with shared UIKit metrics (LLP 1263.003 D2)."],
+  [7, "Publish the settled first slot of an empty reorder list (LLP 1215.004)."],
 ]
 
 [[piece]]
@@ -2282,6 +2284,7 @@ grow = [
   [1, "Carry the vertical list document origin in the shared reorder description (LLP 1215.004)."],
   [245, "Carry typed gesture targets, pan policy and scale timing through Android deltas. Reuse motion for free height release, action settlement and scale sampling (LLP 1215.005)."],
   [1, "Supply zero top clipping for the shared reorder viewport (LLP 1215.004)."],
+  [1, "Keep the existing origin for Android reorder lists (LLP 1215.004)."],
 ]
 
 [[piece]]
