@@ -33,6 +33,7 @@ final class SessionView: NSView {
   var menuHostStorage: AnyObject?
   var popoverHostStorage: AnyObject?
   var dialogHostStorage: AnyObject?
+  var glassBackdrops = MacGlassBackdrops()
   let routeRoots = AppRouteRoots()
   var windowUpdates = AppWindowUpdates()
   var openingKeys = AppOpeningKeys()
@@ -123,6 +124,7 @@ final class SessionView: NSView {
     retireMacStatusItems(self)
     cancelAppScrollReports(self)
     fieldStorage = nil
+    glassBackdrops = MacGlassBackdrops()
     cancelAppClock(self)
     callsStorage = nil
     closeAppTransport(self)
