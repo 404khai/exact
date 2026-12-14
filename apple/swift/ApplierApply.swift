@@ -575,17 +575,14 @@ extension SessionView {
       #if FIELD_CHANGE && (CAPTURED_SHOWN || CANVAS_FIELD_EVENTS)
         if !enabled { cancelFieldChange(id) }
       #endif
-      #if HOVER && !VISUAL_STYLE
+      #if HOVER
         let interactive = enabled && acceptsPointerInput(view, n)
-        if view.isUserInteractionEnabled != interactive {
-          view.isUserInteractionEnabled = interactive
-        }
-      #elseif !HOVER
+      #else
         let interactive = enabled && !isNonInteractiveTextView(view)
-        if view.isUserInteractionEnabled != interactive {
-          view.isUserInteractionEnabled = interactive
-        }
       #endif
+      if view.isUserInteractionEnabled != interactive {
+        view.isUserInteractionEnabled = interactive
+      }
       if let control = view as? UIControl, control.isEnabled != enabled {
         control.isEnabled = enabled
       }
