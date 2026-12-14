@@ -1030,6 +1030,7 @@ grow = [
   [3, "Publish native controls once when two columns share a split view. LLP 1263.002."],
   [2, "Reconcile press feedback when a gesture returns to identity without a box row (LLP 1172.012 E1)."],
   [5, "Retire a gesture on the paint layer mounted by the current style update (LLP 1172.012 E1)."],
+  [13, "Keep the press opacity curve only while the destination matches the current pose (LLP 1172.012 E1)."],
 ]
 
 [[piece]]

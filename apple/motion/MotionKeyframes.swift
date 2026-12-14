@@ -317,6 +317,17 @@ extension MotionHost: AppleKeyframeTracks {
     clearShadowPress(id, on: session)
   }
 
+  func cancelStalePressOpacity(
+    _ id: UInt32, layer: CALayer, target: Float, on session: SessionView
+  ) {
+    let key = "exact.press.opacity"
+    guard let animation = layer.animation(forKey: key) as? CABasicAnimation,
+      let end = animation.toValue as? NSNumber, end.floatValue != target
+    else { return }
+    layer.removeAnimation(forKey: key)
+    paintLayerFor(id, on: session)?.removeAnimation(forKey: key)
+  }
+
   func removePressAnimations(from layer: CALayer) {
     layer.removeAnimation(forKey: "exact.press.opacity")
     layer.removeAnimation(forKey: "exact.press.transform")

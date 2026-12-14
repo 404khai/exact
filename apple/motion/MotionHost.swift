@@ -178,8 +178,13 @@ final class MotionHost: NSObject {
       guard let press = pressStates[id] else { continue }
       if press.isPressed {
         applyPressVisual(id, row: press.row, pressed: true, animated: false, on: session)
-      } else if press.row.flags & MotionPressFlag.hasScale != 0, let layer = press.control?.layer {
-        cancelStalePressTransform(id, layer: layer, target: layer.transform, on: session)
+      } else if let layer = press.control?.layer {
+        if press.row.flags & MotionPressFlag.hasScale != 0 {
+          cancelStalePressTransform(id, layer: layer, target: layer.transform, on: session)
+        }
+        if press.row.flags & MotionPressFlag.hasOpacity != 0 {
+          cancelStalePressOpacity(id, layer: layer, target: layer.opacity, on: session)
+        }
       }
     }
   }
@@ -529,11 +534,8 @@ final class MotionHost: NSObject {
       {
         cancelStalePressTransform(id, layer: layer, target: matrix, on: session)
       }
-      if press.row.flags & MotionPressFlag.hasOpacity != 0, layer.opacity != Float(opacity),
-        layer.animation(forKey: "exact.press.opacity") != nil
-      {
-        layer.removeAnimation(forKey: "exact.press.opacity")
-        paintLayerFor(id, on: session)?.removeAnimation(forKey: "exact.press.opacity")
+      if press.row.flags & MotionPressFlag.hasOpacity != 0, layer.opacity != Float(opacity) {
+        cancelStalePressOpacity(id, layer: layer, target: Float(opacity), on: session)
       }
     }
     return (matrix, opacity)

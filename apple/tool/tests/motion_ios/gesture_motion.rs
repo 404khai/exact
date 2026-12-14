@@ -56,10 +56,10 @@ pub(super) fn checks() -> String {
   }}
 
   // Removing the gesture can return to identity without publishing a box row.
-  for angle: Float in [0, 45] {{
+  for (angle, alpha) in [(Float(0), 0.8), (45, 0.8), (0, 0.35)] {{
     session.gesture = gesture
     snap.gestures[btnId] = ExactSceneGesture(rotate: angle)
-    gesture.values = [0, 0, 1, Double(angle), 0.8, -1]
+    gesture.values = [0, 0, 1, Double(angle), alpha, -1]
     gesture.sampleAndApply(now: CACurrentMediaTime())
     triggerEvent(control, .touchDown)
     triggerEvent(control, .touchUpOutside)
@@ -77,8 +77,8 @@ pub(super) fn checks() -> String {
         "wrong release curve after gesture removal at \(angle)")
     }}
     for layer in [control.layer, paintLayer] {{
-      check(layer.animation(forKey: "exact.press.opacity") != nil,
-        "gesture removal stopped an unchanged opacity release")
+      check((layer.animation(forKey: "exact.press.opacity") != nil) == (alpha == 0.8),
+        "wrong opacity release after gesture removal at \(alpha)")
     }}
   }}
   session.gesture = gesture
