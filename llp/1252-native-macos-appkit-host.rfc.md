@@ -1155,8 +1155,16 @@ the scale and grows the square to 96 points. For a 512 by 256 source,
 the decoded widths are 64, 128, 256 and 384. Shrinking reuses the last
 bitmap. Switching to unscaled needs all 512 pixels.
 
-Each window keeps up to 48 MiB of decoded raster pixels. A hit for a
-bundled or remote image moves that size and fit to the most recently
+Each window keeps up to 48 MiB of decoded raster pixels. Compare the
+source by UTF-8 bytes when updating an image view and when looking up
+its pixels. Two canonically equivalent paths can name different images.
+Key each decode by bundled path or resolved URL, requested pixel dimensions
+rounded up and fit. Keep the key with each pending request so a completed
+decode serves only matching requests. The image test alternates between
+two spellings of the same filename and checks the displayed bitmap for
+both bundled paths and URLs.
+
+A hit for a bundled or remote image moves that size and fit to the most recently
 used end of the list. Evict from the opposite end until the next bitmap
 fits (LLP 1240.003 D2). Each hit and each eviction takes constant work
 in the number of images. The image test fills a two-image cache, reuses
