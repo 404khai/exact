@@ -264,7 +264,9 @@ pub fn run(request: &Request) -> Outcome {
                     is_origin && plan.needs_account_classification(),
                 )
             } else {
-                exact_core_link::dynamic_images(column)
+                exact_core_link::dynamic_images(column).with_clipboard_writer(
+                    host == "ios" && exact_core_plan::clipboard_writer_required(&plan),
+                )
             };
             let admission_host = if host == "ios" && !preview {
                 exact_core_plan::AdmissionHost::UIKit

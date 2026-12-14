@@ -460,6 +460,9 @@ pub const PAGINATED: u32 = 1 << 19;
 /// This position in `Links::property_mask` controls decoding only. The executable
 /// selection obtains it from the scheduler link.
 pub const DECODE_COMPONENTS: u32 = 2;
+/// The product links a module writer for committed clipboard calls. The
+/// run link independently selects STATEFUL at this position in the engine mask.
+pub const CLIPBOARD_WRITER: u32 = 4;
 /// A product whose plan executes compiled-once `component_defs`/`component_uses`.
 pub const COMPONENTS: u32 = 1 << 20;
 /// Opt-in hostless/SSR control admission (checkbox, switch, radio, range, select, date/time).

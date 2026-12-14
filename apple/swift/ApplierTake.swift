@@ -57,6 +57,7 @@ extension SessionView {
     #endif
     guard acknowledgement == nil, let session = session else {
       drainHapticCommands(self)
+      drainClipboardWrites(self)
       rearmWakeIfClock()
       return
     }
@@ -77,6 +78,7 @@ extension SessionView {
       let queuedEdits = fieldEditsQueued(session)
     #endif
     drainHapticCommands(self)
+    drainClipboardWrites(self)
     guard let raw = taken else {
       let error = sessionError()
       if !error.isEmpty { refuse(error) }
@@ -413,6 +415,7 @@ extension SessionView {
           self.take()
         } else {
           drainHapticCommands(self)
+          drainClipboardWrites(self)
         }
         if accepted && publish && observeClose { self.recordListCloseWake() }
       #else
@@ -447,3 +450,5 @@ private func resumeImageLoadHost<T: UIView>(_: T) {}
 private func beginRefreshPostedTurnHook<T: UIView>(_: T) -> UInt64 { 0 }
 @MainActor @inline(__always)
 private func reconcileRefreshHost<T: UIView>(_: T, _: UInt64) {}
+
+@inline(__always) private func drainClipboardWrites<T: UIView>(_: T) {}

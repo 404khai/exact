@@ -53,6 +53,8 @@ impl Drop for HostWake {
 struct PublishedMeta {
     #[cfg(any(test, feature = "worker-haptics"))]
     haptics: Vec<u8>,
+    #[cfg(feature = "clipboard-writer")]
+    clipboard: Vec<String>,
     #[cfg(not(exact_host_appkit))]
     quiet: BTreeMap<u32, (f64, f64)>,
     #[cfg(any(exact_host_appkit, test))]
@@ -654,15 +656,7 @@ impl WorkerSession {
             Some(mac::apply_window),
             #[cfg(not(exact_host_appkit))]
             None,
-            |_core| {
-                #[cfg(any(test, feature = "worker-haptics"))]
-                let cues = _core.publish_haptics();
-                #[cfg(not(any(test, feature = "worker-haptics")))]
-                let cues = false;
-                #[cfg(all(exact_host_appkit, exact_core_product))]
-                let cues = _core.publish_window_intents() || cues;
-                cues
-            },
+            WorkerCore::publish_host_commands,
         );
 
         match started {
@@ -1478,6 +1472,8 @@ pub unsafe extern "C" fn exact_worker_free(raw: *mut c_void) {
     }
 }
 
+#[path = "worker_commands.rs"]
+mod commands;
 #[cfg(any(test, feature = "worker-haptics"))]
 #[path = "worker_haptics.rs"]
 mod haptics;

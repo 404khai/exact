@@ -290,7 +290,9 @@ pub fn admit_ios(plan: &Plan, with_images: bool) -> Result<Admission, String> {
     if with_images {
         links.property_mask |= exact_core_plan::IMAGES;
     }
-    let admission = links.admit_on(AdmissionHost::UIKit, plan, |_, _| {})?;
+    let admission = links
+        .with_clipboard_writer(exact_core_plan::clipboard_writer_required(plan))
+        .admit_on(AdmissionHost::UIKit, plan, |_, _| {})?;
     admission.require_supported()?;
     Ok(admission)
 }
@@ -493,6 +495,9 @@ fn emit_for(
         base_links.property_mask |= exact_core_plan::IMAGES;
     }
     let host = native_target.map_or(AdmissionHost::CURRENT, |t| t.host);
+    let clipboard_writer =
+        host == AdmissionHost::UIKit && exact_core_plan::clipboard_writer_required(p);
+    base_links = base_links.with_clipboard_writer(clipboard_writer);
     let admission = base_links.admit_on(host, p, |_, _| {})?;
     admission.require_supported()?;
     if native_target.is_none() && plan_uses_refresh(p) {
@@ -752,6 +757,9 @@ fn emit_for(
     };
     let edges: Vec<_> = edges.into_iter().collect();
     let mut property_mask = choices & DISPLAY_CHOICES;
+    if clipboard_writer {
+        property_mask |= exact_core_plan::CLIPBOARD_WRITER;
+    }
     if exact_core_plan::needs_property_words(p) {
         property_mask |= exact_core_plan::PROPERTY_WORDS;
     }

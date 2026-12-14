@@ -694,6 +694,7 @@ final class SessionView: UIView {
     closeRowRasterHost(self)
     closeWorkerHost(self)
     closeHapticCommands(self)
+    closeClipboardWriter(self)
     closeFoldHost(self)
     disposeVideoViews(self)
     disposeNativeViews(self)
@@ -804,3 +805,5 @@ private func closeAuthHost<T: UIView>(_: T) {}
 @inline(__always) private func closeIbexCarrierHost<T: UIView>(_: T) {}
 @inline(__always) private func usesOwnerViewport<T: UIView>(_: T) -> Bool { false }
 @inline(__always) private func closeImageLoadHost<T: UIView>(_: T) {}
+
+@inline(__always) private func closeClipboardWriter<T: UIView>(_: T) {}
