@@ -498,3 +498,67 @@ fn moves_among_new_rows_keep_the_matching_mounts() {
     }
     assert!(s.target("item-1").is_none() && s.target("item-3").is_none());
 }
+
+#[test]
+fn walking_nested_rows_reuses_storage_and_keeps_preorder() {
+    let source = DOC.replace(
+        "view height=(taller ? 25 : 24)",
+        r#"column height=24:
+          row:
+            text "a"
+            text "b"
+          text "c""#,
+    );
+    let plan = contract::compile(&source).unwrap();
+    let mut s = boot(&plan);
+    let list = s.target("list").unwrap();
+    s.action(ActionsId(0), &[numbers(0..80)]).unwrap();
+    settle(&mut s, list, 720.);
+    let roots: Vec<_> = s
+        .list(list)
+        .unwrap()
+        .mounted
+        .iter()
+        .map(|m| m.slot.unwrap())
+        .collect();
+    assert!(roots.len() > 8);
+    s.core
+        .turn(|turn| {
+            fn visit(turn: &Turn<'_>, root: SlotId, out: &mut Vec<SlotId>) {
+                out.push(root);
+                if let Some(c) = turn.collection(root) {
+                    for child in c.iter() {
+                        visit(turn, child, out);
+                    }
+                }
+            }
+            let mut expected = Vec::new();
+            for &id in &roots {
+                visit(turn, id, &mut expected);
+            }
+            assert!(expected.len() > roots.len() * 4);
+            let mut output = Vec::with_capacity(expected.len());
+            for copy in [false, true] {
+                output.clear();
+                let count = crate::state::work_tests::allocations(|| {
+                    let mut walk = generations::Walk::default();
+                    for &id in &roots {
+                        if copy {
+                            std::hint::black_box(vec![id]);
+                        }
+                        output.extend(walk.subtree(turn, id));
+                    }
+                });
+                eprintln!("{count} allocations for {} roots, copy={copy}", roots.len());
+                assert_eq!(output, expected);
+                assert_eq!(
+                    count <= 1,
+                    !copy,
+                    "{count} allocations for {} roots",
+                    roots.len()
+                );
+            }
+            Ok(())
+        })
+        .unwrap();
+}
