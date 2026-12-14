@@ -109,6 +109,7 @@ extension SessionView {
     }
     restoreMacScaleVisibility(self, snapshot, revision)
     accessibilityRoots += try snapshot.apply(revision)
+    fades.retire(self, snapshot, removed, whole) { appRowRecycleContainsOld(recyclePlan, $0) }
     let changedRoots = routeRoots.update(self, snapshot, revision)
     refreshShownAuthority(session!, snapshot)
     if macosHasDialogs {
@@ -307,6 +308,7 @@ extension SessionView {
       syncEntryVisibility(in: snapshot)
     }
     transitions.apply(self, snapshot)
+    fades.apply(self, snapshot, updates)
     syncAppMenuCommands(
       self, snapshot, revision, whole: whole, changed: touched, removed: removed,
       reordered: !reorderedParents.isEmpty)
@@ -352,6 +354,9 @@ extension SessionView {
   private func retireView(_ id: UInt32) {
     guard let view = views.removeValue(forKey: id) else { return }
     retireMacVideo(view)
+    if macosHasMaterial, let box = view as? SceneBoxView {
+      removeAppMaterialFromBox(box, savingFor: self)
+    }
     view.removeFromSuperview()
   }
 
@@ -763,7 +768,7 @@ extension SessionView {
       }
 
       if macosHasMaterial {
-        applyAppMaterialOnBox(box, id, snapshot)
+        applyAppMaterialOnBox(box, id, snapshot, self)
       }
       applyAppBoxShadow(box, id, snapshot, self)
 

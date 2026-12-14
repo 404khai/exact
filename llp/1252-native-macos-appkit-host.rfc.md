@@ -18,6 +18,7 @@
 | `1252/package-target` | The builder and checker use the macOS package target (D2). | `cargo test -p exact-cli --test table macos_checks_keyboard_overlay_support_for_the_window_host` | holds |
 | `1252/check-scroll` | The checker accepts AppKit scroll padding and margins (D2). | `cargo test -p exact-cli --test table macos_check_recognizes_native_scroll_padding_and_margins` | holds |
 | `1252/scale-origin` | D3 places a view around its literal pivot. Select playback separately from immediate transforms. | `cargo test -p exact-macos --test select mac_scale_pivot` | holds |
+| `1252/opacity-keyframes` | D3 keeps a fade continuous through a safe-area change and removes the interactive view before its exit finishes. | `cargo test -p exact-macos --test appkit_hardware mail::collection_sides -- --ignored --test-threads=1` | holds |
 | `1252/layout-motion` | D3 moves retained cards with a native spring. Reversing during scale preserves their presented edges. Safe-area changes place the grid immediately. | `cargo test -p exact-macos --test appkit_hardware mail::collection_sides -- --ignored --test-threads=1` | holds |
 | `1252/transition` | D3 keeps the scaled corner fixed on presented frames, reverses from the displayed pose, runs independent translation and opacity clocks, and stops at the model values on `none`. | `cargo test -p exact-macos --test appkit_hardware mail::collection_sides -- --ignored --test-threads=1` | holds |
 | `1252/collection-sides` | A change to the safe sides of a covering window changes column count while preserving the vertical reading position, zero horizontal travel and the cover’s drawing and hit area (D3). | `cargo test -p exact-macos --test appkit_hardware mail::collection_sides -- --ignored --test-threads=1` | holds |
@@ -211,6 +212,22 @@ subtree to keep it out of hit testing. Consult the previous scene when
 restoring visibility. A transform removal restores ordinary placement.
 A literal pivot cannot share the translation channel with another transform
 or a gesture.
+
+#### Opacity keyframes
+
+Select the shared Apple track builder only for a plan that uses keyframes.
+Check every choice at admission. AppKit accepts opacity tracks. Keep the
+clock with the mounted layer and generation across a move, a change of
+exit instructions or a new safe area. Removing the declaration clears
+the track. Reduce Motion skips playback and retains a requested final fill.
+
+On removal, discard input and accessibility with the native view. For a
+visible exit, capture the layer once at up to 2048 pixels per side. Match
+the layer’s effective vertical orientation, including flips inherited
+from its ancestors. Place the image at its presented pose and start from the displayed opacity.
+Keep it in the same parent so clipping and scrolling still apply. Skip
+recycled views and descendants whose parent also leaves. Core Animation
+removes the image on completion. No display callback drives the fade.
 
 #### Transition playback
 
