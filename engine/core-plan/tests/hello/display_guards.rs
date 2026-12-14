@@ -459,6 +459,23 @@ fn display_length_guard_checks_the_frame_of_each_read() {
         .is_empty());
     super::boot(&local, 1, Default::default(), column).unwrap();
     exact_core_link::emit(&local).unwrap();
+
+    let mut init = exact_plan::asm::Asm::new();
+    init.load_item(0);
+    let mut builder = exact_plan::builder::PlanBuilder::from_plan(local);
+    let body = builder.code(init);
+    builder.set_slot_init(exact_plan::SlotsId(0), body);
+    let wire = builder.finish().unwrap();
+    reject_display(&wire);
+    assert_eq!(
+        component_free_links()
+            .admit(&wire)
+            .unwrap()
+            .missing
+            .get(key),
+        Some(&1)
+    );
+    assert!(exact_core_link::emit(&wire).is_err());
 }
 
 #[test]
