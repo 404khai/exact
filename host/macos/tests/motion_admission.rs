@@ -62,6 +62,10 @@ component App:
                     .is_some_and(|g| g.ends_with("or target iOS") && !g.contains("/ web"))),
             "admit_plan({slug}) must refuse with key {key}, got: {refusals:?}"
         );
+        // Admission is portable. Both build commands check the host SDK first.
+        if !cfg!(target_os = "macos") {
+            continue;
+        }
         let build_err = exact_macos::build::build_app(&dir, &Default::default()).unwrap_err();
         assert!(
             build_err.contains(needle) && build_err.contains("fix:"),
