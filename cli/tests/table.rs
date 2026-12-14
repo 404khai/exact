@@ -448,7 +448,11 @@ fn every_verb_passes_with_an_envelope_its_schema_accepts() {
         let (envelope, _scratch) = run(line, files);
         let verb = envelope.verb.clone().unwrap();
         covered.insert(verb.clone());
-        if envelope.verdict != Verdict::Pass || envelope.exit_code != 0 {
+        if cfg!(not(unix)) && verb == "test" {
+            assert_eq!(envelope.verdict, Verdict::Usage);
+            assert_eq!(envelope.exit_code, Verdict::Usage.exit_code());
+            assert_eq!(envelope.findings[0].id, "cli.host-unsupported");
+        } else if envelope.verdict != Verdict::Pass || envelope.exit_code != 0 {
             failures.push(format!(
                 "`{line}`: {:?}\n{:#?}",
                 envelope.verdict, envelope.findings
