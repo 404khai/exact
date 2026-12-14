@@ -214,12 +214,22 @@ component App:
     }
 }
 
+fn with_tab_panel(source: &str) -> String {
+    source.replacen(
+        "    column:",
+        r#"    column navigationKey="none" navigationBack="back" position="relative":
+      column position="static" role="tabpanel" id="panel" height=0:
+        view height=0"#,
+        1,
+    )
+}
+
 #[test]
 fn display_window_reads_the_latest_local_when_a_row_first_appears() {
     use super::find;
     use exact_engine_api::ScrollMotion;
 
-    let plan = contract::compile(r#"component App:
+    let source = r#"component App:
   view:
     column:
       for i in range(1) key=i:
@@ -236,38 +246,43 @@ component Panel:
         for k in range(100) key=k:
           view width=160 height=24 testId=`row-${k}`:
             view height=12 display=(k > 50 && word.length > 0 ? "flex" : "none") testId=`child-${k}`
-"#).unwrap();
-    assert!(plan.slots.iter().any(|s| s.owner.is_some()));
-    exact_core_link::emit(&plan).unwrap();
-    let mut engine = exact_core_engine::CoreEngine::new(&plan, 1, host(VIEWPORT)).unwrap();
-    engine.open("/").unwrap();
-    let mut scene = Snapshot::default();
-    let mut check = |engine: &mut exact_core_engine::CoreEngine, marker, child| {
-        let ack = received(engine, &mut scene);
-        assert_eq!(engine.acknowledge(ack), Verdict::Accepted);
-        for (id, height) in [("marker", Some(marker)), ("child-99", child)] {
-            let actual = find(engine, id).map(|node| scene.item(node).unwrap().node.height);
-            assert_eq!(actual, height, "{id}");
+"#;
+    let gated = with_tab_panel(source);
+    for (src, panels) in [(source, 0), (&gated, 1)] {
+        let plan = contract::compile(src).unwrap();
+        assert_eq!(exact_core_plan::tab_panels(&plan), panels);
+        assert!(plan.slots.iter().any(|s| s.owner.is_some()));
+        exact_core_link::emit(&plan).unwrap();
+        let mut engine = exact_core_engine::CoreEngine::new(&plan, 1, host(VIEWPORT)).unwrap();
+        engine.open("/").unwrap();
+        let mut scene = Snapshot::default();
+        let mut check = |engine: &mut exact_core_engine::CoreEngine, marker, child| {
+            let ack = received(engine, &mut scene);
+            assert_eq!(engine.acknowledge(ack), Verdict::Accepted);
+            for (id, height) in [("marker", Some(marker)), ("child-99", child)] {
+                let actual = find(engine, id).map(|node| scene.item(node).unwrap().node.height);
+                assert_eq!(actual, height, "{id}, panel count {panels}");
+            }
+        };
+        check(&mut engine, 1., None);
+        let toggle = find(&mut engine, "toggle").unwrap();
+        let list = find(&mut engine, "list").unwrap();
+        let scroll = |motion| Event::Scroll {
+            node: list,
+            motion,
+            position: None,
+        };
+        for (event, marker, child) in [
+            (Event::Press { node: toggle }, 0., None),
+            (scroll(ScrollMotion::End), 0., Some(0.)),
+            (scroll(ScrollMotion::Offset(0.)), 0., None),
+            (Event::Press { node: toggle }, 1., None),
+            (scroll(ScrollMotion::End), 1., Some(12.)),
+        ] {
+            assert_eq!(engine.post(event), Verdict::Queued);
+            assert_eq!(engine.run(), Verdict::Accepted);
+            check(&mut engine, marker, child);
         }
-    };
-    check(&mut engine, 1., None);
-    let toggle = find(&mut engine, "toggle").unwrap();
-    let list = find(&mut engine, "list").unwrap();
-    let scroll = |motion| Event::Scroll {
-        node: list,
-        motion,
-        position: None,
-    };
-    for (event, marker, child) in [
-        (Event::Press { node: toggle }, 0., None),
-        (scroll(ScrollMotion::End), 0., Some(0.)),
-        (scroll(ScrollMotion::Offset(0.)), 0., None),
-        (Event::Press { node: toggle }, 1., None),
-        (scroll(ScrollMotion::End), 1., Some(12.)),
-    ] {
-        assert_eq!(engine.post(event), Verdict::Queued);
-        assert_eq!(engine.run(), Verdict::Accepted);
-        check(&mut engine, marker, child);
     }
 }
 
@@ -300,13 +315,7 @@ component Wrapper:
     view:
       children
 "#;
-    let gated = source.replacen(
-        "    column:",
-        r#"    column navigationKey="none" navigationBack="back" position="relative":
-      column position="static" role="tabpanel" id="panel" height=0:
-        view height=0"#,
-        1,
-    );
+    let gated = with_tab_panel(source);
     for (src, panels) in [(source, 0), (&gated, 1)] {
         let plan = contract::compile_at_tier(src, contract::ComponentTier::Frames).unwrap();
         assert_eq!(exact_core_plan::tab_panels(&plan), panels);

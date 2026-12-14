@@ -294,6 +294,54 @@ fn a_refused_panel_opening_keeps_both_windows_at_their_previous_rows_and_offsets
 }
 
 #[test]
+fn a_panel_opened_in_a_kept_window_reads_the_local_written_on_that_turn() {
+    use exact_plan::EventKind;
+    let plan = contract::compile(
+        r#"component App:
+  view:
+    column navigationKey="none" navigationBack="back" position="relative":
+      for group in ["one"] key=group:
+        LocalTabs()
+
+component LocalTabs:
+  state selected = "a"
+  state label = "old"
+  action open:
+    label = "new"
+    selected = "b"
+  view:
+    column:
+      row role="tablist":
+        button role="tab" aria-controls="panel-a" aria-selected=(selected == "a") aria-label="A" height=24
+        button role="tab" aria-controls="panel-b" aria-selected=(selected == "b") aria-label="B" height=24 press=open testId="open"
+      if selected == "a":
+        column role="tabpanel" id="panel-a" position="static" height=12:
+          view navigationKey="none" height=12 testId="body-a"
+      list virtualized=true listStyle="none" estimated-item-height=24 height=96 width=120 testId="feed":
+        for item in range(100) key=item:
+          column height=24:
+            if item == 0:
+              column role="tabpanel" id="panel-b" position="static" height=12 testId="waiting":
+                text label navigationKey="none" testId="body-b"
+"#,
+    ).unwrap();
+    assert_eq!(crate::tab_panels(&plan), 2);
+    assert!(plan.slots.iter().all(|s| s.owner.is_some()));
+    let mut live = panel_windows(&plan);
+    let port = live.target("feed").unwrap();
+    let panel = live.target("waiting").unwrap();
+    assert!(live.target("body-a").is_some());
+    assert!(live.target("body-b").is_none());
+    let open = live.target("open").unwrap();
+    live.dispatch(open, EventKind::Press, None).unwrap();
+    assert!(live.target("body-a").is_none());
+    let body = live.target("body-b").unwrap();
+    assert_eq!(live.reader().get(body).unwrap().text, "new");
+    assert_eq!(live.core().layout_output(body).unwrap().parent, Some(panel));
+    assert_eq!(live.target("feed"), Some(port));
+}
+
+#[test]
 fn an_action_removing_a_window_panel_opens_its_siblings_waiting_panel() {
     let source = CROSS_WINDOW_PANELS
         .replace("  state selected", "  state shown = true\n  state selected")
