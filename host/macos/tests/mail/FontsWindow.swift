@@ -54,6 +54,7 @@ extension ExactMacAppDelegate {
     let scroll = host.views[list] as! SceneScrollView
     checkSpelling(in: scroll.flippedDoc)
     checkPreviewBreaks()
+    checkParagraphPreviews()
     checkTitleFit()
     for (name, reference, expected) in [
       ("normal", "space", "One Two"), ("nowrap", "space", "One Two"),
@@ -125,6 +126,54 @@ extension ExactMacAppDelegate {
         precondition(
           CTLineGetTypographicBounds(a, nil, nil, nil)
             == CTLineGetTypographicBounds(b, nil, nil, nil))
+      }
+    }
+  }
+
+  @MainActor private func checkParagraphPreviews() {
+    let paragraph = String(repeating: "Review the next release with the team. ", count: 120)
+    let numbers = String(repeating: "123.456 ", count: 440) + "متابعة"
+    let lines = String(repeating: "Hi\n\nTomorrow\n", count: 240)
+    let brief = String(repeating: "Quick note\n\nThank you\n", count: 240)
+    for (message, clamp, budget): (String, Int, Int?) in [
+      (brief, 2, 44), (lines, 1, 26), (lines, 3, 26),
+      ("Hello\n" + paragraph, 2, 256), ("العنوان\n" + paragraph, 2, 256),
+      ("١٢٣\nمتابعة\n" + numbers, 2, 256), ("١٢٣\u{2029}متابعة\u{2029}" + numbers, 2, 256),
+      ("Hello\n" + numbers, 2, nil), ("Hello\u{2028}" + numbers, 2, nil),
+    ] {
+      let text = NSAttributedString(
+        string: message, attributes: [.font: NSFont.systemFont(ofSize: 13)])
+      let (full, fullHeight) = macTextFrame(text, width: 280, clamp: 0)
+      let (preview, height) = macTextFrame(text, width: 280, clamp: clamp)
+      let expected = CTFrameGetLines(full) as! [CTLine]
+      let actual = CTFrameGetLines(preview) as! [CTLine]
+      let shaped = CTFrameGetStringRange(preview).length
+      let end = macTruncationEnd(actual, from: clamp - 1, width: 280, text: message as NSString)
+      if let budget {
+        guard shaped <= budget, end <= budget else {
+          fatalError(
+            "expected at most \(budget) units for \(clamp) lines, shaped \(shaped), tail \(end)")
+        }
+      } else {
+        precondition(shaped == text.length && end == text.length, "cut off direction context")
+      }
+      precondition(actual.count > clamp)
+      let hidden = CTLineGetStringRange(actual[clamp])
+      precondition(end >= hidden.location + hidden.length)
+      for i in 0..<clamp {
+        let a = actual[i]
+        let b = expected[i]
+        let range = CTLineGetStringRange(a)
+        let reference = CTLineGetStringRange(b)
+        precondition(range.location == reference.location && range.length == reference.length)
+        precondition(
+          CTLineGetTypographicBounds(a, nil, nil, nil)
+            == CTLineGetTypographicBounds(b, nil, nil, nil))
+        var p = CGPoint.zero
+        var q = CGPoint.zero
+        CTFrameGetLineOrigins(preview, CFRange(location: i, length: 1), &p)
+        CTFrameGetLineOrigins(full, CFRange(location: i, length: 1), &q)
+        precondition(p.x == q.x && height - p.y == fullHeight - q.y)
       }
     }
   }
