@@ -991,13 +991,16 @@ pub(super) fn inspect_selected<const DATA: bool, const SELECT: u32>(
         });
         for id in n.bindings.iter() {
             let b = p.binding(id);
+            let location = AdmissionSite::NodeBinding(exact_plan::NodesId(i as u32), id);
             #[cfg(not(exact_core_no_std))]
             if b.kind == BindingKind::Style && b.id == exact_schema::StyleId::TransformOrigin as u16
             {
                 if !native_tables::uikit_scene(host, links.style_column)
                     || !presentation::scale_origin(p, &n, &b)
                 {
-                    mapped("value.style.transform_origin".into(), 1);
+                    let key = String::from("value.style.transform_origin");
+                    site(location, &key);
+                    mapped(key, 1);
                 }
             }
             // A container declaration needs inherited invalidation on all its symbol descendants.
@@ -1011,7 +1014,9 @@ pub(super) fn inspect_selected<const DATA: bool, const SELECT: u32>(
                     )
                 )
             {
-                mapped(format!("value.{}", bindings[id.0 as usize].name), 1);
+                let key = format!("value.{}", bindings[id.0 as usize].name);
+                site(location, &key);
+                mapped(key, 1);
             }
             // Several nodes can share a binding. Report its missing link once.
             if let Some(gap) = bindings[id.0 as usize].refused_axis.take() {
@@ -1050,7 +1055,7 @@ pub(super) fn inspect_selected<const DATA: bool, const SELECT: u32>(
                             !horizontal_ports.get_or_insert_with(|| check(p, &children))[i]
                         })
                 {
-                    site(AdmissionSite::Binding(id), "style-binding.computed");
+                    site(location, "style-binding.computed");
                     refused_layout += 1;
                 }
             }
@@ -1059,7 +1064,9 @@ pub(super) fn inspect_selected<const DATA: bool, const SELECT: u32>(
                 && plain_text_style(p, &n, &b) == Some(false)
                 && !(host == AdmissionHost::AppKit && style_selection::outline_none(p, &b))
             {
-                mapped(format!("value.{}", bindings[id.0 as usize].name), 1);
+                let key = format!("value.{}", bindings[id.0 as usize].name);
+                site(location, &key);
+                mapped(key, 1);
             }
             let CheckedBinding {
                 computed,
@@ -1071,7 +1078,7 @@ pub(super) fn inspect_selected<const DATA: bool, const SELECT: u32>(
                 let display = b.id == crate::vocab::StyleId::Display as u16;
                 // Keyed rows also resolve other theme names before publishing their fields.
                 if themed_display && in_region(n) {
-                    site(AdmissionSite::Binding(id), "style-binding.computed");
+                    site(location, "style-binding.computed");
                     refused_layout += 1;
                 }
                 if (grid || display)
@@ -1080,10 +1087,7 @@ pub(super) fn inspect_selected<const DATA: bool, const SELECT: u32>(
                         other != id && row.kind == b.kind && row.id == b.id
                     })
                 {
-                    site(
-                        AdmissionSite::Binding(id),
-                        "style-binding.duplicate-computed",
-                    );
+                    site(location, "style-binding.duplicate-computed");
                     duplicate_layout = true;
                 }
                 if grid {
@@ -1094,7 +1098,7 @@ pub(super) fn inspect_selected<const DATA: bool, const SELECT: u32>(
                             if owner.is_some_and(|id| {
                                 !grid_guard.is_some_and(|check| check(p, n.arm, id))
                             }) {
-                                site(AdmissionSite::Binding(id), "style-binding.computed");
+                                site(location, "style-binding.computed");
                                 refused_layout += 1;
                             }
                         }
@@ -1145,7 +1149,9 @@ pub(super) fn inspect_selected<const DATA: bool, const SELECT: u32>(
                     || p.component_uses.iter().any(|u| u.parent == Some(node))
                     || p.component_slots.iter().any(|s| s.parent == Some(node))
                 {
-                    mapped(format!("value.{}", support::VISIBILITY_KEY), 1);
+                    let key = format!("value.{}", support::VISIBILITY_KEY);
+                    site(location, &key);
+                    mapped(key, 1);
                 }
             }
         }
