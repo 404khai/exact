@@ -402,6 +402,19 @@ class RecordingScrollView: NSScrollView {
   precondition(list.mainAxis().offset == 750, "appending rows moved the reader")
   grow(1200)
   precondition(list.mainAxis().offset == 750, "late measurement overrode a reversal")
+  host.rowCount = 60
+  grow(1200)
+  move(1000)
+  grow(1300)
+  precondition(list.mainAxis().offset == 1100, "equal-height replacement lost the measured end")
+  list.isLiveScrolling = true
+  grow(1400)
+  host.rowCount = 50
+  grow(1400)
+  host.rowCount = 60
+  grow(1400)
+  list.finishScrollSettle()
+  precondition(list.mainAxis().offset == 1100, "returning to the old count revived a canceled jump")
   enum Change { case none, reverse, append, replace }
   for change in [Change.none, .reverse, .append, .replace] {
     let start = list.mainAxis().maximum

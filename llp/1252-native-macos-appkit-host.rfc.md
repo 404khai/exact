@@ -399,9 +399,10 @@ Report the end of a list gesture even when there is no scrollend
 listener, so the engine can distinguish a held position from a
 released jump (LLP 1172.002 E7).
 
-When the document grows under a clip at its old end, compare the
-logical row count with the previous extent. Read the count from the
-displayed worker frame or the direct session. Keep the end for the
+Record the logical row count from the displayed worker frame or the
+direct session at each scroll view placement. Different counts can
+produce the same estimated height. When the document grows under a
+clip at its old end, keep the end if the previous placement had the
 same positive count. A new page leaves the reader at the previous
 position. During a live gesture, defer the correction until release.
 A movement away, a different count, replacement or recycling cancels it.
