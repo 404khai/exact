@@ -2790,6 +2790,7 @@ grow = [
   [-10, "Share the required Swift files between AppKit builds and window exercises (LLP 1252 D1)."],
   [277, "Select opacity tracks and retire exiting Mac views before playback completes (LLP 1252 D3)."],
   [38, "Reuse detached regular and clear glass backdrops within one Mac session (LLP 1253.000 D7)."],
+  [97, "Validate native Back from the presented Mac header without rebuilding its toolbar (LLP 1252 D3)."],
 ]
 
 [[piece]]
