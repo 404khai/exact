@@ -2,6 +2,7 @@
 use super::*;
 
 /// The frame holds the component's values. Only the outlet needs its caller's children.
+#[derive(Clone, Copy, Default)]
 pub struct ComponentScope {
     pub captured: bool,
     pub slot_arm: Option<exact_plan::ArmsId>,
@@ -17,22 +18,28 @@ pub fn component_scopes(
     }
     let frames = use_frames(p);
     p.component_uses.iter().enumerate().map(move |(i, caller)| {
-        let frame = frames.get(i).copied().flatten();
-        let scope = ComponentScope {
-            captured: frame.is_some() || defs[caller.def.0 as usize],
-            slot_arm: frame.and_then(|f| f.slot_arm),
-        };
+        let mut scope = frames.get(i).copied().unwrap_or_default();
+        scope.captured |= defs[caller.def.0 as usize];
         (caller, scope)
     })
 }
 
-pub(super) fn use_frames(p: &Plan) -> Vec<Option<&exact_plan::ComponentUseFramesRow>> {
+pub(super) fn use_frames(p: &Plan) -> Vec<ComponentScope> {
     let mut uses = Vec::new();
     if !p.component_use_frames.is_empty() {
-        uses.resize(p.component_uses.len(), None);
+        let mut outlets = vec![false; p.component_defs.len()];
+        for slot in &p.component_slots {
+            outlets[slot.def.0 as usize] = true;
+        }
+        uses.resize(p.component_uses.len(), ComponentScope::default());
         // Plan::use_frame takes the first matching row.
         for frame in p.component_use_frames.iter().rev() {
-            uses[frame.use_id.0 as usize] = Some(frame);
+            uses[frame.use_id.0 as usize] = ComponentScope {
+                captured: true,
+                slot_arm: frame
+                    .slot_arm
+                    .filter(|_| outlets[p.component_use(frame.use_id).def.0 as usize]),
+            };
         }
     }
     uses
@@ -42,15 +49,17 @@ pub(super) fn use_frames(p: &Plan) -> Vec<Option<&exact_plan::ComponentUseFrames
 pub fn component_fills(
     p: &Plan,
 ) -> impl Iterator<Item = (&exact_plan::ComponentUsesRow, exact_plan::ArmsId)> {
-    let frames = if p.component_use_frames.iter().any(|f| f.slot_arm.is_some()) {
+    let frames = if !p.component_slots.is_empty()
+        && p.component_use_frames.iter().any(|f| f.slot_arm.is_some())
+    {
         use_frames(p)
     } else {
         Vec::new()
     };
     frames
         .into_iter()
-        .flatten()
-        .filter_map(move |frame| Some((p.component_use(frame.use_id), frame.slot_arm?)))
+        .zip(&p.component_uses)
+        .filter_map(|(frame, caller)| Some((caller, frame.slot_arm?)))
 }
 
 /// Lowered once per call site and shared by the frames a window keeps.

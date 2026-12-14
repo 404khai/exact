@@ -1333,6 +1333,7 @@ grow = [
   [40, "Replay the lowered argument expressions of a lazy component in the enclosing scope of a new window row (LLP 1190)."],
   [8, "Cache lazy arguments with their reads and let each window schedule its own key and row edits (LLP 1190)."],
   [-40, "Check each display argument at its caller and keep window reachability only for child outlets (LLP 1190)."],
+  [7, "Keep captured arguments and follow supplied children only for components with an outlet (LLP 1190)."],
 ]
 
 [[piece]]

@@ -244,6 +244,22 @@ component Wrapper:
         wire.str(wire.component_def(wire.component_use(id).def).name) == "Wrapper"
     });
     exact_core_link::emit(&no_wrapper_fill).unwrap();
+
+    // Wrapper still receives children, but no outlet can render them.
+    let mut unused = wire.clone();
+    unused
+        .component_slots
+        .retain(|s| wire.str(wire.component_def(s.def).name) == "Panel");
+    assert_eq!(unused.component_slots.len(), 1);
+    let unused = exact_plan::Plan::decode(&unused.encode()).unwrap();
+    exact_core_link::emit(&unused).unwrap();
+    boot(
+        &unused,
+        1,
+        Default::default(),
+        exact_core_plan::StyleColumn::Web,
+    )
+    .unwrap();
 }
 
 #[test]

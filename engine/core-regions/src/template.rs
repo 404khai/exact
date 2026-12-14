@@ -588,8 +588,6 @@ impl Template {
                 let def_arm = Some(p.component_def(u.def).arm.0);
                 let slot_arm = frames
                     .get(use_idx as usize)
-                    .copied()
-                    .flatten()
                     .and_then(|uf| uf.slot_arm.map(|a| a.0));
                 (def_arm, slot_arm)
             },
