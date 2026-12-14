@@ -139,9 +139,17 @@ fn binding_in<const SELECT: u32>(
                 crate::Declaration::Shadows(_) => {
                     Some(Binding::Paint(crate::paint::PaintField::Shadows, false))
                 }
-                crate::Declaration::EmptyShadow | crate::Declaration::Clear => {
-                    Some(Binding::NoLayout)
-                }
+                crate::Declaration::KeyframeAnims(ref list) => Some(Binding::Paint(
+                    if list.is_exit() {
+                        crate::paint::PaintField::ExitAnimation
+                    } else {
+                        crate::paint::PaintField::Animation
+                    },
+                    false,
+                )),
+                crate::Declaration::EmptyShadow
+                | crate::Declaration::EmptyAnim(_)
+                | crate::Declaration::Clear => Some(Binding::NoLayout),
                 crate::Declaration::Paint(op) => Some(Binding::Paint(
                     op.field,
                     matches!(op.value, crate::paint::PaintValue::Current),

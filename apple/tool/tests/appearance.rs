@@ -228,6 +228,7 @@ const uint8_t *exact_snapshot_side_text(const void *s, uint32_t t, uint64_t k, s
 
 typealias SceneScrollBase = SceneTapScroll
 func syncBoxShadowTransformHook(_: SessionView, _: UInt32, _: CATransform3D) {}
+func reapplyMotionTransformsHook(_: SessionView, _: SceneRevision) {}
 @MainActor func connectPan(_ pan: ScrollPolicyPan, to host: SessionView, node: UInt32) {
     pan.deliver = { _, _ in }
 }

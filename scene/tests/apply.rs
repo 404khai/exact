@@ -206,7 +206,9 @@ fn refresh_is_append_only_preserving_base_table_ids_across_all_catalogues() {
     assert_eq!(pos("PointerTarget"), 50);
     assert_eq!(pos("ScrollEdge"), 51);
     assert_eq!(pos("Refresh"), 52);
-    assert_eq!(pos("ColourRoles"), 53);
+    assert_eq!(pos("PressFeedback"), 53);
+    assert_eq!(pos("KeyframeAnim"), 54);
+    assert_eq!(pos("ColourRoles"), 55);
 
     let first_sparse = tables
         .iter()

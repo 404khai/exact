@@ -1629,8 +1629,10 @@ dependencies = [
  "exact-core-plan",
  "exact-kernel-style",
  "exact-layout",
+ "exact-motion",
  "exact-num",
  "exact-plan",
+ "exact-scene",
  "serde_json",
 ]
 

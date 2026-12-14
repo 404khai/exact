@@ -275,6 +275,7 @@ pub(super) struct SwiftHooks {
     pub transform: bool,
     pub scroll_edge: bool,
     pub refresh: bool,
+    pub motion: bool,
     pub native_tab_bar: bool,
     pub custom_fonts: bool,
     pub hover: bool,
@@ -620,7 +621,7 @@ impl SwiftHooks {
             out.push_str("  @inline(__always) func detachGestureBridge(_ id: UInt32) {}\n");
             out.push_str("  @inline(__always) func detachAllGestureBridges() {}\n");
         }
-        if self.gestures || self.transform {
+        if self.gestures || self.transform || self.motion {
             out.push_str("  @inline(__always) func frameView(_ v: UIView, _ f: CGRect) { if CATransform3DIsIdentity(v.layer.transform) { if v.frame != f { v.frame = f } } else { (v.bounds.size, v.center) = (f.size, CGPoint(x: f.midX, y: f.midY)) } }\n");
             out.push_str("  @inline(__always) func frameLayer(_ l: CALayer, _ f: CGRect) { if CATransform3DIsIdentity(l.transform) { if l.frame != f { l.frame = f } } else { (l.bounds.size, l.position) = (f.size, CGPoint(x: f.midX, y: f.midY)) } }\n");
         } else {
@@ -1084,12 +1085,7 @@ impl SwiftHooks {
                  @MainActor @inline(__always) func closeTransformHost(_ view: SessionView) { view.detachTransformHost() }\n",
             );
         }
-        if self.scroll_edge {
-            out.push_str(window_hooks::SCROLL_EDGE_HOOKS);
-        }
-        if self.refresh {
-            out.push_str(super::swift_link::REFRESH_HOOKS);
-        }
+        super::motion::emit_effect_hooks(out, self);
         if self.native_tab_bar {
             out.push_str(
                 "@MainActor @inline(__always) func syncTabBarHostHook(_ view: SessionView) { view.syncTabBarHost() }\n\
