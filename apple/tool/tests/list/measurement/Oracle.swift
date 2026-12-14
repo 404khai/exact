@@ -99,8 +99,9 @@ func referenceStyledText(
       #endif
       font = typographyFont(font, run.style.slant, run.style.numeric)
       let h = height
-      baseline = max(
-        baseline, font.ascender + (h.map { ($0 - font.ascender + font.descender) / 2 } ?? 0))
+      let ascent = font.ascender.rounded()
+      let leading = h.map { $0 - ascent + font.descender.rounded() }
+      baseline = max(baseline, leading.map { ascent + floor($0 / 2) } ?? font.ascender)
       let text = String(
         decoding: UnsafeBufferPointer(
           rebasing: UnsafeBufferPointer(start: bytes, count: byteCount)[

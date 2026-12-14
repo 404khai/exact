@@ -1,8 +1,14 @@
 import CoreText
 import UIKit
 
-// UIKit's fixed line height puts its extra leading above the baseline. Moving the
-// baseline up by half that leading puts equal space above and below the font box.
+// Size an explicit line in CSS pixels. Round the two font metrics separately,
+// then put the smaller half of the leading above the baseline. The line itself
+// keeps its fractional height, including when the leading is negative.
+func typographyBaseline(_ font: UIFont, _ height: CGFloat?) -> CGFloat {
+  guard let height else { return font.ascender }
+  return floor((height + font.ascender.rounded() + font.descender.rounded()) / 2)
+}
+
 func lineAttributes(
   _ font: UIFont, _ height: CGFloat?, _ alignment: NSTextAlignment,
   _ mode: NSLineBreakMode = .byWordWrapping, _ spacing: CGFloat = 0,
@@ -17,7 +23,8 @@ func lineAttributes(
   ]
   if let height {
     (p.minimumLineHeight, p.maximumLineHeight) = (height, height)
-    attributes[.baselineOffset] = (height - font.ascender + font.descender) / 2
+    // UIKit places the baseline one unrounded descent above the line bottom.
+    attributes[.baselineOffset] = height + font.descender - typographyBaseline(font, height)
   }
   p.lineBreakStrategy = []
   if hyphenate { p.hyphenationFactor = 1 }

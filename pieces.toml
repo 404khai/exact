@@ -883,6 +883,7 @@ grow = [
   [2, "Share native timing construction between the two Apple hosts (LLP 1172.012 E1)."],
   [34, "Keep Mac geometry changes with the worker frame they produce (LLP 1252 D3)."],
   [17, "Share Apple keyframe timing and interpolation with AppKit (LLP 1172.012 E4)."],
+  [6, "Position the first UIKit baseline from rounded ascent, descent and signed half-leading (LLP 1172.004 E8)."],
 ]
 
 [[piece]]
