@@ -901,6 +901,7 @@ grow = [
   [105, "Animate the current native background after UIKit paints. LLP 1172.012 E4."],
   [144, "Paint selected linear backgrounds with the local native appearance. LLP 1263."],
   [41, "Use a native text view for selection and share the component traversal with plan admission. LLP 1263."],
+  [40, "Preserve UIKit field delegate decisions and distinguish sidebar Clear from Cancel. LLP 1263."],
 ]
 
 [[piece]]
