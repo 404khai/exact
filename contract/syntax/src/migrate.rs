@@ -48,7 +48,8 @@ pub fn migrate(src: &str) -> Result<String, Vec<SyntaxError>> {
     }
     let mut after = apply_edits(source, edits);
     if needs_slate {
-        after = crate::fmt::format(&after).map_err(|e| vec![e])?;
+        after = crate::fmt::format(&crate::parser::shorten_optional_types(after))
+            .map_err(|e| vec![e])?;
     }
     // Finish expression repairs before moving their source into state parts.
     let file = crate::parse(&after).map_err(|e| vec![e])?;
@@ -57,7 +58,7 @@ pub fn migrate(src: &str) -> Result<String, Vec<SyntaxError>> {
     Ok(after)
 }
 
-fn apply_edits(src: &str, edits: Vec<Edit>) -> String {
+pub(crate) fn apply_edits(src: &str, edits: Vec<Edit>) -> String {
     if edits.is_empty() {
         return src.to_string();
     }
