@@ -206,6 +206,8 @@ Every structural bottleneck observed in exact2's AppKit host is prevented by des
 
 #### Linear backgrounds
 
+For a selectable paragraph (LLP 1263.001 D2), one read-only `NSTextView` draws the text and handles pointer selection, accessibility and Copy. Suppress the static glyph image and duplicate accessibility element. Remove the reader on reuse. Test range retention on repaint and clearing on replacement on both delivery paths.
+
 Paint a linear background (LLP 1263.001 D2) on the box's native fill during `updateLayer`. Use the box's effective appearance and corner geometry. Resize in the existing display pass. Clear the layer on reuse or removal. Sample a rendered box at three heights on both delivery paths.
 
 #### Scale and translation

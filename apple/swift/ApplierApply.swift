@@ -896,6 +896,7 @@ extension SessionView {
           type = PlainTypographyLabel.self
         }
       #endif
+      if n.kind == SceneKind.text.rawValue { type = selectableParagraphType(self, id, type) }
       type = foregroundTextType(self, id, type)
       if let held = views[id], Swift.type(of: held) != type { remove(id) }
       #if APPEARANCE
@@ -1279,6 +1280,9 @@ private func retireMaterial<T: UIView>(_: T, _: UInt32, _: UIView, keepingDispla
   -> UIView.Type
 { type }
 
+@inline(__always) private func selectableParagraphType<T: UIView>(
+  _: T, _: UInt32, _ type: UIView.Type
+) -> UIView.Type { type }
 @inline(__always) private func foregroundTextType<T: UIView>(_: T, _: UInt32, _ type: UIView.Type)
   -> UIView.Type
 { type }

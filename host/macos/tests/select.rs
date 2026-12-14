@@ -272,3 +272,25 @@ fn linear_background_uses_native_paint_and_refuses_unrepresented_stops() {
         }
     }
 }
+
+#[test]
+fn selectable_paragraph_only_links_the_native_reader_when_needed() {
+    let config = MacosAppConfig::defaults_for("Reader");
+    for (value, on) in [("none", false), ("text", true)] {
+        let source =
+            format!("component App:\n  view:\n    text \"Read\" user-select=\"{value}\"\n");
+        let plan = contract::compile(&source).unwrap();
+        for release in [false, true] {
+            let features = select_for_plan(&plan, &config, release);
+            let (_, links) = emit_links(&features);
+            assert_eq!(
+                links.contains("class MacParagraph: NSTextView"),
+                on,
+                "{value}"
+            );
+            if on {
+                assert!(features.native_hints);
+            }
+        }
+    }
+}

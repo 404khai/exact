@@ -26,6 +26,7 @@ extension SessionView {
       isLabel, isLabel ? .staticText : [], .unspecified
     )
     resetRecycledLabel(self, view)
+    resetRecycledParagraph(self, view)
     if let label = view as? UILabel {
       (label.numberOfLines, label.textColor, label.lineBreakMode, label.textAlignment) = (
         0, .label, .byWordWrapping, .natural
@@ -224,3 +225,5 @@ private func resetPooledLayerScope<T>(_ layer: T) {}
 @inline(__always) private func resetRecycledSelectHook<T: UIView>(_: T, _: UIView) {}
 
 @inline(__always) private func resetGradient<T: UIView>(_: T) {}
+
+@inline(__always) private func resetRecycledParagraph<T: UIView>(_: T, _: UIView) {}

@@ -629,6 +629,9 @@ pub(crate) fn attach_effect_hosts(
     uses_transform: bool,
     sources: &mut Vec<PathBuf>,
 ) -> (bool, bool, bool) {
+    if !canvas && (resident || exact_core_plan::uses_text_selection(plan)) {
+        sources.push(crate::root().join("apple/selection/SelectableParagraph.swift"));
+    }
     if !canvas && (resident || exact_core_link::plan_uses_gradient(plan)) {
         sources.push(crate::root().join("apple/gradient/NativeGradient.swift"));
         sources.push(crate::root().join("apple/gradient/UIKitGradient.swift"));
