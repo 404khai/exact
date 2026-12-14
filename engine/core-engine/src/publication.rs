@@ -1350,16 +1350,14 @@ impl<const SELECT: u32> Sites<SELECT> {
             }
         }
         if let Some(text) = fields.typography {
-            // A missing font row asks the host for its default, which an app can override.
+            // Android draws text on a canvas and needs the size layout measured.
+            // Native headings keep their own size, even with an app-defined root.
+            let resolved = (cfg!(all(exact_native, target_os = "android")) && kind == Kind::Text)
+                || (SELECT & exact_core_plan::ROOT_FONT != 0 && self.root_font);
             let size = text.font.or_else(|| {
-                if SELECT & exact_core_plan::ROOT_FONT != 0
-                    && self.root_font
-                    && fields.heading.is_none()
-                {
-                    row.layout.map(|layout| layout.text.size(layout.font_size))
-                } else {
-                    None
-                }
+                row.layout
+                    .filter(|_| resolved && fields.heading.is_none())
+                    .map(|layout| layout.text.size(layout.font_size))
             });
             if let Some(font) = size {
                 side(sides, Font::new(node, font));
