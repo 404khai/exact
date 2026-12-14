@@ -36,7 +36,7 @@ pub fn mount(turn: &mut Turn<'_>, space: Constraints, rows: Vec<Row>) -> Result<
 pub fn reconcile(turn: &mut Turn<'_>, parent: SlotId, rows: Vec<Row>) -> Result<(), CoreFault> {
     exact_core::keyed::text::reconcile(turn, parent, rows, Value::text)
 }
-use alloc::collections::BTreeMap;
+use alloc::collections::{BTreeMap, BTreeSet};
 use exact_core_eval::run;
 use exact_plan::{Opcode, SlotsId};
 
@@ -71,6 +71,23 @@ pub(crate) struct Item<'a> {
     track: Option<&'a dyn Fn(template::WindowRead)>,
 }
 impl<'a> Item<'a> {
+    fn inputs(
+        context: &exact_core::keyed::instances::Context<Value>,
+        outer: &'a mut dyn Scope,
+        track: Option<&'a dyn Fn(template::WindowRead)>,
+    ) -> Self {
+        Self {
+            region: None,
+            value: None,
+            index: None,
+            outer,
+            context: context.clone(),
+            initializing: Default::default(),
+            track_owned: true,
+            track,
+        }
+    }
+
     fn row(outer: &'a mut dyn Scope, region: Option<u32>, value: &'a Value, index: usize) -> Self {
         Self {
             region,
@@ -201,6 +218,14 @@ impl Scope for Item<'_> {
         }
     }
 }
+pub(crate) enum Props<'a> {
+    Captured(alloc::rc::Rc<[Value]>),
+    Lazy {
+        args: &'a [Vec<Step>],
+        cache: Vec<Option<(Value, BTreeSet<usize>)>>,
+    },
+}
+
 /// Lexical frame of one mounted `component_uses` occurrence (`LLP 1243.002` D2):
 /// anchors `cut(Some(carrier_region))` to depth 0, resolves `def.props` placeholders
 /// from the captured prop values (or by lazily evaluating caller argument expressions in `outer`),
@@ -208,8 +233,7 @@ impl Scope for Item<'_> {
 pub(crate) struct ComponentFrame<'a> {
     pub(crate) carrier_region: u32,
     pub(crate) props_start: u32,
-    pub(crate) args: &'a [Vec<Step>],
-    pub(crate) cache: Vec<Option<Value>>,
+    pub(crate) props: Props<'a>,
     pub(crate) context: exact_core::keyed::instances::Context<Value>,
     pub(crate) initializing: BTreeMap<u32, Value>,
     pub(crate) outer: &'a mut dyn Scope,
@@ -224,22 +248,44 @@ impl Scope for ComponentFrame<'_> {
         pc: usize,
         depth: usize,
     ) -> Result<Option<Value>, Trap> {
-        if let Some(k) = derive.checked_sub(self.props_start) {
-            let k = k as usize;
-            if k < self.args.len() {
-                if let Some(cached) = &self.cache[k] {
-                    return Ok(Some(cached.clone()));
+        let Some(index) = derive.checked_sub(self.props_start) else {
+            return self.outer.component_prop(plan, derive, pc, depth);
+        };
+        let index = index as usize;
+        match &mut self.props {
+            Props::Captured(values) if index < values.len() => Ok(Some(values[index].clone())),
+            Props::Lazy { args, cache } if index < args.len() => {
+                // A header, key and row can share the value but subscribe separately.
+                if let Some((value, reads)) = &cache[index] {
+                    if let Some(cells) = self.outer.reads() {
+                        cells.extend(reads);
+                    }
+                    return Ok(Some(value.clone()));
                 }
                 if depth >= 64 {
                     return Err(Trap::CallDepth { pc });
                 }
-                let val =
-                    exact_core_eval::run_at_depth(&self.args[k], plan, self.outer, depth + 1)?;
-                self.cache[k] = Some(val.clone());
-                return Ok(Some(val));
+                let prior = self.outer.reads().map(core::mem::take);
+                let value = exact_core_eval::run_at_depth(
+                    &args[index],
+                    plan,
+                    &mut Item::inputs(&self.context, self.outer, None),
+                    depth + 1,
+                );
+                let reads = match (prior, self.outer.reads()) {
+                    (Some(prior), Some(cells)) => {
+                        let reads = core::mem::replace(cells, prior);
+                        cells.extend(&reads);
+                        reads
+                    }
+                    _ => BTreeSet::new(),
+                };
+                let value = value?;
+                cache[index] = Some((value.clone(), reads));
+                Ok(Some(value))
             }
+            _ => self.outer.component_prop(plan, derive, pc, depth),
         }
-        self.outer.component_prop(plan, derive, pc, depth)
     }
     fn slot(&mut self, id: SlotsId, pc: usize) -> Result<Value, Trap> {
         if let Some(v) = self.initializing.get(&id.0) {

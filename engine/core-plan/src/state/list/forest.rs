@@ -461,7 +461,7 @@ impl<'a> Sites<'a> {
         &mut self,
         work: &exact_core::table_work::TableWork,
     ) -> LocalWrites<Value> {
-        let mut outer: LocalWrites<Value> = self
+        let outer = self
             .writes
             .iter()
             .filter(|(address, _)| self.windows.write_owner(address).is_none())
@@ -472,13 +472,6 @@ impl<'a> Sites<'a> {
             let list = &self.windows.get(id).expect("affected window").list;
             self.landing.budget.uncharge(list.bytes);
             self.landing.released.insert(id);
-            // Scrolling replaces the window's readers without rendering its caller.
-            // An empty write asks just the enclosing occurrence to supply the call.
-            if list.lazy_arguments
-                || list.subject_needs_call && !list.subject.is_disjoint(self.changed)
-            {
-                outer.entry(list.site.node.clone()).or_default();
-            }
         }
         outer
     }

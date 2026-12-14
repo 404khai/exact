@@ -1,22 +1,5 @@
 use super::*;
 
-// A captured prop survives scroll. A local derive can still need the
-// component frame when a later branch of the source or key reaches it.
-pub(super) fn membership_needs_call(p: &Plan, site: &SoleSite) -> bool {
-    let Some(call) = site.call else { return false };
-    let owner = p.component_def(p.component_use(call).def).arm;
-    let row = &p.regions[site.region as usize];
-    [row.subject, row.key].into_iter().any(|code| {
-        exact_plan::bytecode::transitive_instructions(p, p.code(code)).any(|step| {
-            let step = step.expect("validated instruction");
-            let id = step.args[0] as u32;
-            step.op == exact_plan::Opcode::LoadDerive
-                && p.unsettled_body(id).is_some_and(|d| d.owner == Some(owner))
-                && site.context.component_prop(id).is_none()
-        })
-    })
-}
-
 #[derive(PartialEq, Eq)]
 pub(super) enum EnclosingChange {
     Same,
@@ -67,17 +50,17 @@ impl List {
             |a: &Value, b: &Value| rows::identical(a, b) || a.is_str() && a.as_str() == b.as_str();
         let old = &self.site.context;
         let new = &site.context;
-        // A lazy argument can change while the captured frames stay identical.
+        let props_changed = !p.component_defs.is_empty() && !old.same_component_props(new, same);
         for &id in &self.subject_props {
             match (old.component_prop(id), new.component_prop(id)) {
                 (Some(a), Some(b)) if same(a, b) => {}
+                // A lazy argument records its own cells. Its other inputs are
+                // the enclosing item and the values captured by outer calls.
+                (None, None) if !props_changed && !moved => {}
                 _ => return EnclosingChange::Membership,
             }
         }
-        let props_changed = !p.component_defs.is_empty() && !old.same_component_props(new, same);
-        // A sibling or another row may have evaluated the argument first.
-        // The cache hit supplies the value without repeating its cell reads.
-        if self.row_reads_lazy.get() || props_changed || moved && self.row_enclosing.get() {
+        if props_changed || moved && self.row_enclosing.get() {
             EnclosingChange::Rows
         } else if moved {
             EnclosingChange::Context

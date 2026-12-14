@@ -1329,6 +1329,7 @@ grow = [
   [-1, "Separate local list membership changes from reads by surviving rows (LLP 1190)."],
   [-7, "Separate a component’s saved frame from its link to supplied children (LLP 1190)."],
   [40, "Replay the lowered argument expressions of a lazy component in the enclosing scope of a new window row (LLP 1190)."],
+  [8, "Cache lazy arguments with their reads and let each window schedule its own key and row edits (LLP 1190)."],
 ]
 
 [[piece]]

@@ -15,7 +15,7 @@ use exact_plan::{BindingsId, NodesId, Opcode, Plan, RegionKind, SlotsId, Value};
 
 mod components;
 use components::use_frames;
-pub use components::{component_fills, component_scope, component_scopes, Call, ComponentScope};
+pub use components::{component_fills, component_scopes, Call, ComponentScope};
 
 type Body = Vec<Step>;
 pub struct Template {
@@ -362,7 +362,7 @@ pub(crate) fn within_tracking<T>(
         None => f(scope),
         Some((e, rest)) => {
             if let Some(call) = &e.lazy {
-                let mut frame = call.frame(e.region, &e.context, scope, track_owned);
+                let mut frame = call.frame(e.region, &e.context, scope, track_owned, None);
                 return within_tracking(rest, &mut frame, track_owned, f);
             }
             let mut item = super::Item {
@@ -393,16 +393,7 @@ pub fn window_inputs<T>(
     record: &dyn Fn(WindowRead),
     f: impl FnOnce(&mut dyn Scope) -> T,
 ) -> T {
-    f(&mut super::Item {
-        region: None,
-        value: None,
-        index: None,
-        outer: scope,
-        context: context.clone(),
-        initializing: Default::default(),
-        track_owned: true,
-        track: Some(record),
-    })
+    f(&mut super::Item::inputs(context, scope, Some(record)))
 }
 
 /// The frame address of the occurrence keyed `key` of the region at `path`: the path, the

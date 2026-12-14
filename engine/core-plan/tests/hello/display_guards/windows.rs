@@ -1237,3 +1237,163 @@ fn window_rows_follow_a_lazy_argument_after_a_local_edit() {
         }
     }
 }
+
+#[test]
+fn an_unrelated_edit_keeps_a_lazy_windows_keys_and_rows() {
+    use exact_core::layout_seam::Constraints;
+    use exact_core_plan::StyleColumn;
+    use exact_plan::ActionsId;
+
+    for size in [100, 10_000] {
+        let subject = r#"(query == "old" ? [0] : [0, 1])"#;
+        let source = LAZY_PANEL.replace(
+            subject,
+            &format!(r#"(query == "old" ? range({size}) : range(2))"#),
+        );
+        let labels = LAZY_PANEL
+            .replace(subject, &format!("range({size})"))
+            .replace("text `item-${k}`", "text query");
+        for (contract, membership) in [(&source, true), (&labels, false)] {
+            for src in [contract, &with_tab_panel(contract)] {
+                let mut plan =
+                    contract::compile_at_tier(src, contract::ComponentTier::Frames).unwrap();
+                assert_eq!(plan.component_defs.len(), 1);
+                assert!(
+                    plan.component_def_frames.is_empty() && plan.component_use_frames.is_empty()
+                );
+                let wire = window_in_branch(&mut plan);
+                exact_core_link::emit(&wire).unwrap();
+                let mut live = boot(
+                    &wire,
+                    1,
+                    Constraints::new(320 * 64, 640 * 64),
+                    StyleColumn::Web,
+                )
+                .unwrap();
+                let first = live.target("label-0").unwrap();
+                assert!(live.target("label-2").is_some());
+                let before = live.core().table_work().read();
+                live.action(ActionsId(1), &[]).unwrap();
+                let after = live.core().table_work().read();
+                assert_eq!(
+                    live.reader()
+                        .get(live.target("note").unwrap())
+                        .unwrap()
+                        .text,
+                    "b"
+                );
+                if cfg!(debug_assertions) {
+                    assert_eq!(after.rows_visited - before.rows_visited, 0, "{size} items");
+                    // A whole tab pass renders the status, the port and the empty panel.
+                    assert!(after.rows_rendered - before.rows_rendered <= 3);
+                }
+                live.action(ActionsId(0), &[]).unwrap();
+                assert_eq!(live.target("label-0"), Some(first));
+                assert_eq!(live.target("label-2").is_none(), membership);
+                let label = if membership { "item-0" } else { "new" };
+                assert_eq!(live.reader().get(first).unwrap().text, label);
+            }
+        }
+    }
+}
+
+#[test]
+fn a_window_panel_keeps_reading_a_lazy_label_after_it_opens() {
+    use exact_core::layout_seam::Constraints;
+    use exact_core_plan::StyleColumn;
+
+    let source = lazy_labels(100)
+        .replacen("    column:", r#"    column navigationKey="none" navigationBack="back" position="relative" testId="nav":
+      column role="tabpanel" position="static" height=24 id="chosen" testId="panel":
+        view height=24"#, 1)
+        .replace("    column:\n      if true:", r#"    column testId="parent":
+      if true:"#)
+        .replace("            text query", r#"            column height=24:
+              if k == 0:
+                column testId="child":
+                  if true:
+                    text query"#);
+    let mut plan = contract::compile_at_tier(&source, contract::ComponentTier::Frames).unwrap();
+    assert_eq!(plan.component_defs.len(), 1);
+    assert!(plan.component_def_frames.is_empty() && plan.component_use_frames.is_empty());
+    // The compiler inlines navigation roots. Move one with its panel into the retained call.
+    for (from, to) in [("nav", "parent"), ("panel", "child")] {
+        let node = |name: &str| {
+            plan.nodes
+                .iter()
+                .position(|n| {
+                    n.bindings.iter().any(|id| {
+                        let b = plan.binding(id);
+                        b.kind == exact_plan::BindingKind::Prop
+                            && b.id == exact_kernel_style::PropId::TestId as u16
+                            && exact_core_plan::literal_value(&plan, &b)
+                                == Some(exact_plan::Value::str(name))
+                    })
+                })
+                .unwrap()
+        };
+        let (a, b) = (node(from), node(to));
+        let nodes = plan.nodes.to_mut();
+        let first = nodes[a].bindings;
+        nodes[a].bindings = nodes[b].bindings;
+        nodes[b].bindings = first;
+    }
+    let wire = window_in_branch(&mut plan);
+    assert_eq!(exact_core_plan::tab_panels(&wire), 1);
+    exact_core_link::emit(&wire).unwrap();
+    let mut live = boot(
+        &wire,
+        1,
+        Constraints::new(320 * 64, 640 * 64),
+        StyleColumn::Web,
+    )
+    .unwrap();
+    let body = live.target("label-0").unwrap();
+    assert_eq!(live.reader().get(body).unwrap().text, "old");
+    live.action(exact_plan::ActionsId(0), &[]).unwrap();
+    assert_eq!(live.reader().get(body).unwrap().text, "a");
+}
+
+#[test]
+fn a_local_button_inside_a_window_keeps_the_rows_lazy_label() {
+    use exact_core::layout_seam::Constraints;
+    use exact_core_plan::StyleColumn;
+    use exact_plan::EventKind;
+
+    let source = lazy_labels(100).replace(
+        "            text query",
+        r#"            column height=24:
+              Counter(name=`count-${k}`)
+              text query"#,
+    ) + r#"component Counter(name: string):
+  state count = 0
+  action bump:
+    count = count + 1
+  view:
+    button testId=name press=bump:
+      text `${count}`
+"#;
+    for source in [&source, &with_tab_panel(&source)] {
+        let mut plan = contract::compile_at_tier(source, contract::ComponentTier::Frames).unwrap();
+        let panel = plan.component_uses[0].def;
+        assert_eq!(plan.str(plan.component_def(panel).name), "Panel");
+        plan.component_def_frames.retain(|f| f.def != panel);
+        plan.component_use_frames
+            .retain(|f| plan.component_uses[f.use_id.0 as usize].def != panel);
+        let wire = window_in_branch(&mut plan);
+        exact_core_link::emit(&wire).unwrap();
+        let mut live = boot(
+            &wire,
+            1,
+            Constraints::new(320 * 64, 640 * 64),
+            StyleColumn::Web,
+        )
+        .unwrap();
+        let button = live.target("count-0").unwrap();
+        let row = live.target("label-0").unwrap();
+        let count = live.reader().child_order(button).get(0).unwrap();
+        live.dispatch(button, EventKind::Press, None).unwrap();
+        assert_eq!(live.reader().get(count).unwrap().text, "1");
+        assert_eq!(live.reader().get(row).unwrap().text, "old");
+    }
+}

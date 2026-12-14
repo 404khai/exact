@@ -65,11 +65,8 @@ pub(crate) struct List {
     index: Rc<RefCell<SizeIndex>>,
     subject: BTreeSet<usize>,
     subject_props: BTreeSet<u32>,
-    subject_needs_call: bool,
     subject_enclosing: bool,
     row_enclosing: Cell<bool>,
-    lazy_arguments: bool,
-    row_reads_lazy: Cell<bool>,
     body_reads: BTreeSet<usize>,
     measured_reads: MeasuredReads,
     bytes: usize,
@@ -472,12 +469,7 @@ impl List {
         )
         .map_err(|_| Trap::Malformed { pc: 0 })?;
         let index = SizeIndex::new(options.estimate).map_err(corrupt)?;
-        let lazy_arguments = site
-            .call
-            .is_some_and(|id| !exact_core_regions::template::component_scope(p, id).captured);
         let mut list = List {
-            subject_needs_call: !lazy_arguments && invalidation::membership_needs_call(p, &site),
-            lazy_arguments,
             site,
             options,
             items: Default::default(),
@@ -496,7 +488,6 @@ impl List {
             subject_props: Default::default(),
             subject_enclosing: false,
             row_enclosing: Cell::new(false),
-            row_reads_lazy: Cell::new(false),
             body_reads: Default::default(),
             measured_reads: Default::default(),
             bytes: 0,

@@ -8,13 +8,6 @@ pub struct ComponentScope {
     pub slot_arm: Option<exact_plan::ArmsId>,
 }
 
-pub fn component_scope(p: &Plan, id: exact_plan::ComponentUsesId) -> ComponentScope {
-    let caller = p.component_use(id);
-    call_scope(caller, p.use_frame(id), || {
-        p.def_frame(caller.def).is_some()
-    })
-}
-
 /// Classify all calls in plan order without searching both frame tables per call.
 pub fn component_scopes(
     p: &Plan,
@@ -104,12 +97,18 @@ impl Call {
         context: &Context<Value>,
         outer: &'a mut dyn Scope,
         track_owned: bool,
+        captured: Option<Rc<[Value]>>,
     ) -> crate::ComponentFrame<'a> {
         crate::ComponentFrame {
             carrier_region: region,
             props_start: self.start,
-            args: &self.args,
-            cache: vec![None; self.args.len()],
+            props: match captured {
+                Some(values) => crate::Props::Captured(values),
+                None => crate::Props::Lazy {
+                    args: &self.args,
+                    cache: vec![None; self.args.len()],
+                },
+            },
             context: context.clone(),
             initializing: Default::default(),
             outer,
@@ -134,22 +133,24 @@ impl Forest {
         let path = address(path, &format!("u{id}"));
         let call = &self.calls[id as usize];
         let scope = &call.scope;
-        let args = &call.args;
+        // Handlers and fills retain the props captured before slot initialization.
+        let captured = scope
+            .captured
+            .then(|| {
+                call.args
+                    .iter()
+                    .map(|body| run(body, p, caller.base))
+                    .collect::<Result<Rc<[Value]>, _>>()
+            })
+            .transpose()?;
         let mut frame = call.frame(
             p.arm(def.arm).region.0,
             caller.context,
             caller.base,
             caller.track_owned,
+            captured.clone(),
         );
-        // Handlers and slot fills need the caller's argument values even
-        // when the frame that evaluated them is no longer on the stack.
-        if scope.captured {
-            let mut props = Vec::with_capacity(args.len());
-            for (body, cached) in args.iter().zip(&mut frame.cache) {
-                let value = run(body, p, frame.outer)?;
-                *cached = Some(value.clone());
-                props.push(value);
-            }
+        if let Some(props) = captured {
             frame.context = live.enter_component(
                 previous,
                 writes,
@@ -158,7 +159,7 @@ impl Forest {
                 frame.carrier_region,
                 id,
                 def.props.start,
-                props.into(),
+                props,
                 || {
                     for (slot, body) in &self.initializers[def.arm.0 as usize] {
                         let value = run(body, p, &mut frame)?;
