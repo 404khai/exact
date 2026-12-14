@@ -10,6 +10,7 @@ export function serve() {
 let wasm, pointer, device, submitFrame, raw, refusals, names, startRefusal, held = true, suspended = false, failed = false;
 let callback, submission = 0n, heard, pendingLooks, looksReady = false;
 let stopped = false, recovering = false, repaint = false, bridgeHistory = 0, losses = 0, originDelta = 0;
+/* WARMUP */ let warmed; /* WARMUP_END */
 const lifetime = new AbortController();
 const current = () => { if (stopped || failed) throw Error('session stopped or failed; fix: open a new game'); };
 const wait = work => {
@@ -158,6 +159,13 @@ async function draw(phase, inspect = true) {
   const digest = inspect ? [...new Uint8Array(await crypto.subtle.digest('SHA-256', recordedFrame(output(), wasm.output_arena_len(pointer))))].map(b => b.toString(16).padStart(2, '0')).join('') : null;
   fullDrain = inspect; current(); if (!await drain()) return;
   current(); repaint = false; losses = 0;
+  /* WARMUP */
+  if (!held && !suspended && warmed !== device.generation()) {
+    invoke('pipeline_hints');
+    device.prewarm(output());
+    warmed = device.generation();
+  }
+  /* WARMUP_END */
   BRIDGE && publish();
   if (!inspect) return true;
   invoke('report', 0, phase); const report = decodeReport(output()), s = state();

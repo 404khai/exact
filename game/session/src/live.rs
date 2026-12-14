@@ -191,6 +191,15 @@ impl<V: ViewStorage> Session<V> {
         self.clock.suspend();
     }
 
+    /// Predictions for the current device generation. No frame is consumed.
+    pub fn pipeline_hints(&mut self, producer: &str, first: &str) -> Result<Frame, Refusal> {
+        call!(self, |s| {
+            s.ready()?;
+            let renderer = s.renderer.as_ref().expect("checked ready");
+            Ok(renderer.pipeline_hints(producer, first))
+        })
+    }
+
     /// The frame that draws view `id` at `phase` between the last two ticks, after
     /// what was made or retired since the last frame (its first `made` commands),
     /// for one submission; a refusal changes nothing.

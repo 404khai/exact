@@ -219,7 +219,69 @@ export function bindEncoder(raw,module,options={}) {
  * External bytes are preflighted; opaque local encoder tokens are read once.
  * A direct fault may follow partial execution; browser-refused creations publish nothing.
  */
+/* WARMUP */
+// Hints never enter the submission queue or publish a handle. The real command
+// must still validate and commit. Keep at most two speculative requests running.
+function warmPipelines(raw, hints, held) {
+  const entries=new Map();
+  let active=0,closed=false,timer;
+  function schedule(){
+    if(!closed&&!held&&hints.size&&active<2&&timer===undefined)timer=setTimeout(pump,0);
+  }
+  function pump(){
+    timer=undefined;
+    while(!closed&&!held&&active<2&&hints.size){
+      const [id,desc]=hints.entries().next().value;
+      hints.delete(id);
+      let promise;
+      try {promise=raw.createRenderPipelineAsync(desc);}
+      catch {continue;} // Demand retries with its own frame's error scopes.
+      entries.set(id,{desc,promise});
+      active++;
+      const finish=ok=>{
+        if(closed)return;
+        active--;
+        if(!ok)entries.delete(id);
+        schedule();
+      };
+      promise.then(()=>finish(true),()=>finish(false));
+    }
+  }
+  schedule();
+  return {
+    take(id,desc){
+      hints.delete(id);
+      const entry=entries.get(id);
+      if(!entry)return;
+      entries.delete(id);
+      const prior=entry.desc;
+      // Both descriptors come from the same reader. The GPU objects themselves
+      // have no enumerable state, so compare their identity separately.
+      if(prior.layout!==desc.layout||prior.vertex.module!==desc.vertex.module||
+         JSON.stringify(prior)!==JSON.stringify(desc))return;
+      return entry.promise.catch(()=>raw.createRenderPipelineAsync(desc));
+    },
+    hold(value){held=value;schedule();},
+    close(){closed=true;clearTimeout(timer);entries.clear();hints.clear();}
+  };
+}
+/* WARMUP_END */
+
 export class RingDevice {
+  /* WARMUP */
+  #warm;
+  /** Read predictions only after the frame that created their dependencies committed. */
+  prewarm(bytes) {
+    this.#live();
+    if(this.#dead||this.#warm)return;
+    const frame=this.#scan(bytes);
+    if(frame.commands.some(c=>c.name!=='CreateRenderPipeline'))fail('expected only pipeline hints');
+    this.#preflight(frame);
+    const hints=new Map();
+    for(const c of frame.commands)hints.set(c.handle.index,this.#create(c,frame,null,true));
+    if(hints.size)this.#warm=warmPipelines(this.#raw,hints,this.#held);
+  }
+  /* WARMUP_END */
   #raw;#epoch;#caps;#validator;#request;#objects;#surfaces;#replies;#waiting;#staged;#tasks;#dead;#closed;#loss;#recovery;#waiters=new Set();
   #encoded=new WeakMap();
   #plan;#previous;
@@ -273,6 +335,7 @@ export class RingDevice {
     this.#loss=raw.lost.then(()=>{
       for(const wake of this.#waiters)wake();
       if(this.#raw!==raw||this.#dead||this.#closed)return;
+      /* WARMUP */ this.#warm?.close();this.#warm=null; /* WARMUP_END */
       this.#dead=true;this.#encoded=new WeakMap();this.#plan=this.#previous=null;
       this.#tasks.clear();this.#available.length=0;
       const pending=[...(this.#staged?[this.#staged]:[]),...this.#waiting];
@@ -675,12 +738,13 @@ export class RingDevice {
   /** Releases mapped upload ranges while the page is held or hidden. */
   hold(held) {
     this.#live();this.#held=held;
+    /* WARMUP */ this.#warm?.hold(held); /* WARMUP_END */
     for(const slots of this.#uploads.values())for(const slot of slots) {
       if(held&&slot.mapped){slot.buffer.unmap();slot.mapped=null;}
       if(!held)this.#mapUpload(slot);
     }
   }
-  #create(c,frame,staged) {
+  #create(c,frame,staged/* WARMUP */,hint=false/* WARMUP_END */) {
     const d=c.desc,get=(kind,h)=>this.#lookup(kind,h,staged).value;
     const text=r=>new TextDecoder('utf-8',{fatal:true}).decode(this.#arena(frame,r));
     switch(c.name) {
@@ -718,13 +782,23 @@ export class RingDevice {
         const r=e.resource;return {binding:e.binding,resource:r.name==='Buffer'?{buffer:get('Buffer',r.handle),offset:number(r.offset),size:number(r.size)}:r.name==='Texture'?get('TextureView',r.view):get('Sampler',r.handle)};
       })});
       case 'CreatePipelineLayout':return this.#raw.createPipelineLayout({bindGroupLayouts:c.groups.map(h=>get('BindGroupLayout',h))});
-      case 'CreateRenderPipeline':return this.#raw.createRenderPipelineAsync({
-        layout:get('PipelineLayout',d.layout),
-        vertex:{module:get('ShaderModule',d.shader),entryPoint:text(d.vertex_entry),buffers:d.vertices.map(v=>({arrayStride:number(v.stride),stepMode:choice(v.step),attributes:v.attributes.map(a=>({format:a.format.name.toLowerCase(),offset:number(a.offset),shaderLocation:a.location}))}))},
-        fragment:d.fragment_entry?{module:get('ShaderModule',d.shader),entryPoint:text(d.fragment_entry),targets:d.targets.map(t=>({format:format(t.format),writeMask:t.write_mask,blend:t.blend?{color:blend(t.blend.color),alpha:blend(t.blend.alpha)}:undefined}))}:undefined,
-        depthStencil:d.depth?{format:format(d.depth.format),depthWriteEnabled:d.depth.write,depthCompare:choice(d.depth.compare),depthBias:d.depth.bias_constant,depthBiasSlopeScale:scalar(d.depth.bias_slope),stencilFront:stencil(d.depth.stencil.front),stencilBack:stencil(d.depth.stencil.back),stencilReadMask:d.depth.stencil.read_mask,stencilWriteMask:d.depth.stencil.write_mask}:undefined,
-        primitive:{topology:choice(d.topology),stripIndexFormat:d.strip_index?choice(d.strip_index):undefined,cullMode:choice(d.cull),frontFace:choice(d.front)},multisample:{count:d.samples.tag},
-      });
+      case 'CreateRenderPipeline':{
+        const descriptor={
+          layout:get('PipelineLayout',d.layout),
+          vertex:{module:get('ShaderModule',d.shader),entryPoint:text(d.vertex_entry),buffers:d.vertices.map(v=>({arrayStride:number(v.stride),stepMode:choice(v.step),attributes:v.attributes.map(a=>({format:a.format.name.toLowerCase(),offset:number(a.offset),shaderLocation:a.location}))}))},
+          fragment:d.fragment_entry?{module:get('ShaderModule',d.shader),entryPoint:text(d.fragment_entry),targets:d.targets.map(t=>({format:format(t.format),writeMask:t.write_mask,blend:t.blend?{color:blend(t.blend.color),alpha:blend(t.blend.alpha)}:undefined}))}:undefined,
+          depthStencil:d.depth?{format:format(d.depth.format),depthWriteEnabled:d.depth.write,depthCompare:choice(d.depth.compare),depthBias:d.depth.bias_constant,depthBiasSlopeScale:scalar(d.depth.bias_slope),stencilFront:stencil(d.depth.stencil.front),stencilBack:stencil(d.depth.stencil.back),stencilReadMask:d.depth.stencil.read_mask,stencilWriteMask:d.depth.stencil.write_mask}:undefined,
+          primitive:{topology:choice(d.topology),stripIndexFormat:d.strip_index?choice(d.strip_index):undefined,cullMode:choice(d.cull),frontFace:choice(d.front)},multisample:{count:d.samples.tag},
+        };
+        /* WARMUP */
+        if(hint)return descriptor;
+        if(this.#warm){
+          const cached=this.#warm.take(c.handle.index,descriptor);
+          if(cached)return cached;
+        }
+        /* WARMUP_END */
+        return this.#raw.createRenderPipelineAsync(descriptor);
+      }
       default:if(computeCommands){
         if(c.name==='CreateTextureViewMip'){const t=this.#lookup('Texture',c.texture,staged);return t.value.createView({...(t.desc.layers?{dimension:'2d-array'}:{}),baseMipLevel:c.base_mip,mipLevelCount:c.mip_count});}
         if(c.name==='CreateComputePipeline')return this.#raw.createComputePipelineAsync({layout:get('PipelineLayout',d.layout),compute:{module:get('ShaderModule',d.shader),entryPoint:text(d.entry)}});
@@ -908,5 +982,5 @@ export class RingDevice {
     }catch(e){raw?.destroy();throw e;}
     finally{if(this.#recovery===attempt)this.#recovery=null;}
   }
-  free(){if(this.#closed)return;this.#closed=true;this.#recovery=null;this.#plan=this.#previous=null;this.#encoded=new WeakMap();if(gpuTimestamps)tsDrop(this);this.#dropUploads();this.#raw.destroy();this.#validator?.free();this.#validator=null;this.#objects.clear();this.#waiting=[];this.#staged=null;}
+  free(){if(this.#closed)return;/* WARMUP */ this.#warm?.close();this.#warm=null; /* WARMUP_END */ this.#closed=true;this.#recovery=null;this.#plan=this.#previous=null;this.#encoded=new WeakMap();if(gpuTimestamps)tsDrop(this);this.#dropUploads();this.#raw.destroy();this.#validator?.free();this.#validator=null;this.#objects.clear();this.#waiting=[];this.#staged=null;}
 }
