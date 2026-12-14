@@ -1515,6 +1515,7 @@ grow = [
   [-21, "Publish scroll target bounds and alignment without predicting native insets. LLP 1172.002 E7."],
   [40, "Track the reading row across keyed edits and report the resulting Mac page position (LLP 1172.002 E7)."],
   [39, "Share spacing resolution for reveal and snap, and publish resolved target margins and port padding. LLP 1172.002 E7."],
+  [8, "Admit Mac vertical list padding and keep scroll reports in document coordinates (LLP 1172.002 E7 and LLP 1258.003 D4)."],
 ]
 
 [[piece]]
@@ -3067,6 +3068,7 @@ grow = [
   [8, "Retry unaccepted positions on surviving Mac scroll views after a worker drain (LLP 1252 section 10)."],
   [-49, "Use shared snap selection with the current clip range and clearance. LLP 1172.002 E7."],
   [41, "Preserve the reading row as earlier messages load and settle live gestures (LLP 1252 D3)."],
+  [14, "Keep the reading row when padding moves the rows at the same document height (LLP 1252 D3)."],
 ]
 
 [[piece]]

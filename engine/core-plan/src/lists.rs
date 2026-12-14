@@ -850,9 +850,10 @@ pub(super) fn inspect<const SELECT: u32>(
         count("list.nested-window".into(), AdmissionSite::Node(id));
     }
     if !crate::theme::contextual(links) {
-        let uikit = host.uikit_viewport(links.style_column);
+        let vertical_padding =
+            host == crate::AdmissionHost::AppKit || host.uikit_viewport(links.style_column);
         for (site, b) in binding_sites(p, id) {
-            let vertical = uikit
+            let vertical = vertical_padding
                 && b.kind == BindingKind::Style
                 && matches!(
                     StyleId::from_bit(u32::from(b.id)),

@@ -743,6 +743,41 @@ fn native_scroll_range_keeps_adjusted_end_and_rejects_bad_reports() {
 
 #[cfg(exact_host_appkit)]
 #[test]
+fn native_scroll_range_excludes_list_padding_from_the_signed_row_offset() {
+    let src = VIRTUAL_LIST
+        .replace(
+            "  view",
+            r#"  state position = ""
+  action moved(x: number, y: number, e: ScrollEvent)
+    position = `${y}:${e.firstVisibleKey ?? "-"}:${e.firstVisibleOffset}:${e.scrollHeight}`
+  view"#,
+        )
+        .replace(
+            "list id=",
+            r#"list scroll=moved box-sizing="border-box" padding-top=24 padding-bottom=48 id="#,
+        );
+    let (mut engine, list) = boot_report(&src);
+    for (offset, expected) in [
+        ("12/3156", Some("12:r0:-12:3356")),
+        ("147/3156", Some("147:r3:3:3356")),
+        ("3156/3156", Some("3156:r78:12:3356")),
+        ("3156/3156", None),
+        ("0/3156", Some("0:r0:-24:3356")),
+    ] {
+        assert_eq!(
+            report(&mut engine, list, offset, exact_scene::Phase::Changed),
+            Verdict::Accepted
+        );
+        let writes = engine.turns(0).pop().unwrap().writes;
+        match expected {
+            Some(value) => assert!(writes.iter().any(|w| w.value.contains(value)), "{writes:?}"),
+            None => assert!(writes.is_empty(), "{writes:?}"),
+        }
+    }
+}
+
+#[cfg(exact_host_appkit)]
+#[test]
 fn native_scroll_range_reports_the_key_preserved_by_reachstart() {
     use exact_scene::Phase::Completed;
     let source = VIRTUAL_LIST

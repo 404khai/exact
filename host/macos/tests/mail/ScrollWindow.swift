@@ -365,6 +365,7 @@ extension ExactMacAppDelegate {
     move("rows", 3000)
     expect("status", "1:90:3:row:0:3000:r75:0")
     let inbox = host.views[find("rows")!] as! SceneScrollView
+    precondition(inbox.contentView.bounds.height == 200, "row viewport \(inbox.contentView.bounds)")
     precondition(inbox.mainAxis().offset == 3000, "followed an appended page")
     move("rows", 3400)
     expect("status", "1:100:4:row:0:3400:r85:0")
@@ -439,6 +440,34 @@ extension ExactMacAppDelegate {
     expect("older", "45")
     waitForOffset("rows", 0)
     expect("item--45", "Row -45")
+    press("pad")
+    expect("inset", "24")
+    waitForOffset("rows", 0)
+    precondition(inbox.mainAxis().maximum == 5672, "padded range \(inbox.mainAxis())")
+    precondition(find("item-99") == nil, "padding mounted the entire list")
+    func messageY() -> CGFloat {
+      guard let id = find("item--42"), let view = host.views[id] else {
+        fatalError("missing visible padded row")
+      }
+      return view.convert(view.bounds, to: inbox).minY
+    }
+    move("rows", 12)
+    expect("reading", "row:0:12:r-45:-12")
+    move("rows", 147)
+    expect("reading", "row:0:147:r-42:3")
+    let beforePadding = messageY()
+    press("pad")
+    expect("inset", "48")
+    waitForOffset("rows", 171)
+    expect("reading", "row:0:171:r-42:3")
+    precondition(messageY() == beforePadding, "the padded row moved inside the window")
+    press("anchor")
+    waitForOffset("rows", 3857)
+    expect("reading", "row:0:3857:r50:9")
+    press("pad")
+    expect("inset", "0")
+    waitForOffset("rows", 3809)
+    expect("reading", "row:0:3809:r50:9")
     func snap(_ name: String, _ offset: Double, _ target: Double) {
       move(name, offset)
       waitForOffset(name, target)

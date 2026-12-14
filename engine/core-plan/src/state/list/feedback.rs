@@ -211,7 +211,7 @@ impl<const DATA: bool, const SELECT: u32> Session<DATA, SELECT> {
                 let target = match block {
                     "center" => top - (height - extent) / 2.,
                     "end" => top + extent - height,
-                    "nearest" if top >= list.offset => top + extent - height,
+                    "nearest" if top >= list.offset + index.leading() => top + extent - height,
                     _ => top,
                 };
                 Some((slot, pos, target.clamp(0.0, max_offset)))
@@ -269,15 +269,18 @@ impl<const DATA: bool, const SELECT: u32> Session<DATA, SELECT> {
     pub fn unmeasured_window_offset(&self, id: SlotId) -> Option<f64> {
         let list = self.list(id)?;
         let port = self.core.scroll_port(id)?;
+        let index = list.index.borrow();
         if list.len() == 0
             || port.width <= 0.
             || port.height <= 0.
-            || list.port
+            || (list.port
                 == Some((
                     f64::from(port.height),
-                    f64::from(port.width),
+                    row_width(&port),
                     self.core.body_font(),
                 ))
+                && index.leading() == f64::from(port.padding[0])
+                && index.trailing() == f64::from(port.padding[2]))
             || [
                 EventKind::Reachstart,
                 EventKind::Reachend,
@@ -288,7 +291,7 @@ impl<const DATA: bool, const SELECT: u32> Session<DATA, SELECT> {
         {
             return None;
         }
-        Some(list.offset)
+        Some((list.offset + index.leading()).max(0.))
     }
 
     /// The event names the authored key, never an index identity or an overscan row.
@@ -298,8 +301,14 @@ impl<const DATA: bool, const SELECT: u32> Session<DATA, SELECT> {
         if height <= 0. {
             return None;
         }
-        let row = index.row_at(offset).ok()??;
+        // The index starts at the first row. Keep the signed distance
+        // while the viewport still includes part of the top padding.
+        let offset = offset - index.leading();
+        let row = index.row_at(offset.max(0.)).ok()??;
         let top = index.prefix(row)?;
+        if top >= offset + height {
+            return None;
+        }
         let key = &list.row(row).key;
         let text = match key.as_str() {
             Some(_) => key.clone(),
@@ -326,7 +335,7 @@ impl<const DATA: bool, const SELECT: u32> Session<DATA, SELECT> {
     /// Retain that reading without extending the measured index.
     pub fn observe_native_offset(&mut self, id: SlotId, offset: f64) {
         if let Some((list, _)) = self.window_mut(id) {
-            list.observed_offset = offset;
+            list.observed_offset = offset - list.index.borrow().leading();
         }
     }
 
@@ -492,13 +501,13 @@ impl<const DATA: bool, const SELECT: u32> Session<DATA, SELECT> {
         let zeroes = old.zeroes.clone();
         let before = {
             let index = geometry.borrow();
-            index.leading() + index.scroll_extent()
+            (index.leading(), index.scroll_extent())
         };
         let armed = IndexTurn::arm(old);
         let mut next = old.clone();
         // Measure movement between row windows. The host can be farther
         // along than the last full window while resting in a trailing inset.
-        let step = offset - old.offset;
+        let step = offset - (old.offset + before.0);
         let is_teleport = old.port.is_some() && step.abs() > height * 3.0;
         let same_landing = old.jump_buffer.is_some() && step == 0.;
         let shift_at_edges =
@@ -917,7 +926,7 @@ impl List {
     fn feedback(
         &mut self,
         height: f64,
-        before: f64,
+        before: (f64, f64),
         handles_start: bool,
         handles_end: bool,
     ) -> Result<WindowFeedback, CoreFault> {
@@ -953,12 +962,14 @@ impl List {
         if end_edge {
             self.edge_armed = false;
         }
-        let total = index.leading() + index.scroll_extent();
+        // Trading top padding for bottom padding can keep the total
+        // height unchanged while moving every row.
+        let extent = (index.leading(), index.scroll_extent());
         self.observed_offset = self.offset;
         Ok(WindowFeedback {
             offset: (self.offset + index.leading()).max(0.0),
             maximum: index.max_offset(height) + index.leading(),
-            measured: measured && total == before,
+            measured: measured && extent == before,
             reached_start: start_edge,
             reached: end_edge,
         })
