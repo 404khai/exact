@@ -82,7 +82,7 @@ mod snapshot;
 pub mod text;
 pub use exact_schema::DialogAction;
 pub use producer::Producer;
-pub use snapshot::Snapshot;
+pub use snapshot::{pixel_grid::PixelGrid, Snapshot};
 
 #[path = "walk_stub.rs"]
 pub(crate) mod walk;

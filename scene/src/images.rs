@@ -31,7 +31,7 @@ mod sides;
 #[path = "snapshot.rs"]
 mod snapshot;
 pub use producer::Producer;
-pub use snapshot::Snapshot;
+pub use snapshot::{pixel_grid::PixelGrid, Snapshot};
 #[path = "walk_stub.rs"]
 pub(crate) mod walk;
 pub use walk::Facts;

@@ -4,6 +4,8 @@
 #[allow(unused_imports)]
 use crate::no_std_prelude::*;
 use crate::sides::{decode, Pass};
+#[path = "pixel_grid.rs"]
+pub mod pixel_grid;
 use crate::*;
 #[cfg(exact_core_no_std)]
 pub(super) type IdMap<K, V> = alloc::collections::BTreeMap<K, V>;
