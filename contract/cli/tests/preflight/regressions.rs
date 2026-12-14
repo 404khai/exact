@@ -990,3 +990,80 @@ fn ios_spoken_names_report_the_invalid_entry_or_the_array_limit() {
         );
     }
 }
+
+#[test]
+fn declared_clipboard_writer_is_reached_by_the_host_command() {
+    let app = App::new();
+    app.write(
+        "app.contract",
+        r#"app App uses [clipboard]
+component App:
+  action copy:
+    copyText("hello")
+  view:
+    button "Copy" press=copy
+"#,
+    );
+    let mut manifest =
+        json!({"app":{"id":"example.copy","name":"Copy"},"packages":["@exact/clipboard"]});
+    app.manifest(&manifest);
+    let errors = app.run(PREFLIGHT, 1);
+    assert_eq!(errors.len(), 1, "{errors:?}");
+    assert_eq!(errors[0]["code"], "manifest-grant-missing");
+    manifest["grants"] = json!(["clipboard.write"]);
+    app.manifest(&manifest);
+    assert!(app.run(PREFLIGHT, 0).is_empty());
+    let compiled = contract::compile_path_for_build(
+        &app.0.join("app.contract"),
+        contract_lower::Profile::Web,
+        Some("web"),
+    )
+    .unwrap();
+    let (plan, map) = compiled.compiled.0.unwrap();
+    assert!(plan.modules.is_empty());
+    let rows: Value = serde_json::from_str(&contract::saved_package_admission(
+        &plan.encode(),
+        &map.unwrap(),
+        None,
+    ))
+    .unwrap();
+    assert_eq!(rows["packages"][0]["name"], "@exact/clipboard");
+    assert_eq!(rows["packages"][0]["operations"], json!(["writeText"]));
+    let path = app.0.join("app.plan");
+    let bytes = plan.encode();
+    std::fs::write(&path, &bytes).unwrap();
+    let mut saved = rows;
+    saved["packages"][0]["operations"] = json!([]);
+    std::fs::write(contract::package_admission_path(&path), saved.to_string()).unwrap();
+    contract::admit_saved_web_plan(&plan, &bytes, &path, &app.0, None, &[]).unwrap();
+    manifest["grants"] = json!([]);
+    app.manifest(&manifest);
+    let errors = contract::admit_saved_web_plan(&plan, &bytes, &path, &app.0, None, &[])
+        .err()
+        .unwrap();
+    assert!(
+        errors.iter().any(|e| e.id == "manifest-grant-missing"),
+        "{errors:?}"
+    );
+}
+
+#[test]
+fn an_import_alias_called_copy_text_keeps_its_declared_package() {
+    let app = App::new();
+    app.write(
+        "app.contract",
+        r#"use dismiss as copyText from "@exact/keyboard"
+component App:
+  action close:
+    copyText()
+  view:
+    button "Close" press=close
+"#,
+    );
+    app.manifest(&json!({"app":{"id":"example.copy","name":"Copy"},
+        "packages":{"@exact/keyboard":{},"@exact/clipboard":{}}}));
+    let issues = app.run(PREFLIGHT, 1);
+    assert_eq!(issues.len(), 1, "{issues:?}");
+    assert_eq!(issues[0]["code"], "manifest-package-unused");
+    assert_eq!(issues[0]["name"], "@exact/clipboard");
+}
