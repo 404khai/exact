@@ -747,6 +747,7 @@ pub fn native_hints(plan: &exact_plan::Plan) -> bool {
         .nth(1)
         .is_some()
         || field_insets(plan)
+        || press_haptics(plan)
         || authored_native_hints(plan)
 }
 
@@ -1307,6 +1308,32 @@ pub fn scroll_indicators(plan: &exact_plan::Plan) -> bool {
 }
 pub fn snap(plan: &exact_plan::Plan) -> bool {
     native_style_group(plan, "snap")
+}
+pub(crate) fn press_haptics(plan: &exact_plan::Plan) -> bool {
+    plan.nodes.iter().any(|node| {
+        let binds = |id| plan.binding(id);
+        node.bindings.iter().map(binds).any(|b| {
+            b.kind == exact_plan::BindingKind::Style
+                && b.id == exact_schema::StyleId::PressHaptic as u16
+                && literal_string(plan, b.expr) != Some("none")
+        }) && (matches!(
+            NodeType::from_wire(node.node_type),
+            Some(NodeType::TextInput | NodeType::Pressable)
+        ) || (node.node_type == NodeType::Control as u8
+            && matches!(
+                control_kind(plan, &node),
+                Some(exact_schema::ControlKind::Button | exact_schema::ControlKind::Select)
+            ))
+            || node
+                .handlers
+                .iter()
+                .any(|id| plan.handler(id).event == exact_plan::EventKind::Press)
+            || node
+                .bindings
+                .iter()
+                .map(binds)
+                .any(|b| b.kind == exact_plan::BindingKind::Prop && b.id == PropId::Href as u16))
+    })
 }
 pub fn visual_effects(plan: &exact_plan::Plan) -> bool {
     native_style_group(plan, "effects") || native_property(plan, &[PropId::DisabledStyled])

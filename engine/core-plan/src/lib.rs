@@ -226,8 +226,9 @@ impl Links {
         move |key| {
             support::lookup_for(key, uikit)
                 .filter(|rule| {
-                    appkit || (!matches!(rule, Lower::Style(p) if p.scroll_spacing())
-                        && !matches!(rule, Lower::Paint(id) if *id == crate::vocab::StyleId::CaretColor as u16))
+                    (host == AdmissionHost::UIKit || !matches!(rule, Lower::Paint(id) if *id == crate::vocab::StyleId::PressHaptic as u16))
+                        && (appkit || (!matches!(rule, Lower::Style(p) if p.scroll_spacing())
+                        && !matches!(rule, Lower::Paint(id) if *id == crate::vocab::StyleId::CaretColor as u16)))
                 })
                 .or_else(|| {
                     (host == AdmissionHost::UIKit && matches!(key, "style.rotate" | "style.rotate_axis")).then_some(Lower::Metadata)

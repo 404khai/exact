@@ -986,6 +986,19 @@ fn gesture_spec(dataset: &str) -> Option<String> {
     None
 }
 
+pub(super) fn press_feedback(
+    sides: &mut Sides,
+    node: u32,
+    flags: u32,
+    paint: Option<&exact_core_plan::paint::PaintInputs<'_>>,
+) {
+    if flags & (exact_scene::flag::PRESSABLE | exact_scene::flag::EDITABLE) != 0 {
+        if let Some(cue) = paint.map(|p| p.press_haptic).filter(|&cue| cue != 0) {
+            side(sides, exact_scene::PressCue::new(node, cue));
+        }
+    }
+}
+
 pub(super) fn present<const SELECT: u32>(
     sides: &mut Sides,
     node: u32,

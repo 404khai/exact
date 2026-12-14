@@ -813,6 +813,26 @@ fn ios_literal_admission_admits_hr_form_controls_textarea_rows_and_fixed_forma_t
 }
 
 #[test]
+fn uikit_selects_only_the_declared_press_cues() {
+    let src = r#"component App:
+  state heavy = false
+  view:
+    button "Choose" -exact-press-haptic=(heavy ? "impact-heavy" : "selection")
+"#;
+    let plan = contract::compile(src).unwrap();
+    let links = exact_core_link::emit_uikit(&plan, false, false, true, false).unwrap();
+    assert!(
+        links.contains("PaintOp::press_haptic(5)") && links.contains("PaintOp::press_haptic(1)")
+    );
+    assert!(exact_core_link::emit_appkit(&plan, false, false, true, false).is_err());
+    let quiet =
+        contract::compile(&src.replace(r#"(heavy ? "impact-heavy" : "selection")"#, r#""none""#))
+            .unwrap();
+    let links = exact_core_link::emit_uikit(&quiet, false, false, false, false).unwrap();
+    assert!(links.contains("native: None"));
+}
+
+#[test]
 fn cross_platform_styles_admit_on_ios_and_transform_text() {
     let plan = contract::compile(
         r#"component App:

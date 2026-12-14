@@ -849,6 +849,7 @@ grow = [
   [821, "Keep retiring sheets and dialogs attached until UIKit finishes their transition and reconcile late requests (LLP 1172.007 E6)."],
   [2679, "Play press feedback and keyframes in UIKit and keep outgoing views with their current transition (LLP 1172.012 E1 and E4)."],
   [2, "Carry the first insertion position through the existing snapshot visitor (LLP 1215.004)."],
+  [128, "Link touch-down feedback only for controls that declare a cue and read the mounted cue on each press."],
   [64, "Check that Apple title lookup requests reading order only for a tie among the deepest active titles (LLP 1172.001 E5)."],
 ]
 
@@ -1248,6 +1249,7 @@ grow = [
   [737, "Resolve declared press styles and keyframes and project them onto the native scene (LLP 1172.012 E1)."],
   [7, "Publish the settled first slot of an empty reorder list (LLP 1215.004)."],
   [55, "Read native dialog descendants at published row positions and check nested titles and stale positions (LLP 1258.001 D2.2)."],
+  [33, "Compile touch-down cues and publish them for interactive UIKit nodes."],
 ]
 
 [[piece]]

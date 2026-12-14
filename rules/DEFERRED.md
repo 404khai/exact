@@ -114,6 +114,10 @@ Without one of the two, a reviewer refuses the change.
 
 ## Recorded beta waivers (2026-12-04, amended 2026-12-13)
 
+- **UIKit press haptics and foreground blur** (owner waiver, LLP 1172.012).
+  The diary port may request feedback at touch-down and blur the contents of a
+  view. Ship press haptics first. Each capability is selected by the app.
+
 - **Native Contract rotation and layout transitions** (owner waiver 2026-12-13,
   LLP 1172.012 E1 and E4). The diary port uses rotation at eight sites and layout
   transitions at nine. Implement rotation first. Each host admits the declarations

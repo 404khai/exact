@@ -946,6 +946,7 @@ extension SessionView {
     prepareButtonMaterialHook(self, id)
     controlFace(id)
     selectFaceHook(self, id)
+    bindPressFeedback(self, id)
     vectorFace(id)
     hrefFace(id)
     gestureFace(id)
@@ -1232,6 +1233,7 @@ private func retireMaterial<T: UIView>(_: T, _: UInt32, _: UIView, keepingDispla
 @inline(__always) private func makeSelectViewHook<T: UIView>(_: T, _: UIView.Type) -> UIView? {
   nil
 }
+@inline(__always) private func bindPressFeedback<T: UIView>(_: T, _: UInt32) {}
 @inline(__always) private func selectFaceHook<T: UIView>(_: T, _: UInt32) {}
 @inline(__always) func syncBoxShadowTransformHook<T: UIView>(
   _: T, _: UInt32, _: CATransform3D

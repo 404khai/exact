@@ -71,6 +71,7 @@ pub struct PaintInputs<'a> {
     pub borders: [Option<[u32; 2]>; 4],
     /// Zero for an absent declaration, otherwise one plus the schema enum.
     pub object_fit: u32,
+    pub press_haptic: u32,
     pub symbol_rendering: u32,
     pub symbol_palette: Option<Palette>,
     pub tint: Option<Tint>,
@@ -360,6 +361,13 @@ impl PaintOp {
             apply: |out, [layout, _], _, _| out.skip_transition[usize::from(layout != 0)] = true,
         }
     }
+    pub fn press_haptic(cue: u32) -> Self {
+        Self {
+            field: PaintField::PressHaptic,
+            value: PaintValue::Fit(cue),
+            apply: |out, [cue, _], _, _| out.press_haptic = cue,
+        }
+    }
     pub fn scale(bits: u32) -> Self {
         Self {
             field: PaintField::Scale,
@@ -518,6 +526,7 @@ impl Op {
                     | PaintField::Translate
                     | PaintField::TranslatePercent
                     | PaintField::TranslateZ
+                    | PaintField::PressHaptic
                     | PaintField::Scale
                     | PaintField::Transition
                     | PaintField::TransformOrigin

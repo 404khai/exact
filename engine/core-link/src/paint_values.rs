@@ -593,6 +593,13 @@ pub(super) fn parse(
         return Some(PaintOp::press_background_color(pair));
     }
     match (f, patch.get(k)) {
+        (PaintField::PressHaptic, RowValue::Enum("none")) => Some(PaintOp::press_haptic(0)),
+        (PaintField::PressHaptic, RowValue::Enum(word)) => {
+            let cue = exact_plan::HAPTIC_KINDS
+                .iter()
+                .position(|&name| name == word)?;
+            Some(PaintOp::press_haptic(cue as u32 + 1))
+        }
         (PaintField::ZIndex, _) => Some(PaintOp::z_index(patch.z_index)),
         (PaintField::Opacity, _) => Some(PaintOp::opacity(patch.opacity.clamp(0., 1.).to_bits())),
         (PaintField::SymbolRendering, RowValue::Enum(_)) => {
