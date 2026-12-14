@@ -1282,7 +1282,7 @@ fn standalone_actions_match_recorded_turns() {
             json!(["false"]),
             json!(["false"]),
             OPTION_CHECK,
-            r#"write(1,finite((!equal(p0,p0)),"flag"));"#,
+            r#"write(1,(!equal(p0,p0)));"#,
         ),
         (
             unused_local,

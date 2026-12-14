@@ -919,13 +919,11 @@ fn lower_checked(
                     if scope.string_choices && value.condition_key.is_none() {
                         value.condition_key = Some(value.js.clone());
                     }
-                    if !capture_thunk(plan, d) && guarded(plan, None) {
-                        let t = plan.type_(d.ty);
-                        let ty = t
-                            .elem
-                            .filter(|_| t.kind == TypeKind::Option)
-                            .unwrap_or(d.ty);
-                        *traps |= plan.type_(ty).kind == TypeKind::Number;
+                    if !capture_thunk(plan, d)
+                        && crate::active::numeric(plan, d.ty)
+                        && guarded(plan, None)
+                    {
+                        *traps = true;
                         plan.facts.expr_finite.set(true);
                         value.js = format!("finite({},{})", value.js, quote(plan.str(d.name)));
                     }
@@ -1166,7 +1164,13 @@ fn lower_checked(
                         Helper::CheckedConcat.require(plan);
                         *traps = true;
                         value.js = checked_concat(&args[0].js, &args[1].js);
-                        materialize(format!("c{}", i.pc), &mut value, &mut statements);
+                        // An immediate store evaluates its input once, at this point in the turn.
+                        if !ops
+                            .get(at + 1)
+                            .is_some_and(|next| next.op == Opcode::StoreSlot)
+                        {
+                            materialize(format!("c{}", i.pc), &mut value, &mut statements);
+                        }
                     } else if ordered && matches!(i.op, Opcode::Div | Opcode::Rem) {
                         materialize(format!("$v{}", i.pc), &mut value, &mut statements);
                     }
@@ -1311,12 +1315,11 @@ fn lower_checked(
                     }
                     let value =
                         crate::list_maximum::write(plan, slot.ty, value.js, plan.str(slot.name));
-                    let value = match guarded(plan, None) {
-                        true => {
-                            plan.facts.expr_finite.set(true);
-                            format!("finite({value},{})", quote(plan.str(slot.name)))
-                        }
-                        false => value,
+                    let value = if crate::active::numeric(plan, slot.ty) && guarded(plan, None) {
+                        plan.facts.expr_finite.set(true);
+                        format!("finite({value},{})", quote(plan.str(slot.name)))
+                    } else {
+                        value
                     };
                     if !transactional && !statements.is_empty() {
                         return Err("resource action has several writes".into());

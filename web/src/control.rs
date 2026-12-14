@@ -523,7 +523,14 @@ impl Hooks {
             hooks.textarea |= textarea;
             let kind = row_kind(plan, site, &node);
             hooks.managed_textarea |= textarea && kind == 2;
-            hooks.text_writer |= kind == 2 && bound_value(plan, &node);
+            if kind == 2 && bound_value(plan, &node) {
+                // A dynamic input type can become selectable after activation.
+                hooks.text_writer |= textarea
+                    || !matches!(
+                        props::literal(plan, site, PropId::Type).as_deref(),
+                        Some("email" | "number")
+                    );
+            }
             if kind == 0 {
                 continue;
             }
