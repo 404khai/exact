@@ -450,7 +450,7 @@ Use curated presets and architectural shapes instead of flat boxes and hand-gues
 
 ## 6. Cameras
 
-Camera motion belongs to a view and stays out of saves. Use `view.size_pixels()` in `Game::view` to [cull static scenery per view](guide/SPATIAL.md#cull-static-scenery-per-view), even when the window changes size while paused. A custom producer can [share one mesh between near and distant views](guide/SPATIAL.md#share-one-mesh-between-near-and-distant-views). For a large library of static models, try [packing meshes losslessly at build time](guide/SPATIAL.md#pack-static-meshes-for-delivery).
+Camera motion belongs to a view and stays out of saves. Use `view.size_pixels()` in `Game::view` to [cull static scenery per view](guide/SPATIAL.md#cull-static-scenery-per-view), even when the window changes size while paused. A custom producer can [share one mesh between near and distant views](guide/SPATIAL.md#share-one-mesh-between-near-and-distant-views) and [lower the world resolution while keeping the HUD sharp](guide/SPATIAL.md#lower-the-world-resolution-and-keep-the-hud-sharp). For a large library of static models, try [packing meshes losslessly at build time](guide/SPATIAL.md#pack-static-meshes-for-delivery).
 
 Call `view.camera` to set the camera directly. [Approaching Storm's detached cameras](fixtures/storm/README.md) use `./game inspect --example review` to capture several regions at the same tick. For a stateful rig, call `view.rig`. A `Follow` rig can add offset, dead zone, smoothing, look-ahead, and bounds. `cut_camera` skips interpolation across the current change. Each viewer owns its rig and camera history independently.
 

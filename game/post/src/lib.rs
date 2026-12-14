@@ -24,6 +24,7 @@ mod bloom;
 mod builtins;
 mod contact_shadows;
 mod presets;
+mod scale;
 mod schedule;
 mod steps;
 pub use aerial::{aerial_list, AerialPerspective};
@@ -35,6 +36,7 @@ pub use builtins::{
 };
 pub use contact_shadows::{contact_shadows_list, ContactShadows};
 pub use presets::LookPreset;
+pub use scale::{list as scene_scale_list, scene_scale, ScaledScene};
 use schedule::{post_schedule, LitHooks, RegisteredPost, TimeHooks, LIT, TIME};
 pub use steps::{EffectStep, EffectSteps};
 
@@ -722,14 +724,18 @@ fn post_linear_to_srgb(x: vec3f) -> vec3f {
             );
         }
         if LIT {
-            (self.lit.unwrap().register)(
-                &mut self.entries,
-                r,
-                #[cfg(not(exact_baked_shaders))]
-                &mut source,
-                #[cfg(not(exact_baked_shaders))]
-                copied,
-            );
+            let count = self.entries.len();
+            for (number, entry) in self.entries.iter_mut().enumerate() {
+                if entry.has_colour_only_entry() {
+                    let variant = count + number;
+                    #[cfg(not(exact_baked_shaders))]
+                    {
+                        let function = numbered("post_", number, "_effect");
+                        source.push_str(&shader_stage::<false>(variant, &function, copied));
+                    }
+                    entry.scene_pipelines = Some(effect_pipelines(r, variant, false));
+                }
+            }
         }
         if MULTI {
             let drop_single_depth = self.seeded_with(PostSeed::SingleFallbackDropsDepth);
