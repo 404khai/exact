@@ -169,8 +169,8 @@ use publication::{directory_bytes, launch_link, worlds};
 use publication::{plist, plist_for_world};
 pub use scene_headers::scene_headers;
 pub use swift_hooks::{
-    emit_image_loader_hooks, emit_row_raster_list_links, scene_catalogue, TIER2_TEXT_C_HEADER,
-    WORKER_ENGINE_C_HEADER,
+    emit_image_loader_hooks, emit_row_raster_list_links, scene_catalogue, SCROLL_EDGE_HOOKS,
+    TIER2_TEXT_C_HEADER, WORKER_ENGINE_C_HEADER,
 };
 pub mod resident;
 pub mod seed_patches;
@@ -494,9 +494,7 @@ fn build_at(
     let mut image_load = false;
     let mut native_views = false;
     let mut select_control = false;
-    let mut material = false;
-    let mut box_shadow = false;
-    let mut transform = false;
+    let mut effects = swift_hooks::EffectHosts::default();
     let mut native_tab_bar = false;
     let mut custom_fonts = false;
     let mut app_fonts: Vec<String> = Vec::new();
@@ -615,19 +613,17 @@ fn build_at(
                     .into(),
             );
         }
-        material = !canvas && (resident.is_some() || uses_material);
-        if material {
-            sources.push(root().join("apple/glass/GlassHost.swift"));
-        }
-        let uses_box_shadow = exact_core_link::plan_uses_box_shadow(&plan);
-        box_shadow = !canvas && (resident.is_some() || uses_box_shadow);
-        if box_shadow {
-            sources.push(root().join("apple/shadow/BoxShadowHost.swift"));
-        }
         let uses_transform = crate::selection::uses_box_transforms(&plan);
-        transform = !canvas && (resident.is_some() || uses_transform);
-        if transform {
-            sources.push(root().join("apple/transform/TransformHost.swift"));
+        if !canvas {
+            effects = swift_hooks::EffectHosts {
+                material: resident.is_some() || uses_material,
+                box_shadow: resident.is_some() || exact_core_link::plan_uses_box_shadow(&plan),
+                transform: resident.is_some() || uses_transform,
+                scroll_edge: resident.is_some()
+                    || dynamic_core
+                    || exact_core_link::plan_uses_scroll_edge(&plan),
+            };
+            effects.attach(&mut sources);
         }
         let uses_native_tab_bar = exact_core_link::plan_uses_native_tab_bar(&plan);
         if canvas && uses_native_tab_bar {
@@ -780,9 +776,7 @@ fn build_at(
             || video
             || native_views
             || select_control
-            || material
-            || box_shadow
-            || transform
+            || effects.any()
             || native_tab_bar
             || image_load;
         if alerts {
@@ -822,9 +816,7 @@ fn build_at(
             || dynamic_core
             || colour_scopes
             || hover
-            || material
-            || box_shadow
-            || transform
+            || effects.any()
             || native_tab_bar
             || crate::selection::appearance(&plan);
         let plan_paints = crate::selection::emits_paint(&plan);
@@ -897,8 +889,9 @@ fn build_at(
             && !native_views
             && !image_load
             && !select_control
-            && !material
-            && !box_shadow
+            && !effects.material
+            && !effects.box_shadow
+            && !effects.scroll_edge
             && !native_tab_bar
             && !hover
             && !visual_effects
@@ -1161,9 +1154,10 @@ fn build_at(
             video,
             native_views,
             select_control,
-            material,
-            box_shadow,
-            transform,
+            material: effects.material,
+            box_shadow: effects.box_shadow,
+            transform: effects.transform,
+            scroll_edge: effects.scroll_edge,
             native_tab_bar,
             custom_fonts,
             hover,
@@ -1326,7 +1320,7 @@ fn build_at(
                 .map_err(|e| e.to_string())?;
             sources.push(out.join("ExglWire.swift"));
         }
-        if box_shadow {
+        if effects.box_shadow {
             fs::write(out.join("ShadowWire.swift"), exact_scene::SHADOW_SWIFT)
                 .map_err(|e| e.to_string())?;
             sources.push(out.join("ShadowWire.swift"));
@@ -1414,9 +1408,10 @@ fn build_at(
             video,
             native_views,
             select_control,
-            material,
-            box_shadow,
-            transform,
+            material: effects.material,
+            box_shadow: effects.box_shadow,
+            transform: effects.transform,
+            scroll_edge: effects.scroll_edge,
             native_tab_bar,
             custom_fonts,
             app_fonts: &app_fonts,

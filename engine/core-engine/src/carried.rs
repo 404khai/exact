@@ -603,6 +603,20 @@ pub(super) fn transform_row(
     ))
 }
 
+/// Only non-default styles or hidden edges need a presenter (LLP 1077 D16).
+#[cfg(exact_native)]
+pub(super) fn scroll_edge_row(
+    node: u32,
+    paint: Option<&exact_core_plan::paint::PaintInputs<'_>>,
+) -> Option<exact_scene::ScrollEdge> {
+    let paint = paint?;
+    let (effect, soft, hard) =
+        exact_schema::ScrollEdgeEffect::unpack_style(paint.scroll_edge_effect);
+    let hidden = u32::from(paint.scroll_edge_hidden);
+    (effect | soft | hard | hidden != 0)
+        .then(|| exact_scene::ScrollEdge::new(node, effect, soft, hard, hidden))
+}
+
 /// Remove a single `(table, key)` entry from a `Sides` container.
 pub(super) fn remove_table_key(sides: &mut exact_scene::Sides, table: u32, key: u64) {
     struct RemoveKey<'a>(&'a mut exact_scene::Sides, u32, u64);

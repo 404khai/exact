@@ -61,6 +61,7 @@ pub(super) struct SwiftLinkInputs<'a> {
     pub material: bool,
     pub box_shadow: bool,
     pub transform: bool,
+    pub scroll_edge: bool,
     pub native_tab_bar: bool,
     pub custom_fonts: bool,
     pub app_fonts: &'a [String],
@@ -634,6 +635,13 @@ fn link_and_finalize(
         .collect();
     if !ctx.transform && !transform_roots.is_empty() {
         return Err(format!("an app without box transforms reaches {transform_roots:?}; select TransformHost.swift only by use").into());
+    }
+    let scroll_edge_roots: Vec<&str> = ["ScrollEdgeHost"]
+        .into_iter()
+        .filter(|name| symbols.contains(name))
+        .collect();
+    if !ctx.scroll_edge && !scroll_edge_roots.is_empty() {
+        return Err(format!("an app without scroll-edge effects reaches {scroll_edge_roots:?}; select ScrollEdgeHost.swift only by use").into());
     }
     let tab_bar_roots: Vec<&str> = ["TabBarHost", "UITabAccessory"]
         .into_iter()

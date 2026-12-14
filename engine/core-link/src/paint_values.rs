@@ -183,6 +183,14 @@ pub(super) fn parse(
         };
         return Some(PaintOp::glass_tint(pair));
     }
+    if f == PaintField::ScrollEdgeEffect {
+        return Some(PaintOp::scroll_edge_effect(patch.scroll_edge_effect.into()));
+    }
+    if f == PaintField::ScrollEdgeHidden {
+        return Some(PaintOp::scroll_edge_hidden(
+            patch.scroll_edge_effect_hidden.into(),
+        ));
+    }
     if f == PaintField::Translate {
         return Some(PaintOp::translate([
             patch.translate.x.to_bits(),

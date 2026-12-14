@@ -149,3 +149,28 @@ pub fn plan_uses_paragraphs(p: &Plan) -> bool {
         .chain(p.component_slots.iter().filter_map(|slot| slot.parent))
         .any(|id| p.node(id).node_type == exact_kernel_style::generated::NodeType::Text as u8)
 }
+
+/// Whether `p` declares any active `-exact-scroll-edge-effect` binding (`LLP 1077` D16, `P9` opt-in).
+pub fn plan_uses_scroll_edge(p: &Plan) -> bool {
+    use exact_kernel_style::generated::{SafeAreaEdges, ScrollEdgeEffect, StyleId};
+    p.bindings.iter().any(|b| {
+        let hidden = b.id == StyleId::ScrollEdgeEffectHidden as u16;
+        if b.kind != exact_plan::BindingKind::Style
+            || (!hidden && b.id != StyleId::ScrollEdgeEffect as u16)
+        {
+            return false;
+        }
+        let active = |word: &str| {
+            if hidden {
+                SafeAreaEdges::bits(word).is_some_and(|bits| bits != 0)
+            } else {
+                ScrollEdgeEffect::parse_style(word).is_some_and(|code| code != 0)
+            }
+        };
+        if let Some(value) = exact_core_plan::literal_value(p, &b) {
+            return value.as_str().is_some_and(active);
+        }
+        let mut any = false;
+        !exact_core_plan::closed_words(p, &b, |w| any |= active(w)) || any
+    })
+}

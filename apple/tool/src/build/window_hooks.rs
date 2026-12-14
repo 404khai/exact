@@ -68,6 +68,34 @@ fn swift_detent_expr(word: &str, route: u32, idx: usize) -> Option<String> {
 #[path = "window_hooks_tests.rs"]
 mod tests;
 
+/// The same per-plan selection drives both source membership and hook generation.
+#[derive(Default)]
+pub(crate) struct EffectHosts {
+    pub material: bool,
+    pub box_shadow: bool,
+    pub transform: bool,
+    pub scroll_edge: bool,
+}
+
+impl EffectHosts {
+    pub fn any(&self) -> bool {
+        self.material || self.box_shadow || self.transform || self.scroll_edge
+    }
+
+    pub fn attach(&self, sources: &mut Vec<PathBuf>) {
+        for (selected, path) in [
+            (self.material, "apple/glass/GlassHost.swift"),
+            (self.box_shadow, "apple/shadow/BoxShadowHost.swift"),
+            (self.transform, "apple/transform/TransformHost.swift"),
+            (self.scroll_edge, "apple/scroll-edge/ScrollEdgeHost.swift"),
+        ] {
+            if selected {
+                sources.push(crate::root().join(path));
+            }
+        }
+    }
+}
+
 /// Attaches `WindowHost.swift` (all routed apps), `SplitHost.swift` (split-route apps only, `P9`),
 /// and `WindowSplitChecks.swift` in development builds.
 pub(crate) fn attach_navigation_hosts(
@@ -580,3 +608,9 @@ impl super::SwiftHooks {
         }
     }
 }
+
+pub const SCROLL_EDGE_HOOKS: &str = "\
+@MainActor @inline(__always) func scrollEdgeFaceHook(_ view: SessionView, _ id: UInt32) { view.syncScrollEdgeFace(id) }\n\
+@MainActor @inline(__always) func retireScrollEdgeHook(_ view: SessionView, _ id: UInt32, _ child: UIView?, _ departing: Bool) { view.retireScrollEdge(id, child, keepingDisplay: departing) }\n\
+@MainActor @inline(__always) func resetRecycledScrollEdge(_ view: SessionView, _ id: UInt32, _ child: UIView) { view.resetRecycledScrollEdgeView(id, child) }\n\
+@MainActor @inline(__always) func closeScrollEdgeHost(_ view: SessionView) { view.detachScrollEdgeHost() }\n";
