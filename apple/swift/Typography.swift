@@ -1,6 +1,12 @@
 import CoreText
 import UIKit
 
+// A label may lay out a copy with extra break hints. Each insertion is one
+// UTF-16 unit at the reported boundary in the original string.
+@MainActor protocol ProjectedTextLabel: UILabel {
+  func layoutText(_ source: NSAttributedString, insertedAt: (Int) -> Void) -> NSAttributedString
+}
+
 // UIKit's fixed line height puts its extra leading above the baseline. Moving the
 // baseline up by half that leading puts equal space above and below the font box.
 func lineAttributes(

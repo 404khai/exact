@@ -485,6 +485,22 @@ fn selection_tracks_characters_and_excludes_newline_and_leading() {
     fs::write(&harness, r#"
 import UIKit
 
+@MainActor protocol ProjectedTextLabel: UILabel {
+  func layoutText(_ source: NSAttributedString, insertedAt: (Int) -> Void) -> NSAttributedString
+}
+
+final class HintLabel: UILabel, ProjectedTextLabel {
+  func layoutText(_ source: NSAttributedString, insertedAt: (Int) -> Void) -> NSAttributedString {
+    let projected = NSMutableAttributedString(attributedString: source)
+    for (n, offset) in [4, 9].enumerated() {
+      insertedAt(offset)
+      projected.insert(NSAttributedString(string: "\u{200B}",
+        attributes: source.attributes(at: offset - 1, effectiveRange: nil)), at: offset + n)
+    }
+    return projected
+  }
+}
+
 final class PathLabel: UILabel, NSLayoutManagerDelegate {
   func layoutManager(
     _ layoutManager: NSLayoutManager, shouldBreakLineByWordBeforeCharacterAt i: Int
@@ -537,6 +553,21 @@ struct SelectionCheck {
       wrapped.index(CGPoint(x: lines[1].minX + 0.1, y: lines[1].midY)) == 7,
       wrapped.storage.string == path.string
     else { print("bad custom break"); exit(6) }
+    let code = NSAttributedString(string: "abc-1234-5678👩‍💻", attributes: [.font: font])
+    let hinted = HintLabel(frame: CGRect(x: 0, y: 0, width: 87, height: 72))
+    hinted.numberOfLines = 0
+    hinted.attributedText = code
+    let trace = SelectionLayout(hinted, code)
+    let number = NSRange(location: 9, length: 4)
+    let digits = trace.rectangles(number)
+    guard let box = digits.first, digits.count == 1, box.minX < 1,
+      abs(trace.caret(9).minX - box.minX) < 1,
+      trace.index(CGPoint(x: box.minX + 0.2, y: box.midY)) == 9,
+      trace.index(CGPoint(x: box.maxX - 0.2, y: box.midY)) == 13,
+      trace.direction(9) == .leftToRight,
+      trace.caret(code.length).minX > box.maxX,
+      hinted.attributedText?.string == code.string
+    else { print("bad projected selection \(digits)"); exit(7) }
     print("SELECTION_BOUNDS_PASSED")
   }
 }
@@ -565,4 +596,21 @@ struct SelectionCheck {
         .expect_err("a slash produces a premature word break")
         .to_string();
     assert!(error.contains("bad custom break"), "{error}");
+
+    for (correct, wrong) in [
+        ("forCharacterRange: mapped", "forCharacterRange: range"),
+        (
+            "return source(fraction > 0.5 ? NSMaxRange(cluster) : cluster.location)",
+            "return fraction > 0.5 ? NSMaxRange(cluster) : cluster.location",
+        ),
+    ] {
+        let shifted = layout.replace(correct, wrong);
+        assert_ne!(layout, shifted);
+        fs::write(&seeded, shifted).unwrap();
+        compile_swift(&[&seeded, &harness], &bin);
+        let error = run()
+            .expect_err("a hint displaced the selection")
+            .to_string();
+        assert!(error.contains("bad projected selection"), "{error}");
+    }
 }

@@ -9,14 +9,32 @@ final class SelectionLayout {
   let container: NSTextContainer
   let offset: CGPoint
 
+  private let original: NSString
+  private let insertions: [Int]
+
   init(_ label: UILabel, _ source: NSAttributedString) {
-    storage = NSTextStorage(attributedString: source)
-    let area = label.textRect(forBounds: label.bounds, limitedToNumberOfLines: label.numberOfLines)
+    original = source.string as NSString
+    var text = source
+    var breaks = [Int]()
+    #if TYPOGRAPHY
+      if let styled = label as? ProjectedTextLabel {
+        text = styled.layoutText(source) { breaks.append($0) }
+      }
+    #endif
+    insertions = breaks
+    storage = NSTextStorage(attributedString: text)
+    // A different line count also changes UILabel's vertical centering.
+    var display = label
+    if !breaks.isEmpty {
+      display = UILabel(frame: label.bounds)
+      display.numberOfLines = label.numberOfLines
+      display.attributedText = text
+    }
+    let area = display.textRect(
+      forBounds: label.bounds, limitedToNumberOfLines: label.numberOfLines)
     offset = CGPoint(x: 0, y: area.minY)
     container = NSTextContainer(
       size: CGSize(width: label.bounds.width, height: .greatestFiniteMagnitude))
-    // Let labels with custom wrapping apply the same break decisions to
-    // selection without inserting layout-only characters in the document.
     layout.delegate = label as? NSLayoutManagerDelegate
     container.lineFragmentPadding = 0
     container.maximumNumberOfLines = label.numberOfLines
@@ -26,19 +44,34 @@ final class SelectionLayout {
     layout.ensureLayout(for: container)
   }
 
+  // Each layout-only hint adds one UTF-16 unit. Both edges of that unit
+  // correspond to the same insertion point in the selectable document.
+  private func displayed(_ position: Int) -> Int {
+    position + insertions.prefix { $0 <= position }.count
+  }
+
+  private func source(_ position: Int) -> Int {
+    var cursor = position
+    for at in insertions {
+      if at >= cursor { break }
+      cursor -= 1
+    }
+    return cursor
+  }
+
   func index(_ point: CGPoint) -> Int {
     var fraction: CGFloat = 0
     let position = layout.characterIndex(
       for: CGPoint(x: point.x - offset.x, y: point.y - offset.y),
       in: container, fractionOfDistanceBetweenInsertionPoints: &fraction)
-    guard position < storage.length else { return storage.length }
+    guard position < storage.length else { return original.length }
     let cluster = (storage.string as NSString).rangeOfComposedCharacterSequence(at: position)
-    return fraction > 0.5 ? NSMaxRange(cluster) : cluster.location
+    return source(fraction > 0.5 ? NSMaxRange(cluster) : cluster.location)
   }
 
   func direction(_ position: Int) -> NSWritingDirection {
     guard storage.length > 0 else { return .natural }
-    let glyph = layout.glyphIndexForCharacter(at: min(position, storage.length - 1))
+    let glyph = layout.glyphIndexForCharacter(at: min(displayed(position), storage.length - 1))
     var level: UInt8 = 0
     _ = layout.getGlyphs(
       in: NSRange(location: glyph, length: 1), glyphs: nil,
@@ -47,7 +80,8 @@ final class SelectionLayout {
   }
 
   func rectangles(_ range: NSRange, firstIn clip: CGRect? = nil) -> [CGRect] {
-    let glyphs = layout.glyphRange(forCharacterRange: range, actualCharacterRange: nil)
+    let mapped = NSRange(displayed(range.location)..<displayed(NSMaxRange(range)))
+    let glyphs = layout.glyphRange(forCharacterRange: mapped, actualCharacterRange: nil)
     var pieces: [CGRect] = []
     // A newline fills the remaining width of a TextKit selection rectangle.
     // Bound each visual run by its own line's occupied width and type metrics.
@@ -81,9 +115,9 @@ final class SelectionLayout {
 
   func caret(_ position: Int) -> CGRect {
     guard storage.length > 0 else { return .zero }
-    let atEnd = position == storage.length
+    let atEnd = position == original.length
     let index = atEnd ? position - 1 : position
-    let cluster = (storage.string as NSString).rangeOfComposedCharacterSequence(at: index)
+    let cluster = original.rangeOfComposedCharacterSequence(at: index)
     guard let rect = rectangles(cluster).first else { return .zero }
     let right = atEnd != (direction(index) == .rightToLeft)
     return CGRect(x: right ? rect.maxX : rect.minX, y: rect.minY, width: 1, height: rect.height)

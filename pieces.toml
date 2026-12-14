@@ -905,6 +905,7 @@ grow = [
   [144, "Paint selected linear backgrounds with the local native appearance. LLP 1263."],
   [41, "Use a native text view for selection and share the component traversal with plan admission. LLP 1263."],
   [13, "Select the appropriate native presenter for standalone labels and multi-paragraph groups. LLP 1172.023.000."],
+  [40, "Map UTF-16 offsets between projected label layouts and the original selectable text. LLP 1172.023.000."],
 ]
 
 [[piece]]
