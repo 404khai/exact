@@ -11,6 +11,11 @@ component App:
   state filterText = ""
   state draft = ""
   state reviewed = ""
+  action resetFields:
+    subject = "é"
+    note = "é"
+    code = "é"
+    copies = "é@example.test"
   action editDraft(value: string):
     draft = value
     events = events + "I"
@@ -105,6 +110,8 @@ component App:
         button press=review aria-keyshortcuts="Meta+J" testId="review" disabled=(filterText == "in語止"):
           text "Review"
         text(reviewed, testId="reviewed")
+        button press=resetFields testId="reset":
+          text "Reset fields"
       text(copies, testId="saved-copies")
       text(events, testId="events")
       text(submitted, testId="submitted")

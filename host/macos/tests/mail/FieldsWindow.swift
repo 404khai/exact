@@ -435,6 +435,70 @@ extension ExactMacAppDelegate {
     until("disable review") { text("filter-value") == "in語止" && text("current") != priorStep }
     guard text("reviewed") == "海風|in語", !input.hasMarkedText()
     else { fatalError("review ran after the edit disabled it") }
+    // Two spellings of the same glyph compare equal in Swift. The app
+    // must receive exactly what the editor committed and vice versa.
+    let combined = "\u{e9}"
+    let split = "e\u{301}"
+    guard window.makeFirstResponder(host) else { fatalError("leave filter") }
+    func resetFields() {
+      press("reset")
+      until("reset fields") { text("saved-subject")?.utf8.elementsEqual(combined.utf8) == true }
+      guard field.stringValue.utf8.elementsEqual(combined.utf8) else {
+        fatalError("subject refresh")
+      }
+      guard area.string.utf8.elementsEqual(combined.utf8) else { fatalError("note refresh") }
+      guard secure.stringValue.utf8.elementsEqual(combined.utf8) else {
+        fatalError("secure refresh")
+      }
+      let address = (copies.objectValue as? [String])?.first
+      guard address?.utf8.elementsEqual((combined + "@example.test").utf8) == true else {
+        fatalError("token refresh")
+      }
+    }
+    resetFields()
+    events = text("events")!
+    func replace(_ control: NSView, _ replacement: String) {
+      guard window.makeFirstResponder(control),
+        let editor = window.firstResponder as? NSTextView
+      else { fatalError("focus for replacement") }
+      expect("F")
+      editor.insertText(
+        replacement, replacementRange: NSRange(location: 0, length: editor.string.utf16.count))
+      guard editor.string.utf8.elementsEqual(replacement.utf8) else {
+        fatalError("editor changed spelling")
+      }
+    }
+    replace(field, split)
+    guard let subjectEditor = field.activeEditor,
+      field.control(
+        field, textView: subjectEditor, doCommandBy: #selector(NSResponder.insertNewline(_:)))
+    else { fatalError("submit subject") }
+    until("submit replacement") { text("submitted") != "order" }
+    guard text("submitted")?.utf8.elementsEqual(split.utf8) == true else {
+      fatalError("submitted stale bytes \(Array((text("submitted") ?? "").utf8))")
+    }
+    guard window.makeFirstResponder(host) else { fatalError("leave subject") }
+    expect("CSB")
+    replace(area, split)
+    guard window.makeFirstResponder(host) else { fatalError("leave note") }
+    expect("CB")
+    guard text("saved-note")?.utf8.elementsEqual(split.utf8) == true else {
+      fatalError("lost saved-note spelling")
+    }
+    replace(secure, split)
+    guard window.makeFirstResponder(host) else { fatalError("leave secure field") }
+    expect("CB")
+    guard text("code")?.utf8.elementsEqual(split.utf8) == true else {
+      fatalError("lost code spelling")
+    }
+    let address = split + "@example.test"
+    replace(copies, address)
+    guard window.makeFirstResponder(host) else { fatalError("leave copies") }
+    expect("CB")
+    guard text("saved-copies")?.utf8.elementsEqual(address.utf8) == true else {
+      fatalError("lost saved-copies spelling")
+    }
+    resetFields()
     print("Checked field transitions and Tab order, worker=\(macCoreOffMain)")
   }
 }
