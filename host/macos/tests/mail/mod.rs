@@ -721,6 +721,11 @@ fn live_mail(app: &Path, out: &Path, mode: &str, worker: bool) {
     if matches!(mode, "replay" | "acceleration") {
         let count = if mode == "replay" { 400 } else { 254 };
         assert_eq!(report["sweep"]["dispatch"]["n"], count);
+        assert_eq!(report["sweep"]["to_next_target"]["n"], count);
+        assert_eq!(
+            report["frame_intervals"]["n"],
+            report["callback_intervals"]["n"]
+        );
         assert!(report["callback_intervals"]["n"].as_u64().unwrap() >= count);
         assert!(report["offset"].as_f64().unwrap().abs() <= 1.0);
         assert_eq!(report["idle_scroll_posts"], 0);

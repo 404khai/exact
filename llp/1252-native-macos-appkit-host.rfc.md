@@ -447,7 +447,9 @@ start and end, settled reports and mounted rows throughout the viewport
 at display callbacks. Trial CPU includes pauses between gestures and
 settling. Only an observed momentum phase can establish momentum. Both modes write
 `live.json`. The after-commit run-loop boundary and subsequent display-link
-target are timing proxies.
+target are timing proxies. If a callback starts at or after its target,
+carry the committed inputs to the next callback with a future target.
+Wait for that target before pausing or stopping the display link.
 The display link stops before a five-second idle sample of process CPU,
 main-loop wakes and publications.
 
@@ -980,6 +982,40 @@ The display link paces the clip movement and checks the preceding frame's
 mounted rows. Dispatch measures time spent in the input handler. A run-loop
 wait after a scroll can precede worker completion. Neither measurement
 establishes when the display presented the pixels.
+
+Count display timestamp gaps and callback entry gaps separately. Each
+is late above 1.5 display periods. For each late callback record both
+gaps, time remaining to its target, main-thread CPU and the number of
+views created or recycled since the preceding entry. A late callback can
+have a normal display timestamp interval. The next timestamp can jump
+even when the next callback arrives immediately. Start a new sample for
+the scroll, excluding the key sequence from both peaks and counts.
+
+### Display callback delays on the 60 Hz M5 MacBook Air, 2026-12-13
+
+Six pairs of signed, hidden Ibex3 runs exercised the same 400 positions
+in both orders. The display link and a 60 Hz main run-loop timer drove
+the same clip and checked the same rows. Of 2,400 intervals per driver,
+20 display callbacks and three timer callbacks were more than 25 ms
+apart. Eight display callbacks had already passed their targets.
+The longest gap was 109.79 ms, with 0.47 ms of main-thread CPU and no
+row mounts. The timer's longest gap was 54.24 ms. All runs covered every
+viewport and delivered every key.
+
+Separate samples during both motion and rest found the main thread
+waiting in a display status query before the display link called the
+fixture. The mailbox plan runs without frame-paced wakes. These hidden
+measurements do not establish the cause of every gap or the timing of a
+physical scroll.
+
+Two foreground runs of the signed Ibex3 mailbox used 20.04% and 20.88%
+of one core over 400 steps each. One of 800 intervals took 33.33 ms
+with 63 views created or recycled and 9.89 ms of main-thread CPU. All
+other callbacks arrived within 25 ms of the preceding one. No targets
+expired. Both runs sent 68 scroll reports and reached 6,442 points,
+returned to zero, covered all rows, delivered all 64 keys and sent no
+scroll reports during the five idle seconds. These automatic runs used
+no trackpad input.
 
 ### Visible replay on the 60 Hz M5 MacBook Air, 2026-12-12
 
