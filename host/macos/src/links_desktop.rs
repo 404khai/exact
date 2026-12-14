@@ -441,7 +441,7 @@ func appContextHit(_ host: SessionView, _ point: NSPoint) -> NSView? {
   guard let menus = host.menuHostStorage as? MacMenuHost else { return nil }
   menus.locatingOwner = true
   defer { menus.locatingOwner = false }
-  return host.hitTest(point)
+  return host.contentHit(at: point)
 }
 func appContextClick(_ box: SceneBoxView) -> Bool {
   NSApp.currentEvent?.type == .rightMouseDown
@@ -758,6 +758,69 @@ final class MacEditorWait {
 "#,
         );
     }
+    if selected.opening_keys {
+        swift.push_str(
+            r#"struct AppOpeningKeys {
+  private var events: [NSEvent]? = []
+
+  mutating func cancel() {
+    events?.removeAll()
+  }
+
+  mutating func stop() {
+    events = nil
+  }
+
+  @MainActor mutating func hold(_ event: NSEvent, _ host: SessionView) -> Bool {
+    guard events != nil else { return false }
+    switch event.type {
+    case .keyDown, .keyUp:
+      guard !host.retired, host.isWindowKey, event.window == nil || event.window === host.window
+      else { return false }
+      events?.append(event)
+      return true
+    case .leftMouseDown, .rightMouseDown, .otherMouseDown:
+      cancel()
+    default:
+      break
+    }
+    return false
+  }
+
+  @MainActor mutating func ready(_ host: SessionView) {
+    guard events?.isEmpty == false, let window = host.window else {
+      stop()
+      return
+    }
+    // Let the first scene finish applying autofocus and unwind before delivering native events.
+    DispatchQueue.main.async { [weak host, weak window] in
+      guard let host, let keys = host.openingKeys.events else { return }
+      host.openingKeys.stop()
+      guard let window else { return }
+      for key in keys {
+        guard !host.retired, host.isWindowKey, host.window === window else { return }
+        if key.type == .keyDown, !key.modifierFlags.isDisjoint(with: [.command, .control, .option]),
+          dispatchAppMenuKeyEquivalent(host, key)
+        {
+          continue
+        }
+        window.sendEvent(key)
+      }
+    }
+  }
+}
+"#,
+        );
+    } else {
+        swift.push_str(
+            r#"struct AppOpeningKeys {
+  @inline(__always) func cancel() {}
+  @inline(__always) func stop() {}
+  @inline(__always) func ready(_ host: SessionView) {}
+}
+"#,
+        );
+    }
     if selected.ordered_keys {
         header.push_str("bool exact_worker_key_needs_wake(void *, uint64_t);\n");
         header.push_str("bool exact_worker_shortcut(void *, const ExactSceneTarget *, const ExactShownIdentity *, uint64_t);\n");
@@ -798,12 +861,18 @@ struct MacPointerInput {
 "#,
         );
     }
-    if selected.ordered_keys || selected.editor_keys || selected.pointer {
+    if selected.opening_keys || selected.editor_keys || selected.pointer {
         swift.push_str(
             r#"extension ExactWindow {
   override func sendEvent(_ event: NSEvent) {
     if let host = sessionView, let session = host.session {
-      if host.shortcutInput.hold(event, session) { return }
+"#,
+        );
+        if selected.opening_keys {
+            swift.push_str("      if host.openingKeys.hold(event, host) { return }\n");
+        }
+        swift.push_str(
+            r#"      if host.shortcutInput.hold(event, session) { return }
       if host.pointerInput.route(host, event) { return }
       if routeAppEditorKey(host, self, event) { return }
     }

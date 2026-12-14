@@ -43,7 +43,7 @@ impl ReorderSession {
         let target_list_node = target.list_node;
 
         // 2. Gap resolution in target list with hysteresis and partial-window guard.
-        let content_y = (center_y - target.viewport_origin[1]) + target.scroll_y;
+        let content_y = center_y - target.document_y();
         let same_list = target_list_node == drag.origin_list_node;
         let cur_before = if target_list_node == drag.target_list_node {
             drag.target_before_key.as_deref()
@@ -320,7 +320,7 @@ pub(super) fn find_row_root_rect(
     let slot = list.slots.iter().find(|s| s.key == drag.origin_key)?;
     Some([
         drag.landing_x(list),
-        list.viewport_origin[1] + slot.y - list.scroll_y,
+        list.document_y() + slot.y,
         list.viewport_size[0],
         slot.height,
     ])
@@ -464,7 +464,7 @@ pub(super) fn compute_destination_delta(
     };
     let dest_x = drag.landing_x(target);
     let dest_y = if target.slots.is_empty() {
-        target.viewport_origin[1]
+        target.document_y()
     } else if let Some(before_k) = &drag.target_before_key {
         if let Some(slot) = target.slots.iter().find(|s| s.key == *before_k) {
             let adjust = if drag.target_list_node == drag.origin_list_node
@@ -474,9 +474,9 @@ pub(super) fn compute_destination_delta(
             } else {
                 0.0
             };
-            target.viewport_origin[1] + slot.y + adjust - target.scroll_y
+            target.document_y() + slot.y + adjust
         } else {
-            target.viewport_origin[1]
+            target.document_y()
         }
     } else {
         let last = target.slots.last().unwrap();
@@ -485,7 +485,7 @@ pub(super) fn compute_destination_delta(
         } else {
             0.0
         };
-        target.viewport_origin[1] + last.y + last.height + adjust - target.scroll_y
+        target.document_y() + last.y + last.height + adjust
     };
     [dest_x - drag.origin_rect[0], dest_y - drag.origin_rect[1]]
 }

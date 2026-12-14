@@ -617,12 +617,13 @@ class ExactActivity : Activity() {
         wireKind: Int,
         payload: String,
     ) {
+        val settled = if (wireKind == HEIGHT_HANDLE) targetCanvas.heightSettlement(node) else null
         owner.execute {
             val h = sessionHandle
             if (h != 0L) {
                 val ok = Native.nativeEvent(h, rev, node, gen, wireKind, payload, nowMs())
                 if (wireKind == 17 && !ok) runOnUiThread { targetCanvas.rejectReorderHold() }
-                drainOwner()
+                if (settled != null) drainOwnerAndNotifyUi(settled) else drainOwner()
             }
         }
     }
@@ -1322,7 +1323,7 @@ class ExactActivity : Activity() {
             (application as? ExactAppHost)?.unregisterActivity(windowSessionId)
         }
         activityDestroyed = true
-        if (::keptStore.isInitialized) keptStore.markDestroyed()
+        if (::keptStore.isInitialized) keptStore.shutdown()
         if (::canvasView.isInitialized) {
             canvasView.cancelPredictiveBackImmediate(clearGestureFence = true)
             canvasView.destroyGestures()
@@ -1336,7 +1337,6 @@ class ExactActivity : Activity() {
             sessionHandle = 0L
             if (h != 0L) Native.destroy(h)
         }
-        if (::keptStore.isInitialized) keptStore.shutdown()
         if (::httpTransport.isInitialized) httpTransport.shutdown()
         if (::images.isInitialized) images.shutdown()
         super.onDestroy()

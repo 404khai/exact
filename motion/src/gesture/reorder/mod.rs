@@ -60,6 +60,8 @@ const OVERLAY_SETTLE_SPRING: SpringConfig = SpringConfig {
 pub struct ReorderViewport {
     /// Root-space horizontal origin of the scrolled document.
     pub document_x: f64,
+    /// Distance from the adjusted list top to the visible top after clipping.
+    pub top_clip: f64,
     /// Top left of the usable viewport after platform insets.
     pub origin: [f64; 2],
     /// Usable width and height.
@@ -83,6 +85,8 @@ pub struct ReorderListDesc {
     pub group: Option<String>,
     /// Root-space horizontal origin of the scrolled document.
     pub document_x: f64,
+    /// Distance from the adjusted list top to the visible top after clipping.
+    pub top_clip: f64,
     /// Root/window-space top-left origin `[x, y]` of the scroll viewport.
     pub viewport_origin: [f64; 2],
     /// Scroll viewport `[width, height]` in logical px/pt.
@@ -107,6 +111,11 @@ enum Neighbor {
 }
 
 impl ReorderListDesc {
+    /// Clipping moves the hit edge without scrolling the document.
+    fn document_y(&self) -> f64 {
+        self.viewport_origin[1] - self.top_clip - self.scroll_y
+    }
+
     fn neighbors(&self, key: &str) -> [Neighbor; 2] {
         let Some(pos) = self.slots.iter().position(|s| s.key == key) else {
             return [Neighbor::Unmounted, Neighbor::Unmounted];
@@ -249,16 +258,16 @@ pub enum ReorderStepAction {
     MoveUp,
     /// Swap one slot later in the owning list.
     MoveDown,
-    /// Transfer to the end of another list in the same `reorderGroup`.
+    /// Transfer within a group to the mounted end or before the first mounted row.
     MoveToList(u64),
 }
 
 /// Available atomic screen-reader actions for a handle (omitting impossible boundary moves).
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct ReorderAvailableActions {
-    /// True when the row is not at logical index 0.
+    /// True when the preceding logical row is mounted.
     pub can_move_up: bool,
-    /// True when the row is not at the last logical index.
+    /// True when the next row and the insertion point after it are known.
     pub can_move_down: bool,
     /// Eligible destination `(list_node, list_id)` pairs in the same `reorderGroup`.
     pub target_lists: Vec<(u64, String)>,
@@ -662,7 +671,7 @@ impl ReorderSession {
                 }
                 let origin_rect = [
                     list.document_x,
-                    list.viewport_origin[1] + slot.y - list.scroll_y,
+                    list.document_y() + slot.y,
                     list.viewport_size[0],
                     slot.height,
                 ];
@@ -919,6 +928,7 @@ impl ReorderSession {
                 valid = false;
             }
             if list.document_x != port.document_x
+                || list.top_clip != port.top_clip
                 || list.viewport_origin != port.origin
                 || list.viewport_size != port.size
                 || list.scroll_y != port.offset
@@ -926,6 +936,7 @@ impl ReorderSession {
                 || list.content_extent != port.extent
             {
                 list.document_x = port.document_x;
+                list.top_clip = port.top_clip;
                 list.viewport_origin = port.origin;
                 list.viewport_size = port.size;
                 list.scroll_y = port.offset;

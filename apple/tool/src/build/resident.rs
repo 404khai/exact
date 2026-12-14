@@ -227,13 +227,14 @@ fn inspect(
         }
     };
     if swift_hooks::needs_gesture_bridge(plan) {
-        let message = "The shared iOS simulator host cannot run gestures or drag to reorder. Build a standalone app with `exact-apple-tool build simulator core --app <path/to/app.contract>`.";
+        let message = "Gesture programs, drag handles and reorder lists require a per-app iOS gesture bridge. Build a standalone app with `exact-apple-tool build simulator core --app <path/to/app.contract>`.";
         admission.push(
             Failure::finding(message, &["exact", "open", "ios", "/"]),
             message.into(),
         );
     }
-    let styles = crate::selection::style_refusals(plan);
+    let styles =
+        crate::selection::style_refusals_for_product(plan, false, !canvas.drawers.is_empty());
     for (node, name) in styles {
         let original = format!(
             "UIKit cannot present {:?}; remove those styles or add their scene and applier translation",
@@ -278,7 +279,7 @@ fn inspect(
             admission.push(message.into(), message.into());
         }
     }
-    let vector = exact_vector::bake(plan).unwrap_or_else(|error| {
+    let vector = exact_apple_stamp::vectors::bake(plan).unwrap_or_else(|error| {
         let message = format!("SVG bake refused: {error}");
         admission.push(error.into(), message);
         Vec::new()

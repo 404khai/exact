@@ -501,7 +501,7 @@ fn classify_plan(
             reasons,
             "gesture_bridge_unsupported",
             format!(
-                "host `{}` lacks the native bridge for gestures and drag to reorder",
+                "host `{}` lacks the native gesture bridge for gesture programs, drag handles and reorder lists",
                 template.id
             ),
             Some("app.contract"),
@@ -544,11 +544,7 @@ fn classify_plan(
             None,
         );
     }
-    if plan
-        .nodes
-        .iter()
-        .any(|n| n.node_type == exact_schema::NodeType::Svg as u8)
-    {
+    if crate::vectors::needed(plan) {
         if template.engine == "core" && !template.supports_surface("exact/vectors", "svg") {
             push(
                 reasons,
@@ -557,7 +553,7 @@ fn classify_plan(
                 Some("app.contract"),
                 None,
             );
-        } else if let Err(err) = exact_vector::bake(plan) {
+        } else if let Err(err) = crate::vectors::bake(plan) {
             push(
                 reasons,
                 "svg_bake_refused",
@@ -865,6 +861,7 @@ pub fn uikit_style_refusals(plan: &Plan) -> Vec<(u32, &'static str)> {
         .enumerate()
         .filter(|(i, _)| !vectors.contains(&(*i as u32)))
         .flat_map(|(i, n)| {
+            let gesture = crate::gesture::has_gesture(plan, &n);
             n.bindings
                 .iter()
                 .map(|id| plan.binding(id))
@@ -873,7 +870,8 @@ pub fn uikit_style_refusals(plan: &Plan) -> Vec<(u32, &'static str)> {
                     let (name, carried, heading_only, _) =
                         exact_scene_images::uikit_style(b.id.into()).expect("plan style row");
                     let carried = carried
-                        || exact_core_plan::presentation::carries(plan, &b)
+                        || crate::gesture::presentation_style(plan, &b, gesture)
+                        || exact_core_plan::presentation::scale_origin(plan, &n, &b)
                         || exact_scene::uikit_style(b.id.into()).is_some_and(|r| r.1)
                         || native_row_default(plan, &b, false);
                     (!carried && !(heading_only && has_heading(plan, &n)))

@@ -649,7 +649,7 @@ fn validate(name: &str, value: &str) -> Result<(), String> {
             value,
             "none block flow-root inline inline-block flex inline-flex grid inline-grid contents",
         ),
-        "position" => one_of(value, "static relative absolute fixed"),
+        "position" => one_of(value, "static relative absolute fixed sticky"),
         "writing-mode" => {
             if !matches!(value, "horizontal-tb" | "vertical-rl" | "vertical-lr") {
                 return Err("writing mode".into());

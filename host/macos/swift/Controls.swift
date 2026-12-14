@@ -667,9 +667,7 @@ class SceneControlView: SceneBoxView {
   override func mouseUp(with event: NSEvent) {
     let wasPressed = pressed
     setPressed(false)
-    guard wasPressed, !isDisabled, !pointerEventsNone else { return }
-    let local = convert(event.locationInWindow, from: nil)
-    if expandedHitBounds.contains(local) {
+    if wasPressed && acceptsPointerPress(at: event.locationInWindow) {
       onPress?()
     }
   }

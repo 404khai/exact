@@ -49,6 +49,7 @@ impl From<bool> for CaptureSites {
 
 #[derive(Default, Debug, Clone)]
 pub struct BindingSpans {
+    literal_props: bool,
     pub props: std::collections::BTreeMap<(u32, u16), Span>,
     pub events: std::collections::BTreeMap<(u32, u32), Span>,
 }
@@ -245,7 +246,8 @@ impl Sites {
         };
         for (binding, origin) in bindings.iter().zip(origins) {
             if binding.kind == BindingKind::Prop
-                && !exact_plan::bytecode::is_literal(plan, plan.code(binding.expr))
+                && (spans.literal_props
+                    || !exact_plan::bytecode::is_literal(plan, plan.code(binding.expr)))
             {
                 if let Some(written) = origin.written() {
                     spans.props.insert((node.0, binding.id), written.span);
@@ -332,7 +334,10 @@ impl Sites {
                 capture,
                 CaptureSites::Admission | CaptureSites::Publication { .. }
             )
-            .then(Default::default),
+            .then(|| BindingSpans {
+                literal_props: capture == CaptureSites::Admission,
+                ..Default::default()
+            }),
             commands: matches!(
                 capture,
                 CaptureSites::Admission | CaptureSites::Publication { .. }

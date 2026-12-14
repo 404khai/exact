@@ -66,7 +66,7 @@ impl<const DATA: bool, const SELECT: u32> Admitted<DATA, SELECT> {
         let admission = crate::inspect_selected::<DATA, SELECT>(
             &plan,
             links.lookup::<SELECT>(),
-            cfg!(exact_host_appkit),
+            crate::AdmissionHost::CURRENT,
             &mut Default::default(),
             links,
             |_, _| {},

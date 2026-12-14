@@ -81,3 +81,17 @@ fn pickup_choices_keep_distinct_values_and_follow_the_hours() {
     assert!(!disabled(&scene));
     assert_eq!(scene.row::<Text>(park).unwrap().1, "Park open");
 }
+
+#[test]
+fn spring_link_destination_is_opt_in() {
+    let config = MacosAppConfig::defaults_for("apple-navigation");
+    for (attr, expected) in [("", false), ("springload=true", true)] {
+        let plan = contract::compile(&format!(
+            "component App:\n  view:\n    link href=\"/items\" {attr}:\n      text \"Items\"\n"
+        ))
+        .unwrap();
+        let selected = select_for_plan(&plan, &config, true);
+        let (_, links) = emit_links(&selected);
+        assert_eq!(links.contains("NSSpringLoadingDestination"), expected);
+    }
+}

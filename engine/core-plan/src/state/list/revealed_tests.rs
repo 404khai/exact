@@ -148,13 +148,19 @@ fn compact_jumps_spend_clipped_mac_buffer_on_the_return_side() {
             assert_eq!(mounted_rows(&s, id), (0..end).collect::<Vec<_>>());
             if reuse {
                 // Straddling another row needs 39 slots. The spacer cannot
-                // supply a row view, so use the smaller window.
-                settle(&mut s, id, 451.);
-                assert_eq!(mounted_rows(&s, id), (85..118).collect::<Vec<_>>());
-                settle(&mut s, id, 0.);
-                assert_eq!(mounted_rows(&s, id), (0..32).collect::<Vec<_>>());
-                settle(&mut s, id, 0.);
-                assert_eq!(mounted_rows(&s, id), (0..32).collect::<Vec<_>>());
+                // supply a row view. Retain the other 38 through repeated jumps.
+                for edge in [0., 900., 0.] {
+                    settle(&mut s, id, 451.);
+                    assert_eq!(mounted_rows(&s, id), (81..119).collect::<Vec<_>>());
+                    let first = if edge == 0. { 0 } else { 162 };
+                    for _ in 0..2 {
+                        settle(&mut s, id, edge);
+                        assert_eq!(
+                            mounted_rows(&s, id),
+                            (first..first + 38).collect::<Vec<_>>()
+                        );
+                    }
+                }
             }
         }
     }
@@ -179,6 +185,34 @@ fn a_measured_zero_height_gap_does_not_spend_a_mac_row_on_a_jump() {
     for _ in 0..2 {
         settle(&mut s, id, 450.);
         assert_eq!(mounted_rows(&s, id), expected);
+    }
+
+    // Vary the available rows, including a shortfall on either side of
+    // the gap. The compact band must fit even when it needs new slots.
+    let mut list = s.list(id).unwrap().clone();
+    list.mounted.retain(|m| matches!(m.child, Child::Row(_)));
+    let index = list.index.borrow();
+    for slots in (30..=38).rev() {
+        list.mounted.truncate(slots);
+        for offset in [0., 8., 364., 450., 451., 541., 887., 895.] {
+            list.offset = offset;
+            let window = list.row_window(&index, 100.).unwrap();
+            let rows = window
+                .segments
+                .iter()
+                .cloned()
+                .flatten()
+                .collect::<Vec<_>>();
+            let start = (offset - 25.).clamp(0., 835.);
+            let compact = index
+                .window_led(start, 160., [0., 0.], [None, None])
+                .unwrap();
+            let required = compact.segments.into_iter().flatten().collect::<Vec<_>>();
+            assert!(required.iter().all(|row| rows.contains(row)));
+            assert_eq!(rows.len(), slots.max(required.len()));
+            assert!(!rows.contains(&100));
+            assert_eq!(window.overscan, rows[0]..rows.last().unwrap() + 1);
+        }
     }
 }
 
@@ -744,4 +778,45 @@ fn seeded_report_window_rejects_nan_and_negative_offset_without_mutating_state()
     // Session stays completely healthy after rejected reports.
     settle(&mut s, id, 240.);
     assert_eq!(s.window_position(id).unwrap().0, 240.);
+}
+
+#[test]
+fn virtual_window_keeps_the_top_and_visible_row_when_padding_changes() {
+    let source = r#"component App
+  state leading = 24
+  action expand
+    leading = 48
+  view
+    column
+      list listStyle="none" virtualized=true estimated-item-height=24 height=96 width=120 box-sizing="border-box" padding-top=leading padding-bottom=36 testId="window"
+        for i in range(40) key=i
+          view height=24 testId=`row-${i}`
+"#;
+    let plan = contract::compile(source).unwrap();
+    let mut s = crate::boot_selected(
+        &plan,
+        1,
+        Constraints::new(120 * 64, 250 * 64),
+        "/",
+        0.0,
+        crate::DYNAMIC.in_column(crate::StyleColumn::Ios),
+    )
+    .unwrap();
+    drain(&mut s);
+    let id = s.target("window").unwrap();
+    let port = s.core().scroll_port(id).unwrap();
+    assert_eq!((port.height, port.padding), (96., [24., 0., 36., 0.]));
+    settle(&mut s, id, 10.);
+    assert_eq!(s.window_position(id), Some((10., 924.)));
+
+    settle(&mut s, id, 144.);
+    s.action(exact_plan::ActionsId(0), &[]).unwrap();
+    drain(&mut s);
+    settle(&mut s, id, 144.);
+    assert_eq!(s.window_position(id), Some((168., 948.)));
+
+    settle(&mut s, id, 948.);
+    assert_eq!(s.window_position(id), Some((948., 948.)));
+    assert!(s.target("row-39").is_some());
+    assert!(s.target("row-0").is_none());
 }
