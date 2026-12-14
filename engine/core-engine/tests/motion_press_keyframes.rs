@@ -257,13 +257,17 @@ mod native_projection {
     mod rotations {
         use super::*;
 
-        fn open_ios(source: &str) -> (CoreEngine, Snapshot) {
+        fn build(source: &str, column: StyleColumn) -> Result<CoreEngine, String> {
             let host = HostInputs {
                 viewport: exact_engine_api::DEFAULT_VIEWPORT,
                 platform: Box::new(FixedMeasure),
-                column: StyleColumn::Ios,
+                column,
             };
-            let mut engine = CoreEngine::new(compile(source), 1, host).unwrap();
+            CoreEngine::new(compile(source), 1, host)
+        }
+
+        fn open_ios(source: &str) -> (CoreEngine, Snapshot) {
+            let mut engine = build(source, StyleColumn::Ios).unwrap();
             let mut scene = Snapshot::default();
             engine.open("/").unwrap();
             apply_next(&mut engine, &mut scene);
@@ -284,16 +288,21 @@ mod native_projection {
                 rotation(&scene, scene.tables().roots[0]),
                 Some(([0., 0., 1.], 45.))
             );
-            let plan = compile(source);
-            let host = HostInputs {
-                viewport: exact_engine_api::DEFAULT_VIEWPORT,
-                platform: Box::new(FixedMeasure),
-                column: StyleColumn::Web,
-            };
-            assert!(CoreEngine::new(plan, 1, host)
+            if exact_core_plan::AdmissionHost::CURRENT == exact_core_plan::AdmissionHost::Portable {
+                assert!(build(source, StyleColumn::Web)
+                    .err()
+                    .unwrap()
+                    .contains("style.rotate"));
+            }
+            let gesture = r#"component App:
+  state tilted = false
+  view:
+    view gesture="pan" rotate=(tilted ? "x 40deg" : "0 0 -1 30deg")
+"#;
+            assert!(build(gesture, StyleColumn::Ios)
                 .err()
                 .unwrap()
-                .contains("style.rotate"));
+                .contains("value.style.rotate"));
         }
 
         #[test]
@@ -358,16 +367,16 @@ mod native_projection {
         fn uikit_rotation_choices_follow_each_mounted_label() {
             let (mut engine, mut scene) = open_ios(
                 r#"component App:
-      state turned = false
-      action toggle:
-        turned = !turned
-      view:
-        column:
-          button "Turn" press=toggle testId="turn"
-          text "Arrow" testId="arrow" rotate=(turned ? "0.25turn 1 2 3" : "-45deg")
-          for name in ["left", "right"] key=name:
-            text name testId=name rotate=(turned == (name == "left") ? "y 90deg" : "none")
-    "#,
+  state turned = false
+  action toggle:
+    turned = !turned
+  view:
+    column:
+      button "Turn" press=toggle testId="turn"
+      text "Arrow" testId="arrow" rotate=(turned ? "0.25turn 1 2 3" : "-45deg")
+      for name in ["left", "right"] key=name:
+        text name testId=name rotate=(turned == (name == "left") ? "y 90deg" : "none")
+"#,
             );
             let [turn, arrow, left, right] =
                 ["turn", "arrow", "left", "right"].map(|id| find_by_test_id(&mut engine, id));
@@ -387,6 +396,57 @@ mod native_projection {
                 assert_eq!(rotation(&scene, active), Some(([0., 1., 0.], 90.)));
                 assert_eq!(rotation(&scene, idle), None);
             }
+        }
+
+        #[test]
+        fn uikit_rotation_mounts_the_current_choice_and_leaves_unrelated_edits_alone() {
+            let (mut engine, mut scene) = open_ios(
+                r#"component App:
+  state shown = false
+  state turned = false
+  state label = "old"
+  action show:
+    shown = true
+  action toggle:
+    turned = !turned
+  action edit:
+    label = "new"
+  view:
+    column:
+      button "Show" press=show testId="show"
+      button "Turn" press=toggle testId="turn"
+      button "Edit" press=edit testId="edit"
+      text label testId="label"
+      if shown:
+        text "Arrow" testId="arrow" rotate=(turned ? "x 45deg" : "y 90deg")
+        view gesture="pan" testId="pan" rotate=(turned ? "30deg" : "none")
+"#,
+            );
+            let [turn, show, edit, label] =
+                ["turn", "show", "edit", "label"].map(|id| find_by_test_id(&mut engine, id));
+            for node in [turn, show] {
+                assert_eq!(engine.post(Event::Press { node }), Verdict::Queued);
+                assert_eq!(engine.run(), Verdict::Accepted);
+                apply_next(&mut engine, &mut scene);
+            }
+            let arrow = find_by_test_id(&mut engine, "arrow");
+            let pan = find_by_test_id(&mut engine, "pan");
+            assert_eq!(rotation(&scene, arrow), Some(([1., 0., 0.], 45.)));
+            assert_eq!(
+                scene.row::<exact_scene::Gesture>(pan).unwrap().0.rotate,
+                30.
+            );
+            assert_eq!(engine.post(Event::Press { node: edit }), Verdict::Queued);
+            assert_eq!(engine.run(), Verdict::Accepted);
+            let delta = engine.take_revision().unwrap().unwrap();
+            assert!(delta.transforms.is_empty() && delta.gestures.is_empty());
+            assert!(!delta
+                .removals
+                .iter()
+                .any(|r| r.table == exact_scene::Table::Transform as u32
+                    || r.table == exact_scene::Table::Gesture as u32));
+            scene.apply(&delta).unwrap();
+            assert_eq!(scene.row::<exact_scene::Text>(label).unwrap().1, "new");
         }
     }
 
