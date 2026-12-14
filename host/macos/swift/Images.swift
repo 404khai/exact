@@ -623,7 +623,7 @@ final class MacImageLoader {
 
 /// Native macOS layer-backed image view supporting remote HTTP(S), bundled `Resources/assets/`,
 /// SF Symbols (`symbol:sf/<name>`), all 5 `object-fit` modes, tinting, and `RowRecycle`.
-final class SceneImageView: NSView {
+final class SceneImageView: SceneIdentifiedView {
   var nodeId: UInt32
   var incarnation: UInt64 = 1
   private weak var loader: MacImageLoader?
@@ -739,11 +739,13 @@ final class SceneImageView: NSView {
     tintColor = nil
     symbolPaintConfiguration = nil
     symbolAppearance = nil
-    axLabel = ""
+    if !axLabel.isEmpty {
+      axLabel = ""
+      setAccessibilityLabel(nil)
+    }
     axHidden = false
-    setAccessibilityLabel(nil)
-    setAccessibilityIdentifier("")
-    appearance = nil
+    if !axIdentifier.isEmpty { setAccessibilityIdentifier("") }
+    if appearance != nil { appearance = nil }
     onNatural = nil
     applyBoxChrome(cornerRadius: 0, backgroundColor: nil)
   }
@@ -761,7 +763,7 @@ final class SceneImageView: NSView {
       natural = .zero
       symbolGeneration = generation
     }
-    if axLabel != label {
+    if !axLabel.utf8.elementsEqual(label.utf8) {
       axLabel = label
       setAccessibilityLabel(label.isEmpty ? nil : label)
       setAccessibilityRole(.image)

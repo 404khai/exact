@@ -115,6 +115,7 @@ fn image_extension_follows_the_local_title_bar_with_one_bitmap() {
         &source,
         concat!(
             include_str!("../../../apple/image-pipeline/ImagePixels.swift"),
+            include_str!("../swift/IdentifiedView.swift"),
             include_str!("../swift/Images.swift"),
             include_str!("../../../apple/image-pipeline/ImageEdges.swift"),
             include_str!("ImageEdges.swift"),

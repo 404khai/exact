@@ -2780,6 +2780,8 @@ grow = [
   [6, "Bind a Mac dialog button press to the opening that received it (LLP 1258.001 D2)."],
   [91, "Place, collapse and restore scaled native views using the scene transform and split column origin (LLP 1252 D3)."],
   [158, "Use the backing layer for scale, opacity and translation playback with interruptible pivots (LLP 1252 D3)."],
+  [12, "Reset native Mac accessibility on reuse and skip unchanged identifier and label writes (LLP 1252 D3)."],
+  [-10, "Share the required Swift files between AppKit builds and window exercises (LLP 1252 D1)."],
 ]
 
 [[piece]]

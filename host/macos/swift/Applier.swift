@@ -720,7 +720,7 @@ extension SessionView {
         alignment: alignment, decoration: clampInfo.decoration, spacing: clampInfo.spacing,
         lineHeight: lh, clamp: effectiveClamp, ellipsis: clampInfo.overflow == 1,
         whitespace: clampInfo.whitespace, paint: paint)
-      textView.setAccessibilityIdentifier(testIds[id] ?? "")
+      textView.syncMacIdentifier(testIds[id] ?? "")
       return
     }
 
