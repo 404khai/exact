@@ -4,6 +4,7 @@ extension ExactMacAppDelegate {
       FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)
         .first!.path.hasPrefix(ProcessInfo.processInfo.environment["CFFIXED_USER_HOME"]!))
     let background = ProcessInfo.processInfo.arguments.contains("--exact-background")
+    precondition((Bundle.main.infoDictionary?["LSBackgroundOnly"] as? Bool ?? false) == background)
     if background {
       applicationDidFinishLaunching(
         Notification(name: NSApplication.didFinishLaunchingNotification))

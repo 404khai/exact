@@ -558,6 +558,18 @@ fn exercise_mail(ibex: bool) {
         include_str!("MailWindow.swift"),
         visible,
     );
+    // Each step depends on the preceding local turn, including the app reply to Tab.
+    let probe = run_with_probe_and_script(
+        &out.join("MailBench.app/Contents/MacOS/MailBench"),
+        &home.path().join("script.json"),
+        Some("key:Tab:48;key:j:38;key:s:1;range:batch:25"),
+    );
+    assert_eq!(probe["script"]["missed"], serde_json::json!([]));
+    assert_eq!(probe["script"]["steps"], 4);
+    let texts = probe["texts"].as_array().unwrap();
+    for text in ["Updates", "Thread 50001", "later unread 25"] {
+        assert!(texts.iter().any(|value| value == text), "missing {text}");
+    }
     let bytes = fs::read(home.path().join("report.json")).unwrap();
     let report: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
     fs::write(
@@ -672,7 +684,13 @@ pub(super) fn live_entry(source: String) -> String {
 }
 
 fn live_mail(app: &Path, out: &Path, mode: &str, worker: bool) {
-    let home = build_window_fixture(app, out, "MailBench", include_str!("MailLive.swift"), true);
+    let home = build_window_fixture(
+        app,
+        out,
+        "MailBench",
+        include_str!("MailLive.swift"),
+        WindowMode::Live,
+    );
     let bundle = home.path().join("MailBench.app");
     assert!(Command::new("/usr/bin/codesign")
         .args(["--force", "--sign", "-"])
