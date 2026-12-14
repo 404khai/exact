@@ -1019,8 +1019,11 @@ final class DialogHost: NSObject, UIAdaptivePresentationControllerDelegate {
         id, controller, throughPresenter: true, ownsCloseTargets: true, closeMaxSeq: closeMaxSeq
       ) { [weak self] activeEpoch in
         guard let self else { return }
+        // UIKit can retain a child's presenter after detaching both controllers.
+        // Only the live presentation chain can still own that child's Close.
+        let live = self.rawChain()
         let closed = closing.compactMap { node, controller, seq -> (UInt64, NativeTarget)? in
-          guard controller.presentingViewController == nil else { return nil }
+          guard !live.contains(where: { $0.1 === controller }) else { return nil }
           let key = ObjectIdentifier(controller)
           if let deferred = self.deferredCloseTargets[key], deferred.epoch == activeEpoch {
             self.deferredCloseTargets.removeValue(forKey: key)
