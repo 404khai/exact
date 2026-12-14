@@ -347,16 +347,17 @@ impl<'a> Sites<'a> {
             let preview = if panels { nodes.clone() } else { Vec::new() };
             return Ok((Pending::New(Window { list, live }, nodes), preview));
         };
-        // A write to an enclosing local renders the rows again where they read it, or where
-        // a row binds a handler, whose context holds the enclosing frame it captured.
+        // A row first reached on scroll may read a local that no mounted row
+        // has read. Keep the new site even when the mounted rows can stand.
+        let enclosing_write = self.writes.keys().any(|key| below(key, &site.node));
         let reads = old
             .list
             .subject
             .iter()
             .copied()
             .chain(old.list.body_cells());
-        let enclosing_write = self.writes.keys().any(|key| below(key, &site.node))
-            && (old.live.binds() || old.list.enclosing_reads(reads, self.writes));
+        let refresh_rows =
+            enclosing_write && (old.live.binds() || old.list.enclosing_reads(reads, self.writes));
         // A panel the render asks for inside the window is a write below its node. A window
         // at the region's root stands for the rows themselves, whose facts it previews.
         let local = self.writes.keys().any(|key| below(&site.node, key))
@@ -391,7 +392,7 @@ impl<'a> Sites<'a> {
         let mut pending =
             old.list
                 .prepare(Some(site), &self.program, p, scope, self.changed, &inside)?;
-        pending.enclosing_changed |= enclosing_write;
+        pending.enclosing_changed |= refresh_rows;
         let realized = pending.next.realize(
             &old.list,
             &self.program,
