@@ -202,7 +202,8 @@ struct MultilineLineHeightMain {
 
   static func measure(
     _ text: String, fontSize: Float, lineHeight: Float?, width: Float,
-    whitespace: UInt32 = SceneKernelWhiteSpace.normal.rawValue, hyphens: SceneKernelHyphens = .manual
+    whitespace: UInt32 = SceneKernelWhiteSpace.normal.rawValue, hyphens: SceneKernelHyphens = .manual,
+    wrap: UInt32 = 0
   ) -> ExactSceneMetrics {
     let arena = Array(text.utf8)
     var style = ExactSceneResolvedStyle()
@@ -216,12 +217,77 @@ struct MultilineLineHeightMain {
     var p = ExactSceneMeasureParagraph()
     p.strut = style
     p.whitespace = whitespace
+    p.wrap = wrap
     p.hyphens = hyphens.rawValue
     var out = ExactSceneMetrics()
     arena.withUnsafeBufferPointer { buf in
       measureStyledText(&run, 1, &p, buf.baseAddress, buf.count, width, &out)
     }
     return out
+  }
+
+  static func preformattedPath() {
+    let view = SessionView()
+    let label = TypographyLabel()
+    label.font = .systemFont(ofSize: 16)
+    let first = NSAttributedString(string: "🌏/", attributes: [.foregroundColor: UIColor.red])
+    let second = NSAttributedString(string: "a/ b/人/\n/", attributes: [.foregroundColor: UIColor.blue])
+    let runs = NSMutableAttributedString(attributedString: first)
+    runs.append(second)
+    let layout = prewrappedLayout(runs)
+    check(layout.string == "🌏/\u{2060}a/ b/人/\n/", "path boundary or hard break")
+    check(layout.attribute(.foregroundColor, at: first.length + 1, effectiveRange: nil) as? UIColor == .blue,
+      "path projection lost the next run's attributes")
+    check(runs.string == first.string + second.string, "projection changed the inline source")
+    let flags = "release-42 -fast -32 (-1) x:+value 3-7"
+    let expectedFlags = "release-\u{200B}42 -\u{200B}fast -32 (-1) x:\u{2060}+value 3-\u{200B}7"
+    let identifiers = prewrappedLayout(NSAttributedString(string: flags))
+    check(identifiers.string == expectedFlags, "wrong breaks in pre-wrapped identifiers")
+    let path = "  SDK_DIR=/data/test/.sdk/versions/node/bin/node/start"
+    let size = CGSize(width: 236, height: 500)
+    let prewrap = SceneKernelWhiteSpace.prewrap.rawValue
+    view.snapshot?.style.line_height_set = 1
+    view.snapshot?.style.line_height = 25
+    for whitespace in [prewrap, SceneKernelWhiteSpace.normal.rawValue, prewrap] {
+      view.snapshot?.style.whitespace = whitespace
+      view.applyTypography(label, 1, text: path)
+      let expected = whitespace == prewrap ? path : String(path.dropFirst(2))
+      // UIKit synthesizes an accessibility label in a running app, but can
+      // return nil for a bare simulator process. Compare the same environment
+      // with an unmodified label and always check the public text.
+      let spoken = UILabel()
+      spoken.text = expected
+      check(label.text == expected, "layout characters escaped into the text")
+      check(label.accessibilityLabel == spoken.accessibilityLabel, "path changed in VoiceOver")
+      let raw = measure(path, fontSize: 16, lineHeight: 25, width: Float(size.width),
+        whitespace: whitespace)
+      let reference = UILabel()
+      reference.numberOfLines = 0
+      let wrapped = whitespace == prewrap ? expected.replacingOccurrences(of: "/", with: "/\u{2060}") : expected
+      reference.attributedText = NSAttributedString(string: wrapped,
+        attributes: lineAttributes(label.font, 25, .natural))
+      let fit = reference.sizeThatFits(size).height
+      check(label.attributedText?.string == expected, "layout characters escaped into the label")
+      check(abs(CGFloat(raw.height) - fit) < 1, "path height measured \(raw.height), expected \(fit)")
+      check(abs(label.sizeThatFits(size).height - fit) < 1, "the displayed path wraps differently")
+      var breaks = [Int]()
+      let content = label.layoutText(runs) { breaks.append($0) }
+      check(breaks == (whitespace == prewrap ? [3] : []), "wrong UTF-16 insertion offsets")
+      check(content.string == (whitespace == prewrap ? layout.string : runs.string),
+        "selection and rendering disagree at a path boundary")
+
+      view.applyTypography(label, 1, text: flags)
+      breaks.removeAll()
+      let projected = label.layoutText(NSAttributedString(string: flags)) { breaks.append($0) }
+      check(projected.string == (whitespace == prewrap ? expectedFlags : flags),
+        "identifier wrapping leaked across reuse")
+      check(label.attributedText?.string == flags, "an identifier gained invisible characters")
+      let restored = NSMutableString(string: projected.string)
+      for (n, i) in breaks.enumerated().reversed() {
+        restored.deleteCharacters(in: NSRange(location: i + n, length: 1))
+      }
+      check(restored as String == flags, "break offsets did not recover the source")
+    }
   }
 
   static func groupedParagraphs() {
@@ -291,7 +357,134 @@ struct MultilineLineHeightMain {
     }
   }
 
+  // Compare the last opaque row of the label with a Core Text line placed
+  // directly at the expected baseline. Both have the same raster scale.
+  static func inkBottom(_ label: UILabel, _ scale: CGFloat, baseline: CGFloat? = nil) -> CGFloat {
+    let format = UIGraphicsImageRendererFormat()
+    format.scale = scale
+    format.preferredRange = .standard
+    let image = UIGraphicsImageRenderer(size: label.bounds.size, format: format).image { renderer in
+      if let baseline {
+        let context = renderer.cgContext
+        context.translateBy(x: 0, y: baseline)
+        context.scaleBy(x: 1, y: -1)
+        context.textMatrix = .identity
+        context.textPosition = .zero
+        let text = NSAttributedString(string: "H", attributes: [.font: label.font!])
+        CTLineDraw(CTLineCreateWithAttributedString(text), context)
+      } else {
+        label.drawText(in: label.bounds)
+      }
+    }.cgImage!
+    let data = image.dataProvider!.data!
+    let bytes = CFDataGetBytePtr(data)!
+    for y in (0..<image.height).reversed() {
+      let row = bytes + y * image.bytesPerRow
+      if (0..<image.width).contains(where: { row[$0 * 4 + 3] >= 128 }) {
+        return CGFloat(y + 1) / scale
+      }
+    }
+    return 0
+  }
+
+  // CSS computes an explicit line's baseline in logical pixels. The display
+  // scale affects rasterization, but not the layout of the next line.
+  static func explicitBaselines() {
+    for (size, height): (CGFloat, CGFloat) in [(14.875, 21.25), (17, 25.5), (13, 19.125), (24, 23), (33, 51)] {
+      let font = UIFont.systemFont(ofSize: size)
+      let ascent = CTFontGetAscent(font as CTFont).rounded()
+      let descent = CTFontGetDescent(font as CTFont).rounded()
+      let above = ascent + floor((height - ascent - descent) / 2)
+      for scale: CGFloat in [1, 2, 3] {
+        UITraitCollection(displayScale: scale).performAsCurrent {
+          let m = measure("H", fontSize: Float(size), lineHeight: Float(height), width: 100)
+          check(m.height == Float(height) && m.baseline == Float(above),
+            "explicit line size \(size) height \(height) scale \(scale) got \(m.baseline), expected \(above)")
+          let attributes = lineAttributes(font, height, .left)
+          let native = UILabel()
+          let style = NSMutableParagraphStyle()
+          style.minimumLineHeight = height
+          style.maximumLineHeight = height
+          let expected = NSAttributedString(string: "H", attributes: [
+            .font: font, .paragraphStyle: style,
+            .baselineOffset: height - CTFontGetDescent(font as CTFont) - above,
+          ])
+          for label: UILabel in [native, PlainTypographyLabel(), TypographyLabel()] {
+            label.bounds = CGRect(x: 0, y: 0, width: 100, height: height)
+            label.font = font
+            label.numberOfLines = 0
+            label.textColor = .black
+            label.attributedText = label === native
+              ? expected : NSAttributedString(string: "H", attributes: attributes)
+            if label === native { continue }
+            let bottom = inkBottom(label, scale)
+            let reference = inkBottom(label, scale, baseline: above)
+            // UIKit snaps the text rect to the display grid. Require exact
+            // agreement with UIKit and at most one raster row from Core Text.
+            check(bottom == inkBottom(native, scale) && reference > 0
+              && abs(bottom - reference) * scale <= 1.001,
+              "baseline ink height \(height) size \(size) scale \(scale) got \(bottom), expected \(reference)")
+          }
+          let offset = (attributes[.baselineOffset] as? NSNumber)?.doubleValue ?? .nan
+          check(abs(height - CTFontGetDescent(font as CTFont) - offset - above) < 0.001,
+            "drawn baseline disagrees with measured baseline at \(height)")
+        }
+      }
+    }
+  }
+
+  static func intrinsicWidths() {
+    func metrics(_ text: String, _ width: Float, _ wrap: UInt32 = 0) -> ExactSceneMetrics {
+      measure(text, fontSize: 28, lineHeight: 42, width: width, wrap: wrap)
+    }
+    let text = "The widestword in the group"
+    let word = metrics("widestword", .infinity)
+    let natural = metrics(text, .infinity)
+    for wrap: UInt32 in [0, 1] {
+      let minimum = metrics(text, -0.0, wrap)
+      check(minimum.width == word.width && minimum.height > word.height,
+        "min-content \(minimum) vs word \(word)")
+      check(metrics(text, 0, wrap).width == natural.width, "positive zero reused min-content")
+      check(metrics(text, -0.0, wrap).width == word.width, "min-content reused max-content")
+      let fitted = metrics(text, 230, wrap)
+      check(fitted.width <= 230 && fitted.height == 84, "finite offer \(fitted)")
+    }
+    let emoji = "👨‍👩‍👧‍👦"
+    let anywhere = metrics("i\(emoji)i", -0.0, 2)
+    check(anywhere.width == metrics(emoji, .infinity).width, "cluster width \(anywhere)")
+    let joined = "one\u{a0}two"
+    check(metrics("i \(joined) i", -0.0).width == metrics(joined, .infinity).width,
+      "nonbreaking space split")
+    let short = "hi mid"
+    let long = "word i"
+    let bytes = Array((short + long).utf8)
+    var p = ExactSceneMeasureParagraph()
+    p.strut.size = 28
+    p.strut.weight = 400
+    var bold = p.strut
+    bold.weight = 700
+    let runs = [
+      ExactSceneMeasureRun(style: p.strut, text_offset: 0, text_count: UInt32(short.utf8.count)),
+      ExactSceneMeasureRun(style: bold, text_offset: UInt32(short.utf8.count),
+        text_count: UInt32(long.utf8.count))
+    ]
+    var result = ExactSceneMetrics()
+    measureStyledText(runs, runs.count, &p, bytes, bytes.count, -0.0, &result)
+    let combined = NSMutableAttributedString(
+      string: "mid", attributes: [.font: UIFont.systemFont(ofSize: 28)])
+    combined.append(NSAttributedString(string: "word",
+      attributes: [.font: UIFont.systemFont(ofSize: 28, weight: .bold)]))
+    let native = UILabel()
+    native.numberOfLines = 0
+    native.attributedText = combined
+    let naturalWord = native.sizeThatFits(CGSize(width: CGFloat.infinity,
+      height: .greatestFiniteMagnitude))
+    check(result.width == Float(ceil(naturalWord.width)),
+      "word crossing runs \(result.width) vs \(naturalWord.width)")
+  }
+
   static func main() {
+    intrinsicWidths()
     // Stack a body and caption across many rows. Rounding each box changes the last baseline.
     for scale: CGFloat in [3, 2, 1, 3] {
       UITraitCollection(displayScale: scale).performAsCurrent {
@@ -301,7 +494,9 @@ struct MultilineLineHeightMain {
           "fractional rows at scale \(scale) measured \(8 * (body.height + caption.height))")
       }
     }
+    explicitBaselines()
     naturalHeights()
+    preformattedPath()
     groupedParagraphs()
     let paragraph =
       "Drag the handle or list to move the sheet between three stops. At the top, dragging down lowers the sheet; dragging up expands it before scrolling. Grab it while settling to interrupt."
@@ -313,7 +508,10 @@ struct MultilineLineHeightMain {
         let lh = fontSize * mult
         let lhCG = CGFloat(lh)
         let attrs = lineAttributes(font, lhCG, .natural, .byWordWrapping, 0, .leftToRight)
-        let expectedBaselineOffset = (lhCG - font.ascender + font.descender) / 2
+        let ascent = CTFontGetAscent(font as CTFont).rounded()
+        let descent = CTFontGetDescent(font as CTFont)
+        let above = ascent + floor((lhCG - ascent - descent.rounded()) / 2)
+        let expectedBaselineOffset = lhCG - descent - above
         let actualOffset = (attrs[.baselineOffset] as? CGFloat) ?? .nan
         check(
           abs(actualOffset - expectedBaselineOffset) < 0.001,
@@ -340,7 +538,7 @@ struct MultilineLineHeightMain {
             metrics.width == expectedW,
             "width mismatch fs=\(fontSize) mult=\(mult) w=\(w): measured=\(metrics.width) labelFit=\(expectedW)"
           )
-          let expectedBase = clampBaseline(font.ascender + expectedBaselineOffset, height: expectedH)
+          let expectedBase = clampBaseline(above, height: expectedH)
           check(
             abs(metrics.baseline - expectedBase) < 0.001,
             "baseline mismatch fs=\(fontSize) mult=\(mult) w=\(w): got=\(metrics.baseline) exp=\(expectedBase)"
@@ -358,6 +556,15 @@ struct MultilineLineHeightMain {
       paragraph, font: font16, lineHeight: 25.0, width: 318.0, height: CGFloat(cardMetrics.height)
     )
     check(bands == 5, "expected 5 drawn line bands at measured height \(cardMetrics.height), got \(bands)")
+
+    // Keep whole words together, then break a token wider than the available line.
+    let token = "alpha beta\n" + String(repeating: "W", count: 30)
+    let wrapped = measure(token, fontSize: 16, lineHeight: 25, width: 100,
+      whitespace: SceneKernelWhiteSpace.prewrap.rawValue)
+    let drawn = countDrawnLineBands(token, font: font16, lineHeight: 25, width: 100,
+      height: CGFloat(wrapped.height))
+    check(wrapped.width <= 100 && drawn > 2 && wrapped.height == Float(drawn * 25),
+      "overlong token measured \(wrapped) with \(drawn) visible lines")
 
     // 3. Explicit 10-line text with tall line-height (2.5x = 40pt) must measure 400pt, not 360pt.
     let tenLines = Array(repeating: "Ag 12", count: 10).joined(separator: "\n")
@@ -406,6 +613,38 @@ fn multiline_line_height_measurement_matches_rendered_label() {
         stdout.contains("MULTILINE_LINE_HEIGHT_MEASURE_PASSED"),
         "missing pass marker in {stdout}"
     );
+
+    let split_leading = typo_src.replace(
+        "floor((height + font.ascender.rounded() + font.descender.rounded()) / 2)",
+        "(height + font.ascender + font.descender) / 2",
+    );
+    assert_ne!(split_leading, typo_src);
+    let fractional = tmp.path().join("fractional");
+    fs::write(&typo_path, split_leading).unwrap();
+    compile_swift(
+        &[&tm_path, &tmt_path, &typo_path, &ts_path, &harness_path],
+        &fractional,
+    );
+    let failure = run(&fractional)
+        .expect_err("fractional half-leading must shift the first baseline")
+        .to_string();
+    assert!(failure.contains("FAIL: explicit line"), "{failure}");
+    fs::write(&typo_path, &typo_src).unwrap();
+  }
+
+    let folded = tm_src.replace("offer == 0 && offer.sign == .plus", "offer == 0");
+    assert_ne!(folded, tm_src);
+    let unbounded = tmp.path().join("unbounded");
+    fs::write(&tm_path, folded).unwrap();
+    compile_swift(
+        &[&tm_path, &tmt_path, &typo_path, &ts_path, &harness_path],
+        &unbounded,
+    );
+    let failure = run(&unbounded)
+        .expect_err("an unconstrained min-content offer must keep the paragraph on one line")
+        .to_string();
+    assert!(failure.contains("FAIL: min-content"), "{failure}");
+    fs::write(&tm_path, &tm_src).unwrap();
 
     let rounded_boxes = tmt_src.replace("return Float(value) }", "return Float(ceil(value)) }");
     assert_ne!(rounded_boxes, tmt_src);

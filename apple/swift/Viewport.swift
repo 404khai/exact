@@ -133,8 +133,8 @@ import UIKit
       if views[id] is UITextView { return }
       scrollInsets.locate(id, route: scrollRoute(parent))
     }
-    private func scrollRoute(_ parent: UIView) -> UInt32? {
-      #if NAV_CHROME
+    #if NAV_CHROME
+      private func scrollRoute(_ parent: UIView) -> UInt32? {
         var ancestor: UIView? = parent
         while let view = ancestor, view !== self {
           if let content = view as? SceneContent {
@@ -142,15 +142,16 @@ import UIKit
           }
           ancestor = view.superview
         }
-      #endif
-      return nil
-    }
-    private func hasScrollInsetBar(_ route: UInt32?) -> Bool {
-      #if NAV_CHROME
+        return nil
+      }
+      private func hasScrollInsetBar(_ route: UInt32?) -> Bool {
         if let route, let bar = chrome(route) { return bar.bar != 2 }
-      #endif
-      return false
-    }
+        return false
+      }
+    #else
+      private func scrollRoute(_ parent: UIView) -> UInt32? { nil }
+      private func hasScrollInsetBar(_ route: UInt32?) -> Bool { false }
+    #endif
     // Apply the change in our contribution, retaining the scroll view's own
     // content and indicator insets. Keep a scrolled reader on the same row.
     func applyReportedInsets(

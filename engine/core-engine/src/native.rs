@@ -305,9 +305,14 @@ impl Navigation {
             let bar = Bar::of(r.mode == 1, shape.is_some(), pushed, true) as u32;
             let header = shape.as_ref().map_or(0, |s| s.header);
             let large = shape.as_ref().is_some_and(|s| s.level == 1);
-            let title = shape
-                .as_ref()
-                .and_then(|s| s.heading)
+            let heading = shape.as_ref().and_then(|s| s.heading);
+            let subtitle = shape.as_ref().and_then(|s| s.subtitle).unwrap_or(0);
+            let title_weight = heading
+                .and_then(|h| numbers.resolve(reader, h))
+                .and_then(|slot| reader.get(slot)?.layout)
+                .filter(|l| l.text.own_weight())
+                .map_or(0, |l| u32::from(l.text.start.weight));
+            let title = heading
                 .and_then(|h| sides.texts.get(&u64::from(h)))
                 .map(|(_, s)| exact_text::whitespace::collapse_normal(s))
                 .filter(|collapsed| !collapsed.is_empty())
@@ -375,7 +380,17 @@ impl Navigation {
             let back = route_back.map_or(0, |name| self.find_back_control(r.node, name));
             insert(
                 sides,
-                exact_scene::Chrome::new(r.node, bar, r.mode, large.into(), scroll, header, back),
+                exact_scene::Chrome::new(
+                    r.node,
+                    bar,
+                    r.mode,
+                    large.into(),
+                    scroll,
+                    header,
+                    back,
+                    title_weight,
+                    subtitle,
+                ),
                 title,
             );
         }

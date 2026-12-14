@@ -152,7 +152,7 @@ impl ScrollBounds {
     }
 }
 
-/// Additional geometry for a scroll container or a measured single-line editor.
+/// Additional geometry for a scroll container, text label or editor.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum LayoutInterior {
     Scroll(ScrollBounds),

@@ -410,10 +410,8 @@ final class ScreenController: LaunchScreen {
       @inline(__always)
       func baseAccessibility(_ root: UInt32?, forAutomation: Bool) -> [Any] {
         guard let snapshot else { return [] }
-        #if TEST_IDENTIFIERS
-          // Viewless identifiers must not intercept their controls in the flat list either.
-          var markers = [UIAccessibilityElement]()
-        #endif
+        // Viewless identifiers must not intercept their controls in the flat list either.
+        var markers = [UIAccessibilityElement]()
         let content = snapshot.order.compactMap { id -> Any? in
           if let root {
             var at = Int64(id)
@@ -425,17 +423,13 @@ final class ScreenController: LaunchScreen {
             if let view = views[id], isNativeViewHook(self, view) {
               return view
             }
-            #if TEST_IDENTIFIERS
-              let entry = identifiedContainer(id, forAutomation: forAutomation, children: { [] })?
-                .first
-              if let marker = entry as? UIAccessibilityElement {
-                markers.append(marker)
-                return nil
-              }
-              return entry
-            #else
+            let entry = identifiedContainer(id, forAutomation: forAutomation, children: { [] })?
+              .first
+            if let marker = entry as? UIAccessibilityElement {
+              markers.append(marker)
               return nil
-            #endif
+            }
+            return entry
           }
           if let view = views[id] { return view }
           guard let (parent, frame) = placement(id) else {
@@ -454,9 +448,7 @@ final class ScreenController: LaunchScreen {
               && frame.size.height.isFinite ? frame : .zero
           return element
         }
-        #if TEST_IDENTIFIERS
-          if !markers.isEmpty { return content + markers }
-        #endif
+        if !markers.isEmpty { return content + markers }
         return content
       }
     #endif
