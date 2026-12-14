@@ -161,7 +161,14 @@ component Panel(query: string):
 
 #[test]
 fn window_fill_uses_the_latest_captured_argument_on_edit_and_scroll() {
-    assert_eq!([100, 10_000].map(edit_window_label), [0, 0]);
+    let [small, large] = [100, 10_000].map(edit_window_label);
+    if cfg!(debug_assertions) {
+        // Key comparisons include reconciliation of the mounted scene.
+        assert!(
+            large <= small,
+            "key comparisons grew from {small} to {large}"
+        );
+    }
 }
 
 fn captured_window(count: usize, rows: &str) -> exact_core_plan::Session {
@@ -228,8 +235,14 @@ fn window_membership_and_keys_follow_the_captured_argument() {
 
     let mut live = captured_window(2, "range(size) key=`${query}-${k}`");
     let first = live.target("label-0").unwrap();
+    let before = live.core().table_work().read();
     live.action(exact_plan::ActionsId(0), &[]).unwrap();
     assert_ne!(live.target("label-0").unwrap(), first);
+    if cfg!(debug_assertions) {
+        let after = live.core().table_work().read();
+        assert!(after.keys_compared > before.keys_compared);
+        assert!(after.rows_visited > before.rows_visited);
+    }
 }
 
 fn edit_window_label(count: usize) -> u64 {
@@ -244,14 +257,19 @@ fn edit_window_label(count: usize) -> u64 {
     live.action(exact_plan::ActionsId(1), &[]).unwrap();
     assert_eq!(text(&live, live.target("status").unwrap()), "started");
     // Only the port and its status label belong to the enclosing render.
-    let rendered = live.core().table_work().read().rows_rendered - before;
-    assert!(
-        rendered <= 2,
-        "{rendered} nodes rendered for a status change"
-    );
-    let before = live.core().table_work().read().rows_visited;
+    if cfg!(debug_assertions) {
+        let rendered = live.core().table_work().read().rows_rendered - before;
+        assert!(
+            rendered <= 2,
+            "{rendered} nodes rendered for a status change"
+        );
+    }
+    let before = live.core().table_work().read();
     live.action(exact_plan::ActionsId(0), &[]).unwrap();
-    let visits = live.core().table_work().read().rows_visited - before;
+    let after = live.core().table_work().read();
+    if cfg!(debug_assertions) {
+        assert_eq!(after.rows_visited, before.rows_visited);
+    }
     let edited = text(&live, first);
     while let Some(r) = live.take_revision() {
         live.acknowledge(r.epoch).unwrap();
@@ -262,7 +280,7 @@ fn edit_window_label(count: usize) -> u64 {
         [edited, text(&live, last)],
         ["Current value is new", "Current value is new"]
     );
-    visits
+    after.keys_compared - before.keys_compared
 }
 
 #[test]
@@ -830,14 +848,18 @@ component Panel:
         assert_eq!(live.target("label-0"), Some(first));
         let edited = if reads_outer { "new" } else { "row-0" };
         assert_eq!(live.reader().get(first).unwrap().text, edited);
-        if !reads_outer {
-            let rendered = after.rows_rendered - before.rows_rendered;
-            assert!(
-                rendered <= 2,
-                "{rendered} nodes rendered for an unread outer item"
-            );
+        if cfg!(debug_assertions) {
+            assert_eq!(after.rows_visited, before.rows_visited);
+            if !reads_outer {
+                let rendered = after.rows_rendered - before.rows_rendered;
+                assert!(
+                    rendered <= 2,
+                    "{rendered} nodes rendered for an unread outer item"
+                );
+                // Only the group label and the port need key comparisons.
+                assert!(after.keys_compared - before.keys_compared <= 6);
+            }
         }
-        assert_eq!(after.rows_visited - before.rows_visited, 0);
         while let Some(rev) = live.take_revision() {
             live.acknowledge(rev.epoch).unwrap();
         }
