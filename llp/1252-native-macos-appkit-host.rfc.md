@@ -147,6 +147,12 @@ Every structural bottleneck observed in exact2's AppKit host is prevented by des
      that work once. Clear both in the shared path for form controls and
      other views without that reset. The scroll test counts the writes on
      a visible row and checks hidden, dimmed views with old identifiers.
+   - **Accessibility updates.** For a mounted box, compare the role,
+     enabled and hidden states and the exact UTF-8 of the label and
+     identifier before writing to AppKit. Two canonically equivalent
+     spellings can have different glyphs. After recycling, apply the
+     first update even if every value is a default. Native buttons
+     follow LLP 1258.003 D1 for the accessible name.
    - **Inherited accessibility.** A change to `aria-hidden` updates the
      mounted descendants of that node, even through layout-only parents.
      Recheck a retained subtree when it moves between parents. The snapshot
