@@ -572,11 +572,11 @@ fn prepare_inner(
     let location_rows = routes::location_rows(&compiled, &location_params);
     let locations = routes::CheckedLocations::new(&location_rows);
     let mut plan = plan::Plan::new(&compiled);
+    readers.check_baked(&plan, &mut replies, map, &app)?;
     plan.facts.replies = replies;
     plan.locations = Some(&locations);
     #[cfg(test)]
     census.observe_routes(&mut plan);
-    readers.check_baked(&plan, map, &app)?;
     census.length_stops = bindings::stops::Stops::collect(&plan, map, &graph.sources[0].path);
     plan.facts.development = options.development;
     census.app_id = manifest["app"]["id"].as_str().map(str::to_owned);

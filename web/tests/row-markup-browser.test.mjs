@@ -692,6 +692,7 @@ test('a superseded release navigation keeps the current reader and history recor
       await page.evaluate(() => navigation.navigate('#reader', {history: 'replace'}).finished.then(() => null));
       assert.equal(await page.evaluate(() => window.abortedReaderVisit), 'AbortError');
       assert.equal(new URL(page.url()).pathname, '/');
+      assert.equal(new URL(page.url()).hash, '#reader');
       assert.deepEqual(await page.evaluate(() => navigation.currentEntry.getState()), record);
       sameRows(await readRows(page), initial, rows.length);
     }, path => {

@@ -28,7 +28,7 @@ pub(crate) struct Selection {
     browser: bool,
     dialog: bool,
     close_dialog: bool,
-    observes_close: bool,
+    defer_dialog: bool,
     pub(crate) focus: bool,
     select_text: bool,
     reveal: bool,
@@ -132,9 +132,18 @@ pub(crate) fn reaches_command(plan: &Plan, name: &str) -> bool {
 pub(crate) fn selected<'a>(plan: &'a Plan) -> &'a Selection {
     plan.facts.commands.get_or_init(|| {
         let mut seen = Selection {
-            observes_close: plan
+            // Defer when a handler can navigate and open a dialog in the same turn.
+            // A separate navigation button must not disable dialog rollback.
+            defer_dialog: plan
                 .view_handlers()
-                .any(|h| h.event == exact_plan::EventKind::Close),
+                .any(|h| h.event == exact_plan::EventKind::Close)
+                || plan.router.is_some_and(|router| {
+                    command_roots(plan).into_iter().any(|body| {
+                        reached(plan, vec![body]).any(|op| op == "showModal")
+                            && crate::active::access(plan, body, Opcode::StoreSlot)
+                                .contains(&router.0)
+                    })
+                }),
             ..Default::default()
         };
         for instruction in crate::active::walk(plan, command_roots(plan)) {
@@ -432,7 +441,7 @@ impl Selection {
             || self.module_command
             || self.root_font
             || self.close_dialog
-            || self.dialog && self.observes_close
+            || self.dialog && self.defer_dialog
     }
 }
 
@@ -532,9 +541,10 @@ pub(crate) fn transactional(plan: &Plan) -> bool {
 
 pub(crate) fn wire(
     plan: &Plan,
-    runtime: String,
+    mut runtime: String,
     development: bool,
     popovers: bool,
+    data_module: bool,
 ) -> Result<String, String> {
     let selection = selected(plan);
     let scoped = plan.facts.scoped_dialog.get();
@@ -583,7 +593,15 @@ pub(crate) fn wire(
         script.push_str(include_str!("blur-target.js"));
     }
     if scoped || selection.ordered() {
-        script.push_str(include_str!("focus-turn.js"));
+        // The route splitter wraps a stable turn declaration to retry a missing view.
+        if data_module {
+            runtime = module_turn(&runtime)?;
+        }
+        script.push_str(&crate::routes::select_template(
+            include_str!("focus-turn.js"),
+            "module",
+            data_module,
+        ));
     }
     script.push_str(&runtime);
     // A reply or a landing that arrives while a dialog turn is open waits for it whole, so
@@ -609,6 +627,14 @@ pub(crate) fn wire(
         }
     }
     Ok(script)
+}
+
+fn module_turn(runtime: &str) -> Result<String, String> {
+    crate::active::events::replace_once(
+        runtime,
+        "function turn(body",
+        "function commitBrowserTurn(body",
+    )
 }
 
 #[derive(Clone)]
@@ -705,12 +731,23 @@ mod popover_tests;
 mod tests {
     use super::*;
     #[test]
+    fn seeded_module_commands_need_one_turn_and_keep_the_retry_argument() {
+        let turn = "function turn(body,retry){return retry;}";
+        assert_eq!(
+            module_turn(turn).unwrap(),
+            "function commitBrowserTurn(body,retry){return retry;}"
+        );
+        assert!(module_turn("").is_err());
+        assert!(module_turn(&turn.repeat(2)).is_err());
+    }
+
+    #[test]
     fn seeded_dialog_command_hooks_refuse_missing_and_duplicate_anchors() {
         let plan=contract::compile("component App\n  action reveal\n    showModal(\"confirm\")\n  view\n    button press=reveal\n      text \"Reveal\"\n").unwrap();
         let plan = crate::plan::Plan::new(&plan);
         let runtime = include_str!("mutation.js");
         let template = turn_template(&plan, runtime, true).unwrap();
-        let wired = wire(&plan, template, false, true).unwrap();
+        let wired = wire(&plan, template, false, true, false).unwrap();
         assert!(wired.contains("queueMicrotask(()=>complete(capability,reply))"));
         assert!(wired.contains("queueMicrotask(()=>deliver(capability,reply))"));
         assert!(wired.contains("queueMicrotask(land)"));
