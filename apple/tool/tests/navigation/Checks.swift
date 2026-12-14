@@ -374,23 +374,27 @@ final class NavigationChecks {
       "native": end + adjusted.top, "reported": status ?? "", "raw": scroll.contentOffset.y,
       "top": adjusted.top, "bottom": adjusted.bottom,
     ])
-    let probe = RangeProbeScroll(frame: CGRect(x: 0, y: 0, width: 100, height: 100))
-    probe.tag = scroll.tag
-    let id = UInt32(probe.tag)
-    probe.contentSize = CGSize(width: 100, height: 190)
-    probe.contentOffset.y = 60
-    host.views[id] = probe
-    host.scrollViewDidScroll(probe)
-    check(host.reports.pending[id]?.maximum == 90, "missing initial scroll sample")
-    probe.contentOffset.y = 70
-    probe.invalid = true
-    host.scrollViewDidScroll(probe)
-    probe.invalid = false
-    let pending = host.reports.pending[id]
-    check(pending?.offset == 60 && pending?.maximum == 90, "invalid range replaced queued scroll")
-    check(host.reports.lastOffset[id]?.raw.y == 60, "invalid range changed movement history")
-    host.reports.retire(id)
-    host.views[id] = scroll
+    #if REPORTS
+      let probe = RangeProbeScroll(frame: CGRect(x: 0, y: 0, width: 100, height: 100))
+      probe.tag = scroll.tag
+      let id = UInt32(probe.tag)
+      probe.contentSize = CGSize(width: 100, height: 190)
+      probe.contentOffset.y = 60
+      host.views[id] = probe
+      host.scrollViewDidScroll(probe)
+      check(host.reports.pending[id]?.maximum == 90, "missing initial scroll sample")
+      probe.contentOffset.y = 70
+      probe.invalid = true
+      host.scrollViewDidScroll(probe)
+      probe.invalid = false
+      let pending = host.reports.pending[id]
+      check(pending?.offset == 60 && pending?.maximum == 90, "invalid range replaced queued scroll")
+      check(host.reports.lastOffset[id]?.raw.y == 60, "invalid range changed movement history")
+      host.reports.retire(id)
+      host.views[id] = scroll
+    #else
+      check(false, "scroll range requires a reporting scroll view")
+    #endif
     finish()
   }
   private func windowPadding(_ host: SessionView) {
