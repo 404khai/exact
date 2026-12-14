@@ -300,6 +300,32 @@ fn moving_a_root_under_its_grandchild_refuses_the_first_live_node() {
 }
 
 #[test]
+fn retiring_runs_skip_membership_searches_without_erasing_holes() {
+    for end in [361, u32::MAX] {
+        let start = end - 359;
+        let hole = start + 174;
+        for gap in [false, true] {
+            let mut snapshot = Snapshot::default();
+            // Include both ends, a possible survivor between them and an outsider.
+            for node in [start - 1, start, hole, end] {
+                let label = Label { node, ..Label::default() };
+                snapshot.sides.labels.insert(node.into(), (label, format!("label {node}")));
+            }
+            let gone: Ids = (start..=end).filter(|&node| !gap || node != hole).collect();
+            let mut reference = snapshot.sides.labels.clone();
+            for id in &gone {
+                reference.remove(&u64::from(*id));
+            }
+            snapshot.reset_work();
+            assert_eq!(snapshot.sides.remove_nodes(&gone), 4);
+            assert_eq!(snapshot.sides.labels, reference);
+            let searches = snapshot.work.finish().retirement_searches;
+            assert_eq!(searches, if gap { 4 } else { 0 });
+        }
+    }
+}
+
+#[test]
 fn retiring_a_list_checks_only_the_rows_of_a_sparse_table() {
     let (mut reads, mut seeded) = ([0; 3], [0; 3]);
     for (i, width) in SIZES.into_iter().enumerate() {
@@ -332,6 +358,7 @@ fn retiring_a_list_checks_only_the_rows_of_a_sparse_table() {
         assert_eq!(after.sides.labels.len(), 1);
         assert_eq!(after.sides.labels[&u64::from(width)].1, format!("row {width}"));
         assert_eq!(after.item(2), Some(&new));
+        assert_eq!(work.retirement_searches, 0);
         reads[i] = work.side_rows;
         seeded[i] = extra.side_rows;
     }
