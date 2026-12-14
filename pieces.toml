@@ -2796,6 +2796,7 @@ grow = [
   [30, "Prepare the first closed Mac dialog glass at idle or on opening (LLP 1253.000 D7 and LLP 1258.001 D2.2)."],
   [58, "Keep table cells, nested items and numbering distinct when pasting HTML into the Mac editor (LLP 1253.000 D6)."],
   [119, "Capture scene pictures and anchor the native sharing picker in the input window. LLP 1258.001 D3."],
+  [47, "Keep standard Mac Edit shortcuts in order with typing across worker focus changes (LLP 1258.001 D2.1)."],
 ]
 
 [[piece]]
