@@ -424,6 +424,8 @@ grow = [
   [-1, "Share presentation checks and look up diagnostic names only on refusal (LLP 1172.023.000 R1 and R7)."],
   [24, "Look up row roots in the projected index and keep moved views out of recycling (LLP 1251.000 D2)."],
   [26, "Share cycle checks across nested list rows and name a live node on refusal (LLP 1172.023.000 R6)."],
+  [27, "Share one membership check across side tables for consecutive node removals (LLP 1172.023.000 R6)."],
+  [-8, "Pack whole and incremental scenes directly from borrowed rows and child lists (LLP 1172.023.000 R7)."],
 ]
 
 [[piece]]
@@ -905,6 +907,11 @@ grow = [
   [372, "Present a flat navigation menu with UIKit and check the supported shape. LLP 1245.000 S4."],
   [70, "Keep native grouped rows in mixed UIKit text products. LLP 1258.003 D4."],
   [59, "Reuse unchanged AppKit worker identifiers and store changed names together (LLP 1250.001 D3)."],
+  [1, "Select native dialog commands and Back guards before opening each app window. LLP 1172.023.000 section 9."],
+  [66, "Give the visible Back button sole ownership of the route guard and reflect disabled changes. LLP 1172.007 E7."],
+  [3, "Prune retired Back bindings only on navigation changes and removals. LLP 1172.007 E7."],
+  [408, "Admit and present route-owned link menus with current checkmarks. LLP 1245.000 S4."],
+  [105, "Animate the current native background after UIKit paints. LLP 1172.012 E4."],
 ]
 
 [[piece]]
@@ -1334,6 +1341,13 @@ grow = [
   [167, "Bind native menu actions to the current route and test reused ids. LLP 1245.000 S4."],
   [144, "Select a measured label per paragraph and test inherited changes. LLP 1258.003 D4."],
   [1, "Admit string conversion in a closed display guard. LLP 1190 C7."],
+  [6, "Distinguish a disabled route Back control from an absent one and share guard selection. LLP 1172.023.000 section 9."],
+  [75, "Publish ranges of created list rows in preorder and check edits across moved subtrees (LLP 1250.003 D1)."],
+  [-5, "Borrow staged items when publishing native changes (LLP 1250.003 D1)."],
+  [275, "Validate menu ownership in each mounted entry and publish nested invocations. LLP 1245.000 S4."],
+  [-4, "Borrow host node numbers for in-place edits and dialog targets (LLP 1250.003 D1)."],
+  [8, "Resolve and gate background timing separately from layout. LLP 1172.012 E4."],
+  [2, "Register boxes promoted out of a caption in table order (LLP 1186.000 S12)."],
 ]
 
 [[piece]]
@@ -2249,6 +2263,8 @@ grow = [
   [4, "Check cross-axis stretch on the flex fast path and during incremental reuse (LLP 1186.000 S5.5)."],
   [24, "Resolve intrinsic ratio-only leaf sizes against a definite offer, including positioned stretch and inline margins (LLP 1186.000 S3.3, S5.3)."],
   [11, "Reuse box dependencies for local width flags and count length scans on measured rows (LLP 1186.001 Wave 8A)."],
+  [34, "Track the new generation of reused layout slots and check rollback through two replacements (LLP 1186 section 3.4)."],
+  [1, "Keep intrinsic sizing keywords with their consuming flex parent (LLP 1186 section 3.4)."],
 ]
 
 [[piece]]
@@ -2832,6 +2848,8 @@ grow = [
   [33, "Reuse matching system fonts while updating Mac labels, links and buttons (LLP 1252 section 8)."],
   [59, "Recognize layout pans and deliver window deltas and release speed on Mac pointer capture (LLP 1215.003 D3 and LLP 1252)."],
   [2, "Keep the UIKit menu reader out of AppKit archives. LLP 1245.000 S4."],
+  [29, "Clear recycled Mac choice state without querying unchanged controls (LLP 1252 D3)."],
+  [53, "Track background timing through deferred AppKit paint and reuse. LLP 1172.012 E4."],
 ]
 
 [[piece]]

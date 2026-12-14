@@ -35,12 +35,8 @@ pub fn prebuild(simulator: bool) -> Result<()> {
 /// Never run during default `prebuild` so pure Contract+Rust users pay zero Ibex build cost.
 pub fn prebuild_ibex_carrier(simulator: bool) -> Result<()> {
     let target = catalogue::target(simulator);
-    for (catalogue, piece) in [
-        ("rust-native", "session"),
-        ("rust-native", "shown"),
-        ("rust-native", "images_shown"),
-    ] {
-        swift_hooks::optional_feature_session_archive(target, catalogue, piece, false, true)?;
+    for piece in ["session", "shown", "images_shown"] {
+        swift_hooks::optional_feature_session_archive(target, "rust-native", piece, false, true)?;
     }
     Ok(())
 }
@@ -107,13 +103,6 @@ pub use catalogue::HostInputs;
 pub fn prebuild_resident() -> Result<()> {
     prebuilt::prepare(|_| Ok(())).map(|_| ())
 }
-pub fn catalogue_archive(simulator: bool, directory: &str, piece: &str) -> Result<PathBuf> {
-    Ok(catalogue::read(simulator)?
-        .join(directory)
-        .join(catalogue::target(simulator))
-        .join("release")
-        .join(format!("libexact_apple_{piece}.a")))
-}
 
 include!("build/archive_recipes.rs");
 
@@ -165,7 +154,7 @@ mod scene_headers;
 mod sharing;
 mod swift_hooks;
 mod swift_link;
-pub use paths::{build_scroll_only_automation_seed, fold_sdk_source};
+pub use paths::{build_scroll_only_automation_seed, catalogue_archive, fold_sdk_source};
 pub use publication::outcome;
 use publication::{directory_bytes, launch_link, worlds};
 #[cfg(test)]
@@ -1237,13 +1226,20 @@ fn build_at(
         has_acceptance = hooks.has_acceptance();
         hooks.select_header_search(search && origin.is_none(), &mut sources);
         hooks.select_chrome_badges(nav_chrome, &mut sources);
-        if nav_chrome {
-            if bar_menus && alerts {
-                sources.push(root().join("apple/swift/BarMenu.swift"));
-            } else {
-                registry += "@MainActor @inline(__always) func barMenu(_ host: SessionView, _ id: UInt32, _ item: UIBarButtonItem) -> UIMenu? { nil }\n";
-            }
-        }
+        swift_hooks::window_hooks::select_menus(
+            &mut registry,
+            &mut sources,
+            nav_chrome,
+            bar_menus && alerts,
+            hrefs
+                && (resident.is_some()
+                    || dynamic_core
+                    || crate::selection::native_property(
+                        &plan,
+                        &[exact_schema::PropId::ContextPopover],
+                    )),
+            images,
+        );
         hooks.pinned_headers = appearance
             && (dynamic_core || ordinary_resident || crate::selection::pinned_headers(&plan));
         if hooks.pinned_headers {

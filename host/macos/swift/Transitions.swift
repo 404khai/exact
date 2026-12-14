@@ -1,3 +1,38 @@
+// AppKit may coalesce several scene commits before updateLayer.
+// Set the policy here and observe only the fill it actually paints.
+@MainActor struct MacBackground {
+  private var transition: BackgroundTransition?
+  private var generation: UInt32?
+
+  mutating func configure(_ snapshot: Snapshot, _ node: ExactSceneNode) {
+    guard let row: ExactSceneTransform = snapshot.row(node.node, .transform),
+      row.transitions & 64 != 0
+    else {
+      reset()
+      return
+    }
+    if generation != node.generation {
+      reset()
+      generation = node.generation
+      transition = BackgroundTransition()
+    }
+    transition?.configure(row.background_timing)
+  }
+
+  mutating func reset() {
+    transition?.cancel()
+    transition = nil
+    generation = nil
+  }
+
+  func detach() { transition?.detach() }
+  var active: Bool { transition != nil }
+
+  func painted(_ layer: CALayer) {
+    transition?.painted(layer, reduced: NSWorkspace.shared.accessibilityDisplayShouldReduceMotion)
+  }
+}
+
 /// Keep the old model only through the current commit. AppKit owns the
 /// destination and Core Animation owns any intermediate value.
 @MainActor struct MacTransitions {

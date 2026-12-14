@@ -678,6 +678,7 @@ extension SessionView {
     }
 
     if let textView = view as? SceneTextView {
+      textView.backgroundTransition.configure(snapshot, node)
       let fontSize = CGFloat(snapshot.font(id) ?? Float(NSFont.systemFontSize))
       let ts: ExactSceneTextStyle? = snapshot.row(id, .textstyle)
       let headingRow: ExactSceneHeading? = snapshot.row(id, .heading)
@@ -738,6 +739,7 @@ extension SessionView {
     }
 
     if let box = view as? SceneBoxView {
+      box.backgroundTransition.configure(snapshot, node)
       let paint: ExactScenePaint? = snapshot.row(id, .paint)
       box.headerFace = MacHeaderFace()
       box.paint = paint
