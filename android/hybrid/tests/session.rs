@@ -393,6 +393,19 @@ fn declarative_modal_and_reset_routes_publish_and_toggle_inert_entries() {
 }
 
 #[test]
+fn apk_contract_build_selects_android_package_admission() {
+    let script = include_str!("../build.sh").replace("\\\n", " ");
+    let command = script
+        .lines()
+        .find_map(|line| line.split_once("--bin contract --"))
+        .unwrap()
+        .1;
+    let args: Vec<_> = command.split_whitespace().collect();
+    assert_eq!(args.first(), Some(&"build"));
+    assert!(args.windows(2).any(|pair| pair == ["--target", "android"]));
+}
+
+#[test]
 fn hybrid_build_script_handles_relative_out_paths_and_isolates_rustflags() {
     use std::process::Command;
 
