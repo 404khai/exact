@@ -321,6 +321,7 @@ extension SessionView {
 
   func style(_ id: UInt32) {
     guard let snapshot = snapshot, let n = snapshot.node(id) else { return }
+    defer { paintFitSheet(self, id) }
     defer { syncGradient(self, id, snapshot) }
     let z = applyPaintOrder(id, snapshot)
     if let view = views[id] {
@@ -672,6 +673,7 @@ private func clipNativeViewCornersHook<T: UIView>(_: T, _: UInt32, _: CALayer?) 
 private func isVideoViewHook<T: UIView>(_: T, _: UIView) -> Bool { false }
 @inline(__always)
 private func clipMaterialCornersHook<T: UIView>(_: T, _: UInt32, _: CALayer?) {}
+@inline(__always) private func paintFitSheet<T: UIView>(_: T, _: UInt32) {}
 @inline(__always) private func refreshHeaderGrounds<T: UIView>(_: T) {}
 @inline(__always)
 private func refreshMaterialAppearanceHook<T: UIView>(_: T) {}

@@ -534,6 +534,20 @@ pub(super) fn emit_owner_hooks(out: &mut String, hooks: &super::SwiftHooks) {
         })
         .collect();
     if !fit.is_empty() {
+        if hooks.appearance {
+            out.push_str(include_str!("../../../swift/FitSheet.swift"));
+            let _ = writeln!(
+                out,
+                r#"@MainActor func paintFitSheet(_ host: SessionView, _ id: UInt32) {{
+  guard !host.modals.navigation.isEmpty, let entry = host.entryByNode[id],
+    entry.modal_group != 0, ({fit:?} as [UInt32]).contains(entry.route),
+    let content = host.controllers[entry.visit]?.viewIfLoaded,
+    let frame = host.snapshot?.node(id)?.frame
+  else {{ return }}
+  applyFitSheetGround(content, frame, host.layers[id] ?? host.views[id]?.layer)
+}}"#
+            );
+        }
         let _ = writeln!(
             out,
             r#"@MainActor func refreshFitDetents(_ view: SessionView, _ geometry: [UInt32]) {{
