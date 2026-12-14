@@ -174,6 +174,12 @@ impl CapturedInputs {
             "void *, ExactContentOwnerId, const ExactOwnerSample *, float, float, const float *",
         );
         emit(
+            navigation && native,
+            "update_controller_regions",
+            "int32_t",
+            "void *, ExactContentOwnerId, const ExactOwnerSample *, float, float, const float *, const ExactLayoutRegions *",
+        );
+        emit(
             navigation,
             "set_modal_bounds",
             "int32_t",
@@ -715,6 +721,7 @@ impl super::swift_hooks::SwiftHooks {
             search && self.field && self.window_host && !self.worker_engine && !self.canvas;
         if self.header_search {
             sources.push(crate::root().join("apple/swift/HeaderSearch.swift"));
+            sources.push(crate::root().join("apple/swift/SearchFont.swift"));
             if self.owner.search_detail {
                 sources.push(crate::root().join("apple/swift/SearchResults.swift"));
             }
@@ -727,6 +734,7 @@ pub(super) fn no_header_search(swift: &mut String) {
             "@MainActor @inline(__always) func prepareHeaderSearch(_ host: SessionView, _ scene: Snapshot, _ revision: Revision, _ changed: Bool, _ touched: inout Set<UInt32>, _ gates: inout Set<UInt32>, _ geometry: inout [UInt32]) {}\n\
              @MainActor @inline(__always) func applySearchGate(_ view: UIView, _ scene: Snapshot, _ node: ExactSceneNode) {}\n\
              @MainActor @inline(__always) func nativeSearchField(_ view: UIView?) -> Bool { false }\n\
+             @MainActor @inline(__always) func preserveSearchFont(_ field: UITextField, _ scene: Snapshot, _ id: UInt32) -> Bool { false }\n\
              @MainActor @inline(__always) func searchFieldOwner(_ field: UITextField) -> SessionView? { nil }\n"
         );
 }
@@ -784,7 +792,7 @@ pub(super) fn emit_field_entries(
             sources.push(root.join("apple/swift/FieldAutofocus.swift"));
         }
         if commands {
-            super::sharing::emit_drain(inputs, sources, header, swift);
+            super::sharing::emit_drain(Some(inputs), sources, header, swift);
         }
         if companion {
             inputs.image_prefix()
@@ -1439,6 +1447,7 @@ mod turn_record_selection {
             "exact_session_update_owner",
             "exact_session_update_owner_with_keyboard",
             "exact_session_update_controller",
+            "exact_session_update_controller_regions",
             "exact_session_scroll_terms",
             "exact_session_scroll_padding",
             "exact_session_scroll_clearance",

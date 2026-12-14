@@ -76,7 +76,11 @@ fn build_ios_plan_classifies_in_process_without_download_or_checkout() {
     assert_eq!(env["verdict"], "pass");
     assert_eq!(env["result"]["flavor"], "development");
     assert_eq!(env["result"]["stampable"], true);
-    assert_eq!(env["result"]["build_mode"], "local-stamp");
+    if cfg!(windows) {
+        assert!(env["result"]["build_mode"].is_null());
+    } else {
+        assert_eq!(env["result"]["build_mode"], "local-stamp");
+    }
     assert_eq!(env["result"]["host"]["host_id"], "dev-device");
     assert_eq!(env["result"]["host"]["engine"], "core");
     assert!(env["result"]["entitlements"]
@@ -116,6 +120,17 @@ fn build_ios_unsigned_emits_pure_stdout_envelope_and_stderr_ndjson_events() {
         ])
         .output()
         .unwrap();
+    if cfg!(windows) {
+        let env: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+        assert_eq!(output.status.code(), Some(1));
+        assert_eq!(env["findings"][0]["id"], "build.stamp-refused");
+        assert_eq!(
+            env["findings"][0]["message"],
+            "stamp.publication: iOS stamping requires a Linux or Apple host"
+        );
+        assert!(std::fs::read_dir(out.path()).unwrap().next().is_none());
+        return;
+    }
     assert!(
         output.status.success(),
         "stdout: {}\nstderr: {}",

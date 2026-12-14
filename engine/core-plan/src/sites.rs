@@ -39,6 +39,7 @@ pub fn ancestor_nodes(
     let mut arms = BTreeSet::new();
     let mut out = Vec::new();
     let mut stack = alloc::vec![(start, start_arm, false)];
+    let mut fills = None;
     while let Some((node, arm, outlet)) = stack.pop() {
         if let Some(id) = node {
             if nodes.insert((id.0, outlet)) {
@@ -68,8 +69,13 @@ pub fn ancestor_nodes(
                 }
             }
         }
-        for frame in crate::style_selection::fill_callers(p, arm) {
-            let u = p.component_use(frame.use_id);
+        let callers = fills.get_or_insert_with(|| {
+            exact_core_regions::template::component_fills(p).collect::<Vec<_>>()
+        });
+        for &(u, fill) in callers.iter() {
+            if fill != arm {
+                continue;
+            }
             let mut slots = p
                 .component_slots
                 .iter()

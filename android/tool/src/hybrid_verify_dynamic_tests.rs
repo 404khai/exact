@@ -376,10 +376,13 @@ fn seeded_hybrid_verify_refuses_malformed_dex_tables_and_secondary_dex() {
             .contains("overlong ULEB128")
     );
 
-    // Seed 16: non-empty nm output with zero parseable defined symbols fails closed (P13).
+    // Seed 16: non-empty nm output with zero parseable defined symbols (including 4-token
+    // noise, non-hex 3-token warnings, addressless 2-token definitions/undefineds, or
+    // non-alphabetic single-char fields) fails closed (P13).
     let mut garbage_nm_tools = MockTools::plain("com.exact.dyn", false);
     garbage_nm_tools.android_symbols =
-        "llvm-nm: warning: unrecognized flag\nno symbols here\n".into();
+        "llvm-nm: warning: unrecognized flag\nno symbols here\n00001000 ? foo extra\nwarning: 1 foo\nwarning: T Java_exact_android_DynamicPaletteNative_setDynamicPalette\nT Java_exact_android_DynamicPaletteNative_setDynamicPalette\nU anything\n00001000 U anything\n"
+            .into();
     let err = verify_hybrid_with(
         &make_apk(&[("classes.dex", &plain_dex)]),
         &opts,

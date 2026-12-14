@@ -2,6 +2,7 @@
 //! `tables/operations.toml`.
 
 mod dev_preflight;
+#[cfg(unix)]
 mod session;
 mod static_web;
 mod tui;
@@ -15,6 +16,7 @@ fn main() {
         .as_deref()
         .and_then(|s| s.to_str())
     {
+        #[cfg(unix)]
         Some("--session") => return session::main(),
         Some("--static-web") => return static_web::main(),
         Some("dev-preflight") => return dev_preflight::main(),
@@ -36,10 +38,10 @@ fn parts() -> exact_toolchain::Result<()> {
         Err(_) => return Ok(()),
     };
     if !args.first().is_some_and(|s| s == "--static-web")
-        && !args
-            .iter()
-            .find(|s| !s.starts_with('-'))
-            .is_some_and(|s| ["open", "studio", "verify", "dev", "build"].contains(&s.as_str()))
+        && !args.iter().find(|s| !s.starts_with('-')).is_some_and(|s| {
+            matches!(s.as_str(), "dev" | "build")
+                || (cfg!(unix) && matches!(s.as_str(), "open" | "studio" | "verify"))
+        })
     {
         return Ok(());
     }
@@ -72,6 +74,7 @@ fn parts() -> exact_toolchain::Result<()> {
     } else {
         Use::Hostless
     };
+    #[cfg(unix)]
     if usage == Use::Browser {
         let unset = "set CHROME to an installed Chrome or Chromium executable";
         let missing = |why: &str| exact_toolchain::Refusal::new("toolchain.browser-missing", why);

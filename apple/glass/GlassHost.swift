@@ -1,6 +1,17 @@
 import ObjectiveC
 import UIKit
 
+// The two glass materials occupy slots 21 and 22 of the material table.
+private func isGlassMaterial(_ material: UInt32) -> Bool {
+  material == 21 || material == 22
+}
+
+@MainActor
+func barHasGlass(_ host: SessionView, _ id: UInt32) -> Bool {
+  guard let row: ExactSceneMaterial = host.snapshot?.row(id, .material) else { return false }
+  return isGlassMaterial(row.material)
+}
+
 private final class GlassHostAssocKey {
   static let token = GlassHostAssocKey()
 }
@@ -307,9 +318,7 @@ final class GlassHost {
       return
     }
 
-    // Material ordinals match 1 + index in `kernel/tables/schema.json` `materials`:
-    // 21 = "glass", 22 = "glass-clear".
-    if material == 21 || material == 22 {
+    if isGlassMaterial(material) {
       if #available(iOS 26.0, *) {
         let glass = UIGlassEffect(style: material == 22 ? .clear : .regular)
         glass.isInteractive = interactive

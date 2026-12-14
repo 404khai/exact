@@ -334,6 +334,7 @@ func prepareAppTransport(_ screen: ScreenController) {}
 func installAppTransport(_ screen: ScreenController, _ view: SessionView) {}
 func observeLaunchForeground(_ screen: ScreenController) {}
 
+typealias PlatformLabel = UILabel
 final class SessionView: UIView {
     var moves: [CGFloat] = []
     let identity: UInt64

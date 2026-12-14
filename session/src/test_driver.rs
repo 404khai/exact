@@ -535,7 +535,7 @@ pub fn run_step(client: &Client, step: &Step) -> Result<(), String> {
             Event::Text { node, text }
         }
         Step::Back { .. } => Event::Back,
-        Step::Clock { arg, .. } if arg == "settle" => return settle(client),
+        Step::Clock { arg, .. } if arg == "data" || arg == "settle" => return settle(client),
         Step::Clock { arg, .. } => {
             let by_ms = arg
                 .strip_prefix('+')

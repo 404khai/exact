@@ -658,10 +658,9 @@ impl LayoutJob {
         }
         in_turn!(self, "txn_set_style");
         self.state.bookmarks.remove(&self.state.arena, &key);
-        let prev_size = self
-            .state
-            .caches
-            .observation(&key)
+        let observed = self.state.caches.observation(&key);
+        let placed_by = observed.and_then(|o| o.parent);
+        let prev_size = observed
             .and_then(|o| o.accepted)
             .map(|fid| self.state.arena.with(fid, |f| f.size));
         self.ensure_txn_turn();
@@ -679,6 +678,17 @@ impl LayoutJob {
         if change != crate::style::StyleChangeKind::SelfOnly {
             if let Some(p) = self.tree.parent(key) {
                 self.state.txn.mark_dirty(p);
+                // A static parent passes an absolute box through unchanged. The
+                // containing block reads its offsets and must place it again
+                // even if both boxes return their previous sizes.
+                if matches!(
+                    self.tree.style(key).position,
+                    Position::Absolute | Position::Fixed
+                ) {
+                    if let Some(owner) = placed_by.filter(|&owner| owner != p) {
+                        self.state.txn.mark_dirty(owner);
+                    }
+                }
             }
         }
         for anc in crossed {

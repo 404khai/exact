@@ -158,6 +158,24 @@ fn page_input(input: &Value) -> Value {
     assert!(out.status.success());
     serde_json::from_slice(&out.stdout).unwrap()
 }
+// Publish the shifted index too, so the browser loads both sets of hashed route modules.
+fn joined_indices(out: &Path, shifted: &str, body: &str, probe: &str) -> Value {
+    let (result, shifted_out, _dir) = publication(shifted);
+    assert_eq!(result.exit_code, 0, "{:?}", result.findings);
+    let run = std::process::Command::new("bun")
+        .arg(root().join("web/tests/joined-index.mjs"))
+        .arg(out)
+        .arg(shifted_out)
+        .args([body, probe])
+        .output()
+        .unwrap();
+    assert!(
+        run.status.success(),
+        "{}",
+        String::from_utf8_lossy(&run.stderr)
+    );
+    serde_json::from_slice(&run.stdout).unwrap()
+}
 fn compare(want: &Value, seen: &Value) -> bool {
     want["requests"] == seen["requests"] && want["frames"] == seen["frames"]
 }
@@ -941,7 +959,6 @@ fn requests_index_inside_a_joined_visit_matches_engine() {
     let source = include_str!("../../apps/web-fixture/requests/joined-index.contract");
     let (result, out, _dir) = publication(source);
     assert_eq!(result.exit_code, 0, "{:?}", result.findings);
-    let html = std::fs::read_to_string(out.join("index.html")).unwrap();
     let mut e = boot(source);
     e.open("/").unwrap();
     let work = e.take_work();
@@ -969,14 +986,11 @@ fn requests_index_inside_a_joined_visit_matches_engine() {
         };
         expected.insert(id.to_string(), text.join(""));
     }
-    let input = |document: &str| json!({"html":document,"steps":[{"reply":"rows"}],"replyBody":body,"ids":["index-1","index-2"]});
-    let seen = page_input(&input(&html));
-    assert_eq!(seen["frames"][1], json!(expected));
-    assert_eq!(html.matches("String(indices[1])").count(), 1);
-    let mutated = page_input(&input(
-        &html.replace("String(indices[1])", "String(indices[1]+1)"),
-    ));
-    assert_ne!(mutated["frames"][1], json!(expected));
+    let shifted = source.replace("${i}", "${i + 1}");
+    let seen = joined_indices(&out, &shifted, body, "text");
+    assert_eq!(seen[0], json!(expected));
+    assert_ne!(seen[1], seen[0]);
+    assert_eq!(seen[1], json!({"index-1":"1","index-2":"2"}));
     document_cost(&result, "requests_index");
 }
 
@@ -1146,16 +1160,11 @@ fn requests_index_used_only_by_a_joined_handler_matches_engine() {
     };
     let (result, out, _dir) = publication(source);
     assert_eq!(result.exit_code, 0, "{:?}", result.findings);
-    let html = std::fs::read_to_string(out.join("index.html")).unwrap();
-    let seen = page_input(
-        &json!({"html":html,"steps":[{"reply":"rows"},{"press":"row-2"}],"replyBody":body,"ids":["chosen"]}),
-    );
-    assert_eq!(seen["frames"][2]["chosen"], expected.join(""));
-    assert_eq!(html.matches("})(indices[0]);").count(), 1);
-    let seeded = page_input(
-        &json!({"html":html.replace("})(indices[0]);","})(indices[0]+1);"),"steps":[{"reply":"rows"},{"press":"row-2"}],"replyBody":body,"ids":["chosen"]}),
-    );
-    assert_ne!(seeded["frames"][2]["chosen"], expected.join(""));
+    let shifted = source.replace("pick(i)", "pick(i + 1)");
+    let seen = joined_indices(&out, &shifted, body, "handler");
+    assert_eq!(seen[0]["chosen"], expected.join(""));
+    assert_ne!(seen[1], seen[0]);
+    assert_eq!(seen[1]["chosen"], "2");
 }
 
 #[test]

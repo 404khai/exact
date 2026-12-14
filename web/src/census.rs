@@ -167,7 +167,7 @@ pub(crate) struct Census {
     pub selections: crate::provenance::Selections,
     pub styles: BTreeMap<usize, String>,
     pub root_height: bool,
-    pub local_insets: bool,
+    pub local_insets: u32,
     pub paired_paint: bool,
     pub(crate) unreachable_destructive: BTreeSet<exact_plan::NodesId>,
     pub mounted_shadows: BTreeSet<usize>,

@@ -17,7 +17,7 @@ pub use crate::report::{Placed, Posed, Rejected, Reported, Seen};
 pub(crate) use crate::rows::{LookRow, Rows};
 use crate::view::ViewMath;
 use exact_game_core::ViewId;
-use exact_gpu_device::{Format, SamplerDesc, VertexFormat};
+use exact_gpu_device::{Cull, Format, SamplerDesc, VertexFormat};
 pub use registrar::Registrar;
 use std::borrow::Cow;
 pub use sync::{Changes, Draw, OrderedChange, Records};
@@ -219,6 +219,7 @@ pub struct Pipeline {
     pub linear: bool,
     /// Whether back-facing triangles are discarded.
     pub cull_back: bool,
+    cull_front: bool,
     /// The depth bias it writes with: a constant, and a slope scale's bits.
     pub(crate) bias: (i32, u32),
     /// Whether its batches are drawn in a pass's blended phase
@@ -247,6 +248,7 @@ impl Pipeline {
             samples: Vec::new(),
             linear: false,
             cull_back: false,
+            cull_front: false,
             bias: (0, 0),
             back_to_front: false,
             lazy: false,
@@ -293,7 +295,24 @@ impl Pipeline {
     /// Discards back faces, with counter-clockwise fronts.
     pub fn cull_back(mut self) -> Self {
         self.cull_back = true;
+        self.cull_front = false;
         self
+    }
+
+    /// Keeps only clockwise triangles, for example when drawing an outline shell.
+    /// The last culling choice wins. A new pipeline draws both faces.
+    pub fn cull_front(mut self) -> Self {
+        self.cull_back = false;
+        self.cull_front = true;
+        self
+    }
+
+    pub(crate) fn cull_mode(&self) -> Cull {
+        match (self.cull_back, self.cull_front) {
+            (true, _) => Cull::Back,
+            (false, true) => Cull::Front,
+            (false, false) => Cull::None,
+        }
     }
 
     /// Draws colour through a fragment stage.

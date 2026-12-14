@@ -255,7 +255,7 @@ fn same_depth_draws(renderer: &mut Renderer, prepass: &[Plan], scene: &[Plan]) -
             || x.layout != y.layout
             || x.procedural != y.procedural
             || x.bias != y.bias
-            || x.cull_back != y.cull_back
+            || x.cull_mode() != y.cull_mode()
             || !x.samples.is_empty()
             || !y.samples.is_empty()
         {

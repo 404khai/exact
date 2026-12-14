@@ -270,7 +270,7 @@ fn update_selected(
             format!("use an origin for {TARGET}"),
         ));
     }
-    let lock = crate::trust_bridge::open_app_dir(app)?;
+    let lock = crate::local::open_app_dir(app)?;
     // The head read can take long; the workspace opened now must be the one checked.
     places.holds(cache_index + 1, &lock)?;
     if cfg!(debug_assertions) && std::env::var_os("EXACT_TOOLCHAIN_WORK_COUNTS").is_some() {

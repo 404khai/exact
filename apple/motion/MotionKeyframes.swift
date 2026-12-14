@@ -149,6 +149,40 @@ extension MotionHost: AppleKeyframeTracks {
     return paths
   }
 
+  // UIKit can defer an animation added below a detached navigation page.
+  // In that state neither animation(forKey:) nor removal sees it. Replace
+  // the queued track before it can replay on the next occupant of the layer.
+  func removeKeyframe(_ key: String, view: UIView?, paintLayer: CALayer?) {
+    func cancel(_ layer: CALayer) {
+      if view?.window == nil, layer.animation(forKey: key) == nil,
+        let (_, path) = Self.parseKeyframeKey(key)
+      {
+        let reset = CABasicAnimation(keyPath: path == "delay" ? "zPosition" : path)
+        reset.duration = 0.0001
+        layer.add(reset, forKey: key)
+      } else {
+        layer.removeAnimation(forKey: key)
+      }
+    }
+    if let view { cancel(view.layer) }
+    if let paintLayer { cancel(paintLayer) }
+  }
+
+  // Removing a replacement before the transaction commits lets the deferred
+  // animation replay. Only replacements use a basic animation in this namespace.
+  func clearPaintAnimations(_ layer: CALayer?) {
+    guard let layer else { return }
+    let keys = layer.animationKeys() ?? []
+    let live = keys.filter {
+      !$0.hasPrefix("exact.keyframe.") || !(layer.animation(forKey: $0) is CABasicAnimation)
+    }
+    if live.count == keys.count {
+      layer.removeAllAnimations()
+    } else {
+      for key in live { layer.removeAnimation(forKey: key) }
+    }
+  }
+
   static func parseKeyframeKey(_ key: String) -> (Int, String)? {
     let prefix = "exact.keyframe."
     guard key.hasPrefix(prefix) else { return nil }

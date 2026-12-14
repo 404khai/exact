@@ -458,6 +458,14 @@ pub(crate) fn script(
         let template = host::request_template(
             include_str!("mutation.js"),
             !crate::resource::sources::read_only(plan),
+            // Keep the scheduler for host-managed pages and work that can land later.
+            development
+                || routed
+                || crate::admission::auth::declared(plan)
+                || plan
+                    .mutations
+                    .iter()
+                    .any(|m| m.mode == exact_plan::MutationMode::Queue || m.then.is_some()),
         );
         let template = reply_recovery(&template, reply_source, reply_cause)?;
         let template = crate::resource::request_mount(&template, plan)?;
@@ -897,6 +905,7 @@ pub(crate) fn script(
         .attrs
         .insert_str(0, crate::bindings::data_attr_step(plan));
     row_hooks.settle_cancelled_input = !routed;
+    row_hooks.layout_pan = events::layout_pan(plan);
     row_hooks.menu_pointer = plan.view_handlers().any(|h| events::menu_record(plan, &h));
     row_hooks.route_blur = crate::routes::commit_blurs(plan);
     row_hooks.unbound_multi_input = !routed

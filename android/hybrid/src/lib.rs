@@ -152,8 +152,15 @@ pub struct Session {
     pub(crate) flight: FlightState,
     pub(crate) next_flight_seq: u64,
     pub(crate) need_whole_delta: bool,
+    #[cfg(any(exact_back_fence, not(target_os = "android")))]
     pub(crate) snapshot_back_top: Option<u64>,
-    #[cfg(exact_native)]
+    #[cfg(any(exact_back_fence, not(target_os = "android")))]
+    pub(crate) snapshot_back_popped: Vec<u64>,
+    #[cfg(any(exact_back_fence, not(target_os = "android")))]
+    pub(crate) snapshot_col_rects: Vec<exact_route::ColumnRect>,
+    #[cfg(all(not(exact_native), any(exact_back_fence, not(target_os = "android"))))]
+    pub(crate) snapshot_selected_orders: Option<core::ops::Range<u32>>,
+    #[cfg(all(exact_native, any(exact_back_fence, not(target_os = "android"))))]
     pub(crate) snapshot_back_guarded: bool,
     #[cfg(any(not(exact_core_product), exact_clock))]
     pub(crate) deadline: deadlines::DeadlineState,
@@ -338,8 +345,15 @@ impl Session {
             flight: FlightState::Idle,
             next_flight_seq: 0,
             need_whole_delta: false,
+            #[cfg(any(exact_back_fence, not(target_os = "android")))]
             snapshot_back_top: None,
-            #[cfg(exact_native)]
+            #[cfg(any(exact_back_fence, not(target_os = "android")))]
+            snapshot_back_popped: Vec::new(),
+            #[cfg(any(exact_back_fence, not(target_os = "android")))]
+            snapshot_col_rects: Vec::new(),
+            #[cfg(all(not(exact_native), any(exact_back_fence, not(target_os = "android"))))]
+            snapshot_selected_orders: None,
+            #[cfg(all(exact_native, any(exact_back_fence, not(target_os = "android"))))]
             snapshot_back_guarded: false,
             #[cfg(any(not(exact_core_product), exact_clock))]
             deadline,
@@ -673,13 +687,22 @@ impl Session {
     }
 
     /// Post and run a back navigation event, refusing while a native dialog is open or opening.
+    /// Returns `true` iff the Back turn itself was accepted (ignoring any unrelated due-timer
+    /// refusal in the same turn).
     pub fn back(&mut self, now_ms: u64) -> bool {
         if !self.no_open_dialogs() || self.engine_mut().post_back_fenced(None) != Verdict::Queued {
             return false;
         }
         let v = self.drain_engine();
+        #[cfg(any(exact_back_fence, exact_dialogs))]
+        let accepted = {
+            let _ = v;
+            self.engine().last_dispatch_verdict() == Verdict::Accepted
+        };
+        #[cfg(not(any(exact_back_fence, exact_dialogs)))]
+        let accepted = v == Verdict::Accepted;
         self.pump_loader(now_ms);
-        v == Verdict::Accepted
+        accepted
     }
 
     /// Outgoing visit for the current stack pop or opted-in tab switch.
@@ -699,6 +722,7 @@ impl Session {
 
     /// Post and run a back navigation event fenced at engine dispatch time to `expected_visit`
     /// (after auth-fence sync and due work), refusing when a native dialog is open or opening.
+    /// Returns `true` iff the Back turn itself was accepted.
     pub fn back_if_visit(&mut self, expected_visit: u64, now_ms: u64) -> bool {
         if !self.no_open_dialogs()
             || self.engine().back_top_visit() != Some(expected_visit)
@@ -707,8 +731,15 @@ impl Session {
             return false;
         }
         let v = self.drain_engine();
+        #[cfg(any(exact_back_fence, exact_dialogs))]
+        let accepted = {
+            let _ = v;
+            self.engine().last_dispatch_verdict() == Verdict::Accepted
+        };
+        #[cfg(not(any(exact_back_fence, exact_dialogs)))]
+        let accepted = v == Verdict::Accepted;
         self.pump_loader(now_ms);
-        v == Verdict::Accepted
+        accepted
     }
 
     /// Update viewport dimensions and safe-area insets.
@@ -766,5 +797,7 @@ impl Session {
     }
 }
 
+#[cfg(test)]
+mod dynamic_colours_tests;
 #[cfg(test)]
 mod tests;

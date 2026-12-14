@@ -272,3 +272,82 @@ fn a_native_button_owns_its_only_conditional_region() {
         }
     }
 }
+
+#[test]
+fn landmark_activity_selects_symbol_paint_per_keyed_row() {
+    let plan = compile(
+        r##"fn tasks() -> string[] = ["photo", "read"]
+fn isDone(p: string, a: string, checked: string[]) -> bool = (p == "a" ? ["photo"] : ["read"]).includes(a) != checked.includes(`${p}:${a}`)
+
+component App:
+  state places: string[] = ["a", "b"]
+  state checked: string[] = []
+  state open = false
+  action show:
+    open = !open
+  action check(id: string, a: string):
+    let k = `${id}:${a}`
+    checked = checked.includes(k) ? checked.filter((x) => x != k) : checked.concat([k])
+  view:
+    main:
+      button "Show" press=show testId="show"
+      for p in places key=p:
+        if open:
+          column:
+            for a in tasks() key=a:
+              button press=check(p, a) display="flex" align-items="center" testId=`task-${p}-${a}`:
+                text a flex=1
+                image (isDone(p, a, checked) ? "symbol:select-fill" : "symbol:circle") testId=`symbol-${p}-${a}`
+                  color="-exact-system-gray"
+                  -exact-symbol-rendering=(isDone(p, a, checked) ? "palette" : "monochrome")
+                  -exact-symbol-palette=(checked.includes(`${p}:${a}`) ? "white blue" : "white red")
+"##,
+    );
+    // The general engine can parse a mode at runtime even if a native product
+    // omitted its alternatives. Check both generated parsers as well.
+    for emit in [exact_core_link::emit_uikit, exact_core_link::emit_appkit] {
+        let links = emit(&plan, true, true, true, true).unwrap();
+        assert!(links.contains("symbol_rendering(2)") && links.contains("symbol_rendering(0)"));
+        assert_eq!(links.matches("Palette(vec!").count(), 2);
+    }
+    let mut engine = CoreEngine::new(&plan, 1, host(sample_at(402., 874.).viewport())).unwrap();
+    engine.open("/").unwrap();
+    let mut scene = Snapshot::default();
+    sync_snapshot(&mut engine, &mut scene);
+    let mut mounted = None;
+    for (action, modes) in [
+        ("show", [2, 0, 0, 2]),
+        ("task-a-photo", [0, 0, 0, 2]),
+        ("task-b-photo", [0, 0, 2, 2]),
+        ("task-a-photo", [2, 0, 2, 2]),
+    ] {
+        let node = node_id(&mut engine, action);
+        engine.post(exact_engine_api::Event::Press { node });
+        assert_eq!(engine.run(), Verdict::Accepted, "{action}");
+        sync_snapshot(&mut engine, &mut scene);
+        let (images, _) = engine.image_and_vector_rows().unwrap();
+        let mut current = Vec::new();
+        for (key, mode) in ["a-photo", "a-read", "b-photo", "b-read"]
+            .into_iter()
+            .zip(modes)
+        {
+            let id = node_id(&mut engine, &format!("symbol-{key}"));
+            current.push(id);
+            let row = images.iter().find(|r| r.node == id).unwrap();
+            assert_eq!(row.symbol_rendering, mode, "{key} after {action}");
+            if mode == 2 {
+                let ink = if key == "b-photo" {
+                    0x0000ffff
+                } else {
+                    0xff0000ff
+                };
+                assert_eq!(row.palette.as_ref().unwrap()[1], [ink, ink, 0]);
+                assert_eq!(row.source, "checkmark.circle.fill");
+            } else {
+                assert!(row.palette.is_none());
+                assert_eq!(row.source, "circle");
+            }
+        }
+        assert_eq!(*mounted.get_or_insert_with(|| current.clone()), current);
+    }
+}

@@ -454,13 +454,13 @@ final class MotionHost: NSObject {
     if !departing {
       let view = session.views[id]
       let paintLayer = paintLayerFor(id, on: session)
-      paintLayer?.removeAllAnimations()
+      clearPaintAnimations(paintLayer)
       pruneGhosts(attachedTo: view?.layer, paintLayer: paintLayer)
     }
   }
 
   func resetPooledLayer(_ layer: CALayer) {
-    layer.removeAllAnimations()
+    clearPaintAnimations(layer)
     pruneGhosts(attachedTo: nil, paintLayer: layer)
   }
 
@@ -480,11 +480,10 @@ final class MotionHost: NSObject {
     }
     if let state = animStates.removeValue(forKey: id) {
       for key in state.keys {
-        view.layer.removeAnimation(forKey: key)
-        paintLayer?.removeAnimation(forKey: key)
+        removeKeyframe(key, view: view, paintLayer: paintLayer)
       }
     }
-    paintLayer?.removeAllAnimations()
+    clearPaintAnimations(paintLayer)
     pruneGhosts(attachedTo: view.layer, paintLayer: paintLayer)
     CATransaction.begin()
     CATransaction.setDisableActions(true)
@@ -927,8 +926,7 @@ final class MotionHost: NSObject {
         idx < overridingIndex,
         overridden.contains(keyPath)
       else { return false }
-      view?.layer.removeAnimation(forKey: key)
-      paintLayer?.removeAnimation(forKey: key)
+      removeKeyframe(key, view: view, paintLayer: paintLayer)
       return true
     }
   }
@@ -981,8 +979,7 @@ final class MotionHost: NSObject {
     CATransaction.begin()
     CATransaction.setDisableActions(true)
     for key in state.keys where key.hasPrefix(prefix) {
-      view?.layer.removeAnimation(forKey: key)
-      paintLayer?.removeAnimation(forKey: key)
+      removeKeyframe(key, view: view, paintLayer: paintLayer)
     }
     state.keys.removeAll { $0.hasPrefix(prefix) }
     if spec.fillMode == 1 || spec.fillMode == 3 {
@@ -1135,8 +1132,7 @@ final class MotionHost: NSObject {
               let token = nextRunToken
               nextRunToken &+= 1
               for key in existing.keys {
-                view?.layer.removeAnimation(forKey: key)
-                paintLayer?.removeAnimation(forKey: key)
+                removeKeyframe(key, view: view, paintLayer: paintLayer)
               }
               existing.runToken = token
               existing.keys = []
@@ -1154,8 +1150,7 @@ final class MotionHost: NSObject {
                 if !reattachRunning {
                   let prefix = "exact.keyframe.\(idx)."
                   for key in existing.keys where key.hasPrefix(prefix) {
-                    view?.layer.removeAnimation(forKey: key)
-                    paintLayer?.removeAnimation(forKey: key)
+                    removeKeyframe(key, view: view, paintLayer: paintLayer)
                   }
                   existing.keys.removeAll { $0.hasPrefix(prefix) }
                 }
@@ -1416,8 +1411,7 @@ final class MotionHost: NSObject {
     let view = session.views[id]
     let paintLayer = paintLayerFor(id, on: session)
     for key in state.keys {
-      view?.layer.removeAnimation(forKey: key)
-      paintLayer?.removeAnimation(forKey: key)
+      removeKeyframe(key, view: view, paintLayer: paintLayer)
     }
     if !state.committedPose.isEmpty {
       CATransaction.begin()

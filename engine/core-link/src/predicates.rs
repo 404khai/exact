@@ -154,6 +154,13 @@ pub fn plan_uses_material(p: &Plan) -> bool {
     })
 }
 
+/// Element scrolls use the native view. List seeks have their own window driver.
+pub fn plan_uses_element_scroll(p: &Plan) -> bool {
+    exact_core_plan::any_command(p, |name, n| {
+        matches!((name, n), ("scrollIntoView", 4) | ("scrollBy", 3))
+    })
+}
+
 /// UIKit can install field commands independently of app appearance.
 pub fn plan_uses_field_commands(p: &Plan) -> bool {
     exact_core_plan::any_command(p, |name, _| matches!(name, "focus" | "blur"))
@@ -338,21 +345,17 @@ pub fn plan_uses_colour_roles(p: &Plan) -> bool {
             Some(Declaration::Set(StyleValue::Keyword(3)))
         )
     };
-    let border_width_value_zero = |b: &exact_plan::BindingsRow, v: &Value| -> bool {
-        if matches!(v, Value::Option(None)) {
-            return false;
-        }
-        match parse_checked(b, v) {
-            Some(Declaration::Set(StyleValue::Length(u))) => u == 0,
-            Some(Declaration::Set(
-                StyleValue::Factor(bits)
-                | StyleValue::Points(bits)
-                | StyleValue::Em(bits)
-                | StyleValue::Rem(bits),
-            )) => f32::from_bits(bits) == 0.0,
-            Some(Declaration::Set(StyleValue::Percent(bp))) => bp == 0,
-            _ => false,
-        }
+    // `BoxStyle::inspect` + `ComputedStyle::apply_box` write `border_width` only for static
+    // literal `StyleValue::Factor(bits)` (never computed bindings or `0rem`/`0em`/`0%`, which leave
+    // the default 3.0 width intact in `eligibility::tree_gaps`).
+    let border_width_literal_zero = |b: &exact_plan::BindingsRow| -> bool {
+        exact_core_plan::binding_literal_value(p, b).is_some_and(|v| {
+            !matches!(v, Value::Option(None))
+                && matches!(
+                    parse_checked(b, &v),
+                    Some(Declaration::Set(StyleValue::Factor(bits))) if f32::from_bits(bits) == 0.0
+                )
+        })
     };
     let all_closed = |b: &exact_plan::BindingsRow,
                       pred: &dyn Fn(&exact_plan::BindingsRow, &Value) -> bool|
@@ -361,6 +364,13 @@ pub fn plan_uses_colour_roles(p: &Plan) -> bool {
             each_expanded(b, &v, &|ev| pred(b, ev)).then_some(())
         })
         .is_some()
+    };
+
+    // `parse_checked` enforces both role/platform refusal (`allow_roles = true` rejects shadow
+    // colour roles in `core-link::style`) and `theme_needs_role` for sliced or role-overridden
+    // theme tokens.
+    let box_shadow_role_free = |b: &exact_plan::BindingsRow, v: &Value| -> bool {
+        matches!(v, Value::Option(None)) || parse_checked(b, v).is_some()
     };
 
     for b in p.bindings.iter() {
@@ -379,6 +389,9 @@ pub fn plan_uses_colour_roles(p: &Plan) -> bool {
                 | StyleId::Stroke
         ) && !all_closed(&b, &non_border_value_role_free)
         {
+            return true;
+        }
+        if sid == StyleId::BoxShadow && !all_closed(&b, &box_shadow_role_free) {
             return true;
         }
     }
@@ -407,19 +420,38 @@ pub fn plan_uses_colour_roles(p: &Plan) -> bool {
             let set_style =
                 |side: usize, can_draw: &mut [bool; 4], always_inset: &mut [bool; 4]| {
                     can_draw[side] = !all_closed(&b, &border_style_value_silent);
-                    always_inset[side] = all_closed(&b, &border_style_value_inset);
+                    // `eligibility::tree_gaps` (`!role_paint`) recognizes `inset` only from static
+                    // literal border-style bindings (`BoxStyle::inspect`).
+                    always_inset[side] = exact_core_plan::binding_literal_value(p, &b)
+                        .is_some_and(|v| border_style_value_inset(&b, &v));
                 };
             let set_color = |side: usize,
                              always_lit: &mut [bool; 4],
                              lit_or_cur: &mut [bool; 4],
                              role_free: &mut [bool; 4]| {
-                always_lit[side] = all_closed(&b, &border_color_value_literal);
+                // Match `core-plan`'s `fixed_border_colours` proof (`static literal` or
+                // `closed_values` with >= 2 distinct arms) alongside `binding_closed_values` so
+                // `plan_uses_colour_roles == false` implies literal-colour admission succeeds.
+                let admitted_fixed =
+                    exact_core_plan::binding_literal_value(p, &b).is_some_and(|v| {
+                        each_expanded(&b, &v, &|ev| border_color_value_literal(&b, ev))
+                    }) || exact_core_plan::closed_values(p, &b, |v| {
+                        each_expanded(&b, &v, &|ev| border_color_value_literal(&b, ev))
+                            .then_some(())
+                    })
+                    .is_some();
+                always_lit[side] = admitted_fixed && all_closed(&b, &border_color_value_literal);
                 lit_or_cur[side] = all_closed(&b, &border_color_value_literal_or_current);
                 role_free[side] = all_closed(&b, &border_color_value_role_free);
             };
             match sid {
                 StyleId::TextColor => {
-                    text_always_literal = all_closed(&b, &text_color_value_literal);
+                    // `BoxStyle::inspect` sets `literal_colour = Some(true)` only for static
+                    // literal `color` bindings, never computed expressions.
+                    text_always_literal = exact_core_plan::binding_literal_value(p, &b)
+                        .is_some_and(|v| {
+                            each_expanded(&b, &v, &|ev| text_color_value_literal(&b, ev))
+                        });
                 }
                 StyleId::BorderStyleTop => {
                     set_style(0, &mut style_can_draw, &mut style_always_inset)
@@ -434,16 +466,16 @@ pub fn plan_uses_colour_roles(p: &Plan) -> bool {
                     set_style(3, &mut style_can_draw, &mut style_always_inset)
                 }
                 StyleId::BorderWidthTop => {
-                    width_can_draw[0] = !all_closed(&b, &border_width_value_zero);
+                    width_can_draw[0] = !border_width_literal_zero(&b);
                 }
                 StyleId::BorderWidthRight => {
-                    width_can_draw[1] = !all_closed(&b, &border_width_value_zero);
+                    width_can_draw[1] = !border_width_literal_zero(&b);
                 }
                 StyleId::BorderWidthBottom => {
-                    width_can_draw[2] = !all_closed(&b, &border_width_value_zero);
+                    width_can_draw[2] = !border_width_literal_zero(&b);
                 }
                 StyleId::BorderWidthLeft => {
-                    width_can_draw[3] = !all_closed(&b, &border_width_value_zero);
+                    width_can_draw[3] = !border_width_literal_zero(&b);
                 }
                 StyleId::BorderColorTop => set_color(
                     0,

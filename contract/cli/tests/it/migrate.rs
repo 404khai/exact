@@ -178,6 +178,43 @@ component App:
 }
 
 #[test]
+fn a_multiline_match_ends_before_the_next_action() {
+    let src = r#"component App
+  state n = 0
+  derive v = (n == 0 ? 2 : match [1].at(0) {
+    case some(x) => x,
+    case none => 0 })
+  action inc
+    if n == 0
+      n = 1
+    else if n == 1
+      n = 2
+  view
+    button press=inc
+      text (v == 2 ? "Go" : "Stop")
+"#;
+    let nested = src.replace(
+        "=> x,",
+        r#"=> match ["}"].at(0) {
+      case some(_) => x,
+      case none => 1 },"#,
+    );
+    let unwrapped = |s: &str| {
+        s.replace("(n == 0 ? 2 : match", "match")
+            .replace("0 })", "0 }")
+    };
+    for input in [src, &nested, &unwrapped(src), &unwrapped(&nested)] {
+        let control = contract::migrate_source(&input.replace("0 }", "0\n  }")).unwrap();
+        let after = contract::migrate_source(input).unwrap();
+        assert_eq!(contract::migrate_source(&after).unwrap(), after);
+        assert_eq!(
+            contract::compile(&after).unwrap().encode(),
+            contract::compile(&control).unwrap().encode()
+        );
+    }
+}
+
+#[test]
 fn retired_spellings_are_not_cut_off_at_the_diagnostic_limit() {
     let app = App::new("many-retired");
     let mut src = "component App\n".to_string();
@@ -437,4 +474,30 @@ fn migration_refuses_properties_whose_value_or_read_would_move() {
     assert!(!output.status.success());
     assert!(String::from_utf8_lossy(&output.stderr).contains("5:14"));
     assert_eq!(std::fs::read_to_string(path).unwrap(), source);
+}
+
+#[test]
+fn press_feedback_keeps_block_children_and_trailing_attributes() {
+    let source = r#"component App
+  state n = 0
+  derive enabled = n >= 0 and n < 9
+  action inc
+    n = n + 1
+  view
+    button disabled=(not enabled) press=inc PAINT
+      text "Go"
+"#;
+    let paint = "-exact-press-scale=(enabled ? 0.97 : 1)";
+    let expected = source.replace(
+        "PAINT",
+        "padding=4\n      :active\n        scale=(enabled ? 0.97 : 1)",
+    );
+    let expected = contract::compile(&contract::migrate_source(&expected).unwrap())
+        .unwrap()
+        .encode();
+    for attrs in [format!("{paint} padding=4"), format!("padding=4 {paint}")] {
+        let after = contract::migrate_source(&source.replace("PAINT", &attrs)).unwrap();
+        assert_eq!(contract::migrate_source(&after).unwrap(), after);
+        assert_eq!(contract::compile(&after).unwrap().encode(), expected);
+    }
 }

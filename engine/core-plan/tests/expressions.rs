@@ -718,6 +718,12 @@ component Panel:
 "#;
     let compile =
         |source| contract::compile_at_tier(source, contract::ComponentTier::Frames).unwrap();
+    let without_handler = source.replace(" press=toggle", "");
+    let stateless = compile(&without_handler);
+    assert_eq!(stateless.component_use_frames.len(), 2);
+    exact_core_link::admit_ios(&stateless, false).unwrap();
+    exact_core_link::emit_uikit(&stateless, false, false, true, false).unwrap();
+
     let p = compile(source);
     let mut wire = Plan::decode(&p.encode()).unwrap();
     assert_eq!(wire.component_use_frames.len(), 2);
@@ -738,7 +744,6 @@ component Panel:
     wire.component_uses.push(caller);
     wire.component_use_frames.push(frame);
     refuse_rotation(&wire);
-    refuse_rotation(&compile(&source.replace(" press=toggle", "")));
 }
 
 #[test]

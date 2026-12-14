@@ -21,6 +21,14 @@ fn main() {
         ),
         ("colour", "../core-link/tests/fixtures/colour.contract"),
         ("list", "fixtures/list-product.contract"),
+        (
+            "display-fill",
+            "../core-plan/tests/fixtures/display-length-fill.contract",
+        ),
+        (
+            "display-nested",
+            "../core-plan/tests/fixtures/display-length-nested.contract",
+        ),
         ("route", "fixtures/route-product.contract"),
     ] {
         println!("cargo:rerun-if-changed={source}");

@@ -385,18 +385,14 @@ pub(crate) fn check_surface_world_isolation(expected_world: &str, symbols: &str)
 
 fn parse_nm_symbol_line(line: &str) -> Option<(char, &str)> {
     let mut parts = line.split_whitespace();
-    let first = parts.next()?;
-    let second = parts.next()?;
-    let (ty, name) = match parts.next() {
-        Some(third) => (second, third),
-        None => (first, second),
-    };
-    let mut chars = ty.chars();
-    let ch = chars.next()?;
-    if chars.next().is_some() {
+    let (addr, ty, name, extra) = (parts.next()?, parts.next()?, parts.next()?, parts.next());
+    if extra.is_some() || !addr.bytes().all(|b| b.is_ascii_hexdigit()) {
         return None;
     }
-    Some((ch, name))
+    let [ch] = ty.as_bytes() else {
+        return None;
+    };
+    (ch.is_ascii_alphabetic() && !matches!(ch, b'U' | b'u')).then_some((*ch as char, name))
 }
 
 fn check_dynamic_colour_symbols(expect_dynamic_colours: bool, symbols: &str) -> Result<()> {

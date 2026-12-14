@@ -280,6 +280,64 @@ fn uikit_rotation_on_a_photo_target_reports_the_affected_node() {
 }
 
 #[test]
+fn select_uses_the_native_control_catalogue_during_admission() {
+    let (dir, plan) = compile_ios_plan(
+        r#"component App:
+  state sort = "a"
+  action choose(v: string):
+    sort = v
+  view:
+    select value=sort change=choose aria-label="Sort":
+      option "A" value="a"
+      option "B" value="b"
+"#,
+    );
+    assert!(exact_core_link::plan_uses_select(&plan));
+    admit_ios_plan(&plan, dir.path(), false).unwrap();
+    check_ios_plan(&plan, dir.path(), false, false).unwrap();
+
+    let (_dir, canvas) = compile_ios_plan(
+        r##"component App:
+  view:
+    main:
+      select aria-label="Sort":
+        option "A" value="a"
+      canvas surface=rectangle(20,"#14954a") width=40 height=32
+"##,
+    );
+    assert!(product_refusals(&plan, false, false).is_empty());
+    let build = product_refusals(&canvas, true, false);
+    assert_eq!(build.len(), 1);
+    assert!(build[0].contains("select"), "{build:?}");
+    let drawers = crate::root().join("apple/tool/tests/canvas/resident");
+    let refusals = admit_ios_plan(&canvas, &drawers, false).unwrap_err();
+    assert_eq!(refusals.len(), 1);
+    assert_eq!(
+        refusals[0].key.as_deref(),
+        Some("host.ios.unpresented-control.select")
+    );
+    assert_eq!(refusals[0].nodes, [NodesId(1)]);
+
+    let (dir, mixed) = compile_ios_plan(
+        r#"component App:
+  view:
+    main:
+      select aria-label="Sort":
+        option "A" value="a"
+      row role="combobox":
+        text "Other"
+"#,
+    );
+    let rejected = admit_ios_plan(&mixed, dir.path(), false).unwrap_err();
+    assert_eq!(rejected.len(), 1);
+    assert_eq!(
+        rejected[0].key.as_deref(),
+        Some("host.ios.unpresented-role.combobox")
+    );
+    assert_eq!(rejected[0].nodes, [NodesId(3)]);
+}
+
+#[test]
 fn refuses_uikit_unpresented_aria_roles_and_admits_presented_roles() {
     let (dir, alert_plan) = compile_ios_plan(
         "component App:\n  view:\n    main:\n      row(role=\"alert\"):\n        text(\"Failed\")\n",
@@ -551,6 +609,15 @@ component App:
 "#;
     let (dir, plan) = compile_ios_plan(source);
     admit_ios_plan(&plan, dir.path(), false).unwrap();
+    let history = source.replace("header:", "head title=\"History\"\n          header:");
+    let conditional = source.replace(
+        "h2 \"Page\"",
+        "if checked:\n              head title=\"Checked\"\n            h2 \"Page\"",
+    );
+    for fixture in [history, conditional] {
+        let (dir, plan) = compile_ios_plan(&fixture);
+        admit_ios_plan(&plan, dir.path(), false).unwrap();
+    }
     for (from, to) in [
         ("popover=\"auto\"", "popover=\"manual\""),
         ("press=toggle ", ""),

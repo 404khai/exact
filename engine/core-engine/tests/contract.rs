@@ -641,6 +641,7 @@ fn root_font_command_resizes_inherited_text_and_relative_lengths_in_one_revision
       text "abcdefghijkl"
       column font-size=10:
         text "Fixed" width="2rem"
+        text "Computed" width="calc(2rem + 3px)"
       button "Larger" testId="larger" press=larger
       button "Overflow" testId="overflow" press=overflow
 "#,
@@ -654,6 +655,8 @@ fn root_font_command_resizes_inherited_text_and_relative_lengths_in_one_revision
         assert_eq!(engine.acknowledge(ack), Verdict::Accepted);
         assert_eq!(font(scene, "abcdefghijkl"), body);
         assert_eq!(font(scene, "Fixed"), 10.);
+        let computed = text_row(scene, "Computed");
+        assert!((computed.width - 2. * body - 3.).abs() < 1. / 64.);
         let row = text_row(scene, "Fixed");
         assert!(
             (row.width - 2. * body).abs() < 1. / 64.,

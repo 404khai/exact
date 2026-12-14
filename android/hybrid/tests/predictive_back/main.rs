@@ -2,9 +2,12 @@
 //! regression tests for Android API 34+ interactive Predictive Back (`OnBackAnimationCallback` +
 //! `BackEvent`).
 
+mod incoming;
+mod jvm;
 #[cfg(exact_native)]
-#[path = "wire/tab_back.rs"]
+#[path = "../wire/tab_back.rs"]
 mod tab_back;
+#[path = "../wire/mod.rs"]
 mod wire;
 
 use exact_android::entries_delta::{
@@ -18,10 +21,8 @@ use exact_engine_api::{
     Verdict, Viewport,
 };
 use exact_plan::Plan;
-use std::collections::BTreeSet;
 use std::fs;
-use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::path::PathBuf;
 use wire::Mirror;
 
 const PHONE_VP: Viewport = Viewport {
@@ -71,6 +72,7 @@ component App:
               text "Extra" testId="extra-text"
 "##;
 
+#[cfg(any(exact_back_fence, exact_dialogs))]
 const DUE_TIMER_PUSH_APP: &str = r##"
 routes nav:
   home "/"
@@ -101,7 +103,7 @@ component App:
               text "Extra" testId="extra-text"
 "##;
 
-const PARITY_GUARDED_AND_MODAL_APP: &str = r##"
+pub(crate) const PARITY_GUARDED_AND_MODAL_APP: &str = r##"
 routes nav:
   home "/"
   detail "/detail"
@@ -112,12 +114,16 @@ routes nav:
 component App:
   state guardCount = 0
   state outletGuarded = false
+  state disabledGuard = false
   action openDetail:
     nav = push(nav, "/detail")
   action openOutletGuarded:
     outletGuarded = true
     nav = push(nav, "/detail")
   action openGuarded:
+    nav = push(nav, "/guarded")
+  action openDisabledGuard:
+    disabledGuard = true
     nav = push(nav, "/guarded")
   action openModal:
     nav = push(nav, "/modal")
@@ -141,6 +147,8 @@ component App:
                 text "Outlet Guarded"
               button press=openGuarded testId="open-guarded":
                 text "Guarded"
+              button press=openDisabledGuard testId="open-disabled-guard":
+                text "Disabled Guard"
               button press=openModal testId="open-modal":
                 text "Modal"
             elif e.name == "detail":
@@ -149,7 +157,7 @@ component App:
                 text "Modal"
             elif e.name == "guarded":
               text `Guarded ${guardCount}` testId="guarded-text"
-              button id="back" press=interceptBack testId="guarded-back":
+              button id="back" disabled=disabledGuard press=interceptBack testId="guarded-back":
                 text "Guard"
             elif e.name == "sheet":
               text "Modal Sheet" testId="modal-text"
@@ -325,7 +333,7 @@ fn take_and_apply(engine: &mut CoreEngine, snap: &mut exact_scene::Snapshot) -> 
     rev_num
 }
 
-fn boot_session_viewport(source: &str, width: f32, height: f32) -> Session {
+pub(crate) fn boot_session_viewport(source: &str, width: f32, height: f32) -> Session {
     let plan = contract::compile(source)
         .expect("compile contract")
         .encode();
@@ -347,7 +355,9 @@ fn boot_session(source: &str) -> Session {
     boot_session_viewport(source, 390.0, 844.0)
 }
 
-fn decode_entr_from_delta(delta: &[u8]) -> Vec<exact_android::entries_delta::EntryDeltaRow> {
+pub(crate) fn decode_entr_from_delta(
+    delta: &[u8],
+) -> Vec<exact_android::entries_delta::EntryDeltaRow> {
     let magic = ENTRIES_TAIL_MAGIC.to_le_bytes();
     (0..delta.len().saturating_sub(4))
         .rev()
@@ -534,6 +544,7 @@ fn back_if_visit_refuses_stale_swipe_during_withheld_publication_and_seeded_unqu
     );
 }
 
+#[cfg(any(exact_back_fence, exact_dialogs))]
 #[test]
 fn post_back_for_visit_drops_when_due_timer_pushes_new_route_before_dispatch() {
     // Regression: a due timer action queued/fired right before Event::Back dispatches pushes Extra
@@ -603,6 +614,120 @@ fn post_back_for_visit_drops_when_due_timer_pushes_new_route_before_dispatch() {
         Some(visit_b_seeded),
         "seeded unqualified Event::Back erroneously pops Extra"
     );
+
+    // 3. Queue transfer round-trip (take_posted -> restore_posted) preserves dispatch fences.
+    let (mut xfer, visit_b_xfer) = setup();
+    assert_eq!(xfer.post_back_fenced(Some(visit_b_xfer)), Verdict::Queued);
+    let saved = xfer.take_posted().expect("take_posted");
+    assert_eq!(saved.len(), 2);
+    xfer.restore_posted(saved).expect("restore_posted");
+    assert_eq!(xfer.run(), Verdict::Accepted);
+    let visit_c_xfer = xfer.back_top_visit().expect("Extra pushed after restore");
+    assert_ne!(visit_b_xfer, visit_c_xfer);
+    assert_eq!(
+        xfer.run(),
+        Verdict::Dropped,
+        "restored fenced Back must still drop after due timer pushes Extra"
+    );
+    assert_eq!(xfer.back_top_visit(), Some(visit_c_xfer));
+
+    // 4. Raw event-only drain (take_posted_events) drops fenced inputs fail-closed (P13).
+    let (mut raw_drain, visit_b_raw) = setup();
+    assert_eq!(
+        raw_drain.post_back_fenced(Some(visit_b_raw)),
+        Verdict::Queued
+    );
+    let raw_events = raw_drain.take_posted_events();
+    assert_eq!(
+        raw_events.len(),
+        1,
+        "only unfenced Clock survives raw event drain"
+    );
+    assert!(matches!(raw_events[0], Event::Clock { .. }));
+
+    // 5. restore_posted refuses a pre-auth-fence PostedInputs carrier fail-closed after a sibling
+    //    auth-fence bump so a saved direct Back cannot resurrect across logout/login.
+    let auth_plan = Plan::decode(&contract::compile(DUE_TIMER_PUSH_APP).unwrap().encode()).unwrap();
+    let auth_app = exact_core_engine::ExactApp::new(auth_plan);
+    let mut win_a = CoreEngine::new(
+        auth_app.plan(),
+        10,
+        HostInputs {
+            viewport: Viewport {
+                width: 390.0,
+                height: 844.0,
+                font: 16.0,
+            },
+            platform: Box::new(FixedPlatform),
+            column: StyleColumn::Web,
+        },
+    )
+    .expect("create win_a");
+    win_a.attach_app(auth_app.clone(), true, || {});
+    win_a.open("/detail").expect("open detail");
+    let mut snap_a = exact_scene::Snapshot::default();
+    let _ = take_and_apply(&mut win_a, &mut snap_a);
+    assert_eq!(win_a.post_back_fenced(None), Verdict::Queued);
+    let pre_fence = win_a.take_posted().expect("take pre-fence Back");
+    assert_eq!(pre_fence.len(), 1);
+    auth_app.broadcast_fence(99, "/".to_owned());
+    assert_eq!(
+        win_a.restore_posted(pre_fence),
+        Err(Verdict::Dropped),
+        "restore_posted must refuse pre-auth-fence carrier after intervening auth reset"
+    );
+    assert_eq!(
+        win_a.run(),
+        Verdict::Idle,
+        "no pre-auth-fence input may survive rejected restore_posted"
+    );
+
+    // 5b. A stale carrier rejected after an already-observed auth reset must NOT strip fences
+    //     belonging to newer inputs queued in the current epoch.
+    win_a.open("/").expect("open home at epoch 1");
+    let _ = take_and_apply(&mut win_a, &mut snap_a);
+    assert_eq!(win_a.post_back_fenced(None), Verdict::Queued);
+    let epoch1_stale = win_a.take_posted().expect("take epoch-1 carrier");
+    auth_app.broadcast_fence(99, "/".to_owned());
+    win_a.open("/").expect("observe epoch-2 reset at home");
+    let _ = take_and_apply(&mut win_a, &mut snap_a);
+    let open_arm_id = match win_a
+        .sync(Question::Find {
+            test_id: "open-and-arm".into(),
+        })
+        .expect("find open-and-arm")
+    {
+        Answered::Node(Some(id)) => id,
+        other => panic!("missing open-and-arm node: {other:?}"),
+    };
+    assert_eq!(
+        win_a.post(Event::Press { node: open_arm_id }),
+        Verdict::Queued
+    );
+    let _ = take_and_apply(&mut win_a, &mut snap_a);
+    let detail_epoch2 = win_a.back_top_visit().expect("detail visit at epoch 2");
+    assert_eq!(
+        win_a.post(Event::Clock { by_ms: Some(60.0) }),
+        Verdict::Queued
+    );
+    assert_eq!(win_a.post_back_fenced(Some(detail_epoch2)), Verdict::Queued);
+    assert_eq!(
+        win_a.restore_posted(epoch1_stale),
+        Err(Verdict::Dropped),
+        "stale epoch-1 carrier must be refused while epoch-2 queue is populated"
+    );
+    assert_eq!(win_a.run(), Verdict::Accepted);
+    assert_eq!(
+        win_a.run(),
+        Verdict::Dropped,
+        "rejected stale restore_posted must NOT clear newer epoch-2 queue fences"
+    );
+    assert_ne!(
+        win_a.back_top_visit(),
+        Some(detail_epoch2),
+        "Extra pushed by epoch-2 timer remains on top (Back dropped)"
+    );
+    assert!(win_a.back_top_visit().is_some());
 }
 
 #[cfg(all(exact_native, exact_dialogs))]
@@ -639,14 +764,16 @@ fn light_dismiss_refuses_non_topmost_stacked_dialog_while_request_close_and_prog
     let gen_a = mirror.nodes[&dialog_a].generation;
     let gen_b = mirror.nodes[&dialog_b].generation;
 
-    // 1. Light-dismiss targeting non-topmost Sheet A must be refused without closing Sheet B.
+    // 1. Light-dismiss targeting non-topmost Sheet A must be refused without closing Sheet B
+    //    and without forcing an unnecessary unchanged delta (P1).
     assert!(
         !session.dismiss_dialog(dialog_a, gen_a, true, 30),
         "non-topmost light-dismiss must be refused"
     );
-    if let Some(sync_delta) = session.take_and_acknowledge_delta() {
-        mirror.apply(&sync_delta);
-    }
+    assert!(
+        session.take_and_acknowledge_delta().is_none(),
+        "pure stale non-topmost light-dismiss refusal must emit no extra delta"
+    );
 
     // 2. Declarative `commandfor="sheet-a" command="request-close"` from inside Sheet B MUST
     //    cascade and close both Sheet B and Sheet A (matching Apple DialogHost.requestClose).
@@ -798,11 +925,14 @@ fn pending_dialog_presentation_blocks_activity_back_before_acknowledgment() {
         !session.dismiss_dialog(imp_dialog, imp_dialog_gen, true, 33),
         "light-dismiss on lower open sheet must refuse while newer dialog is pending presentation"
     );
+    let mut last_entries_before_close = Vec::new();
     while let Some(delta) = session.take_and_acknowledge_delta() {
+        last_entries_before_close = decode_entr_from_delta(&delta);
         mirror.apply(&delta);
     }
     // 3. Declarative `command="close"` whose close handler pushes `/extra` emits a tail-only delta:
-    //    `ENTR` must preserve `detail_visit` as `is_back_top` for the displayed snapshot until `/extra` lands.
+    //    `ENTR` must preserve the exact displayed snapshot entry rows (visit, top, incoming, column rects)
+    //    until `/extra` lands.
     let close_decl = mirror.any_by_test_id("close-decl")[0];
     assert!(session.press(
         mirror.revision,
@@ -814,6 +944,10 @@ fn pending_dialog_presentation_blocks_activity_back_before_acknowledgment() {
         .take_and_acknowledge_delta()
         .expect("tail-only close delta");
     let tail_entries = decode_entr_from_delta(&tail_delta);
+    assert_eq!(
+        tail_entries, last_entries_before_close,
+        "tail-only delta after close-handler navigation must preserve full snapshot entry equality"
+    );
     assert!(
         tail_entries.iter().any(|e| e.visit == detail_visit && e.is_back_top),
         "tail-only delta after close-handler navigation must keep snapshot's top visit as is_back_top"
@@ -845,9 +979,14 @@ routes nav:
 
 component App:
   state armed = false
+  state cancels = 0
   action openDetailAndArm:
     nav = push(nav, "/detail")
     armed = true
+  action openLiveSheet:
+    showModal("live-sheet")
+  action onCancelLive:
+    cancels = cancels + 1
   action openModalLater:
     armed = false
     showModal("due-sheet")
@@ -855,6 +994,7 @@ component App:
     after(50, openModalLater)
   view:
     column width="100%" height="100%":
+      text `cancels=${cancels}` testId="cancel-count"
       main flex=1 min-height=0 width="100%":
         for e in stack(nav) key=e.id:
           column navigationKey=`${e.id}` position="absolute" inset=0:
@@ -862,7 +1002,13 @@ component App:
               button press=openDetailAndArm testId="open-and-arm":
                 text "Open Detail"
             else:
-              text "Detail" testId="detail-text"
+              column:
+                text "Detail" testId="detail-text"
+                button press=openLiveSheet testId="open-live":
+                  text "Open Live"
+      dialog id="live-sheet" closedby="any" cancel=onCancelLive testId="live-dialog":
+        column width="100%" height=180:
+          text "Live Sheet"
       dialog id="due-sheet" closedby="any" testId="due-dialog":
         column width="100%" height=200:
           text "Due Modal"
@@ -904,45 +1050,318 @@ component App:
             engine.post(Event::Clock { by_ms: Some(60.0) }),
             Verdict::Queued
         );
-        (engine, detail_visit)
+        (engine, snap, detail_visit)
     };
 
     // Fenced visit Back and Android direct fenced Back must drop when a due timer stages showModal.
-    let (mut fenced, detail_visit) = setup();
+    let (mut fenced, _, detail_visit) = setup();
     assert_eq!(fenced.post_back_fenced(Some(detail_visit)), Verdict::Queued);
     assert_eq!(fenced.run(), Verdict::Accepted);
     assert!(fenced.has_pending_dialog_show());
     assert_eq!(fenced.run(), Verdict::Dropped);
     assert_eq!(fenced.back_top_visit(), Some(detail_visit));
 
-    let (mut direct, detail_visit_direct) = setup();
+    let (mut direct, _, detail_visit_direct) = setup();
     assert_eq!(direct.post_back_fenced(None), Verdict::Queued);
     assert_eq!(direct.run(), Verdict::Accepted);
     assert!(direct.has_pending_dialog_show());
     assert_eq!(direct.run(), Verdict::Dropped);
     assert_eq!(direct.back_top_visit(), Some(detail_visit_direct));
 
-    let (mut unfenced, _) = setup();
+    let (mut unfenced, _, _) = setup();
     assert_eq!(unfenced.post(Event::Back), Verdict::Queued);
     assert_eq!(unfenced.run(), Verdict::Accepted);
     assert!(unfenced.has_pending_dialog_show());
     assert_eq!(unfenced.run(), Verdict::Accepted);
     assert_eq!(unfenced.back_top_visit(), None);
 
-    // Light-dismiss RequestClose fenced via fence_last_queued_for_dialog drops when a due timer
-    // stages showModal before dispatch (preventing lower-sheet dismissal underneath a due sheet).
-    let (mut dlg_fenced, _) = setup();
-    let req = Event::Native {
-        target: exact_scene::Target::new(2, 1, 1),
-        kind: exact_scene::NativeEvent::RequestClose,
-        request: 7,
-        value: String::new(),
+    // Positive control + fenced check for live-sheet RequestClose against due-timer showModal:
+    let setup_with_live_sheet = |arm_timer: bool| {
+        let compiled = contract::compile(TIMER_MODAL_APP).expect("compile timer modal app");
+        let plan = Plan::decode(&compiled.encode()).expect("decode plan");
+        let mut engine = CoreEngine::new(
+            plan,
+            1,
+            HostInputs {
+                viewport: PHONE_VP,
+                platform: Box::new(FixedPlatform),
+                column: StyleColumn::Web,
+            },
+        )
+        .expect("create CoreEngine");
+        engine
+            .select_dialog_commands()
+            .expect("select dialog commands");
+        engine.open("/").expect("open home");
+        let mut snap = exact_scene::Snapshot::default();
+        let _ = take_and_apply(&mut engine, &mut snap);
+        let open_id = match engine
+            .sync(Question::Find {
+                test_id: "open-and-arm".into(),
+            })
+            .expect("find open-and-arm")
+        {
+            Answered::Node(Some(id)) => id,
+            other => panic!("missing open-and-arm: {other:?}"),
+        };
+        assert_eq!(engine.post(Event::Press { node: open_id }), Verdict::Queued);
+        let _ = take_and_apply(&mut engine, &mut snap);
+        let open_live = match engine
+            .sync(Question::Find {
+                test_id: "open-live".into(),
+            })
+            .expect("find open-live")
+        {
+            Answered::Node(Some(id)) => id,
+            other => panic!("missing open-live: {other:?}"),
+        };
+        assert_eq!(
+            engine.post(Event::Press { node: open_live }),
+            Verdict::Queued
+        );
+        while engine.run() != Verdict::Idle {}
+        assert!(
+            engine.has_pending_dialog_show(),
+            "live-sheet showModal must stage dialog command"
+        );
+        let rev = engine
+            .take_revision()
+            .expect("take revision")
+            .expect("expected live-sheet revision");
+        snap.apply(&rev).expect("apply live-sheet revision");
+        assert!(
+            engine.has_pending_dialog_show(),
+            "live-sheet showModal stays in flight before ack"
+        );
+        let ack = Acknowledgement::new(
+            rev.header.session,
+            rev.header.revision,
+            rev.header.generation,
+        );
+        let cmds = exact_engine_api::DialogCommands::acknowledge_dialogs(&mut engine, ack)
+            .expect("acknowledge_dialogs");
+        assert!(
+            !cmds.is_empty(),
+            "live-sheet showModal must deliver dialog command"
+        );
+        assert!(
+            !engine.has_pending_dialog_show(),
+            "live-sheet presented after ack"
+        );
+        let live_dlg = match engine
+            .sync(Question::Find {
+                test_id: "live-dialog".into(),
+            })
+            .expect("find live-dialog")
+        {
+            Answered::Node(Some(id)) => id,
+            other => panic!("missing live-dialog: {other:?}"),
+        };
+        exact_engine_api::DialogCommands::set_presented_dialogs(&mut engine, &[live_dlg]);
+        let live_gen = snap
+            .item(live_dlg)
+            .expect("live-dialog item")
+            .node
+            .generation;
+        let rev = snap.header.revision;
+        if arm_timer {
+            assert_eq!(
+                engine.post(Event::Clock { by_ms: Some(60.0) }),
+                Verdict::Queued
+            );
+        }
+        (
+            engine,
+            snap,
+            exact_scene::Target::new(rev, live_dlg, live_gen),
+        )
     };
-    assert_eq!(dlg_fenced.post(req), Verdict::Queued);
+
+    let read_cancels = |engine: &mut CoreEngine, snap: &mut exact_scene::Snapshot| -> String {
+        let _ = take_and_apply(engine, snap);
+        let cid = match engine
+            .sync(Question::Find {
+                test_id: "cancel-count".into(),
+            })
+            .expect("find cancel-count")
+        {
+            Answered::Node(Some(id)) => id,
+            other => panic!("missing cancel-count: {other:?}"),
+        };
+        snap.row::<exact_scene::Text>(cid)
+            .map_or("", |(_, s)| s)
+            .to_string()
+    };
+
+    // Positive control: unfenced RequestClose reaches live-sheet's cancel handler (cancels == 1).
+    let (mut pos_eng, mut pos_snap, pos_target) = setup_with_live_sheet(false);
+    assert_eq!(
+        pos_eng.post(Event::Native {
+            target: pos_target,
+            kind: exact_scene::NativeEvent::RequestClose,
+            request: 7,
+            value: String::new(),
+        }),
+        Verdict::Queued
+    );
+    assert_eq!(pos_eng.run(), Verdict::Accepted);
+    assert_eq!(
+        read_cancels(&mut pos_eng, &mut pos_snap),
+        "cancels=1",
+        "positive control: unfenced RequestClose must reach live-sheet cancel handler"
+    );
+
+    // Fenced RequestClose drops when a due timer stages showModal("due-sheet") before dispatch
+    // (cancels stays 0; lower sheet never receives cancel underneath the due sheet).
+    let (mut dlg_fenced, mut dlg_snap, dlg_target) = setup_with_live_sheet(true);
+    assert_eq!(
+        dlg_fenced.post(Event::Native {
+            target: dlg_target,
+            kind: exact_scene::NativeEvent::RequestClose,
+            request: 8,
+            value: String::new(),
+        }),
+        Verdict::Queued
+    );
     dlg_fenced.fence_last_queued_for_dialog();
     assert_eq!(dlg_fenced.run(), Verdict::Accepted);
     assert!(dlg_fenced.has_pending_dialog_show());
     assert_eq!(dlg_fenced.run(), Verdict::Dropped);
+    assert_eq!(
+        read_cancels(&mut dlg_fenced, &mut dlg_snap),
+        "cancels=0",
+        "fenced RequestClose must drop before invoking live-sheet cancel when due timer opens due-sheet"
+    );
+}
+
+#[test]
+fn routes_back_top_and_popped_visits_match_exact_route_back_and_dismiss_group() {
+    let compiled = contract::compile(GUARDED_LOWER_STACK_APP).expect("compile app");
+    let plan = Plan::decode(&compiled.encode()).expect("decode plan");
+    let mut engine = CoreEngine::new(
+        plan,
+        1,
+        HostInputs {
+            viewport: PHONE_VP,
+            platform: Box::new(FixedPlatform),
+            column: StyleColumn::Web,
+        },
+    )
+    .expect("create CoreEngine");
+    engine.open("/").expect("open home");
+    let mut snap = exact_scene::Snapshot::default();
+    let _ = take_and_apply(&mut engine, &mut snap);
+    assert_eq!(engine.back_top_visit(), None);
+    assert!(engine.back_popped_visits().is_empty());
+
+    for btn in ["open-detail", "open-extra"] {
+        let id = match engine
+            .sync(Question::Find {
+                test_id: btn.into(),
+            })
+            .expect("find btn")
+        {
+            Answered::Node(Some(id)) => id,
+            other => panic!("missing {btn}: {other:?}"),
+        };
+        assert_eq!(engine.post(Event::Press { node: id }), Verdict::Queued);
+        let _ = take_and_apply(&mut engine, &mut snap);
+    }
+    let top_before = engine.back_top_visit().expect("Extra is top");
+    let popped = engine.back_popped_visits();
+    assert_eq!(popped, vec![top_before]);
+    assert_eq!(engine.post(Event::Back), Verdict::Queued);
+    let _ = take_and_apply(&mut engine, &mut snap);
+    let top_after = engine.back_top_visit().expect("Detail after Back");
+    assert_ne!(top_after, top_before);
+    assert!(
+        !snap.entries().iter().any(|(e, _)| e.visit == top_before),
+        "back_popped_visits must match the exact visit removed by Event::Back"
+    );
+
+    // Live inspector dismiss_group: CoreEngine::back_popped_visits() returns BOTH the detail
+    // root and inspector visit when an inspector is attached to detail, matching Event::Back.
+    const LIVE_INSPECTOR_APP: &str = r#"
+routes nav:
+  home "/":
+    detail "/detail":
+      info "/detail/info"
+component App:
+  action follow(url: string):
+    nav = push(nav, url)
+  view:
+    main navigationKey=`${top(nav).id}` navigationBack="back" navigate=follow width="100%" height="100%":
+      for e in stack(nav) key=e.id:
+        if e.name == "home":
+          column navigationKey=`${e.id}` navigationSplit="split" testId="sidebar" position="absolute" inset=0:
+            link href="/detail" height=64 testId="open-detail":
+              text "Detail"
+        if e.name == "detail":
+          column navigationKey=`${e.id}` testId="detail" position="absolute" inset=0:
+            link href="/detail/info" height=64 testId="open-info":
+              text "Info"
+        if e.name == "info":
+          column navigationKey=`${e.id}` navigationPresentation="modal" navigationInspector=true testId="info" position="absolute" inset=0:
+            text "Inspector"
+"#;
+    let insp_plan = Plan::decode(&contract::compile(LIVE_INSPECTOR_APP).unwrap().encode()).unwrap();
+    let mut insp = CoreEngine::new(
+        insp_plan,
+        2,
+        HostInputs {
+            viewport: Viewport {
+                width: 1024.0,
+                height: 810.0,
+                font: 16.0,
+            },
+            platform: Box::new(FixedPlatform),
+            column: StyleColumn::Web,
+        },
+    )
+    .expect("create inspector engine");
+    insp.open("/detail/info").expect("open detail + inspector");
+    let mut insp_snap = exact_scene::Snapshot::default();
+    let _ = take_and_apply(&mut insp, &mut insp_snap);
+    let info_visit = insp.back_top_visit().expect("info visit");
+    let detail_visit = insp_snap
+        .entries()
+        .iter()
+        .find(|(e, _)| e.column == 1)
+        .expect("detail entry in column 1")
+        .0
+        .visit;
+    let info_node = insp_snap
+        .entries()
+        .iter()
+        .find(|(e, _)| e.visit == info_visit)
+        .expect("info entry")
+        .0
+        .node;
+    let info_gen = insp_snap.item(info_node).unwrap().node.generation;
+    let info_owner = exact_engine_api::ContentOwnerId {
+        node: info_node,
+        generation: info_gen,
+    };
+    assert_eq!(
+        insp.attach_inspector(info_visit, info_owner, true),
+        Verdict::Accepted
+    );
+    let _ = take_and_apply(&mut insp, &mut insp_snap);
+    assert_eq!(
+        insp.back_popped_visits(),
+        vec![detail_visit, info_visit],
+        "attached inspector back_popped_visits must include both detail root and inspector visit"
+    );
+    assert_eq!(insp.post(Event::Back), Verdict::Queued);
+    let _ = take_and_apply(&mut insp, &mut insp_snap);
+    assert_eq!(insp.back_top_visit(), None);
+    assert!(
+        !insp_snap
+            .entries()
+            .iter()
+            .any(|(e, _)| e.visit == detail_visit || e.visit == info_visit),
+        "Event::Back must remove the exact visits returned by back_popped_visits"
+    );
 }
 
 #[cfg(all(exact_native, not(exact_dialogs)))]
@@ -1008,9 +1427,6 @@ fn android_predictive_back_structural_and_p9_isolation_contracts_hold() {
     let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
     let manifest =
         fs::read_to_string(root.join("app/src/main/AndroidManifest.xml")).expect("read manifest");
-    let canvas_kt =
-        fs::read_to_string(root.join("app/src/main/java/exact/android/ExactCanvasView.kt"))
-            .expect("read ExactCanvasView.kt");
     let stub_kt =
         fs::read_to_string(root.join("app/src/main/java/exact/android/ExactPredictiveBackStub.kt"))
             .expect("read ExactPredictiveBackStub.kt");
@@ -1024,15 +1440,6 @@ fn android_predictive_back_structural_and_p9_isolation_contracts_hold() {
 
     // Manifest opt-in for Android 14+ predictive back animations.
     assert!(manifest.contains("android:enableOnBackInvokedCallback=\"true\""));
-
-    // ExactCanvasView preserves the exact single inactive-route paint gate anchor at rest.
-    assert_eq!(
-        canvas_kt
-            .matches("if (node.isCovered || (node.isDialogRoot && !allowDialogRoot)")
-            .count(),
-        1,
-        "ExactCanvasView.kt must preserve the inactive-route paint gate anchor"
-    );
 
     // P9 zero-cost stub isolation: unrouted apps never link route-stack predictive back classes,
     // and dialog-only apps link dialogs/ExactDialogHost.kt without depending on ExactPredictiveBack.
@@ -1053,6 +1460,7 @@ fn android_predictive_back_structural_and_p9_isolation_contracts_hold() {
         "dialogs/ExactDialogHost.kt must be self-contained so dialog-only apps need no route predictive-back code"
     );
     assert!(build_sh.contains("--has-routes"));
+    assert!(build_sh.contains("--cfg exact_back_fence"));
     assert!(build_sh.contains("ExactPredictiveBackStub.kt"));
     assert!(build_sh.contains("predictiveback/*.kt"));
 
@@ -1078,422 +1486,4 @@ fn android_predictive_back_structural_and_p9_isolation_contracts_hold() {
         let lines = content.lines().count();
         assert!(lines <= 1500, "{rel} has {lines} lines (cap 1500)");
     }
-}
-
-struct ParityCase {
-    name: String,
-    deltas: Vec<Vec<u8>>,
-    expected_outgoing_visit: u64,
-    expected_outgoing_node_id: u32,
-    expected_back_guarded: bool,
-    expected_incoming_node_ids: Vec<u32>,
-}
-
-/// Drive a real `Session` to a pushed state, capture every wire `delta_buf`, execute `session.back()`,
-/// and derive the exact expected outgoing/incoming target from the engine's real Back transition.
-fn capture_parity(
-    name: &str,
-    source: &str,
-    vp: (f32, f32),
-    button_sequence: &[&str],
-    expect_guarded_refusal: bool,
-) -> ParityCase {
-    let mut session = boot_session_viewport(source, vp.0, vp.1);
-    let mut deltas = Vec::new();
-    let mut mirror = Mirror::default();
-    let d0 = session.take_and_acknowledge_delta().expect("initial delta");
-    mirror.apply(&d0);
-    deltas.push(d0);
-
-    let mut now = 10u64;
-    for test_id in button_sequence {
-        let id = mirror
-            .by_test_id(test_id)
-            .unwrap_or_else(|| panic!("{name}: missing button {test_id}"));
-        let gen = mirror.nodes[&id].generation;
-        assert!(session.press(mirror.revision, id, gen, now));
-        now += 10;
-        let delta = session
-            .take_and_acknowledge_delta()
-            .unwrap_or_else(|| panic!("{name}: missing delta after {test_id}"));
-        mirror.apply(&delta);
-        deltas.push(delta);
-    }
-
-    let before_entries = decode_entr_from_delta(deltas.last().unwrap());
-    let before_covered: BTreeSet<u32> = before_entries
-        .iter()
-        .filter(|e| {
-            mirror
-                .nodes
-                .get(&e.node_id)
-                .is_some_and(|n| (n.flags & wire::COVERED) != 0)
-        })
-        .map(|e| e.node_id)
-        .collect();
-    let expected_top_visit = session
-        .back_top_visit()
-        .unwrap_or_else(|| panic!("{name}: expected poppable top visit"));
-    let outgoing_row = before_entries
-        .iter()
-        .find(|e| e.visit == expected_top_visit)
-        .unwrap_or_else(|| panic!("{name}: missing top entry for visit {expected_top_visit}"));
-    assert!(
-        outgoing_row.is_back_top,
-        "{name}: ENTR wire row for top visit must carry is_back_top flag"
-    );
-    assert_eq!(
-        before_entries.iter().filter(|e| e.is_back_top).count(),
-        1,
-        "{name}: exactly one ENTR row may carry is_back_top"
-    );
-
-    assert!(session.back(now));
-    if let Some(after_delta) = session.take_and_acknowledge_delta() {
-        mirror.apply(&after_delta);
-    }
-    let after_top = session.back_top_visit();
-    if expect_guarded_refusal {
-        assert!(
-            outgoing_row.back_guarded,
-            "{name}: guarded route MUST emit back_guarded == true on ENTR wire"
-        );
-        assert_eq!(
-            after_top,
-            Some(expected_top_visit),
-            "{name}: guarded route MUST intercept and refuse Back without popping"
-        );
-    } else {
-        assert_ne!(
-            after_top,
-            Some(expected_top_visit),
-            "{name}: unguarded route MUST pop on Back"
-        );
-    }
-
-    let mut incoming_ids = Vec::new();
-    if after_top != Some(expected_top_visit) {
-        for &node_id in &before_covered {
-            if mirror
-                .nodes
-                .get(&node_id)
-                .is_some_and(|n| (n.flags & wire::COVERED) == 0)
-            {
-                incoming_ids.push(node_id);
-            }
-        }
-    }
-    incoming_ids.sort_unstable();
-    if expect_guarded_refusal {
-        assert!(incoming_ids.is_empty());
-    }
-    ParityCase {
-        name: name.to_string(),
-        deltas,
-        expected_outgoing_visit: outgoing_row.visit,
-        expected_outgoing_node_id: outgoing_row.node_id,
-        expected_back_guarded: outgoing_row.back_guarded,
-        expected_incoming_node_ids: incoming_ids,
-    }
-}
-
-fn write_parity_fixture(path: &Path, cases: &[ParityCase]) {
-    let mut out = Vec::new();
-    out.extend_from_slice(&(cases.len() as u32).to_le_bytes());
-    for c in cases {
-        let nb = c.name.as_bytes();
-        out.extend_from_slice(&(nb.len() as u32).to_le_bytes());
-        out.extend_from_slice(nb);
-        out.extend_from_slice(&(c.deltas.len() as u32).to_le_bytes());
-        for d in &c.deltas {
-            out.extend_from_slice(&(d.len() as u32).to_le_bytes());
-            out.extend_from_slice(d);
-        }
-        out.extend_from_slice(&c.expected_outgoing_visit.to_le_bytes());
-        out.extend_from_slice(&c.expected_outgoing_node_id.to_le_bytes());
-        out.push(u8::from(c.expected_back_guarded));
-        out.extend_from_slice(&(c.expected_incoming_node_ids.len() as u32).to_le_bytes());
-        for &id in &c.expected_incoming_node_ids {
-            out.extend_from_slice(&id.to_le_bytes());
-        }
-    }
-    fs::write(path, out).expect("write parity fixture");
-}
-
-struct TempDir(PathBuf);
-
-impl TempDir {
-    fn new(prefix: &str) -> Self {
-        let nanos = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap_or_default()
-            .as_nanos();
-        let dir = std::env::temp_dir().join(format!("{prefix}-{}-{nanos}", std::process::id()));
-        fs::create_dir_all(&dir).expect("create temp dir");
-        Self(dir)
-    }
-
-    fn path(&self) -> &Path {
-        &self.0
-    }
-}
-
-impl Drop for TempDir {
-    fn drop(&mut self) {
-        let _ = fs::remove_dir_all(&self.0);
-    }
-}
-
-#[test]
-#[ignore = "compiles stub, dialog-only, routed-without-dialogs, and full Android hybrid Kotlin graphs against Android SDK and executes PredictiveBackTest with real-engine P11 wire parity on JVM"]
-fn android_predictive_back_jvm_compile_and_regressions() {
-    assert!(
-        cfg!(exact_native),
-        "run with RUSTFLAGS='--cfg exact_native --cfg exact_dialogs' so CoreEngine back-guard enforcement is compiled"
-    );
-    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
-    let stage = TempDir::new("exact-pb-jvm");
-
-    // Generate real engine wire parity cases (P11/P12) comparing Kotlin's resolveStackTarget
-    // against live exact-core-engine deltas and actual Event::Back outcomes.
-    let p = (390.0, 844.0);
-    let parity_cases = vec![
-        capture_parity(
-            "push-detail",
-            PARITY_GUARDED_AND_MODAL_APP,
-            p,
-            &["open-detail"],
-            false,
-        ),
-        capture_parity(
-            "push-3-deep",
-            GUARDED_LOWER_STACK_APP,
-            p,
-            &["open-detail", "open-extra"],
-            false,
-        ),
-        capture_parity(
-            "guarded-top",
-            PARITY_GUARDED_AND_MODAL_APP,
-            p,
-            &["open-guarded"],
-            true,
-        ),
-        capture_parity(
-            "outlet-guarded-top",
-            PARITY_GUARDED_AND_MODAL_APP,
-            p,
-            &["open-outlet-guarded"],
-            true,
-        ),
-        capture_parity(
-            "modal-over-home",
-            PARITY_GUARDED_AND_MODAL_APP,
-            p,
-            &["open-modal"],
-            false,
-        ),
-        capture_parity(
-            "modal-over-detail",
-            PARITY_GUARDED_AND_MODAL_APP,
-            p,
-            &["open-detail", "open-modal-from-detail"],
-            false,
-        ),
-        capture_parity(
-            "nested-modal",
-            PARITY_GUARDED_AND_MODAL_APP,
-            p,
-            &["open-modal", "open-nested-modal"],
-            false,
-        ),
-        capture_parity(
-            "tabbed-push-with-inactive-tab",
-            PARITY_TABBED_APP,
-            p,
-            &["open-item", "tab-settings", "open-sub", "tab-inbox"],
-            false,
-        ),
-        capture_parity(
-            "wide-split-col1-push",
-            PARITY_WIDE_SPLIT_APP,
-            (840.0, 600.0),
-            &["open-first", "open-next-7"],
-            false,
-        ),
-    ];
-    let parity_file = stage.path().join("engine-parity.bin");
-    write_parity_fixture(&parity_file, &parity_cases);
-
-    let script = r#"
-set -euo pipefail
-hybrid_root="$1"
-stage="$2"
-parity_file="$3"
-
-case "$(uname -s)" in
-    Linux) default_sdk="$HOME/Android/Sdk" ;;
-    Darwin) default_sdk="$HOME/Library/Android/sdk" ;;
-    *) echo "unsupported OS" >&2; exit 77 ;;
-esac
-sdk="${ANDROID_HOME:-$default_sdk}"
-platform=$(ls -d "$sdk"/platforms/android-3[4-9] "$sdk"/platforms/android-[4-9][0-9] 2>/dev/null | sort -V | tail -1 || true)
-android_jar="${platform:+$platform/android.jar}"
-if [ -z "$android_jar" ] || [ ! -f "$android_jar" ]; then
-    echo "API 34+ android.jar not found under $sdk/platforms (exit 77)" >&2
-    exit 77
-fi
-if ! command -v java >/dev/null 2>&1 || ! command -v javac >/dev/null 2>&1; then
-    echo "java/javac unavailable (exit 77)" >&2
-    exit 77
-fi
-
-kotlinc="${KOTLINC:-/Applications/Android Studio.app/Contents/plugins/Kotlin/kotlinc/bin/kotlinc}"
-if [ ! -x "$kotlinc" ] && [ -x "$HOME/.local/kotlinc/bin/kotlinc" ]; then
-    kotlinc="$HOME/.local/kotlinc/bin/kotlinc"
-fi
-if [ ! -x "$kotlinc" ] && command -v kotlinc >/dev/null 2>&1; then
-    kotlinc=$(command -v kotlinc)
-fi
-kotlin_compiler_jar=""
-if [ ! -x "$kotlinc" ] && [ -d "$HOME/.gradle/caches/modules-2/files-2.1/org.jetbrains.kotlin/kotlin-compiler-embeddable" ]; then
-    kotlin_compiler_jar=$(ls -1 "$HOME"/.gradle/caches/modules-2/files-2.1/org.jetbrains.kotlin/kotlin-compiler-embeddable/*/*/kotlin-compiler-embeddable-*.jar 2>/dev/null | sort -V | tail -1 || true)
-fi
-kotlin_stdlib="${KOTLIN_STDLIB:-/Applications/Android Studio.app/Contents/plugins/Kotlin/kotlinc/lib/kotlin-stdlib.jar}"
-if [ ! -f "$kotlin_stdlib" ] && [ -x "$kotlinc" ]; then
-    kdir=$(CDPATH= cd -- "$(dirname -- "$kotlinc")/.." && pwd)
-    [ -f "$kdir/lib/kotlin-stdlib.jar" ] && kotlin_stdlib="$kdir/lib/kotlin-stdlib.jar"
-fi
-if [ ! -f "$kotlin_stdlib" ] && [ -d "$HOME/.gradle/caches/modules-2/files-2.1/org.jetbrains.kotlin/kotlin-stdlib" ]; then
-    kotlin_stdlib=$(ls -1 "$HOME"/.gradle/caches/modules-2/files-2.1/org.jetbrains.kotlin/kotlin-stdlib/*/*/kotlin-stdlib-*.jar 2>/dev/null | grep -v -- "-sources\|-javadoc" | sort -V | tail -1 || true)
-fi
-if [ ! -f "$kotlin_stdlib" ] || { [ ! -x "$kotlinc" ] && [ -z "$kotlin_compiler_jar" ]; }; then
-    echo "Kotlin compiler/stdlib unavailable (exit 77)" >&2
-    exit 77
-fi
-
-run_kotlinc() {
-    local out_dir="$1"
-    shift
-    local cp="$android_jar:$kotlin_stdlib:$out_dir"
-    if [ -n "$kotlin_compiler_jar" ]; then
-        local gradle_cache="$HOME/.gradle/caches/modules-2/files-2.1"
-        local compiler_cp="$kotlin_compiler_jar:$kotlin_stdlib"
-        for extra in \
-            "$gradle_cache"/org.jetbrains.kotlinx/kotlinx-coroutines-core-jvm/*/*/kotlinx-coroutines-core-jvm-*.jar \
-            "$gradle_cache"/org.jetbrains.kotlin/kotlin-script-runtime/*/*/kotlin-script-runtime-*.jar \
-            "$gradle_cache"/org.jetbrains.kotlin/kotlin-reflect/*/*/kotlin-reflect-*.jar \
-            "$gradle_cache"/org.jetbrains/annotations/*/*/annotations-*.jar; do
-            [ -f "$extra" ] || continue
-            case "$extra" in *-sources.jar|*-javadoc.jar) continue ;; esac
-            compiler_cp="$compiler_cp:$extra"
-        done
-        java -cp "$compiler_cp" org.jetbrains.kotlin.cli.jvm.K2JVMCompiler \
-            -jvm-target 17 -no-stdlib -no-reflect -classpath "$cp" -d "$out_dir" "$@"
-    else
-        "$kotlinc" -jvm-target 17 -no-reflect -classpath "$cp" -d "$out_dir" "$@"
-    fi
-}
-
-java_dir="$hybrid_root/app/src/main/java/exact/android"
-
-# 1. Compile zero-cost stub Kotlin graph (matching apps/hello --core).
-mkdir -p "$stage/stub-classes"
-stub_sources=()
-for f in "$java_dir"/*.kt; do
-    base=$(basename "$f")
-    [ "$base" = "Tier2Shaper.kt" ] && continue
-    stub_sources+=("$f")
-done
-run_kotlinc "$stage/stub-classes" "${stub_sources[@]}"
-
-# 2. Compile dialog-only Kotlin graph (matching apps/apple-alerts and defect_dropped_back_or_dismissal_focus):
-#    real dialogs/ExactDialogHost.kt + ExactPredictiveBackStub.kt (zero route predictive-back code).
-mkdir -p "$stage/dialog-only-classes"
-dialog_only_sources=()
-for f in "$java_dir"/*.kt; do
-    base=$(basename "$f")
-    case "$base" in
-        Tier2Shaper.kt|ExactDialogHostStub.kt) continue ;;
-    esac
-    dialog_only_sources+=("$f")
-done
-dialog_only_sources+=("$java_dir/dialogs/ExactDialogHost.kt" "$java_dir/dialogs/SheetPredictiveBackState.kt")
-run_kotlinc "$stage/dialog-only-classes" "${dialog_only_sources[@]}"
-
-# 2b. Compile routed-without-dialogs Kotlin graph (matching apps/notes --core):
-#     real predictiveback/*.kt + ExactDialogHostStub.kt (zero dialog host code).
-mkdir -p "$stage/routed-only-classes"
-routed_only_sources=()
-for f in "$java_dir"/*.kt; do
-    base=$(basename "$f")
-    case "$base" in
-        Tier2Shaper.kt|ExactPredictiveBackStub.kt) continue ;;
-    esac
-    routed_only_sources+=("$f")
-done
-for f in "$java_dir/predictiveback/"*.kt; do
-    routed_only_sources+=("$f")
-done
-run_kotlinc "$stage/routed-only-classes" "${routed_only_sources[@]}"
-
-# 3. Compile full Kotlin graph (all opt-in hosts except world) + PredictiveBackTest.kt.
-mkdir -p "$stage/full-classes"
-full_sources=()
-for f in "$java_dir"/*.kt; do
-    base=$(basename "$f")
-    case "$base" in
-        ExactSymbolStub.kt|ImageStoreStub.kt|Tier2HostStub.kt|DeadlineWakeStub.kt|ExactVideoHostStub.kt|ExactFontRegistryStub.kt|ExactDialogHostStub.kt|ExactPredictiveBackStub.kt)
-            continue
-            ;;
-    esac
-    full_sources+=("$f")
-done
-full_sources+=(
-    "$java_dir/clock/DeadlineWake.kt"
-    "$java_dir/video/ExactVideoHost.kt"
-    "$java_dir/dialogs/ExactDialogHost.kt"
-    "$java_dir/dialogs/SheetPredictiveBackState.kt"
-    "$java_dir/fonts/ExactFontRegistry.kt"
-    "$java_dir/symbols/ExactSymbolRenderer.kt"
-)
-for f in "$java_dir/predictiveback/"*.kt "$java_dir/images/"*.kt "$java_dir/tier2/"*.kt; do
-    full_sources+=("$f")
-done
-full_sources+=("$hybrid_root/tests/jvm/PredictiveBackTest.kt")
-run_kotlinc "$stage/full-classes" "${full_sources[@]}"
-
-# 4. Compile JVM graphics stubs and execute PredictiveBackTest with real engine wire parity cases.
-mkdir -p "$stage/jvm-stubs"
-stub_java=()
-while IFS= read -r jf; do
-    stub_java+=("$jf")
-done < <(find "$hybrid_root/tests/jvm/stubs" -name '*.java' | sort)
-if [ "${#stub_java[@]}" -gt 0 ]; then
-    javac -source 17 -target 17 -cp "$android_jar" -d "$stage/jvm-stubs" "${stub_java[@]}"
-fi
-java -cp "$stage/full-classes:$stage/jvm-stubs:$kotlin_stdlib:$android_jar" exact.android.PredictiveBackTest "$parity_file"
-"#;
-
-    let out = Command::new("bash")
-        .args(["-c", script, "pb-jvm"])
-        .arg(&root)
-        .arg(stage.path())
-        .arg(&parity_file)
-        .output()
-        .expect("invoke bash for PredictiveBackTest");
-    let stdout = String::from_utf8_lossy(&out.stdout);
-    let stderr = String::from_utf8_lossy(&out.stderr);
-    if out.status.code() == Some(77) {
-        eprintln!("Android SDK / Kotlin compiler unavailable (exit 77):\n{stderr}");
-        std::process::exit(77);
-    }
-    assert!(
-        out.status.success(),
-        "PredictiveBackTest compile/run failed:\nstdout:\n{stdout}\nstderr:\n{stderr}"
-    );
-    assert!(
-        stdout.contains("PredictiveBackTest: all 9 suites passed"),
-        "missing pass banner in stdout:\n{stdout}"
-    );
 }

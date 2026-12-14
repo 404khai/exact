@@ -396,6 +396,7 @@ fn set(
                 && lower.contains("-exact-")
                 && !lower.contains("env(-exact-")
                 && !lower.contains("var(--exact-safe-area-inset-")
+                && !exact_kernel_style::style::env::reads_local_region(&lower)
                 && !lower.contains(exact_kernel_style::style::env::KEYBOARD_BOTTOM))
             || (!fixed_family_token
                 && exact_kernel_style::style::theme::names(text.trim())
@@ -436,12 +437,6 @@ fn set(
         };
     }
     if let Some(p) = box_property {
-        // The math evaluator still reads rem at 16 points.
-        if exact_kernel_style::style::env::root_font_readers(&patch).has(id)
-            && super::root_font_command_required(plan)
-        {
-            return None;
-        }
         return box_values::lower(p, id, &patch, value)
             .filter(|v| !p.scroll_spacing() || !matches!(v, StyleValue::Math(_)))
             .map(Declaration::Set);
@@ -528,30 +523,29 @@ fn set(
         K::FontFamily => StyleValue::Keyword(patch.font_family),
         K::FontVariantNumeric => StyleValue::Keyword(patch.font_variant_numeric.into()),
         // A relative row holds a provisional length until the host supplies its body size.
-        K::LineHeight => match (patch.relative.get(id), patch.line_height) {
-            (Some((Unit::Rem, n)), _) => StyleValue::Rem(n.to_bits()),
-            (_, exact_kernel_style::LineHeight::Normal) => StyleValue::Auto,
-            (_, exact_kernel_style::LineHeight::Number(n)) if n.is_finite() && n >= 0. => {
-                StyleValue::Factor(n.to_bits())
-            }
-            (_, exact_kernel_style::LineHeight::Length(n)) => {
-                let units = f64::from(n) * 64.;
-                if units != f64::from(units as i32) || units < 0. {
-                    return None;
-                }
-                StyleValue::Length(units as i32)
-            }
-            _ => return None,
-        },
-        K::FontSize => match patch.relative.get(id) {
+        K::LineHeight | K::FontSize => match patch.relative.get(id) {
             Some((Unit::FontMath(expr), _)) => {
                 StyleValue::Math(math::intern(exact_kernel_style::Dimension::Compare(expr)))
             }
             Some((Unit::Viewport(axis), amount)) => StyleValue::Math(math::intern(
                 exact_kernel_style::Dimension::Viewport(axis, amount),
             )),
-            Some((Unit::Em, n)) if n >= 0. && n.is_finite() => StyleValue::Factor(n.to_bits()),
             Some((Unit::Rem, n)) if n >= 0. && n.is_finite() => StyleValue::Rem(n.to_bits()),
+            _ if id == K::LineHeight => match patch.line_height {
+                exact_kernel_style::LineHeight::Normal => StyleValue::Auto,
+                exact_kernel_style::LineHeight::Number(n) if n.is_finite() && n >= 0. => {
+                    StyleValue::Factor(n.to_bits())
+                }
+                exact_kernel_style::LineHeight::Length(n) => {
+                    let units = f64::from(n) * 64.;
+                    if units != f64::from(units as i32) || units < 0. {
+                        return None;
+                    }
+                    StyleValue::Length(units as i32)
+                }
+                _ => return None,
+            },
+            Some((Unit::Em, n)) if n >= 0. && n.is_finite() => StyleValue::Factor(n.to_bits()),
             Some((Unit::TextStyle(i), 1.)) => StyleValue::NamedFont(u16::from(i)),
             Some((Unit::TextStyleAtMost(i), cap)) => {
                 StyleValue::CappedFont(u16::from(i), cap.to_bits())
@@ -915,49 +909,118 @@ pub(super) fn guards(
     Some(std::iter::once((false, guard)).chain(alias))
 }
 
-/// Link the fixed part of a size ending in one interpolated px term.
-/// The generated parser checks both delimiters on the evaluated value.
-pub(super) fn open_size<'a>(
+/// A product needs the host reading even if a conditional overlay is absent
+/// at boot. Keep the numeric expression in Contract and link its surrounding
+/// CSS once. Match both delimiters again when the actual value arrives.
+pub(super) struct LengthTemplate<'a> {
+    pub prefix: &'a str,
+    pub suffix: &'a str,
+    pub subtract: bool,
+    pub combine: math::Combine,
+    pub id: u32,
+}
+
+pub(super) fn open_lengths<'a>(
     plan: &'a Plan,
     binding: &BindingsRow,
     parse: fn(&Plan, &BindingsRow, &Value) -> Option<Declaration>,
-) -> Option<(&'a str, bool, u32)> {
-    use exact_kernel_style::StyleId::{Height, Width};
+) -> Option<Vec<LengthTemplate<'a>>> {
+    use exact_kernel_style::StyleId::{Bottom, Height, Left, Right, Top, Width};
     use exact_plan::{Opcode, StrId};
-    if binding.id != Width as u16 && binding.id != Height as u16 {
-        return None;
+    let mut out = Vec::new();
+    if ![Width, Height, Top, Right, Bottom, Left]
+        .iter()
+        .any(|id| *id as u16 == binding.id)
+    {
+        return Some(out);
     }
-    let mut reader = exact_plan::bytes::Reader::new(plan.code(binding.expr));
-    let (Opcode::Str, args) = exact_core_eval::instruction(&mut reader).ok()? else {
-        return None;
-    };
-    let prefix = plan.str(StrId(args[0] as u32));
-    let subtract = prefix.ends_with(" - ");
-    let base = prefix.strip_suffix(if subtract { " - " } else { " + " })?;
-    if !base.starts_with("calc(") {
-        return None;
-    }
+    let code = plan.code(binding.expr);
+    let mut reader = exact_plan::bytes::Reader::new(code);
+    let mut prefix = None;
     while !reader.is_empty() {
-        if exact_core_eval::instruction(&mut reader).ok()?.0 == Opcode::Concat {
-            break;
+        let (op, args) = exact_core_eval::instruction(&mut reader).ok()?;
+        if op == Opcode::Str {
+            let text = plan.str(StrId(args[0] as u32));
+            if text.starts_with("calc(") || matches!(text, "min(" | "max(") {
+                prefix = Some(text);
+            }
+        }
+        if op != Opcode::Concat {
+            continue;
+        }
+        let Some(head) = prefix.take() else { continue };
+        let mut tail = exact_plan::bytes::Reader::new(&code[reader.position()..]);
+        let (Opcode::Str, args) = exact_core_eval::instruction(&mut tail).ok()? else {
+            continue;
+        };
+        if exact_core_eval::instruction(&mut tail).ok()?.0 != Opcode::Concat
+            || !returns(code, reader.position() + tail.position())
+        {
+            continue;
+        }
+        let suffix = plan.str(StrId(args[0] as u32));
+        if let Some(term) = length_template(head, suffix, |s| parse(plan, binding, &Value::str(s)))
+        {
+            out.push(term);
         }
     }
-    let (Opcode::Str, suffix) = exact_core_eval::instruction(&mut reader).ok()? else {
-        return None;
-    };
-    if plan.str(StrId(suffix[0] as u32)) != "px)"
-        || exact_core_eval::instruction(&mut reader).ok()?.0 != Opcode::Concat
-        || exact_core_eval::instruction(&mut reader).ok()?.0 != Opcode::Return
-        || !reader.is_empty()
-    {
-        return None;
+    Some(out)
+}
+
+// A helper drops its locals and a branch may jump over its alternative.
+// Never select a host reader from a predicate or a partial concatenation.
+fn returns(code: &[u8], mut at: usize) -> bool {
+    use exact_plan::Opcode;
+    while let Some(rest) = code.get(at..) {
+        let mut reader = exact_plan::bytes::Reader::new(rest);
+        let Ok((op, args)) = exact_core_eval::instruction(&mut reader) else {
+            return false;
+        };
+        match op {
+            Opcode::Return => return true,
+            Opcode::DropLocal => at += reader.position(),
+            Opcode::Jump if args[0] > at as u64 => at = args[0] as usize,
+            _ => return false,
+        }
     }
-    let Declaration::Set(StyleValue::Math(id)) =
-        parse(plan, binding, &Value::str(&format!("{base})")))?
-    else {
-        return None;
+    false
+}
+
+fn length_template<'a>(
+    prefix: &'a str,
+    suffix: &'a str,
+    parse: impl FnOnce(&str) -> Option<Declaration>,
+) -> Option<LengthTemplate<'a>> {
+    use exact_kernel_style::style::{env::Edge, Dimension};
+    use math::Combine;
+    let subtract = prefix.ends_with(" - ");
+    let (combine, fixed) = if prefix.starts_with("calc(") && suffix == "px)" {
+        let base = prefix.strip_suffix(if subtract { " - " } else { " + " })?;
+        (Combine::Sum, format!("{base})"))
+    } else {
+        let combine = match prefix {
+            "min(" => Combine::Min,
+            "max(" => Combine::Max,
+            _ => return None,
+        };
+        let other = suffix.strip_prefix("px,")?.strip_suffix(')')?.trim();
+        (combine, other.to_owned())
     };
-    Some((prefix, subtract, id))
+    let id = match parse(&fixed)? {
+        Declaration::Set(StyleValue::Math(id)) => id,
+        Declaration::Set(StyleValue::Inset(inset)) => math::intern(Dimension::Env(
+            *Edge::ALL.get(usize::from(inset.edge))?,
+            inset.adjustment as f32 / 64.,
+        )),
+        _ => return None,
+    };
+    Some(LengthTemplate {
+        prefix,
+        suffix,
+        subtract,
+        combine,
+        id,
+    })
 }
 
 /// A class choice can return a literal inset on one arm and compute a
@@ -997,4 +1060,46 @@ pub(super) fn open_padding(
         }
     }
     Some(())
+}
+
+/// A helper can construct a fixed CSS expression after lowering its arguments
+/// to locals. Evaluate only straight-line templates with the plan's own text
+/// conversions. The emitted guard still compares the entire runtime string.
+pub(super) fn fixed_template(p: &Plan, b: &BindingsRow) -> Option<Value> {
+    use exact_core_eval::{Scope, Step, Trap};
+    use exact_plan::{Opcode, Stdlib};
+    struct Closed;
+    impl Scope for Closed {
+        fn slot(&mut self, _: exact_plan::SlotsId, pc: usize) -> Result<Value, Trap> {
+            Err(Trap::Malformed { pc })
+        }
+        fn executable(&self, _: u32) -> Option<std::rc::Rc<[Step]>> {
+            None
+        }
+        fn cut(&self, _: Option<u32>) -> Option<u16> {
+            None
+        }
+    }
+    let code = p.code(b.expr);
+    let mut reader = exact_plan::bytes::Reader::new(code);
+    let mut joined = false;
+    while !reader.is_empty() {
+        let (op, args) = exact_core_eval::instruction(&mut reader).ok()?;
+        match op {
+            Opcode::Number
+            | Opcode::Str
+            | Opcode::BindLocal
+            | Opcode::LoadLocal
+            | Opcode::DropLocal
+            | Opcode::Neg
+            | Opcode::Return => {}
+            Opcode::Call if args[0] == Stdlib::ToString as u64 => {}
+            Opcode::Concat => joined = true,
+            _ => return None,
+        }
+    }
+    if !joined {
+        return None;
+    }
+    exact_core_eval::run(&exact_core_eval::lower(code).ok()?, p, &mut Closed).ok()
 }

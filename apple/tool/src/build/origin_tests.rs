@@ -424,7 +424,7 @@ fn an_ios_build_refuses_the_reached_package_at_its_manifest_entry() {
     fs::write(pkg_dir.join("exact.json"), declaration).unwrap();
     let link = app.0.join("node_modules").join(name);
     fs::create_dir_all(link.parent().unwrap()).unwrap();
-    std::os::unix::fs::symlink(&pkg_dir, &link).unwrap();
+    crate::tests::link_directory(&pkg_dir, &link).unwrap();
     let source = app.source();
     let plan = contract::compile_path(&source).unwrap();
     let packages: Vec<_> = plan.package_extensions().into_values().collect();

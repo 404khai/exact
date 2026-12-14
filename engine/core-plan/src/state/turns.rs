@@ -184,7 +184,11 @@ impl<const DATA: bool, const SELECT: u32> Session<DATA, SELECT> {
             self.state
                 .as_mut()
                 .and_then(|s| s.data.as_mut())
-                .and_then(|d| d.replace_viewport(points))
+                .and_then(|d| d.viewport_sample_mut())
+                .and_then(|sample| {
+                    let next = exact_core_data::viewport::Sample { points, ..*sample };
+                    sample.resize(next, host.points())
+                })
         } else {
             None
         };
@@ -229,11 +233,11 @@ impl<const DATA: bool, const SELECT: u32> Session<DATA, SELECT> {
             if let Some((prev, _)) = prev_split_geom {
                 state.split_geometry = Some(prev);
             }
-            state
+            *state
                 .data
                 .as_mut()
-                .expect("viewport source")
-                .replace_viewport(previous);
+                .and_then(|d| d.viewport_sample_mut())
+                .expect("viewport source") = previous;
         }
         self.state.resized(host, result.map(drop))
     }
@@ -276,7 +280,8 @@ impl<const DATA: bool, const SELECT: u32> Session<DATA, SELECT> {
             self.state
                 .as_mut()
                 .and_then(|s| s.data.as_mut())
-                .and_then(|d| d.replace_viewport_sample(viewport_sample))
+                .and_then(|d| d.viewport_sample_mut())
+                .and_then(|sample| sample.resize(viewport_sample, host.points()))
         } else {
             None
         };
@@ -321,11 +326,11 @@ impl<const DATA: bool, const SELECT: u32> Session<DATA, SELECT> {
             if let Some((prev, _)) = prev_split_geom {
                 state.split_geometry = prev;
             }
-            state
+            *state
                 .data
                 .as_mut()
-                .expect("viewport source")
-                .replace_viewport_sample(previous);
+                .and_then(|d| d.viewport_sample_mut())
+                .expect("viewport source") = previous;
         }
         self.state.resized(host, result.map(drop))
     }

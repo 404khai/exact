@@ -553,7 +553,10 @@ pub(crate) fn range_attrs(
                 // other number is written at run time.
                 let value = match super::values::numeric_literal(&a.value) {
                     Some(n) => Expr::Str(exact_num::js(n), a.value.span()),
-                    None => Expr::Call("toString".into(), vec![a.value.clone()], a.value.span()),
+                    None => Expr::Template(
+                        vec![contract_syntax::TemplatePart::Expr(a.value.clone())],
+                        a.value.span(),
+                    ),
                 };
                 contract_syntax::Attr { value, ..a.clone() }
             })

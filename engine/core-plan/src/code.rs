@@ -18,6 +18,38 @@ pub(crate) struct Scan {
     pub instructions: usize,
 }
 
+/// The UIKit entry points that can commit a clipboard write. Contract inlines calls
+/// between actions. Compiled component action arguments retain their target row.
+pub fn clipboard_writer_required(plan: &exact_plan::Plan) -> bool {
+    if !plan.strings.iter().any(|s| s == "copyText") || plan.module_named("copyText").is_some() {
+        return false;
+    }
+    let mut seen = alloc::collections::BTreeSet::new();
+    let mut scan = Scan::default();
+    let mut actions = plan
+        .handlers
+        .iter()
+        .map(|h| h.action)
+        .chain(plan.component_use_actions.iter().map(|a| a.target))
+        .chain(plan.module_events.iter().map(|e| e.action))
+        .chain(plan.timers.iter().map(|t| t.action))
+        .chain(plan.tools.iter().map(|t| t.action))
+        .chain(plan.sequences.iter().filter_map(|s| s.ended))
+        .chain(plan.mutations.iter().filter_map(|m| m.then));
+    actions.any(|action| {
+        if !seen.insert(action) {
+            return false;
+        }
+        let (bytes, _) = plan.read_code(plan.code(plan.action(action).body));
+        let mut writes = false;
+        scan.walk(bytes, |ins| {
+            writes |= ins.op == Opcode::Command
+                && ins.string.is_some_and(|id| plan.str(id) == "copyText");
+        });
+        writes
+    })
+}
+
 #[derive(Clone, Copy, Debug)]
 pub(crate) enum Value {
     Bool(bool),
@@ -136,6 +168,16 @@ pub(super) fn derive_order<const DATA: bool, const SELECT: u32>(
         }
     }
     Ok((order.finish().ok_or("derives.cycle")?, dependent_joins))
+}
+
+/// Derive indices in settlement order, including dependencies through resources.
+pub fn derive_evaluation_order(plan: &exact_plan::Plan) -> Result<Vec<usize>, &'static str> {
+    if plan.derives.len() < 2 {
+        return Ok((0..plan.derives.len()).collect());
+    }
+    let (mut order, _) = derive_order::<true, { crate::PAGINATED }>(plan, false)?;
+    order.retain(|&i| i < plan.derives.len());
+    Ok(order)
 }
 
 /// Resource indices in the order used to settle a validated plan. Hosts can
@@ -579,7 +621,7 @@ pub(crate) use domain::{external_slot, local_display_guard, value_expr, values a
 
 /// A slot can belong to an enclosing instance. Late slots and the route
 /// hold do not supply an ordinary state value when a guard first runs.
-pub(crate) fn guard_slot(
+pub(crate) fn guard_slot<const COMPONENTS: bool>(
     p: &exact_plan::Plan,
     arm: Option<exact_plan::ArmsId>,
     id: exact_plan::SlotsId,
@@ -589,7 +631,7 @@ pub(crate) fn guard_slot(
         && p.route_hold_slot() != Some(id)
         && slot
             .owner
-            .is_none_or(|owner| crate::grid_guard_in_scope(p, arm, owner)))
+            .is_none_or(|owner| crate::grid_guard_in_scope::<COMPONENTS>(p, arm, owner)))
     .then_some(slot.ty)
 }
 
@@ -606,7 +648,7 @@ mod scalar {
 
     fn input_type(p: &Plan, arm: Option<ArmsId>, op: Op, id: u32) -> Option<TypesId> {
         match op {
-            Op::LoadSlot => super::guard_slot(p, arm, SlotsId(id)),
+            Op::LoadSlot => super::guard_slot::<true>(p, arm, SlotsId(id)),
             Op::LoadDerive => {
                 let row = p.derives.get(id as usize)?;
                 (!row.unsettled && row.owner.is_none()).then_some(row.ty)
@@ -780,7 +822,7 @@ mod scalar {
         depth: u64,
         input: impl FnOnce(Option<ArmsId>, Op, u32) -> Option<TypesId>,
     ) -> Option<Kind> {
-        let source = crate::lists::guard_source::<true>(p, arm, depth, op == Op::LoadBound)?;
+        let source = crate::display_scope::guard_source(p, arm, depth, op)?;
         if op == Op::LoadIndex {
             return Some(Kind::Number);
         }
@@ -817,6 +859,71 @@ mod scalar {
         }
         (ops.next()?.ok()?.op == Op::Return && ops.next().is_none()).then_some(kind?)
     }
+}
+
+// Check all paths against core-eval’s callback rules. Plan validation keeps
+// jumps forward and within the callback or at its end.
+pub(crate) fn valid_guard_flow(code: &[u8]) -> bool {
+    use Opcode::{BindLocal, DropLocal, Filter, Jump, JumpIfFalse, JumpIfNone, LoadLocal, Map};
+    let mut reader = Reader::new(code);
+    let mut depths = vec![u32::MAX; code.len() + 1];
+    let mut callbacks = Vec::<(usize, u32)>::new();
+    depths[0] = 0;
+    while !reader.is_empty() {
+        let pc = reader.position();
+        while callbacks.last().is_some_and(|&(end, _)| end == pc) {
+            callbacks.pop();
+        }
+        let mut depth = depths[pc];
+        let (op, args) = exact_core_eval::instruction(&mut reader).expect("validated instruction");
+        if depth == u32::MAX {
+            continue;
+        }
+        // An empty list already sends the caller's depth to the continuation.
+        // Each iteration must leave just the item and index above that depth.
+        let mut reaches = |target: usize, depth: u32, callback: Option<&(usize, u32)>| {
+            let incoming = &mut depths[target];
+            if let Some(&(end, floor)) = callback {
+                if target == end {
+                    return depth == floor;
+                }
+                if *incoming != u32::MAX && *incoming != depth {
+                    return false;
+                }
+            }
+            *incoming = (*incoming).min(depth);
+            true
+        };
+        match op {
+            LoadLocal if args[0] >= u64::from(depth) => return false,
+            BindLocal => depth += 1,
+            DropLocal if depth <= callbacks.last().map_or(0, |&(_, floor)| floor) => return false,
+            DropLocal => depth -= 1,
+            Jump | JumpIfFalse | JumpIfNone | Filter | Map => {
+                let target = args[0] as usize;
+                if !reaches(target, depth, callbacks.last()) {
+                    return false;
+                }
+                match op {
+                    Jump => continue,
+                    Map | Filter if target == reader.position() => return false,
+                    Map | Filter => {
+                        depth += 2;
+                        callbacks.push((target, depth));
+                    }
+                    _ => {}
+                }
+            }
+            Opcode::Return if !callbacks.is_empty() => return false,
+            Opcode::Return => continue,
+            _ => {}
+        }
+        if !reaches(reader.position(), depth, callbacks.last()) {
+            return false;
+        }
+    }
+    // A reachable continuation past the last return leaves the caller without a result.
+    depths[code.len()] == u32::MAX
 }
 
 /// A length can read one root slot or choose literals with a root Boolean.
@@ -939,7 +1046,7 @@ pub(crate) fn string_choice<'a>(
     Some([literal(*yes, *left)?, literal(*no, *right)?])
 }
 
-pub(crate) fn closed_values(
+pub fn closed_values(
     p: &exact_plan::Plan,
     b: &exact_plan::BindingsRow,
     add: impl FnMut(exact_plan::Value) -> Option<()>,
@@ -968,6 +1075,23 @@ pub(crate) fn guard_call(b: &exact_plan::BindingsRow, op: Opcode, function: u64)
             .any(|&(style, call)| style == b.id && Stdlib::from_wire(function as u8) == Some(call))
 }
 
+/// Returns the direct static literal [`exact_plan::Value`] of a binding expression (matching
+/// `translate::Binding` / `BoxStyle::inspect`), or `None` for computed expressions.
+pub fn binding_literal_value(
+    p: &exact_plan::Plan,
+    b: &exact_plan::BindingsRow,
+) -> Option<exact_plan::Value> {
+    if p.code(b.expr) == [Opcode::None as u8, Opcode::Return as u8] {
+        return Some(exact_plan::Value::Option(None));
+    }
+    let value = Scan::default().literal(p.code(b.expr)).ok()?;
+    Some(match value {
+        Value::Bool(v) => exact_plan::Value::Bool(v),
+        Value::Number(n) => exact_plan::Value::Number(n),
+        Value::Str(id) => exact_plan::Value::str(p.str(id)),
+    })
+}
+
 /// Visits every closed [`exact_plan::Value`] outcome a binding can produce (following
 /// `LoadDerive` and `LoadSlot`), or returns `None` when the expression is open or backed by
 /// persisted/late/mutated/host-supplied state (`P13`).
@@ -976,15 +1100,8 @@ pub fn binding_closed_values(
     b: &exact_plan::BindingsRow,
     mut add: impl FnMut(exact_plan::Value) -> Option<()>,
 ) -> Option<()> {
-    if p.code(b.expr) == [Opcode::None as u8, Opcode::Return as u8] {
-        return add(exact_plan::Value::Option(None));
-    }
-    if let Ok(value) = Scan::default().literal(p.code(b.expr)) {
-        return add(match value {
-            Value::Bool(v) => exact_plan::Value::Bool(v),
-            Value::Number(n) => exact_plan::Value::Number(n),
-            Value::Str(id) => exact_plan::Value::str(p.str(id)),
-        });
+    if let Some(value) = binding_literal_value(p, b) {
+        return add(value);
     }
     domain::values::<0>(p, b, true, true, add)
 }

@@ -590,20 +590,18 @@ impl SwiftHooks {
                 out.push_str("  @inline(__always) func reorderEnqueueScroll(_ scroll: UIScrollView, interactive: Bool) {}\n");
             }
             if self.gesture_commits {
-                out.push_str("  @MainActor func dispatchGestureCommit(_ nodeId: UInt64, _ wire: UInt32, _ payload: String) {\n");
-                out.push_str("    guard let target = snapshot?.nativeTarget(UInt32(nodeId)), let kind = SceneNativeEvent(rawValue: wire) else {\n");
                 out.push_str(
-                    "      if wire == 17 { ExactGestureBridge.rejectReorderHold(in: self) }\n",
+                    r#"  @MainActor func dispatchGestureCommit(_ nodeId: UInt64, _ wire: UInt32, _ payload: String) {
+    guard let target = snapshot?.nativeTarget(UInt32(nodeId)), let kind = SceneNativeEvent(rawValue: wire) else {
+      if wire == 17 { ExactGestureBridge.rejectReorderHold(in: self) }
+      return
+    }
+    let ok = nativeInput(target, kind, value: payload, reportError: false)
+    if ok && kind == .transformrelease { GestureSessionHost.forHost(self).reconcilePhoto(nodeId) }
+    if wire == 17 && !ok { ExactGestureBridge.rejectReorderHold(in: self) }
+  }
+"#,
                 );
-                out.push_str("      return\n");
-                out.push_str("    }\n");
-                out.push_str(
-                    "    let ok = nativeInput(target, kind, value: payload, reportError: false)\n",
-                );
-                out.push_str(
-                    "    if wire == 17 && !ok { ExactGestureBridge.rejectReorderHold(in: self) }\n",
-                );
-                out.push_str("  }\n");
             }
             out.push_str("  @MainActor func resetRecycledGesture(_ view: UIView) { ExactGestureBridge.resetRecycled(view, in: self) }\n");
             let _ = writeln!(
@@ -688,6 +686,9 @@ impl SwiftHooks {
         self.emit_row_recycle_hooks(out);
         if !(self.scroll && self.viewport) {
             out.push_str("  @inline(__always) func locateScrollInset(_ id: UInt32, under parent: UIView) {}\n");
+            out.push_str(
+                "  @inline(__always) func rememberFloatingSearch(_ field: UITextField) {}\n",
+            );
         }
         if !(self.scene_admission_acceptance && self.viewport) {
             out.push_str("  @inline(__always) func captureViewportFrame(_ revision: UInt64) {}\n");

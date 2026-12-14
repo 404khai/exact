@@ -65,3 +65,48 @@ pub fn emit_appkit(
     });
     emit_for(p, false, with_images, tier2, target, true).map(|(src, _)| src)
 }
+
+/// Check that the selected native target can present every admitted style and control.
+pub(super) fn require_presenters(
+    p: &Plan,
+    native_target: Option<NativeTarget>,
+) -> Result<(), String> {
+    let scene = native_target.and_then(|target| target.scene_admission);
+    if scene.is_none() && exact_core_plan::uses_text_selection(p) {
+        return Err("selectable paragraphs require a native Apple text presenter".into());
+    }
+    if scene.is_none() && super::plan_uses_gradient(p) {
+        return Err("linear backgrounds require a native LinearGradient presenter".into());
+    }
+    // A hostless session can use iOS metrics without linking a UIKit presenter.
+    let uikit =
+        scene.is_some() && native_target.is_some_and(|target| target.host == AdmissionHost::UIKit);
+    if !uikit
+        && p.bindings
+            .iter()
+            .any(|b| exact_core_plan::presentation::rotates(&b))
+    {
+        return Err("Select the native UIKit transform presenter or remove `rotate`.".into());
+    }
+    if native_target.is_none() {
+        if super::plan_uses_refresh(p) {
+            return Err(
+                "pull-to-refresh (`refresh=` / `refreshing=`) requires a native Table::Refresh presenter"
+                    .into(),
+            );
+        }
+        if super::plan_uses_press_feedback(p) {
+            return Err(
+                "press feedback (`-exact-press-opacity` / `:active` press styles) requires a native target with `Table::PressFeedback`; fix: target iOS or remove press-feedback styles"
+                    .into(),
+            );
+        }
+        if super::plan_uses_animations(p) {
+            return Err(
+                "CSS keyframe animations (`animation` / `-exact-exit-animation`) require a native target with `Table::KeyframeAnim`; fix: target iOS or remove animation declarations"
+                    .into(),
+            );
+        }
+    }
+    Ok(())
+}

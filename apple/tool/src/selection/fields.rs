@@ -1,7 +1,11 @@
 use super::literal_string;
 
 pub(crate) fn field_insets(plan: &exact_plan::Plan) -> bool {
-    use exact_schema::{NodeType, StyleId::*};
+    content_insets(plan, exact_schema::NodeType::TextInput)
+}
+
+pub(super) fn content_insets(plan: &exact_plan::Plan, kind: exact_schema::NodeType) -> bool {
+    use exact_schema::StyleId::*;
     let edges = [
         PaddingTop,
         PaddingRight,
@@ -14,7 +18,7 @@ pub(crate) fn field_insets(plan: &exact_plan::Plan) -> bool {
     ];
     plan.nodes
         .iter()
-        .filter(|node| node.node_type == NodeType::TextInput as u8)
+        .filter(|node| node.node_type == kind as u8)
         .any(|node| {
             node.bindings
                 .iter()

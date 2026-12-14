@@ -82,3 +82,36 @@ fn gesture_samples_and_motion_channels_link_only_together() {
         assert_eq!(links.contains(".gestureVisual("), gestures && motion);
     }
 }
+
+#[test]
+fn box_shadow_transform_hook_is_emitted_only_when_selected() {
+    let mut plain = String::new();
+    SwiftHooks::default().emit(&mut plain);
+    assert!(!plain.contains("syncBoxShadowTransformHook"));
+    assert!(!plain.contains("BoxShadow"));
+
+    let mut wired = String::new();
+    SwiftHooks {
+        box_shadow: true,
+        ..SwiftHooks::default()
+    }
+    .emit(&mut wired);
+    assert!(wired.contains(
+        "@MainActor @inline(__always) func syncBoxShadowTransformHook(_ view: SessionView, _ id: UInt32, _ transform: CATransform3D) { view.syncBoxShadowTransform(id, transform) }"
+    ));
+    assert!(!wired.contains("syncGestureShadow"));
+    for box_shadow in [false, true] {
+        let mut links = String::new();
+        SwiftHooks {
+            gestures: true,
+            box_shadow,
+            ..SwiftHooks::default()
+        }
+        .emit(&mut links);
+        let (_, sample) = links.split_once("func syncGestureShadow(").unwrap();
+        assert_eq!(
+            sample.contains("sessionView?.syncBoxShadowTransform(id, transform)"),
+            box_shadow
+        );
+    }
+}

@@ -48,6 +48,57 @@ fn apply_next(engine: &mut CoreEngine, snapshot: &mut Snapshot) {
 }
 
 #[test]
+fn native_surface_overflow_uses_the_padding_edge_even_without_contract_children() {
+    let plan = compile_app(
+        r#"{"name":"Panel","app":{"id":"dev.exact.panel","name":"Panel"},"modules":["clip-panel"]}"#,
+        r##"component App:
+  view:
+    column:
+      clip-panel testId="plain" width=120 height=80
+      clip-panel testId="visible" width=120 height=80 overflow="visible"
+      clip-panel testId="hidden" width=120 height=80 box-sizing="border-box" overflow="hidden" border-style="solid" border-width=4 border-color="#000000"
+      clip-panel testId="clip" width=120 height=80 overflow="clip"
+"##,
+    ).unwrap();
+    let mut engine = CoreEngine::new(
+        plan,
+        1,
+        HostInputs {
+            viewport: Viewport {
+                width: 390.,
+                height: 844.,
+                font: 17.,
+            },
+            platform: Box::new(FixedMeasure),
+            column: StyleColumn::Web,
+        },
+    )
+    .unwrap();
+    let mut snapshot = Snapshot::default();
+    engine.open("/").unwrap();
+    apply_next(&mut engine, &mut snapshot);
+    for (name, expected) in [
+        ("plain", None),
+        ("visible", None),
+        ("hidden", Some((4., 4., 112., 72.))),
+        ("clip", Some((0., 0., 120., 80.))),
+    ] {
+        let Ok(Answered::Node(Some(id))) = engine.sync(Question::Find {
+            test_id: name.into(),
+        }) else {
+            panic!("missing {name} surface");
+        };
+        let item = snapshot.item(id).unwrap();
+        assert_eq!(item.node.kind, Kind::NativeView as u32);
+        assert!(item.children.is_empty());
+        let clip = snapshot
+            .row::<exact_scene::ClipRect>(id)
+            .map(|(r, _)| (r.x, r.y, r.width, r.height));
+        assert_eq!(clip, expected, "{name}");
+    }
+}
+
+#[test]
 fn native_view_projects_payload_updates_props_and_dispatches_events() {
     let manifest =
         r#"{"name":"MapApp","app":{"id":"dev.exact.map","name":"MapApp"},"modules":["map-view"]}"#;
@@ -278,6 +329,26 @@ fn field_insets_follow_the_content_box_through_restyle() {
     let area = fields.replacen("input value=", "textarea value=", 1);
     assert_ne!(fields, area);
     check_field_insets(compile_app(manifest, &area).unwrap());
+}
+
+#[test]
+fn text_content_insets_include_borders_and_clear_in_place() {
+    let manifest = r#"{"name":"Labels","app":{"id":"org.example.labels","name":"Labels"}}"#;
+    let source = r##"component App:
+  state stage = 0
+  action advance:
+    stage = stage + 1
+  view:
+    column:
+      button "Next" press=advance testId="advance"
+      text "Caption" testId="name" width=200 height=64 box-sizing="border-box"
+        border-style="solid" border-color="#123456" border-width=(stage < 2 ? 1 : 0)
+        padding-top=(stage == 0 ? 13 : stage == 1 ? 2 : 0)
+        padding-right=(stage == 0 ? 13 : stage == 1 ? 6 : 0)
+        padding-bottom=(stage == 0 ? 13 : stage == 1 ? 4 : 0)
+        padding-left=(stage == 0 ? 13 : stage == 1 ? 18 : 0)
+"##;
+    check_field_insets(compile_app(manifest, source).unwrap());
 }
 
 fn check_field_insets(plan: Plan) {

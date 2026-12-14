@@ -607,27 +607,53 @@ component CounterBesideList
     )
 }
 
-/// A local of the component around a window, which no row reads, written by a button
-/// beside the list: only the occurrence holding it renders again, no window row, and the
-/// rows' refused binding journals nothing.
+/// A button beside a list writes a local that no row reads. The rows keep
+/// their panel facts and their refused binding adds no journal entry.
 #[test]
 fn an_unread_enclosing_write_renders_no_window_row() {
-    let mut s = boot(&counter_beside_list(
-        "view height=24 tabindex=bad testId=`item-${i}`",
-    ));
-    let before = s.journal().to_vec();
-    assert_eq!(invalid_lines(&s), 1);
-    let work = s.core().table_work().read().rows_rendered;
-    let count = s.target("count").unwrap();
-    s.dispatch(count, EventKind::Press, None).unwrap();
-    drain(&mut s);
-    let shown = s.target("shown").unwrap();
-    assert_eq!(s.reader().get(shown).unwrap().text, "1");
-    assert_eq!(s.journal(), &before[..]);
-    if cfg!(debug_assertions) {
-        // The group's occurrence, which holds the written local, and no window row.
-        let rendered = s.core().table_work().read().rows_rendered - work;
-        assert_eq!(rendered, 1, "window rows rendered again");
+    let source = counter_beside_list("view height=24 tabindex=bad testId=`item-${i}`");
+    let gated = source.replacen(
+        r#"    column position="relative""#,
+        r#"    column position="relative" navigationKey="none" navigationBack="back"
+      column position="static" role="tabpanel" id="panel" height=0
+        view height=0"#,
+        1,
+    );
+    let plan = contract::compile(&gated).unwrap();
+    assert_eq!(crate::tab_panels(&plan), 1);
+    let links = crate::Links {
+        regions: Some(crate::TAB_REGIONS),
+        columns: Some(&crate::TAB_COLUMNS),
+        ..crate::DYNAMIC
+    };
+    let mut tabbed = crate::boot_selected(
+        &plan,
+        1,
+        Constraints::new(120 * 64, 250 * 64),
+        "/",
+        0.,
+        links,
+    )
+    .unwrap();
+    drain(&mut tabbed);
+    assert!(tabbed.window_previews() > 0);
+    for (mut s, outer) in [(boot(&source), 1), (tabbed, 2)] {
+        let before = s.journal().to_vec();
+        assert_eq!(invalid_lines(&s), 1);
+        let work = s.core().table_work().read().rows_rendered;
+        let previews = s.window_previews();
+        let count = s.target("count").unwrap();
+        s.dispatch(count, EventKind::Press, None).unwrap();
+        drain(&mut s);
+        let shown = s.target("shown").unwrap();
+        assert_eq!(s.reader().get(shown).unwrap().text, "1");
+        assert_eq!(s.window_previews() - previews, 0, "window rows previewed");
+        assert_eq!(s.journal(), &before[..]);
+        if cfg!(debug_assertions) {
+            // The group and, on a whole tab render, its sibling panel.
+            let rendered = s.core().table_work().read().rows_rendered - work;
+            assert_eq!(rendered, outer, "window rows rendered again");
+        }
     }
 }
 
@@ -819,4 +845,26 @@ fn virtual_window_keeps_the_top_and_visible_row_when_padding_changes() {
     assert_eq!(s.window_position(id), Some((948., 948.)));
     assert!(s.target("row-39").is_some());
     assert!(s.target("row-0").is_none());
+}
+
+#[test]
+fn growing_a_local_list_keeps_rows_that_only_read_the_item() {
+    for (label, first) in [("`item-${i}`", "item-0"), ("`count-${count}`", "count-1")] {
+        let row = format!("text {label} height=24 testId=`item-${{i}}`");
+        let source = counter_beside_list(&row).replace("range(32)", "range(8 + count)");
+        let mut s = boot(&source);
+        let kept = s.target("item-0").unwrap();
+        assert!(s.target("item-7").is_some());
+        assert!(s.target("item-8").is_none());
+        let before = s.core().table_work().read().rows_rendered;
+        s.dispatch(s.target("count").unwrap(), EventKind::Press, None)
+            .unwrap();
+        assert_eq!(s.target("item-0"), Some(kept));
+        assert_eq!(s.reader().get(kept).unwrap().text, first);
+        assert!(s.target("item-8").is_some());
+        if cfg!(debug_assertions) && first == "item-0" {
+            // Only the group and the new row render.
+            assert_eq!(s.core().table_work().read().rows_rendered - before, 2);
+        }
+    }
 }

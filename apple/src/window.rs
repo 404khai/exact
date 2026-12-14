@@ -715,6 +715,31 @@ pub unsafe extern "C" fn exact_app_scheme(raw: *mut c_void) -> u8 {
     }
 }
 
+/// Both catalogue sessions and plan-specific products resolve commands in Core.
+/// The engine selects the command set and holds scene-bound work until presentation.
+///
+/// # Safety
+/// The receiver must accept the context for this call without reentering the session.
+#[doc(hidden)]
+pub unsafe fn deliver_host_commands(
+    engine: &mut crate::CoreEngine,
+    shown: Option<exact_scene::Acknowledgement>,
+    context: *mut c_void,
+    receive: Option<unsafe extern "C" fn(*mut c_void, u32, u32)>,
+) -> u32 {
+    let commands = match shown {
+        Some(ack) => engine.take_acknowledged_host_commands(ack),
+        None => engine.take_host_commands(),
+    };
+    let count = commands.len() as u32;
+    if let Some(cb) = receive {
+        for (kind, arg) in commands.into_iter().flat_map(host_command_wire) {
+            cb(context, kind, arg);
+        }
+    }
+    count
+}
+
 /// # Safety
 /// `raw` was returned by `exact_session_create*`. Drains resolved ordered host commands
 /// through host_command_wire on command-only turns (`LLP 1258.001` D3).
@@ -728,26 +753,10 @@ pub unsafe extern "C" fn exact_session_take_host_commands(
         return 0;
     }
     let s = &mut *raw.cast::<Session>();
-    #[cfg(all(exact_core_product, not(exact_core_no_std)))]
-    {
-        let cmds = s
-            .engine()
-            .ok()
-            .map(|loaded| loaded.engine.take_host_commands())
-            .unwrap_or_default();
-        let count = cmds.len() as u32;
-        if let Some(cb) = receive {
-            for (kind, arg) in cmds.into_iter().flat_map(host_command_wire) {
-                cb(context, kind, arg);
-            }
-        }
-        count
-    }
-    #[cfg(not(all(exact_core_product, not(exact_core_no_std))))]
-    {
-        let _ = (s, context, receive);
-        0
-    }
+    let Ok(loaded) = s.engine() else {
+        return 0;
+    };
+    deliver_host_commands(&mut loaded.engine, None, context, receive)
 }
 
 /// # Safety
@@ -763,27 +772,10 @@ pub unsafe extern "C" fn exact_session_acknowledge_host_commands(
         return 0;
     }
     let s = &mut *raw.cast::<Session>();
-    #[cfg(all(exact_core_product, not(exact_core_no_std)))]
-    {
-        let ack = *shown;
-        let cmds = s
-            .engine()
-            .ok()
-            .map(|loaded| loaded.engine.take_acknowledged_host_commands(ack))
-            .unwrap_or_default();
-        let count = cmds.len() as u32;
-        if let Some(cb) = receive {
-            for (kind, arg) in cmds.into_iter().flat_map(host_command_wire) {
-                cb(context, kind, arg);
-            }
-        }
-        count
-    }
-    #[cfg(not(all(exact_core_product, not(exact_core_no_std))))]
-    {
-        let _ = (s, shown, context, receive);
-        0
-    }
+    let Ok(loaded) = s.engine() else {
+        return 0;
+    };
+    deliver_host_commands(&mut loaded.engine, Some(*shown), context, receive)
 }
 
 /// # Safety
@@ -1055,14 +1047,21 @@ pub use exact_core_engine::HostCommand;
 /// Shared by the direct, captured and worker presenters (LLP 1258.001 D3).
 #[doc(hidden)]
 pub fn host_command_wire(command: HostCommand) -> impl Iterator<Item = (u32, u32)> {
-    let mut edges = None;
+    let mut rest = [0; 4];
+    let mut len = 0;
     let mut parts = Vec::new();
     let first = match command {
         HostCommand::Share(None) => (15, 0),
         HostCommand::Share(Some(request)) => share::encode(*request, &mut parts),
         HostCommand::RevealInsets(node, values) => {
-            edges = Some(values);
+            rest = values.map(|v| v as u32);
+            len = 4;
             (48, node)
+        }
+        HostCommand::ScrollBy(node, [x, y]) => {
+            rest[..2].copy_from_slice(&[x, y]);
+            len = 2;
+            (54, node)
         }
         HostCommand::SetScheme(v) => (1, u32::from(v)),
         HostCommand::Focus(node) => (2, node),
@@ -1088,18 +1087,44 @@ pub fn host_command_wire(command: HostCommand) -> impl Iterator<Item = (u32, u32
     };
     core::iter::once(first)
         .chain(
-            edges
-                .into_iter()
-                .flatten()
+            rest.into_iter()
+                .take(len)
                 .enumerate()
-                .map(|(i, value)| (49 + i as u32, value as u32)),
+                .map(move |(i, value)| (first.0 + 1 + i as u32, value)),
         )
         .chain(parts)
 }
 
+#[test]
+fn relative_scroll_wire_keeps_the_node_and_both_fractional_deltas_together() {
+    let [x, y] = [23.5, -0.25].map(f32::to_bits);
+    let commands = [
+        HostCommand::Focus(9),
+        HostCommand::Share(Some(Box::new(exact_core_engine::ShareRequest {
+            origin: None,
+            title: String::new(),
+            text: "X".into(),
+            url: None,
+            pictures: Vec::new(),
+        }))),
+        HostCommand::ScrollBy(u32::MAX, [x, y]),
+        HostCommand::Blur,
+    ];
+    assert!(commands.into_iter().flat_map(host_command_wire).eq([
+        (2, 9),
+        (53, 0),
+        (12, b'X' as u32),
+        (15, 1),
+        (54, u32::MAX),
+        (55, x),
+        (56, y),
+        (3, 0),
+    ]));
+}
+
 mod controller;
 mod share;
-pub use controller::exact_session_update_controller;
+pub use controller::{exact_session_update_controller, exact_session_update_controller_regions};
 
 /// Multi-window, split/fold geometry, auth-fence, and NavSnapshot C ABI exports for
 /// captured-input Apple sessions (`LLP 1212.003` D1/D2).
@@ -1249,7 +1274,8 @@ macro_rules! window_entries {
 
         $crate::controller_entry!(
             $crate::captured_session::Session<$engine>,
-            export_name = concat!($prefix, "update_controller")
+            export_name = concat!($prefix, "update_controller"),
+            export_name = concat!($prefix, "update_controller_regions")
         );
 
         #[export_name = concat!($prefix, "target_id")]
@@ -1345,28 +1371,14 @@ macro_rules! window_entries {
             context: *mut c_void,
             receive: Option<unsafe extern "C" fn(*mut c_void, u32, u32)>,
         ) -> u32 {
+            if raw.is_null() {
+                return 0;
+            }
             let s = &mut *raw.cast::<$crate::captured_session::Session<$engine>>();
-            #[cfg(all(exact_core_product, not(exact_core_no_std)))]
-            {
-                let cmds = s
-                    .engine()
-                    .ok()
-                    .map(|loaded| loaded.engine.take_host_commands())
-                    .unwrap_or_default();
-                let count = cmds.len() as u32;
-                if let Some(cb) = receive {
-                    for (kind, arg) in cmds.into_iter().flat_map($crate::window::host_command_wire)
-                    {
-                        cb(context, kind, arg);
-                    }
-                }
-                count
-            }
-            #[cfg(not(all(exact_core_product, not(exact_core_no_std))))]
-            {
-                let _ = (s, context, receive);
-                0
-            }
+            let Ok(loaded) = s.engine() else {
+                return 0;
+            };
+            $crate::window::deliver_host_commands(&mut loaded.engine, None, context, receive)
         }
 
         #[export_name = concat!($prefix, "acknowledge_host_commands")]
@@ -1376,32 +1388,19 @@ macro_rules! window_entries {
             context: *mut c_void,
             receive: Option<unsafe extern "C" fn(*mut c_void, u32, u32)>,
         ) -> u32 {
+            if raw.is_null() || shown.is_null() {
+                return 0;
+            }
             let s = &mut *raw.cast::<$crate::captured_session::Session<$engine>>();
-            #[cfg(all(exact_core_product, not(exact_core_no_std)))]
-            {
-                if shown.is_null() {
-                    return 0;
-                }
-                let ack = *shown;
-                let cmds = s
-                    .engine()
-                    .ok()
-                    .map(|loaded| loaded.engine.take_acknowledged_host_commands(ack))
-                    .unwrap_or_default();
-                let count = cmds.len() as u32;
-                if let Some(cb) = receive {
-                    for (kind, arg) in cmds.into_iter().flat_map($crate::window::host_command_wire)
-                    {
-                        cb(context, kind, arg);
-                    }
-                }
-                count
-            }
-            #[cfg(not(all(exact_core_product, not(exact_core_no_std))))]
-            {
-                let _ = (s, shown, context, receive);
-                0
-            }
+            let Ok(loaded) = s.engine() else {
+                return 0;
+            };
+            $crate::window::deliver_host_commands(
+                &mut loaded.engine,
+                Some(*shown),
+                context,
+                receive,
+            )
         }
 
         #[export_name = concat!($prefix, "app_scheme")]

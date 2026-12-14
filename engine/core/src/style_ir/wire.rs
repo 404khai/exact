@@ -402,14 +402,23 @@ impl StyleIr {
 }
 
 #[test]
-fn linked_size_round_trips_only_on_sizes_with_a_finite_term() {
+fn linked_lengths_round_trip_only_on_sizes_and_positions_with_a_finite_term() {
     let size = |id, px: f64| StyleValue::MathPx(id, px.to_le_bytes());
     let value = size(7, -17.375);
     let mut encoded = Vec::new();
     write_value(&mut encoded, value);
     assert_eq!(read_value(encoded[0], &mut &encoded[1..]), Ok(value));
     assert!(read_value(encoded[0], &mut &encoded[1..10]).is_err());
-    assert!(StylePropId::HEIGHT.accepts(value));
+    for property in [
+        StylePropId::HEIGHT,
+        StylePropId::WIDTH,
+        StylePropId::TOP,
+        StylePropId::RIGHT,
+        StylePropId::BOTTOM,
+        StylePropId::LEFT,
+    ] {
+        assert!(property.accepts(value));
+    }
     assert!(!StylePropId::PAD_TOP.accepts(value));
     assert!(!StylePropId::WIDTH.accepts(size(0, 1.)));
     assert!(!StylePropId::WIDTH.accepts(size(1, f64::INFINITY)));

@@ -707,6 +707,26 @@ fn seeded_xml_escaping_and_bundle_identity_validation() {
 }
 
 #[test]
+fn seeded_minimum_os_respects_the_host_floor_and_manifest() {
+    use exact_apple_stamp::plist::minimum_os;
+    let dir = TempDir::new().unwrap();
+    let mut app = contract::Manifest::read(dir.path()).unwrap();
+    assert_eq!(minimum_os(&app, None).unwrap(), "17.0");
+    assert_eq!(minimum_os(&app, Some("16.6")).unwrap(), "16.6");
+    app.json["host"] = serde_json::json!({"ios": {"minimumOS": "16.10"}});
+    assert_eq!(minimum_os(&app, Some("16.6")).unwrap(), "16.10");
+    assert_eq!(
+        minimum_os(&app, Some("17.0")).unwrap_err().code,
+        "stamp.minimum-os-too-low"
+    );
+    app.json["host"]["ios"]["minimumOS"] = 17.into();
+    assert_eq!(
+        minimum_os(&app, None).unwrap_err().code,
+        "stamp.invalid-version"
+    );
+}
+
+#[test]
 fn restamping_publishes_bundle_and_receipts_after_signing_succeeds() {
     use exact_apple_stamp::stamp::stamp_with_signer;
     let app = TempDir::new().unwrap();

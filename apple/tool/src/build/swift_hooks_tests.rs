@@ -492,6 +492,22 @@ fn fold_env_selection_omits_hello_and_selects_fold_regions_and_splits_1245() {
     )
     .unwrap();
     assert!(!crate::selection::fold_env(&plain_viewport_pointer));
+    assert!(!crate::selection::viewport_preferences(
+        &plain_viewport_pointer
+    ));
+    for (name, ty) in [
+        ("prefersReducedMotion", "bool"),
+        ("prefersReducedTransparency", "bool"),
+        ("prefersContrast", "string"),
+        ("prefersColorScheme", "string"),
+    ] {
+        let source = format!(
+            "type V = {{ {name}: {ty} }}\ncomponent App:\n  resource v = exactViewport() as shape V\n  view:\n    text `${{v.{name}}}`\n"
+        );
+        let plan = contract::compile(&source).unwrap();
+        assert!(crate::selection::viewport_preferences(&plan), "{name}");
+        assert!(crate::selection::fold_env(&plan), "{name}");
+    }
 }
 
 #[test]
@@ -639,6 +655,16 @@ component App
             true,
             false,
         ),
+        (
+            "padding-top=\"var(--exact-safe-area-corners-inset-top, 0px)\"",
+            true,
+            false,
+        ),
+        (
+            "padding-left=\"max(16px, var(--exact-layout-margins-inset-left))\"",
+            true,
+            false,
+        ),
         ("interactive-widget=\"resizes-content\"", true, false),
         ("interactive-widget=\"resizes-visual\"", true, true),
         ("interactive-widget=\"overlays-content\"", true, true),
@@ -661,6 +687,11 @@ component App
             ..Default::default()
         }
         .emit(&mut out);
+        assert_eq!(
+            out.contains("func usesOwnerRegions("),
+            attribute.contains("corners-") || attribute.contains("layout-margins-"),
+            "{attribute}"
+        );
         assert_eq!(
             out.contains("exact_session_scroll_clearance"),
             attribute.contains("var("),
@@ -864,39 +895,15 @@ fn fit_sheet_keeps_owner_and_refreshes_its_measurement_only_on_selected_routes()
     hooks.emit(&mut output);
     assert!(output.contains("refreshFitDetents") && output.contains("invalidateDetents()"));
     assert!(output.contains("[3] as [UInt32]") && output.contains("Bool { route != 0 }"));
-}
-
-#[test]
-fn box_shadow_transform_hook_is_emitted_only_when_selected() {
-    let mut plain = String::new();
-    SwiftHooks::default().emit(&mut plain);
-    assert!(!plain.contains("syncBoxShadowTransformHook"));
-    assert!(!plain.contains("BoxShadow"));
-
-    let mut wired = String::new();
-    SwiftHooks {
-        box_shadow: true,
-        ..SwiftHooks::default()
-    }
-    .emit(&mut wired);
-    assert!(wired.contains(
-        "@MainActor @inline(__always) func syncBoxShadowTransformHook(_ view: SessionView, _ id: UInt32, _ transform: CATransform3D) { view.syncBoxShadowTransform(id, transform) }"
-    ));
-    assert!(!wired.contains("syncGestureShadow"));
-    for box_shadow in [false, true] {
-        let mut links = String::new();
-        SwiftHooks {
-            gestures: true,
-            box_shadow,
-            ..SwiftHooks::default()
-        }
-        .emit(&mut links);
-        let (_, sample) = links.split_once("func syncGestureShadow(").unwrap();
-        assert_eq!(
-            sample.contains("sessionView?.syncBoxShadowTransform(id, transform)"),
-            box_shadow
-        );
-    }
+    assert!(!output.contains("paintFitSheet"));
+    hooks.appearance = true;
+    output.clear();
+    hooks.emit(&mut output);
+    assert!(output.contains("paintFitSheet") && output.contains("applyFitSheetGround"));
+    hooks.route_detents.pop();
+    output.clear();
+    hooks.emit(&mut output);
+    assert!(!output.contains("paintFitSheet"));
 }
 
 #[test]
@@ -1070,6 +1077,11 @@ component App:
             selected
         );
         assert_eq!(links.contains("func prepareHeaderSearch("), !selected);
+        assert_eq!(
+            sources.iter().any(|p| p.ends_with("SearchFont.swift")),
+            selected
+        );
+        assert_eq!(links.contains("func preserveSearchFont("), !selected);
         let stack = contract::compile(&format!(
             "routes nav:\n  home \"/\"\ncomponent App:\n  view:\n    main navigationBack=\"back\":\n      header:\n        input type=\"{kind}\" aria-label=\"Find\"\n"
         )).unwrap();

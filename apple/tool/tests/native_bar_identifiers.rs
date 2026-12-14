@@ -1,6 +1,6 @@
 #![cfg(target_os = "macos")]
 
-//! Native bar identifier changes on an existing navigation stack (LLP 1172.007 E7).
+//! Native bar identifiers and search editors (LLP 1172.007 E7, LLP 1172.015 E9).
 
 use exact_apple_tool::build::{self, Options};
 use std::fs;
@@ -174,6 +174,46 @@ fn run_on_sim(sim: &SimulatorLease, bin: &Path) -> std::process::Output {
         .expect("simctl spawn")
 }
 
+#[test]
+fn search_font_survives_editor_changes_and_style_removal() {
+    let root = repo_root();
+    let probe = root.join("apple/tool/tests/navigation/SearchFontProbe.swift");
+    let source = root.join("apple/swift/SearchFont.swift");
+    let text = fs::read_to_string(&source).unwrap();
+    let tmp = tempfile::tempdir().unwrap();
+    let bin = tmp.path().join("search_font");
+    compile_swift(&[&source, &probe], &[], &bin);
+    let Some(sim) = acquire_simulator() else {
+        eprintln!("no simulator runtime, verified compilation only");
+        return;
+    };
+    let run = run_on_sim(&sim, &bin);
+    assert!(
+        run.status.success()
+            && String::from_utf8_lossy(&run.stdout).contains("Search fonts passed"),
+        "{run:?}"
+    );
+
+    let seed = tmp.path().join("SearchFontSeed.swift");
+    for (old, new, failure) in [
+        ("return true\n}", "return false\n}", "native default"),
+        ("guard let editor = field as? UISearchTextField else { return false }", "guard let editor = field as? UISearchTextField else { return true }", "ordinary field"),
+        ("$0.weight != 0", "$0.alignment != 0", "alignment alone"),
+        ("$0.family != 0", "false", "authored face"),
+        ("if previous == nil {", "if true {", "restore first"),
+        ("editor.font = previous.font", "editor.font = nil", "restore first"),
+        ("editor.adjustsFontForContentSizeCategory = previous.scales", "editor.adjustsFontForContentSizeCategory = true", "restore replacement"),
+        ("objc_setAssociatedObject(editor, SearchFont.key, nil, .OBJC_ASSOCIATION_RETAIN_NONATOMIC)", "_ = previous", "live change"),
+    ] {
+        let changed = text.replacen(old, new, 1);
+        assert_ne!(changed, text, "missing mutation for {failure}");
+        fs::write(&seed, changed).unwrap();
+        compile_swift(&[&seed, &probe], &[], &bin);
+        let run = run_on_sim(&sim, &bin);
+        assert!(!run.status.success() && String::from_utf8_lossy(&run.stdout).contains(failure), "{failure}: {run:?}");
+    }
+}
+
 const HARNESS_SWIFT: &str = r#"
 import Foundation
 import UIKit
@@ -206,6 +246,8 @@ struct ExactSceneChrome {
   var scroll: UInt32
   var header: UInt32
   var back: UInt32
+  var title_weight: UInt32 = 0
+  var subtitle: UInt32 = 0
 }
 
 struct ExactSceneChromeItem {
@@ -286,6 +328,7 @@ func stringBytes(_ read: (UnsafeMutablePointer<Int>) -> UnsafePointer<UInt8>?) -
 }
 
 final class Snapshot {
+  func text(_ id: UInt32) -> String { "" }
   let store = TextStore()
   var raw: UnsafeMutableRawPointer { Unmanaged.passUnretained(store).toOpaque() }
   var chromes: [UInt32: ExactSceneChrome] = [:]

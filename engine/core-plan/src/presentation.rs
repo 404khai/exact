@@ -16,6 +16,8 @@ pub type Policies = Box<[(u32, Presentation)]>;
 #[derive(Debug, Default, Clone, Copy)]
 pub struct Presentation {
     pub continuous: bool,
+    /// A local selection boundary. Unspecified children inherit from their owner.
+    pub selection: Option<bool>,
     /// Low two bits select auto, none, pan-x or pan-y. Bits 2 and 3
     /// request incremental pan deltas and the matching release velocity.
     pub touch: u32,
@@ -397,6 +399,7 @@ pub fn invalid_handles(plan: &Plan) -> impl Iterator<Item = (u32, &'static str)>
 
 pub fn resolve(plan: &Plan) -> Policies {
     let mut rows = BTreeMap::<u32, Presentation>::new();
+    let selection = crate::uses_selection_group(plan);
     for (i, node) in plan.nodes.iter().enumerate() {
         let mut row = Presentation::default();
         for b in node
@@ -428,7 +431,10 @@ pub fn resolve(plan: &Plan) -> Policies {
                 4
             };
         }
-        if row.styled() || row.depth != 0 {
+        if selection {
+            row.selection = crate::style_selection::selection_boundary(plan, &node);
+        }
+        if row.styled() || row.depth != 0 || row.selection.is_some() {
             let entry = rows.entry(i as u32).or_default();
             row.target = entry.target;
             *entry = row;

@@ -355,6 +355,36 @@ mod native_projection {
         }
 
         #[test]
+        fn uikit_rotation_in_a_stateless_fill_reads_its_callers_item() {
+            let plan = contract::compile_at_tier(
+                r#"component App:
+  view:
+    column:
+      for name in ["Left", "Right"] key=name:
+        Panel():
+          text name testId=name rotate=(name == "Left" ? "90deg" : "none")
+        Panel():
+          text name
+component Panel:
+  slot
+  view:
+    view:
+      children
+"#,
+                contract::ComponentTier::Frames,
+            )
+            .unwrap();
+            assert_eq!(plan.component_use_frames.len(), 2);
+            let mut engine = build_plan(plan, StyleColumn::Ios).unwrap();
+            let mut scene = Snapshot::default();
+            engine.open("/").unwrap();
+            apply_next(&mut engine, &mut scene);
+            let poses =
+                ["Left", "Right"].map(|id| rotation(&scene, find_by_test_id(&mut engine, id)));
+            assert_eq!(poses, [Some(([0., 0., 1.], 90.)), None]);
+        }
+
+        #[test]
         fn uikit_rotation_in_a_slot_fill_changes_with_its_callers_item() {
             let plan = contract::compile_at_tier(
                 r#"component App:

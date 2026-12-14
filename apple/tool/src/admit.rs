@@ -173,6 +173,9 @@ pub(crate) fn product_refusals(plan: &Plan, has_canvas: bool, has_world: bool) -
                 .into(),
         );
     }
+    if has_canvas && exact_core_link::plan_uses_select(plan) {
+        refusals.push("a select control alongside a Canvas 2D drawer".into());
+    }
     if has_canvas && exact_core_link::plan_uses_video(plan) {
         refusals.push("plans combining Canvas and <video> are not yet supported on Apple".into());
     }
@@ -271,7 +274,8 @@ pub fn check_ios_plan(
         }
     }
 
-    check_uikit_nodes(plan, &mut refusals);
+    let select_control = crate::selection::select_control(plan, canvas, false);
+    check_uikit_nodes(plan, select_control, &mut refusals);
     if !check_links {
         return refusals.is_empty().then_some(()).ok_or(refusals);
     }
@@ -282,6 +286,7 @@ pub fn check_ios_plan(
         || crate::selection::colour_scopes(plan)
         || exact_core_link::plan_uses_set_scheme(plan);
     let native_hints = crate::selection::native_hints(plan)
+        || select_control
         || plan
             .bindings
             .iter()
@@ -594,6 +599,9 @@ pub(crate) fn bar_menu_nodes(plan: &Plan) -> BTreeSet<NodesId> {
         let mut header_nodes = vec![shape.header];
         let mut fixed = true;
         while let Some(id) = header_nodes.pop() {
+            if NodeType::from_wire(plan.node(id).node_type).is_some_and(NodeType::is_metadata) {
+                continue;
+            }
             if plan.node(id).arm != node.arm
                 || !visible(id)
                 || [
@@ -679,7 +687,7 @@ pub(crate) fn bar_menu_nodes(plan: &Plan) -> BTreeSet<NodesId> {
     accepted
 }
 
-fn check_uikit_nodes(plan: &Plan, refusals: &mut Vec<IosAdmissionRefusal>) {
+fn check_uikit_nodes(plan: &Plan, select_control: bool, refusals: &mut Vec<IosAdmissionRefusal>) {
     // UIKit (`Host::Uikit`) does not present certain form controls, ARIA roles (`scene/tables/scene.json`),
     // or popovers outside alert dialogs and native bar menus.
     // Refuse them at `exact check ios` before launch (`P11`, `P13`, `P15`).
@@ -709,6 +717,7 @@ fn check_uikit_nodes(plan: &Plan, refusals: &mut Vec<IosAdmissionRefusal>) {
         };
         let control = node.node_type == NodeType::Control as u8;
         let mut control_refused_here = control && catalogued.contains(&node_id);
+        let mut is_select = false;
         if control && !control_refused_here {
             let has_value_or_start = last_prop(plan, &node, PropId::Value).is_some()
                 || last_prop(plan, &node, PropId::Start).is_some();
@@ -727,7 +736,14 @@ fn check_uikit_nodes(plan: &Plan, refusals: &mut Vec<IosAdmissionRefusal>) {
                         has_value_or_start,
                     )
                     .and_then(|c| exact_scene::kind_of_schema(NodeType::Control, Some(c)))
-                    .is_some_and(|k| k.presented(exact_scene::Host::Uikit));
+                    .is_some_and(|k| {
+                        // Select and its implicit role live in the native catalogue.
+                        if k == exact_scene::Kind::Select {
+                            is_select = true;
+                            return select_control;
+                        }
+                        k.presented(exact_scene::Host::Uikit)
+                    });
                     if presented {
                         true
                     } else {
@@ -754,10 +770,17 @@ fn check_uikit_nodes(plan: &Plan, refusals: &mut Vec<IosAdmissionRefusal>) {
         }
         if !control_refused_here {
             if let Some(ref rb) = role_binding {
+                let presented = |role: exact_scene::Role| {
+                    if role == exact_scene::Kind::Select.role() {
+                        is_select
+                    } else {
+                        role.presented(exact_scene::Host::Uikit)
+                    }
+                };
                 let closed = exact_core_plan::closed_string_words(plan, rb, |raw| {
                     match exact_scene::Role::authored(raw) {
                         Ok(Some(role))
-                            if !role.presented(exact_scene::Host::Uikit)
+                            if !presented(role)
                                 || (matches!(
                                     role,
                                     exact_scene::Role::Menu

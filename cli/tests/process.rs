@@ -255,7 +255,8 @@ fn check_admits_the_editor_buffer_for_the_selected_host_or_preview() {
     let saved = "component App:\n  view:\n    text \"Hello\"";
     std::fs::write(dir.join("app.contract"), saved).unwrap();
     let edit = dir.join("edit");
-    std::fs::write(&edit, format!("{saved} user-select=\"text\"\n")).unwrap();
+    // UIKit accepts blur. Contrast still exercises refusal of an unsupported value.
+    std::fs::write(&edit, format!("{saved} filter=\"contrast(1.5)\"\n")).unwrap();
     for host in ["ios", "android", "macos", "--strict"] {
         let out = Command::new(env!("CARGO_BIN_EXE_exact"))
             .args(["check", host, "--stdin", "--json"])
@@ -265,7 +266,12 @@ fn check_admits_the_editor_buffer_for_the_selected_host_or_preview() {
             .unwrap();
         let report: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
         assert_eq!(out.status.code(), Some(1), "{report}");
-        assert_eq!(report["findings"][0]["actual"], "value.style.user_select");
+        let capability = if host == "ios" {
+            "value.style.filter"
+        } else {
+            "style.filter"
+        };
+        assert_eq!(report["findings"][0]["actual"], capability);
         assert_eq!(report["findings"][0]["range"]["line"], 3);
     }
     // Check the opposite direction too. A valid buffer replaces an inadmissible saved file.
@@ -352,6 +358,10 @@ fn strict_check_reports_preview_refusals_at_each_use() {
         .unwrap();
     let startup: serde_json::Value = serde_json::from_slice(&open.stdout).unwrap();
     assert!(!open.status.success(), "{startup}");
+    if !cfg!(unix) {
+        assert_eq!(startup["findings"][0]["id"], "cli.host-unsupported");
+        return;
+    }
     let message = startup["findings"][0]["message"].as_str().unwrap();
     assert!(
         message.contains(finding["actual"].as_str().unwrap()),

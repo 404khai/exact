@@ -1463,4 +1463,6 @@ component App:
     }
 }
 
+#[cfg(exact_native)]
+mod heading;
 mod local_drag;

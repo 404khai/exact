@@ -70,3 +70,45 @@ fn selectable_paragraph_checks_every_component_mount_and_slot() {
         }
     }
 }
+
+#[test]
+fn uikit_selection_groups_share_only_inherited_paragraphs() {
+    for source in [
+        "    column user-select=\"text\":\n      text \"One\"\n      text \"Two\"",
+        "    column user-select=\"text\":\n      text \"Skip\" user-select=\"none\"\n      text \"Keep\"",
+    ] {
+        let plan = compile(&format!("component App:\n  view:\n{source}\n"));
+        exact_core_link::admit_ios(&plan, false).unwrap();
+        exact_core_link::emit_uikit(&plan, false, false, true, false).unwrap();
+        assert!(exact_core_link::emit_uikit(&plan, false, false, false, false).is_err());
+        assert!(exact_core_plan::uses_selection_group(&plan));
+        let declared: Vec<_> = exact_core_plan::presentation::resolve(&plan)
+            .iter()
+            .filter_map(|(_, row)| row.selection)
+            .collect();
+        assert_eq!(declared, if source.contains("Skip") { vec![true, false] } else { vec![true] });
+        for result in [admit(&plan).unwrap(), exact_core_link::DYNAMIC.admit_appkit(&plan).unwrap()] {
+            assert!(result.missing.contains_key("value.style.user_select"));
+        }
+    }
+    for value in ["none", "text"] {
+        let plain = compile(&format!(
+            "component App:\n  view:\n    text \"Hello\" user-select=\"{value}\"\n"
+        ));
+        assert!(!exact_core_plan::uses_selection_group(&plain));
+        assert!(exact_core_plan::presentation::resolve(&plain).is_empty());
+    }
+    for body in [
+        r#"    column user-select="all":
+      text "Hello""#,
+        r#"    column user-select=(on ? "none" : "text"):
+      text "Hello""#,
+        r#"    input aria-label="Field" user-select="text""#,
+        r#"    column tabindex=0 user-select="text":
+      text "Hello""#,
+        "    button press=toggle user-select=\"text\":\n      text \"Press\"",
+    ] {
+        let plan = compile(&format!("component App:\n  state on = true\n  action toggle():\n    on = !on\n  view:\n{body}\n"));
+        assert!(exact_core_link::admit_ios(&plan, false).is_err(), "{body}");
+    }
+}

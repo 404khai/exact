@@ -228,17 +228,18 @@ fn fixed_height(p: &Plan, id: NodesId) -> bool {
     style(p, id, StyleId::Height).is_some_and(|b| every_value(p, &b, |v| fixed(v).is_some()))
 }
 
-fn block_binding(p: &Plan, id: NodesId, b: &BindingsRow) -> bool {
+fn block_binding<const COMPONENTS: bool>(p: &Plan, id: NodesId, b: &BindingsRow) -> bool {
     if b.kind == BindingKind::Prop {
         return !option(b, PropId::SemanticTag)
             && !option(b, PropId::Popover)
             && !option(b, PropId::NavigationKey)
             && !option(b, PropId::NavigationSplit);
     }
-    b.id != StyleId::Display as u16 || local_values(p, id, b, |v| v.as_str() == Some("block"))
+    b.id != StyleId::Display as u16
+        || local_values::<COMPONENTS>(p, id, b, |v| v.as_str() == Some("block"))
 }
 
-fn flow_block(p: &Plan, id: NodesId) -> bool {
+fn flow_block<const COMPONENTS: bool>(p: &Plan, id: NodesId) -> bool {
     matches!(
         NodeType::from_wire(p.node(id).node_type),
         Some(NodeType::View | NodeType::List)
@@ -248,33 +249,33 @@ fn flow_block(p: &Plan, id: NodesId) -> bool {
                 match StyleId::from_bit(b.id.into()) {
                     Some(StyleId::SafeArea) => return false,
                     Some(StyleId::PositionType) => {
-                        return local_values(p, id, &b, |v| {
+                        return local_values::<COMPONENTS>(p, id, &b, |v| {
                             matches!(v.as_str(), Some("static" | "relative"))
                         })
                     }
                     _ => {}
                 }
             }
-            block_binding(p, id, &b)
+            block_binding::<COMPONENTS>(p, id, &b)
         })
 }
 
 // A border style alone can consume the default width inside the declared height.
-fn exact_block_heights(p: &Plan, id: NodesId) -> Option<Vec<i32>> {
+fn exact_block_heights<const COMPONENTS: bool>(p: &Plan, id: NodesId) -> Option<Vec<i32>> {
     use StyleId::*;
     let in_flow = match crate::sites::enclosing(p, id) {
-        Some(outer) => flow_block(p, outer),
+        Some(outer) => flow_block::<COMPONENTS>(p, outer),
         // A component body or slot fill can mount in a flex container without a declared parent.
         None => p.node(id).arm.is_none(),
     };
-    if !in_flow || !flow_block(p, id) {
+    if !in_flow || !flow_block::<COMPONENTS>(p, id) {
         return None;
     }
     let mut heights = Vec::new();
     for b in bindings(p, id).filter(|b| b.kind == BindingKind::Style) {
         match StyleId::from_bit(b.id.into()) {
             Some(Height)
-                if local_values(p, id, &b, |v| {
+                if local_values::<COMPONENTS>(p, id, &b, |v| {
                     let Some(units) = layout_units(v) else {
                         return false;
                     };
@@ -323,13 +324,13 @@ fn eager_height_value(v: &Value, bases: &[i32]) -> bool {
     })
 }
 
-fn exact_eager_height(p: &Plan, id: NodesId) -> bool {
+fn exact_eager_height<const COMPONENTS: bool>(p: &Plan, id: NodesId) -> bool {
     use StyleId::*;
-    if p.node(id).node_type != NodeType::View as u8 || !flow_block(p, id) {
+    if p.node(id).node_type != NodeType::View as u8 || !flow_block::<COMPONENTS>(p, id) {
         return false;
     }
-    let Some(bases) =
-        crate::sites::enclosing(p, id).and_then(|parent| exact_block_heights(p, parent))
+    let Some(bases) = crate::sites::enclosing(p, id)
+        .and_then(|parent| exact_block_heights::<COMPONENTS>(p, parent))
     else {
         return false;
     };
@@ -337,8 +338,12 @@ fn exact_eager_height(p: &Plan, id: NodesId) -> bool {
     bindings(p, id)
         .filter(|b| b.kind == BindingKind::Style)
         .all(|b| match StyleId::from_bit(b.id.into()) {
-            Some(Height) => local_values(p, id, &b, |v| eager_height_value(v, &bases)),
-            Some(MinHeight | MaxHeight) => local_values(p, id, &b, |v| layout_units(v).is_some()),
+            Some(Height) => {
+                local_values::<COMPONENTS>(p, id, &b, |v| eager_height_value(v, &bases))
+            }
+            Some(MinHeight | MaxHeight) => {
+                local_values::<COMPONENTS>(p, id, &b, |v| layout_units(v).is_some())
+            }
             _ => true,
         })
 }
@@ -385,46 +390,7 @@ fn layout_units(v: &Value) -> Option<i32> {
         .then_some(units as i32)
 }
 
-pub(crate) fn guard_source<const FILLS: bool>(
-    p: &Plan,
-    mut arm: Option<ArmsId>,
-    mut depth: u64,
-    bound: bool,
-) -> Option<&exact_plan::RegionsRow> {
-    for _ in 0..=exact_plan::MAX_SITE_DEPTH {
-        let id = arm?;
-        let source = p.arm(id).region;
-        let region = p.region(source);
-        if (FILLS || depth == 0) && p.is_component_region(source) {
-            // CallerScope restores the caller without pushing an item frame.
-            // A shared fill has no single subject to type its item against.
-            if !FILLS || !exact_core_regions::template::captures_arm_context(p) {
-                return None;
-            }
-            let mut frames = crate::style_selection::fill_callers(p, id);
-            let frame = frames.next()?;
-            if frames.next().is_some() || p.component_defs.iter().any(|d| d.arm == id) {
-                return None;
-            }
-            arm = p.component_use(frame.use_id).arm;
-            continue;
-        }
-        if depth == 0 {
-            // Only the some arm carries a match payload. A loop carries an item and index.
-            let carries = if bound {
-                region.kind == RegionKind::Match && region.arms.start == id.0
-            } else {
-                region.kind == RegionKind::Each
-            };
-            return carries.then_some(region);
-        }
-        arm = region.arm;
-        depth -= 1;
-    }
-    None
-}
-
-fn local_values(
+fn local_values<const COMPONENTS: bool>(
     p: &Plan,
     site: NodesId,
     b: &BindingsRow,
@@ -450,14 +416,18 @@ fn local_values(
         | Opcode::BindLocal
         | Opcode::DropLocal => scoped = false,
         Opcode::LoadBound | Opcode::LoadItem | Opcode::LoadIndex => {
-            // List geometry depends on the row's own arm chain.
-            scoped &=
-                guard_source::<false>(p, p.node(site).arm, i.operand, i.op == Opcode::LoadBound)
-                    .is_some();
+            // List geometry requires an item in the row's own arm chain.
+            scoped &= crate::display_scope::guard_payload::<COMPONENTS>(
+                p,
+                None,
+                p.node(site).arm,
+                i.operand as usize,
+                i.op,
+            );
         }
         Opcode::LoadSlot => {
             let slot = SlotsId(i.operand as u32);
-            scoped &= crate::code::guard_slot(p, p.node(site).arm, slot).is_some()
+            scoped &= crate::code::guard_slot::<COMPONENTS>(p, p.node(site).arm, slot).is_some()
                 && (!direct || !crate::code::external_slot(p, slot));
         }
         _ => {}
@@ -468,7 +438,7 @@ fn local_values(
             .is_some()
 }
 
-fn keyed_min_width(p: &Plan, port: NodesId) -> bool {
+fn keyed_min_width<const COMPONENTS: bool>(p: &Plan, port: NodesId) -> bool {
     use StyleId::*;
     let Ok((arm, row)) = single_row_template(p, port) else {
         return false;
@@ -483,7 +453,7 @@ fn keyed_min_width(p: &Plan, port: NodesId) -> bool {
     {
         return false;
     }
-    let block = |id| bindings(p, id).all(|b| block_binding(p, id, &b));
+    let block = |id| bindings(p, id).all(|b| block_binding::<COMPONENTS>(p, id, &b));
     if !block(port) || !block(row) {
         return false;
     }
@@ -492,11 +462,14 @@ fn keyed_min_width(p: &Plan, port: NodesId) -> bool {
         match StyleId::from_bit(b.id.into()) {
             Some(MinWidth)
                 if b.written
-                    && local_values(p, row, &b, |v| layout_units(v).is_some_and(|n| n > 0)) =>
+                    && local_values::<COMPONENTS>(p, row, &b, |v| {
+                        layout_units(v).is_some_and(|n| n > 0)
+                    }) =>
             {
                 positive = true
             }
-            Some(PositionType) if local_values(p, row, &b, |v| v.as_str() == Some("static")) => {}
+            Some(PositionType)
+                if local_values::<COMPONENTS>(p, row, &b, |v| v.as_str() == Some("static")) => {}
             Some(
                 MinWidth | PositionType | MarginLeft | MarginRight | Translate | TranslatePercent
                 | TranslateZ | Scale,
@@ -507,7 +480,12 @@ fn keyed_min_width(p: &Plan, port: NodesId) -> bool {
     positive
 }
 
-fn box_shape(p: &Plan, id: NodesId, window: bool, count: &mut impl FnMut(String, AdmissionSite)) {
+fn box_shape<const COMPONENTS: bool>(
+    p: &Plan,
+    id: NodesId,
+    window: bool,
+    count: &mut impl FnMut(String, AdmissionSite),
+) {
     let parent = exact_core_regions::template::layout_parent(p, &p.node(id));
     let display = parent.and_then(|id| style(p, id, StyleId::Display));
     let flex = display.is_some_and(|b| !every_value(p, &b, |v| v.as_str() != Some("flex")));
@@ -532,7 +510,7 @@ fn box_shape(p: &Plan, id: NodesId, window: bool, count: &mut impl FnMut(String,
         // A zero-area child cannot supply a scrollable overflow rectangle. Its
         // height still contributes to the current engine's eager content size.
         let rows_have_width = if p.regions.iter().any(|r| r.parent == Some(id)) {
-            keyed_min_width(p, id)
+            keyed_min_width::<COMPONENTS>(p, id)
         } else {
             p.nodes
                 .iter()
@@ -660,7 +638,7 @@ fn full_strip_height(
 
 /// Both the flow of eager siblings and the measured index add each row's extent.
 /// Resolve authored nodes through region arms so conditional descendants count too.
-fn row_geometry(
+fn row_geometry<const COMPONENTS: bool>(
     p: &Plan,
     port: NodesId,
     window: bool,
@@ -724,7 +702,7 @@ fn row_geometry(
                                     && v.as_str() == Some("100%")
                                     && full_strip_height(p, port, id, styles)
                         })
-                        && (key != StyleId::Height || !exact_eager_height(p, id)) =>
+                        && (key != StyleId::Height || !exact_eager_height::<COMPONENTS>(p, id)) =>
                 {
                     "list.row-percentage-height"
                 }
@@ -748,6 +726,53 @@ fn row_geometry(
             count(reason.into(), site);
         }
     }
+}
+
+/// The keyed regions for which mount installs a window renderer.
+pub(crate) fn window_regions(
+    p: &Plan,
+    contextual: bool,
+) -> impl Iterator<Item = (u32, NodesId)> + '_ {
+    p.regions.iter().enumerate().filter_map(move |(i, row)| {
+        let id = row.parent?;
+        (enabled(p, id) && !(contextual && fallback_eager(p, id))).then_some((i as u32, id))
+    })
+}
+
+// Rows replay their nested arms and any fills supplied there. A component
+// called in a row starts a new call, so its own outlets have a live slot link.
+pub(super) fn window_arms(
+    p: &Plan,
+    contextual: bool,
+    filled: &mut alloc::collections::BTreeSet<exact_plan::ComponentDefsId>,
+) -> Vec<Option<NodesId>> {
+    let mut pending: Vec<_> = window_regions(p, contextual)
+        .flat_map(|(i, list)| p.regions[i as usize].arms.iter().map(move |a| (a, list)))
+        .collect();
+    if pending.is_empty() {
+        return Vec::new();
+    }
+    let mut children = vec![Vec::new(); p.arms.len()];
+    for r in p.regions.iter() {
+        if let Some(parent) = r.arm {
+            children[parent.0 as usize].extend(r.arms.iter());
+        }
+    }
+    for (caller, fill) in exact_core_regions::template::component_fills(p) {
+        filled.insert(caller.def);
+        if let Some(parent) = caller.arm {
+            children[parent.0 as usize].push(fill);
+        }
+    }
+    let mut windows = vec![None; p.arms.len()];
+    while let Some((arm, list)) = pending.pop() {
+        let i = arm.0 as usize;
+        if windows[i].is_none() {
+            windows[i] = Some(list);
+            pending.extend(children[i].iter().map(|&a| (a, list)));
+        }
+    }
+    windows
 }
 
 pub(super) fn inspect<const SELECT: u32>(
@@ -793,8 +818,13 @@ pub(super) fn inspect<const SELECT: u32>(
     }
     if list {
         let images = crate::IMAGE_NODES || (SELECT & links.property_mask & crate::IMAGES != 0);
-        box_shape(p, id, virtualized, count);
-        row_geometry(p, id, virtualized, images, links.styles, count);
+        if const { SELECT & crate::COMPONENTS != 0 } {
+            box_shape::<true>(p, id, virtualized, count);
+            row_geometry::<true>(p, id, virtualized, images, links.styles, count);
+        } else {
+            box_shape::<false>(p, id, virtualized, count);
+            row_geometry::<false>(p, id, virtualized, images, links.styles, count);
+        }
     }
     if !virtualized {
         return;
@@ -815,11 +845,7 @@ pub(super) fn inspect<const SELECT: u32>(
         count("list.nested-window".into(), AdmissionSite::Node(id));
     }
     if !crate::theme::contextual(links) {
-        // UIKit tracks vertical padding in the size index even with shared web
-        // metrics. Hostless layout tests can request the iOS column directly.
-        let uikit = host == crate::AdmissionHost::UIKit
-            || (host == crate::AdmissionHost::Portable
-                && links.style_column == Some(crate::StyleColumn::Ios));
+        let uikit = host.uikit_viewport(links.style_column);
         for (site, b) in binding_sites(p, id) {
             let vertical = uikit
                 && b.kind == BindingKind::Style
@@ -837,7 +863,14 @@ pub(super) fn inspect<const SELECT: u32>(
     }
 }
 
-pub(super) fn repair(missing: &crate::Counts, reason: &mut String) {
+pub(super) fn repair<const SELECT: u32>(missing: &crate::Counts, reason: &mut String) {
+    if SELECT & crate::WINDOWS != 0
+        && SELECT & crate::COMPONENTS != 0
+        && missing.contains_key("list.window-slot")
+    {
+        reason
+            .push_str(". Use an eager list when a row renders the enclosing component’s children");
+    }
     for (key, repair) in [
         ("list.window-unlinked", "Regenerate the product links with the virtual-window entry"),
         (
