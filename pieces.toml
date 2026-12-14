@@ -1501,6 +1501,7 @@ grow = [
   [94, "Link a returned position calculation and evaluate its live term inside sums and comparisons (LLP 1263.000 D4)."],
   [42, "Route element reveals to UIKit while retaining virtual list seeks and their order (LLP 1258.001 D3)."],
   [24, "Resolve relative UIKit scroll commands in order against the projected scene (LLP 1172.002 E7 and LLP 1258.001 D3)."],
+  [-5, "Share queue admission and clock validation for scroll observations and ordinary events (LLP 1250.001 D2)."],
 ]
 
 [[piece]]
