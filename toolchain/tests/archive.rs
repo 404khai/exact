@@ -14,37 +14,30 @@ use std::{
     path::PathBuf,
 };
 
-struct Tree(PathBuf);
+struct Tree(tempfile::TempDir);
 impl Tree {
-    /// `create_dir` is exclusive, so a name another test holds is skipped, never shared; a
-    /// clock reading is not unique between threads.
     fn new() -> Self {
-        let path = (0..)
-            .map(|n| {
-                std::env::temp_dir().join(format!("exact-toolchain-{}-{n}", std::process::id()))
-            })
-            .find(|path| match std::fs::create_dir(path) {
-                Ok(()) => true,
-                Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => false,
-                Err(e) => panic!("{}: {e}", path.display()),
-            })
-            .unwrap();
-        lookup::stage(&path.join("input").join(core_entry()));
-        Self(path)
+        // Windows can still be deleting a previous fixture when the next one starts.
+        let dir = tempfile::Builder::new().rand_bytes(12).tempdir().unwrap();
+        lookup::stage(&dir.path().join("input").join(core_entry()));
+        Self(dir)
+    }
+    fn path(&self) -> &std::path::Path {
+        self.0.path()
     }
     fn pack(&self) -> Pack {
         Pack {
-            directory: self.0.join("input"),
+            directory: self.path().join("input"),
             commit: "a".repeat(40),
             target: TARGET.into(),
-            origin: self.0.join("origin"),
+            origin: self.path().join("origin"),
         }
     }
     fn fetch(&self, hash: &str, origin: String) -> Fetch {
         Fetch {
             hash: hash.into(),
             origin,
-            cache: self.0.join("cache"),
+            cache: self.path().join("cache"),
             target: self.pack().target,
         }
     }
@@ -58,13 +51,6 @@ fn install(f: &Fetch) -> Result<Installed> {
 }
 fn verify(f: &Fetch) -> Result<Installed> {
     exact_toolchain::verify(f, &beside(f))
-}
-impl Drop for Tree {
-    /// Cleanup cannot panic: a panic here while a failing test unwinds aborts the process and
-    /// hides that test's own failure.
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
-    }
 }
 fn digest(b: &[u8]) -> String {
     format!("{:x}", Sha256::digest(b))
@@ -107,12 +93,16 @@ fn manifest() -> Manifest {
         )]),
     }
 }
-fn accept_archive(listener: &TcpListener, expected: &str) -> TcpStream {
+fn accept_archive(
+    listener: &TcpListener,
+    expected: &str,
+    finished: impl Fn() -> bool,
+) -> Option<TcpStream> {
     use std::time::{Duration, Instant};
     let deadline = Instant::now() + Duration::from_secs(20);
     let prefix = format!("GET /{expected}.tar.gz ");
     listener.set_nonblocking(true).unwrap();
-    loop {
+    while !finished() {
         let remaining = deadline
             .checked_duration_since(Instant::now())
             .expect("bootstrap never fetched the expected archive");
@@ -136,27 +126,31 @@ fn accept_archive(listener: &TcpListener, expected: &str) -> TcpStream {
             continue;
         }
         if request.starts_with(&prefix) {
-            return socket;
+            return Some(socket);
         }
         let _ = socket
             .write_all(b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
     }
+    None
 }
 fn serve(bytes: Vec<u8>, expected: String) -> (String, std::thread::JoinHandle<()>) {
     serve_all(vec![(bytes, expected)])
 }
 fn serve_all(replies: Vec<(Vec<u8>, String)>) -> (String, std::thread::JoinHandle<()>) {
-    serve_delayed(replies, std::time::Duration::ZERO)
+    serve_delayed(replies, std::time::Duration::ZERO, || false)
 }
 fn serve_delayed(
     replies: Vec<(Vec<u8>, String)>,
     delay: std::time::Duration,
+    finished: impl Fn() -> bool + Send + 'static,
 ) -> (String, std::thread::JoinHandle<()>) {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let url = format!("http://{}", listener.local_addr().unwrap());
     let thread = std::thread::spawn(move || {
         for (bytes, expected) in replies {
-            let mut socket = accept_archive(&listener, &expected);
+            let Some(mut socket) = accept_archive(&listener, &expected, &finished) else {
+                return;
+            };
             if !delay.is_zero() {
                 std::thread::sleep(delay);
             }
@@ -180,8 +174,8 @@ fn refused(bytes: Vec<u8>, expected: &str) {
     let e = install(&tree.fetch(&hash, url)).unwrap_err();
     server.join().unwrap();
     assert_eq!(e.code, expected, "{e}");
-    assert!(!tree.0.join("cache").join(hash).exists());
-    assert!(!tree.0.join("escape").exists());
+    assert!(!tree.path().join("cache").join(hash).exists());
+    assert!(!tree.path().join("escape").exists());
 }
 #[test]
 fn reproducible_pack_and_two_apps_share_one_fetch() {
@@ -189,8 +183,12 @@ fn reproducible_pack_and_two_apps_share_one_fetch() {
     let first = pack(&tree.pack()).unwrap();
     let second = pack(&tree.pack()).unwrap();
     assert_eq!(first.hash, second.hash);
-    let bytes =
-        std::fs::read(tree.0.join("origin").join(format!("{}.tar.gz", first.hash))).unwrap();
+    let bytes = std::fs::read(
+        tree.path()
+            .join("origin")
+            .join(format!("{}.tar.gz", first.hash)),
+    )
+    .unwrap();
     assert_eq!(digest(&bytes), first.hash);
     let (url, server) = serve(bytes, first.hash.clone());
     let mut other = TcpStream::connect(url.strip_prefix("http://").unwrap()).unwrap();
@@ -344,22 +342,22 @@ fn seeded_pin_shape_and_missing_pin() {
         serde_json::json!({"toolchain": "sha256:short"}),
         serde_json::json!({"toolchain": format!("sha256:{}", "A".repeat(64))}),
     ] {
-        std::fs::write(tree.0.join("app.json"), value.to_string()).unwrap();
-        assert_eq!(pin(&tree.0).unwrap_err().code, "toolchain.pin-invalid");
+        std::fs::write(tree.path().join("app.json"), value.to_string()).unwrap();
+        assert_eq!(pin(tree.path()).unwrap_err().code, "toolchain.pin-invalid");
     }
     let hash = "a".repeat(64);
     std::fs::write(
-        tree.0.join("app.json"),
+        tree.path().join("app.json"),
         serde_json::json!({"toolchain":format!("sha256:{hash}")}).to_string(),
     )
     .unwrap();
-    assert_eq!(pin(&tree.0).unwrap(), hash);
+    assert_eq!(pin(tree.path()).unwrap(), hash);
 }
 
 #[test]
 fn seeded_pack_link_and_missing_executable() {
     let tree = Tree::new();
-    let input = tree.0.join("input");
+    let input = tree.path().join("input");
     #[cfg(unix)]
     std::os::unix::fs::symlink("bin", input.join("link")).unwrap();
     #[cfg(windows)]
@@ -372,7 +370,7 @@ fn seeded_pack_link_and_missing_executable() {
     std::fs::remove_file(input.join("link")).unwrap();
     #[cfg(windows)]
     std::fs::remove_dir(input.join("link")).unwrap();
-    std::fs::remove_file(tree.0.join("input").join(core_entry())).unwrap();
+    std::fs::remove_file(tree.path().join("input").join(core_entry())).unwrap();
     assert_eq!(
         pack(&tree.pack()).unwrap_err().code,
         "toolchain.manifest-mismatch"
@@ -391,12 +389,12 @@ fn archive_contains_exactly_one_exact_executable() {
         1
     );
     for name in ["exact-session", "exact-static-web"] {
-        lookup::stage(&tree.0.join("input/bin").join(name));
+        lookup::stage(&tree.path().join("input/bin").join(name));
         assert_eq!(
             pack(&tree.pack()).unwrap_err().code,
             "toolchain.extra-executable"
         );
-        std::fs::remove_file(tree.0.join("input/bin").join(name)).unwrap();
+        std::fs::remove_file(tree.path().join("input/bin").join(name)).unwrap();
     }
 }
 
@@ -419,12 +417,12 @@ fn seeded_incomplete_install_has_no_completion_marker() {
 fn javascript(tree: &Tree) -> Packed {
     lookup::stage(
         &tree
-            .0
+            .path()
             .join("javascript")
             .join(component_entry(Component::Javascript, TARGET)),
     );
     let mut p = tree.pack();
-    p.directory = tree.0.join("javascript");
+    p.directory = tree.path().join("javascript");
     pack_component(&p, Component::Javascript, BTreeMap::new()).unwrap()
 }
 fn core_with_part(p: &Packed) -> Manifest {
@@ -450,7 +448,7 @@ fn core_with_part(p: &Packed) -> Manifest {
 fn motion_is_portable_and_only_a_gesture_build_selects_it() {
     let tree = Tree::new();
     let mut request = tree.pack();
-    request.directory = tree.0.join("web-motion");
+    request.directory = tree.path().join("web-motion");
     std::fs::create_dir(&request.directory).unwrap();
     let module = b"\0asm\x01\0\0\0";
     std::fs::write(request.directory.join("motion.wasm"), module).unwrap();
@@ -512,11 +510,11 @@ fn rust_publication_selects_both_pins_and_keeps_the_evaluator_off_path() {
 
 fn two_parts(tree: &Tree) -> (Manifest, [Packed; 2]) {
     let javascript = javascript(tree);
-    let helper = tree.0.join("browser/session/web");
+    let helper = tree.path().join("browser/session/web");
     std::fs::create_dir_all(&helper).unwrap();
     std::fs::write(helper.join("helper.mjs"), "browser driver").unwrap();
     let mut p = tree.pack();
-    p.directory = tree.0.join("browser");
+    p.directory = tree.path().join("browser");
     let browser = pack_component(&p, Component::Browser, BTreeMap::new()).unwrap();
     let mut core = core_with_part(&javascript);
     core.parts.insert(
@@ -613,9 +611,12 @@ fn seeded_optional_parts_share_the_origin_deadline() {
     }
     let tree = Tree::new();
     let (core, parts) = two_parts(&tree);
+    // The first install can exhaust the shared deadline before a second request is sent.
+    let (done, finished) = std::sync::mpsc::channel();
     let (url, server) = serve_delayed(
         replies(&tree, &parts),
         std::time::Duration::from_millis(480),
+        move || finished.try_recv().is_ok(),
     );
     let fetch = tree.fetch(&"a".repeat(64), url);
     let result = install_parts(
@@ -625,13 +626,14 @@ fn seeded_optional_parts_share_the_origin_deadline() {
         parts_for(Use::Browser),
         &beside(&fetch),
     );
+    let _ = done.send(());
+    server.join().unwrap();
     assert!(
         matches!(result, Err(ref e) if e.code == "toolchain.origin-timeout"),
         "optional parts started fresh deadlines: {result:?}"
     );
     assert!(fetch.cache.join(&parts[0].hash).is_dir());
     assert!(!fetch.cache.join(&parts[1].hash).exists());
-    server.join().unwrap();
 }
 #[test]
 fn seeded_unused_and_unpinned_parts_are_refused_before_fetch() {
@@ -784,7 +786,7 @@ fn warm_install_is_taken_on_its_app_record_and_on_no_other() {
     std::fs::rename(&origin, origin.with_extension("away")).unwrap();
     // The app that kept the record asks nothing of the origin; another app has no record.
     assert_eq!(install(&fetch).unwrap().fetched_bytes, 0);
-    let refused = exact_toolchain::install(&fetch, &tree.0.join("another")).unwrap_err();
+    let refused = exact_toolchain::install(&fetch, &tree.path().join("another")).unwrap_err();
     assert_eq!(refused.code, "toolchain.origin-unchecked");
 }
 
@@ -903,7 +905,7 @@ fn held(bytes: Vec<u8>, expected: String) -> Held {
     let (arrived, first_arrived) = std::sync::mpsc::channel();
     let (release, released) = std::sync::mpsc::channel();
     let server = std::thread::spawn(move || {
-        let request = || accept_archive(&listener, &expected);
+        let request = || accept_archive(&listener, &expected, || false).unwrap();
         let reply = |mut socket: std::net::TcpStream| {
             write!(
                 socket,
@@ -966,7 +968,7 @@ fn two_processes_install_one_pin_at_once() {
     let tree = Tree::new();
     let (p, bytes) = packed_runnable(&tree);
     let origin = held(bytes, p.hash.clone());
-    let app = tree.0.join("app");
+    let app = tree.path().join("app");
     std::fs::create_dir(&app).unwrap();
     std::fs::write(
         app.join("app.json"),
@@ -1059,6 +1061,7 @@ fn a_crashed_attempts_stage_is_swept_by_age() {
 }
 #[test]
 fn two_trees_created_at_once_are_distinct() {
+    let mut names = std::collections::BTreeSet::new();
     for _ in 0..2 {
         let start = std::sync::Arc::new(std::sync::Barrier::new(16));
         let trees: Vec<Tree> = (0..16)
@@ -1073,7 +1076,11 @@ fn two_trees_created_at_once_are_distinct() {
             .into_iter()
             .map(|t| t.join().unwrap())
             .collect();
-        let names: std::collections::BTreeSet<_> = trees.iter().map(|t| t.0.clone()).collect();
-        assert_eq!(names.len(), trees.len(), "two tests would share one tree");
+        for tree in &trees {
+            assert!(
+                names.insert(tree.path().to_owned()),
+                "a fixture reused a tree name"
+            );
+        }
     }
 }
