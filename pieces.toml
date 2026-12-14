@@ -891,6 +891,7 @@ grow = [
   [372, "Present a flat navigation menu with UIKit and check the supported shape. LLP 1245.000 S4."],
   [70, "Keep native grouped rows in mixed UIKit text products. LLP 1258.003 D4."],
   [59, "Reuse unchanged AppKit worker identifiers and store changed names together (LLP 1250.001 D3)."],
+  [533, "Link a UIKit read-only interaction, native selection handles and label geometry only for selectable prose."],
 ]
 
 [[piece]]
@@ -1317,6 +1318,7 @@ grow = [
   [167, "Bind native menu actions to the current route and test reused ids. LLP 1245.000 S4."],
   [144, "Select a measured label per paragraph and test inherited changes. LLP 1258.003 D4."],
   [1, "Admit string conversion in a closed display guard. LLP 1190 C7."],
+  [45, "Admit literal UIKit selection owners and send their boundaries with the native scene."],
 ]
 
 [[piece]]

@@ -46,6 +46,8 @@ pub(super) struct Sites<const SELECT: u32> {
     #[cfg(exact_native)]
     pub native_views: bool,
     #[cfg(exact_native)]
+    text_selection: bool,
+    #[cfg(exact_native)]
     pub field_policy: bool,
     #[cfg(exact_native)]
     pub hover: bool,
@@ -148,6 +150,8 @@ impl<const SELECT: u32> Sites<SELECT> {
             columns: links.columns,
             #[cfg(exact_native)]
             native: links.native,
+            #[cfg(exact_native)]
+            text_selection: exact_core_plan::uses_text_selection::<SELECT>(plan),
             #[cfg(exact_native)]
             presentation: links
                 .native
@@ -924,6 +928,13 @@ impl<const SELECT: u32> Sites<SELECT> {
                 symbol,
             )? {
                 side(sides, paint);
+            }
+        }
+        #[cfg(exact_native)]
+        if self.text_selection && site.declaration != exact_core_plan::lists::VIEW {
+            let declared = self.plan.node(exact_plan::NodesId(site.declaration));
+            if let Some(enabled) = exact_core_plan::text_selection(&self.plan, &declared) {
+                side(sides, exact_scene::TextSelection::new(node, enabled.into()));
             }
         }
         #[cfg(exact_native)]

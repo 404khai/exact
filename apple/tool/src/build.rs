@@ -1246,6 +1246,9 @@ fn build_at(
         let haptic_commands = own.select_haptic_commands(&plan, &hooks);
         let prefix = haptics::action_prefix(origin.as_ref(), selected_inputs, worker_engine);
         swift_link::foreground_blur(&plan, reloadable, &mut registry, &mut sources);
+        if reloadable || exact_core_plan::uses_text_selection::<{ u32::MAX }>(&plan) {
+            sources.push(root().join("apple/swift/TextSelection.swift"));
+        }
         let press_feedback = haptics::link_press(&plan, reloadable, &mut registry, &mut sources);
         haptics.link(
             haptic_commands.then_some(prefix),

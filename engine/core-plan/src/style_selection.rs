@@ -145,26 +145,66 @@ pub fn unsupported_blocks<const OPTIONAL: bool>(
 /// Whether a selection or outline declaration already matches a plain native label.
 /// Other styles have their own admission rules.
 pub fn plain_text_style(p: &Plan, node: &exact_plan::NodesRow, b: &BindingsRow) -> Option<bool> {
-    use crate::vocab::{NodeType, PropId};
     if b.kind != BindingKind::Style || !support::unread_style::<{ support::PLAIN_TEXT_NONE }>(b.id)
     {
         return None;
     }
     Some(
-        node.node_type == NodeType::Text as u8
-            && node.handlers.len == 0
+        node.node_type == crate::vocab::NodeType::Text as u8
             && literal_none(p, b)
-            && !node.bindings.iter().any(|id| {
-                let prop = p.binding(id);
-                prop.kind == BindingKind::Prop
-                    && matches!(
-                        PropId::from_wire(prop.id),
-                        Some(
-                            PropId::TabIndex | PropId::Href | PropId::Focusable | PropId::Autofocus
-                        )
-                    )
-            }),
+            && passive(p, node),
     )
+}
+
+fn passive(p: &Plan, node: &exact_plan::NodesRow) -> bool {
+    use crate::vocab::PropId;
+    node.handlers.len == 0
+        && !node.bindings.iter().any(|id| {
+            let prop = p.binding(id);
+            prop.kind == BindingKind::Prop
+                && matches!(
+                    PropId::from_wire(prop.id),
+                    Some(PropId::TabIndex | PropId::Href | PropId::Focusable | PropId::Autofocus)
+                )
+        })
+}
+
+fn selection(p: &Plan, b: &BindingsRow) -> Option<bool> {
+    if b.kind != BindingKind::Style || b.id != crate::vocab::StyleId::UserSelect as u16 {
+        return None;
+    }
+    match p.str(exact_plan::StrId(crate::direct(
+        p.code(b.expr),
+        exact_plan::Opcode::Str,
+    )?)) {
+        "text" => Some(true),
+        "none" => Some(false),
+        _ => None,
+    }
+}
+
+/// UIKit can share one non-editable input across the paragraphs of a passive box.
+pub fn selectable_prose(p: &Plan, node: &exact_plan::NodesRow, b: &BindingsRow) -> bool {
+    use crate::vocab::NodeType;
+    selection(p, b) == Some(true)
+        && matches!(
+            NodeType::from_wire(node.node_type),
+            Some(NodeType::Text | NodeType::View)
+        )
+        && passive(p, node)
+}
+
+/// A plan with only inert labels needs neither selection rows nor interaction code.
+pub fn uses_text_selection<const SELECT: u32>(p: &Plan) -> bool {
+    support::unread_style::<SELECT>(crate::vocab::StyleId::UserSelect as u16)
+        && p.bindings.iter().any(|b| selection(p, &b) == Some(true))
+}
+
+/// Explicit declarations form boundaries. Unspecified descendants inherit at the host.
+pub fn text_selection(p: &Plan, node: &exact_plan::NodesRow) -> Option<bool> {
+    node.bindings
+        .iter()
+        .find_map(|id| selection(p, &p.binding(id)))
 }
 
 fn literal_none(p: &Plan, b: &BindingsRow) -> bool {

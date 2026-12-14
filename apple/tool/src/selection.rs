@@ -495,6 +495,7 @@ pub fn native_hints(plan: &exact_plan::Plan) -> bool {
         .is_some()
         || field_insets(plan)
         || exact_core_link::plan_uses_foreground_blur(plan)
+        || exact_core_plan::uses_text_selection::<{ u32::MAX }>(plan)
         || press_haptics(plan)
         || authored_native_hints(plan)
 }
@@ -842,6 +843,7 @@ pub(crate) fn style_refusals_for_product(
                         || exact_scene::uikit_style(id).is_some_and(|r| r.1)
                         || exact_apple_stamp::classify::native_row_default(plan, &b, conflicts)
                         || exact_core_plan::plain_text_style(plan, &n, &b) == Some(true)
+                        || exact_core_plan::selectable_prose(plan, &n, &b)
                         || (tier2 && tier2_carried_style(id))
                         || (gesture && gesture_carried_style(id))
                         || (reorder_handle && id == StyleId::TouchAction as u32)

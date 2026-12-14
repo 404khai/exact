@@ -1092,6 +1092,7 @@ pub(super) fn inspect_selected<const DATA: bool, const SELECT: u32>(
             if const { SELECT & support::PLAIN_TEXT_NONE != 0 }
                 && bindings[id.0 as usize].rule.is_some()
                 && plain_text_style(p, &n, &b) == Some(false)
+                && !(host == AdmissionHost::UIKit && style_selection::selectable_prose(p, &n, &b))
                 && !(host == AdmissionHost::AppKit && style_selection::outline_none(p, &b))
             {
                 let key = format!("value.{}", bindings[id.0 as usize].name);

@@ -3792,6 +3792,34 @@
       ]
     },
     {
+      "name": "TextSelection",
+      "rows": "text_selections",
+      "feature": "native",
+      "presented": true,
+      "key": [
+        "node"
+      ],
+      "fields": [
+        [
+          "node",
+          "u32"
+        ],
+        [
+          "enabled",
+          "u32",
+          [
+            0,
+            1
+          ]
+        ]
+      ],
+      "raises": {
+        "uikit": "View",
+        "painted": "Nothing",
+        "android": "Nothing"
+      }
+    },
+    {
       "name": "ForegroundBlur",
       "rows": "foreground_blurs",
       "feature": "native",
@@ -4648,8 +4676,8 @@
       "strikethroughStyle"
     ]
   },
-  "native_version": 86,
-  "admission_version": 87,
+  "native_version": 88,
+  "admission_version": 89,
   "field_traits": {
     "content": [
       [
@@ -5260,8 +5288,8 @@
   },
   "vector_version": 147,
   "typography_vector_version": 148,
-  "native_vector_version": 171,
-  "admission_vector_version": 172,
+  "native_vector_version": 173,
+  "admission_vector_version": 174,
   "vector_kinds": [
     {
       "name": "Svg",
