@@ -102,13 +102,14 @@ fn a_stateless_branch_preserves_the_captured_label_of_its_window() {
             view height=24
 component Panel(query: string):
   slot
+  derive label = query
   view:
     column:
       children
       if query.length > 0:
         view:
           for k in range(100) key=k:
-            text query height=24 display=(query.length > 0 ? "flex" : "none") testId=`label-${k}`
+            text label height=24 display=(query.length > 0 ? "flex" : "none") testId=`label-${k}`
 "#;
     let tabbed = with_tab_panel(source);
     for (source, panels) in [(source, 0), (tabbed.as_str(), 1)] {
@@ -448,14 +449,16 @@ component Panel(query: string):
         .replace(panel, "component Panel:")
         .replace(r#"Panel(query="hello")"#, "Panel()")
         .replace(r#"Panel(query="")"#, "Panel()");
-    // The second call supplies children. The shared body must be safe at both sites.
+    // Supplying children outside the rows preserves the component's own frame.
     let with_fill = independent
-        .replace(
-            "        Panel()",
-            "        Panel():\n          view height=8",
-        )
+        .replacen("      Panel()", "      Panel():\n        view height=8", 1)
         .replace("component Panel:", "component Panel:\n  slot")
-        .replace("      for k in", "      children\n      for k in");
+        .replace(
+            "      for k in",
+            "      children\n      view:\n        for k in",
+        )
+        .replace("        view width=160", "          view width=160")
+        .replace("          view height=12", "            view height=12");
     let forwarded = source.replace(
         "          view height=12 display=(query.length > 0 ?",
         r#"          Tile(word=query)
@@ -483,7 +486,7 @@ component Tile(word: string):
         (local.clone(), true),
         (independent.replace("state word =", "derive word ="), true),
         (independent, true),
-        (with_fill, false),
+        (with_fill, true),
         // The compiler drops unused arguments. Initializing word from query retains it.
         (derived.clone(), true),
         (
@@ -563,7 +566,7 @@ component Tile(word: string):
                 .is_err());
             }
         };
-        check(window_in_component(&mut plan), replayable);
+        check(window_in_branch(&mut plan), replayable);
         // Without the panel's capture, a tile cannot initialize its state
         // from the panel's argument on scroll, even through another slot.
         if source.contains("Tile(word=query)") && source.contains("state initial =") {

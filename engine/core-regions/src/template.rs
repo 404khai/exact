@@ -125,9 +125,9 @@ struct ComponentCall<'a> {
     link: ComponentLink<'a>,
 }
 
-enum ComponentLink<'a> {
-    Frame(Link<'a>),
-    Call(SlotLink<'a>),
+struct ComponentLink<'a> {
+    frame: Option<Link<'a>>,
+    call: Option<SlotLink<'a>>,
 }
 
 #[derive(Clone, Copy, Default)]
@@ -138,15 +138,9 @@ struct ScopePath<'a> {
 
 impl<'a> ScopePath<'a> {
     fn enter(self, link: &'a ComponentLink<'a>) -> Self {
-        match link {
-            ComponentLink::Frame(frame) => Self {
-                chain: Some(frame),
-                call: None,
-            },
-            ComponentLink::Call(call) => Self {
-                call: Some(call),
-                ..self
-            },
+        Self {
+            chain: link.frame.as_ref().or(self.chain),
+            call: link.call.as_ref(),
         }
     }
 

@@ -1,11 +1,10 @@
 //! Component argument capture and entry shared by ordinary and tabbed renders.
 use super::*;
 
-/// A saved frame can replay captured arguments and local state. Lazy arguments
-/// and supplied children still need the original component call.
+/// The frame holds the component's values. Only the outlet needs its caller's children.
 pub struct ComponentScope {
     pub captured: bool,
-    pub needs_call: bool,
+    pub lazy: bool,
     pub slot_arm: Option<exact_plan::ArmsId>,
 }
 
@@ -69,7 +68,7 @@ fn call_scope(
     let slot_arm = frame.and_then(|f| f.slot_arm);
     ComponentScope {
         captured,
-        needs_call: slot_arm.is_some() || !captured && caller.args.len != 0,
+        lazy: !captured && caller.args.len != 0,
         slot_arm,
     }
 }
@@ -134,8 +133,8 @@ impl Forest {
                 },
             )?;
         }
-        let link = if !scope.needs_call {
-            ComponentLink::Frame(Link {
+        let link = ComponentLink {
+            frame: (!scope.lazy).then(|| Link {
                 frame: Enclosing {
                     region: frame.carrier_region,
                     value: None,
@@ -143,15 +142,14 @@ impl Forest {
                     context: frame.context.clone(),
                 },
                 up: slots.chain,
-            })
-        } else {
-            ComponentLink::Call(SlotLink {
+            }),
+            call: (scope.lazy || scope.slot_arm.is_some()).then_some(SlotLink {
                 def: u.def.0,
                 use_id,
                 slot_arm: scope.slot_arm.map(|a| a.0),
                 context: caller.context,
                 caller: slots,
-            })
+            }),
         };
         Ok(ComponentCall {
             body: Group::Arm(def.arm.0),

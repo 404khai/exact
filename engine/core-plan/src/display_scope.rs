@@ -174,7 +174,7 @@ fn caller_inputs(
         let body = &mut calls[def.arm.0 as usize];
         body.count += 1;
         body.unframed |= !scope.captured;
-        body.needs_call |= scope.needs_call;
+        body.needs_call |= scope.lazy;
         for (prop, argument) in def.props.iter().zip(caller.args.iter()) {
             inputs[prop.0 as usize].push(Argument {
                 arm: caller.arm,
