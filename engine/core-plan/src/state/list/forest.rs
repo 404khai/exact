@@ -43,18 +43,13 @@ enum Pending {
 }
 
 impl Pending {
-    // A lazy argument needs the live call to re-evaluate membership.
-    // Subscribe the enclosing occurrence to the source and key inputs.
-    fn caller_reads(&self) -> Option<&BTreeSet<usize>> {
+    fn caller_reads<'a>(&'a self, old: Option<&'a Window>) -> Option<&'a BTreeSet<usize>> {
         let list = match self {
             Self::New(window, _) => &window.list,
             Self::Edit(edit, _) => &edit.next,
-            Self::Kept(..) => return None,
+            Self::Kept(..) => &old.expect("kept window").list,
         };
-        list.subject_props
-            .iter()
-            .any(|&id| list.site.context.component_prop(id).is_none())
-            .then_some(&list.subject)
+        list.subject_needs_call.then_some(&list.subject)
     }
 
     fn bytes(&self) -> usize {
@@ -258,7 +253,8 @@ impl Sole for Sites<'_> {
         if let Some(previous) = self.landing.found.remove(&path) {
             self.landing.budget.uncharge(previous.bytes());
         }
-        if let Some(id) = self.windows.registry.find(&path) {
+        let previous_id = self.windows.registry.find(&path);
+        if let Some(id) = previous_id {
             if let Some(previous) = self.landing.scheduled.remove(&id) {
                 self.landing.budget.uncharge(previous.bytes());
             }
@@ -279,7 +275,8 @@ impl Sole for Sites<'_> {
             *reads = earlier;
         }
         let (pending, preview) = result?;
-        if let Some(inputs) = pending.caller_reads() {
+        let old = previous_id.and_then(|id| self.windows.get(id));
+        if let Some(inputs) = pending.caller_reads(old) {
             if let Some(reads) = scope.reads() {
                 reads.extend(inputs);
             }

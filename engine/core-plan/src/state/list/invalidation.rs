@@ -1,5 +1,22 @@
 use super::*;
 
+// A later branch of the source or key may read a lazy prop for the first
+// time. Keep the caller subscribed before that branch runs.
+pub(super) fn membership_needs_call(p: &Plan, site: &SoleSite) -> bool {
+    let Some(call) = site.call else { return false };
+    let owner = p.component_def(p.component_use(call).def).arm;
+    let row = &p.regions[site.region as usize];
+    [row.subject, row.key].into_iter().any(|code| {
+        exact_plan::bytecode::transitive_instructions(p, p.code(code)).any(|step| {
+            let step = step.expect("validated instruction");
+            let id = step.args[0] as u32;
+            step.op == exact_plan::Opcode::LoadDerive
+                && p.unsettled_body(id).is_some_and(|d| d.owner == Some(owner))
+                && site.context.component_prop(id).is_none()
+        })
+    })
+}
+
 #[derive(PartialEq, Eq)]
 pub(super) enum EnclosingChange {
     Same,

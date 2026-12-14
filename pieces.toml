@@ -1317,6 +1317,7 @@ grow = [
   [15, "Distinguish a literal argument from a lazy read of an enclosing item in a window row (LLP 1190)."],
   [8, "Keep call classification and component entry together for both renderers (LLP 1190)."],
   [2, "Check forwarded arguments at capture so a window can replay the value without the original caller (LLP 1190)."],
+  [15, "Keep the caller subscribed when a window source or key can start reading a lazy argument after an edit (LLP 1190)."],
 ]
 
 [[piece]]

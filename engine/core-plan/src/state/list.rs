@@ -65,6 +65,7 @@ pub(crate) struct List {
     index: Rc<RefCell<SizeIndex>>,
     subject: BTreeSet<usize>,
     subject_props: BTreeSet<u32>,
+    subject_needs_call: bool,
     subject_enclosing: bool,
     row_enclosing: Cell<bool>,
     body_reads: BTreeSet<usize>,
@@ -470,6 +471,7 @@ impl List {
         .map_err(|_| Trap::Malformed { pc: 0 })?;
         let index = SizeIndex::new(options.estimate).map_err(corrupt)?;
         let mut list = List {
+            subject_needs_call: invalidation::membership_needs_call(p, &site),
             site,
             options,
             items: Default::default(),

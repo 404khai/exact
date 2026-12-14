@@ -999,19 +999,17 @@ fn window_item_dependencies_survive_outer_edits() {
     assert_eq!(live.reader().get(last).unwrap().text, "new");
 }
 
-#[test]
-fn a_window_rechecks_its_lazy_argument_with_and_without_an_earlier_read() {
-    use exact_core::layout_seam::Constraints;
-    use exact_core_plan::StyleColumn;
-    use exact_plan::ActionsId;
-
-    let source = r#"component App:
+const LAZY_PANEL: &str = r#"component App:
   state word = "old"
   state extra = false
+  state note = "a"
   action edit:
     word = "new"
+  action touch:
+    note = "b"
   view:
     column:
+      text note testId="note"
       Panel(query=word)
       if extra:
         Panel(query="")
@@ -1026,8 +1024,15 @@ component Panel(query: string):
           for k in (query == "old" ? [0] : [0, 1]) key=k:
             text `item-${k}` height=24 testId=`label-${k}`
 "#;
+
+#[test]
+fn a_window_rechecks_its_lazy_argument_with_and_without_an_earlier_read() {
+    use exact_core::layout_seam::Constraints;
+    use exact_core_plan::StyleColumn;
+    use exact_plan::ActionsId;
+
     let run = |condition: &str, rekey: bool| {
-        let mut source = source.replace("if query.length > 0:", &format!("if {condition}:"));
+        let mut source = LAZY_PANEL.replace("if query.length > 0:", &format!("if {condition}:"));
         if rekey {
             source = source.replace(
                 r#"(query == "old" ? [0] : [0, 1]) key=k"#,
@@ -1055,6 +1060,81 @@ component Panel(query: string):
     for condition in ["query.length > 0", "true"] {
         run(condition, false);
         run(condition, true);
+    }
+}
+
+#[test]
+fn a_window_can_start_reading_a_lazy_argument_after_an_edit() {
+    use exact_core::layout_seam::Constraints;
+    use exact_core_plan::StyleColumn;
+    use exact_plan::{ActionsId, Opcode, RegionKind};
+
+    let source = LAZY_PANEL
+        .replace("if query.length > 0:", "if true:")
+        .replace(
+            "component Panel(query: string):",
+            "component Panel(query: string):\n  derive visible = query == \"new\"",
+        );
+    for (expression, rekey) in [
+        (
+            r#"(query == "old" ? [0] : (visible ? [0, 1] : [0])) key=k"#,
+            false,
+        ),
+        (r#"[0] key=(query == "old" ? "before" : query)"#, true),
+    ] {
+        let source = source.replace(r#"(query == "old" ? [0] : [0, 1]) key=k"#, expression);
+        let tabbed = with_tab_panel(&source);
+        for source in [&source, &tabbed] {
+            let mut plan =
+                contract::compile_at_tier(source, contract::ComponentTier::Frames).unwrap();
+            assert!(plan.component_use_frames.is_empty() && plan.component_def_frames.is_empty());
+            // Only the window reads the root slot. Its other branch needs the lazy prop.
+            let region = plan
+                .regions
+                .iter()
+                .find(|r| {
+                    r.kind == RegionKind::Each
+                        && plan.code(if rekey { r.key } else { r.subject })[0]
+                            == Opcode::LoadDerive as u8
+                })
+                .unwrap();
+            let start = if rekey { region.key } else { region.subject }.offset as usize;
+            if !rekey {
+                // Evaluate the derive in the branch's own replayable frame.
+                let i = plan
+                    .derives
+                    .iter()
+                    .position(|d| plan.str(d.name).ends_with("visible"))
+                    .unwrap();
+                plan.derives[i].owner = region.arm;
+            }
+            plan.code.to_mut()[start..start + 5].copy_from_slice(&[
+                Opcode::LoadSlot as u8,
+                0,
+                0,
+                0,
+                0,
+            ]);
+            let wire = window_in_branch(&mut plan);
+            exact_core_link::emit(&wire).unwrap();
+            let space = Constraints::new(320 * 64, 640 * 64);
+            let mut live = boot(&wire, 1, space, StyleColumn::Web).unwrap();
+            let first = live.target("label-0").unwrap();
+            assert!(live.target("label-1").is_none());
+            // The intervening render keeps the window without rechecking membership.
+            live.action(ActionsId(1), &[]).unwrap();
+            assert_eq!(
+                live.reader()
+                    .get(live.target("note").unwrap())
+                    .unwrap()
+                    .text,
+                "b"
+            );
+            assert_eq!(live.target("label-0"), Some(first));
+            live.action(ActionsId(0), &[]).unwrap();
+            assert_eq!(live.target("label-0").unwrap() != first, rekey);
+            assert_eq!(live.target("label-1").is_none(), rekey);
+        }
     }
 }
 
