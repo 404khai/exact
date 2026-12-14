@@ -876,6 +876,7 @@ grow = [
   [245, "Offer embedded photos and ordered files from native Apple links (LLP 1263.003 D1)."],
   [23, "Resolve presented editors against the current window and mounted view for keyboard delivery and dismissal (LLP 1263.002 D1–D2)."],
   [95, "Draw padded text and links inside their content boxes and exercise inset changes on cached labels (LLP 1172.004 E3)."],
+  [30, "Route editable hits through the scene and expose the mounted search editor outside the navigation bar (LLP 1263.002 D1)."],
 ]
 
 [[piece]]
@@ -1283,8 +1284,8 @@ grow = [
   [85, "Publish drag listeners and admit typed local previews without items (LLP 1263.003 D2)."],
   [22, "Publish numeric lift geometry and the host background role (LLP 1263.003 D1)."],
   [28, "Publish photo paths and names together on the drag offer (LLP 1263.003 D1)."],
-  [79, "Publish independent list edits in native windows with dialogs and context menus (LLP 1250.003 D1)."],
   [23, "Publish label padding and borders on the native inset row and test restyles (LLP 1172.004 E3)."],
+  [79, "Publish independent list edits in native windows with dialogs and context menus (LLP 1250.003 D1)."],
 ]
 
 [[piece]]
@@ -2259,6 +2260,7 @@ grow = [
   [14, "Invalidate a native height anchor when its insets change at the same frame (LLP 1215.003)."],
   [11, "Keep off-grid box lengths in the point representation through layout (LLP 1190)."],
   [46, "Resolve each changed run of keyed style declarations once before the next field or child (LLP 1190 C4)."],
+  [18, "Retire a declared row in child order and clear its rendered children together (LLP 1190 C3)."],
 ]
 
 [[piece]]
