@@ -31,6 +31,27 @@ impl Game for Hud {
 }
 
 #[test]
+fn an_absent_publication_needs_no_shape_or_decoder() {
+    struct Absent;
+    impl Data for Absent {
+        fn encode(&self, _: &mut data::Writer) {
+            unreachable!()
+        }
+        fn decode(_: &mut data::Reader) -> Result<Self, data::DecodeError> {
+            panic!("decoded an absent value")
+        }
+        fn shape() -> data::Shape {
+            panic!("built a shape for an absent value")
+        }
+    }
+    let mut sim = Sim::new::<Hud>((), 1, Identity::default()).unwrap();
+    sim.present(&Settings::default());
+    assert!(read(sim.looks(), Publication::<Absent>::named("absent"))
+        .unwrap()
+        .is_none());
+}
+
+#[test]
 fn seeded_reader_reports_the_publication_and_both_shapes() {
     let mut sim = Sim::new::<Hud>((), 1, Identity::default()).unwrap();
     sim.present(&Settings::default());
