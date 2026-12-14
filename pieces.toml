@@ -371,6 +371,7 @@ grow = [
   [31, "Locate each refused module operation at the calls and resources that use it."],
   [-1, "Resolve UIKit refusals through the authored property or style binding"],
   [5, "Use UIKit admission when checking a Contract for iOS (LLP 1172.012)."],
+  [-4, "Share the requested package target and use AppKit plan admission for macOS checks (LLP 1252 D2)."],
   [6, "Read development host metadata only for development plans and validate iOS bundle overrides during planning (LLP 1242 D4)."],
   [10, "Report native source failures with a command to check the affected host (LLP 1258.003 D4)."],
 ]
@@ -2785,6 +2786,7 @@ grow = [
   [47, "Match AppKit row children in order with one index for mismatched siblings (LLP 1252 D3)."],
   [3, "Decide Mac popover reopens before changing the presented stack or focus (LLP 1258.001 D2)."],
   [33, "Keep Mac alert responses with the opening and action that AppKit presented (LLP 1258.001 D2.2)."],
+  [-16, "Share Mac dialog cleanup and release replaced presentations before placing views (LLP 1258.001 D2)."],
 ]
 
 [[piece]]

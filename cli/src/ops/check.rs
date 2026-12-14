@@ -110,11 +110,7 @@ pub fn run(request: &Request) -> Outcome {
         Some(host @ ("ios" | "macos" | "android" | "preview")) if report.ok => {
             let mut session = contract::CompileSession::new();
             session.set_contract_overlay(&path, report.files[&report.file].as_str());
-            let platform = match host {
-                "preview" => None,
-                "macos" => Some("ios"),
-                host => Some(host),
-            };
+            let platform = (host != "preview").then_some(host);
             let compiled = session.check_target(&path, platform, &mut report.files);
             match compiled {
                 Ok(ported) => match ported {
