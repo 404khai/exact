@@ -633,6 +633,9 @@ extension SessionView {
         nodesRemoved: !removed.isEmpty)
       if !chromeChanged { refreshChromeTitles(touched) }
       refreshChromeBadges(self, touched, ancestors)
+      let titleCoverageChanged = chromeChanged || !coverage.isEmpty
+    #else
+      let titleCoverageChanged = false
     #endif
     #if VIEWPORT
       fitViewport(cover: cover)
@@ -640,7 +643,9 @@ extension SessionView {
     refreshFitDetents(self, geometry)
     applyNativeAppearances(touched, gates)
     updateDocumentTitle(
-      whole: whole, rootsChanged: rootsChanged, reordered: reordered, revision: revision)
+      contextChanged: whole || rootsChanged || !reordered.isEmpty || !inertNodes.isEmpty
+        || titleCoverageChanged,
+      revision: revision)
     #if COLOUR_SCOPES
       if let reparented {
         presentColourScopes(
