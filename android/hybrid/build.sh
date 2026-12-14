@@ -294,7 +294,13 @@ fi
 if [ "$has_ibc" = "1" ]; then
     cargo_feature_flags="$cargo_feature_flags --features ibex-carrier"
 fi
-jni_map_file="$root/target/android/jni-$has_dialogs-$has_ibc.map"
+jni_map_file="$root/target/android/jni.map"
+if [ "$has_dialogs" = "1" ]; then
+    jni_map_file="$root/target/android/jni-dialogs.map"
+fi
+if [ "$has_ibc" = "1" ]; then
+    jni_map_file="${jni_map_file%.map}-ibc.map"
+fi
 {
     echo "{"
     echo "  global:"
