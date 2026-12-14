@@ -484,21 +484,29 @@ fn drop_policy(props: &Properties) -> Option<(String, String)> {
     Some((kind.try_string().ok()?, rejected))
 }
 
-pub(super) fn publish_drop(node: u32, props: &Properties, sides: &mut Sides) {
-    if let Some((mut kind, rejected)) = drop_policy(props) {
-        let row = exact_scene::DropTarget::new(node, kind.len() as u32);
-        kind.push_str(&rejected);
-        insert(sides, row, kind);
-    }
+pub(super) fn publish_drop(node: u32, props: &Properties, sides: &mut Sides, preview: [u32; 3]) {
+    let (mut kind, rejected) = match drop_policy(props) {
+        Some(policy) => policy,
+        None if preview != [0; 3] => Default::default(),
+        None => return,
+    };
+    let [enter, over, leave] = preview;
+    let row = exact_scene::DropTarget::new(node, kind.len() as u32, enter, over, leave);
+    kind.push_str(&rejected);
+    insert(sides, row, kind);
 }
 
 // The four coordinates are in viewport and destination space respectively.
 // Only the last field can contain arbitrary bytes of UTF-8, including newlines.
-pub(super) fn local_drop(props: &Properties, wire: &str) -> Option<exact_plan::Value> {
-    use exact_plan::Value;
-    let (kind, rejected) = drop_policy(props)?;
+pub(super) fn local_drop(
+    props: &Properties,
+    wire: &str,
+    event: exact_plan::EventKind,
+) -> Option<exact_plan::Value> {
+    use exact_plan::{EventKind, Value};
     let mut fields = wire.splitn(6, '\n');
-    if fields.next()? != kind || !kind.starts_with("x-exact/") {
+    let kind = fields.next()?;
+    if !kind.starts_with("x-exact/") || kind.len() == 8 {
         return None;
     }
     let mut coordinate = || {
@@ -511,13 +519,31 @@ pub(super) fn local_drop(props: &Properties, wire: &str) -> Option<exact_plan::V
     };
     let (x, y, dx, dy) = (coordinate()?, coordinate()?, coordinate()?, coordinate()?);
     let data = fields.next()?;
-    if !rejected.is_empty() {
-        let encoded = exact_route::encode_uri_component(data);
-        if rejected.split_terminator('\n').any(|id| id == encoded) {
+    // A leave closes a preview even if the item just became ineligible.
+    if event != EventKind::Dragleave {
+        if let Some((accepted, rejected)) = drop_policy(props) {
+            if kind != accepted {
+                return None;
+            }
+            if !rejected.is_empty() {
+                let encoded = exact_route::encode_uri_component(data);
+                if rejected.split_terminator('\n').any(|id| id == encoded) {
+                    return None;
+                }
+            }
+        } else if event == EventKind::Drop {
             return None;
         }
     }
-    let item = Value::record(vec![Value::Number(0.), Value::str(&kind), Value::str(data)]);
+    let items = if event == EventKind::Drop {
+        vec![Value::record(vec![
+            Value::Number(0.),
+            Value::str(kind),
+            Value::str(data),
+        ])]
+    } else {
+        Vec::new()
+    };
     Some(Value::record(vec![
         dx,
         dy,
@@ -528,8 +554,8 @@ pub(super) fn local_drop(props: &Properties, wire: &str) -> Option<exact_plan::V
         Value::Bool(false),
         x,
         y,
-        Value::list(vec![Value::str(&kind)]),
-        Value::list(vec![item]),
+        Value::list(vec![Value::str(kind)]),
+        Value::list(items),
     ]))
 }
 

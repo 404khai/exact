@@ -539,6 +539,7 @@ pub fn attr(name: &str) -> Option<AttrTarget> {
         "wheel" => AttrTarget::Handler("wheel"),
         "drop" => AttrTarget::Handler("drop"),
         "dragenter" => AttrTarget::Handler("dragenter"),
+        "dragover" => AttrTarget::Handler("dragover"),
         "dragleave" => AttrTarget::Handler("dragleave"),
         "dragstart" => AttrTarget::Handler("dragstart"),
         "dragend" => AttrTarget::Handler("dragend"),

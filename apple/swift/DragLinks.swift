@@ -51,6 +51,7 @@ extension SessionView: UIDragInteractionDelegate {
   func dragInteraction(
     _ interaction: UIDragInteraction, session: UIDragSession, didEndWith operation: UIDropOperation
   ) {
+    (session.items.first?.localObject as? LocalLinkTransfer)?.end()?.finish()
     (session.localContext as? LinkLift)?.finish()
   }
 

@@ -306,6 +306,7 @@ fn emit_host_init_and_window_links(selected: &SelectedPlan, swift: &mut String) 
         swift.push_str(
             "@inline(__always) func isLocalDropHit(_ box: SceneBoxView) -> Bool { false }\n",
         );
+        swift.push_str("extension SessionView { @inline(__always) func exitLocalDrag(_ sender: NSDraggingInfo?) {} }\n");
         swift.push_str("extension SessionView { @inline(__always) func localLinkDrop(_ sender: NSDraggingInfo, commit: Bool) -> Bool? { nil } }\n");
     }
     if init_body.is_empty() {

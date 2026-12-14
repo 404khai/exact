@@ -3690,6 +3690,30 @@
           "u32"
         ],
         [
+          "drag_enter",
+          "u32",
+          [
+            0,
+            1
+          ]
+        ],
+        [
+          "drag_over",
+          "u32",
+          [
+            0,
+            1
+          ]
+        ],
+        [
+          "drag_leave",
+          "u32",
+          [
+            0,
+            1
+          ]
+        ],
+        [
           "payload",
           "str"
         ]
@@ -5008,6 +5032,22 @@
     [
       "local-drop",
       32
+    ],
+    [
+      "local-enter",
+      33
+    ],
+    [
+      "local-over",
+      34
+    ],
+    [
+      "local-leave",
+      35
+    ],
+    [
+      "local-drop-previewed",
+      36
     ]
   ],
   "native_field_events": [],

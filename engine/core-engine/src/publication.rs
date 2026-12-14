@@ -1037,9 +1037,9 @@ impl<const SELECT: u32> Sites<SELECT> {
                 flags
             };
         #[cfg(exact_native)]
-        let flags = crate::submit::native_flags(self, site, &row.properties, flags);
+        let (flags, preview) = crate::submit::native_flags(self, site, &row.properties, flags);
         #[cfg(exact_native)]
-        crate::native::publish_drop(node, &row.properties, sides);
+        crate::native::publish_drop(node, &row.properties, sides, preview);
         #[cfg(exact_native)]
         let (flags, implicit_role) = match row
             .properties

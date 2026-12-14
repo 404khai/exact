@@ -144,6 +144,7 @@ extension ExactMacAppDelegate {
     applicationDidFinishLaunching(Notification(name: NSApplication.didFinishLaunchingNotification))
     guard let window, let host = sessionView else { fatalError("missing list") }
     func find(_ name: String) -> UInt32? { host.testIds.first { $0.value == name }?.key }
+    var top: CGFloat = 1
     func check(_ heavy: Bool, _ scale: CGFloat) {
       let deadline = Date().addingTimeInterval(10)
       while find("caption").flatMap({ host.snapshot?.text($0) }) != (heavy ? "Regular" : "Heavy") {
@@ -154,6 +155,31 @@ extension ExactMacAppDelegate {
       guard let snapshot = host.snapshot, let bar = find("bar"), let title = find("title-0"),
         macCoreOffMain == expectsWorker
       else { fatalError("missing labels or worker") }
+      guard let chip = host.views[find("chip")!], let edge = host.views[find("edge")!],
+        chip.superview === host.views[find("panel")!]
+      else { fatalError("missing nested button") }
+      let button = chip.convert(chip.bounds, to: host)
+      let divider = edge.convert(edge.bounds, to: host)
+      let start: CGFloat = heavy ? 4.5 : 4.25
+      func pixel(_ value: CGFloat) -> CGFloat { (value * scale).rounded() / scale }
+      guard button.minX == pixel(start), button.maxX == pixel(start + 40.25),
+        button.maxX == divider.minX, divider.width == 1, button.minY == pixel(top + 3.25)
+      else {
+        fatalError(
+          "nested button at \(scale)x moved=\(heavy) has frame \(button) with divider at \(divider.minX), offset \(top)"
+        )
+      }
+      guard let icon = host.views[find("plus")!] as? SceneVectorView,
+        let shape = icon.layer?.sublayers?.first?.sublayers?.compactMap({ $0 as? CAShapeLayer })
+          .first
+      else { fatalError("missing vector shape") }
+      guard shape.contentsScale == scale else {
+        fatalError("vector drawn at \(shape.contentsScale)x for \(scale)x")
+      }
+      guard let symbol = host.views[find("star")!] as? SceneImageView,
+        let bitmap = symbol.currentImage, bitmap.width == Int(scale * 24),
+        bitmap.height == bitmap.width
+      else { fatalError("wrong symbol resolution at \(scale)x") }
       let labels = snapshot.children(bar)
       precondition(labels.count == 24)
       let available: CGFloat = heavy ? 357 : 2200
@@ -195,10 +221,23 @@ extension ExactMacAppDelegate {
       }
     }
     check(false, 2)
+    for offset: CGFloat in [1.25, 2.25] {
+      top = offset
+      let before = host.snapshot!.header.revision
+      precondition(host.performAccessiblePress(find("chip")!))
+      let deadline = Date().addingTimeInterval(5)
+      while host.snapshot!.header.revision == before && Date() < deadline {
+        RunLoop.main.run(until: Date().addingTimeInterval(0.01))
+      }
+      check(false, 2)
+    }
     let size = host.bounds.size
     func move(_ scale: CGFloat, _ heavy: Bool) {
       let before = host.snapshot!.header.revision
       window.testScale = scale
+      for name in ["plus", "star"] {
+        host.views[find(name)!]!.viewDidChangeBackingProperties()
+      }
       host.viewDidChangeBackingProperties()
       let deadline = Date().addingTimeInterval(5)
       while host.snapshot!.header.revision == before && Date() < deadline {
@@ -214,5 +253,9 @@ extension ExactMacAppDelegate {
     move(1, true)
     move(2, true)
     move(1, true)
+    precondition(host.performAccessiblePress(find("switch")!))
+    check(false, 1)
+    precondition(host.performAccessiblePress(find("switch")!))
+    check(true, 1)
   }
 }

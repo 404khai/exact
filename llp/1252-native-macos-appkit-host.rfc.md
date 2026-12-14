@@ -280,7 +280,7 @@ For a session with `viewport-fit`, map cover to the window’s `.fullSizeContent
 
 A worker has no presented viewport row before open. When the first unconditional root of the window declares a literal `viewport-fit="cover"`, select that opening style at build time using Core’s literal check. Apply it before sampling the window. Send the resulting size and insets on the worker queue ahead of open (LLP 1250.001 D2). Conditional and nested declarations cannot select the opening style. Direct sessions keep their existing Core query. In both paths the presented viewport table takes over as soon as a scene exists.
 
-`worker_opens_only_a_literal_cover_root_before_the_first_frame` checks link selection. The `mail::spring_loaded_drop` tests require a full-size content view at launch and compare the first collection link with AppKit’s safe edge before starting the drag. A later toolbar can change that edge. Read the window again after the toolbar changes.
+`worker_opens_only_a_literal_cover_root_before_the_first_frame` checks link selection. The `mail::spring_loaded_drop` tests require a full-size content view at launch and compare the first collection link with AppKit’s safe edge before starting the drag. A later toolbar can change that edge. Read the window again after the toolbar changes. AppKit can lay out the window synchronously while the host applies a scene. Coalesce those viewport requests until the host acknowledges or refuses that scene. A button caption measurement can take a second scene during acknowledgement. Keep the pending request until the outermost application returns. Ask AppKit for layout then, so the host reads the settled edges and can take the resulting revision. A resize during application can otherwise leave the new field under the toolbar even after the session accepts the new inset.
 
 The session view supplies all four edges from `NSView.safeAreaInsets`. Observe changes to schedule layout even when the bounds stay fixed. At startup and during layout, send size, font and edges together through the session’s `resize_with_insets` entry point. Skip a sample equal to the last accepted one. A refused sample remains eligible for retry. Open once the first report succeeds. Resample before leaving layout if opening first reveals cover. This lets content such as the shop header use `env(safe-area-inset-top)` without measuring a title bar or toolbar.
 
@@ -908,6 +908,10 @@ and `mail::system_label_widths_on_main` check all 24 widths and origins
 against the drawn fonts in a wide row and a narrow wrapping row after a
 weight change. They check italic text on either side of a system face
 transition and alternate 1× and 2× without resizing the viewport.
+The scale change can arrive as a partial revision. Align every mounted
+view to the new grid even when its layout box did not change. The same
+windows check a nested button and its adjoining divider after fractional
+moves and scale changes (LLP 1253.000 D1).
 
 A virtualized inbox can display local HTML messages in a WebKit reader.
 The worker selects the document for the displayed frame and receives
@@ -952,6 +956,21 @@ Core commits all changed sizes in one layout turn. It records dimensions
 only after that turn succeeds, keeps one generation per image node and
 discards entries when their nodes leave the scene or change generation.
 An unchanged batch makes no layout turn.
+
+Draw system symbols into a bitmap at the destination window's scale.
+An implicit AppKit context can choose the primary display instead.
+Use the scene size until attachment and the pixel-aligned bounds once
+placed. Recheck the scale on attachment and backing changes. Keep the
+symbol's natural size in points. For SVG, update the scale of the
+container, groups and shapes in place, preserving the baked paths.
+
+Reuse the current symbol while its source, size, scale, appearance,
+tint and paint mode match. An opaque monochrome tint preserves the
+symbol mask, so a new tint can use the displayed bitmap. After a
+translucent tint, draw the symbol again to restore the original mask.
+Apply tint through the alpha of the source for both raster images and
+symbols. A transparent tint leaves no visible pixels. Recycle clears
+the bitmap and its drawing state.
 
 The Mac loader shares ImageIO decoding with the Apple remote image
 loader (LLP 1240.003 D4). Choose the thumbnail limit after accounting
@@ -1849,6 +1868,30 @@ The long titles contained 120 repetitions of a short sentence.
 Clipping cost more in all eight pairs. Pre took less time in all
 eight. Only clipped titles and pre changed pixels. In two more pairs
 all five sets of bitmaps matched full-string clipping at double scale.
+
+### System symbols on the M5 MacBook Air, 2026-12-13
+
+Eight pairs of signed background launches alternated order. Each
+updated 80 image views with eight 24-point system symbols at each
+scale. Discard the first of seven batches. The table reports median
+main-thread CPU in milliseconds at double scale, excluding display.
+
+| Update | Prior | Window scale and reuse |
+| --- | ---: | ---: |
+| Same symbols and tint | 10.360 | 0.023 |
+| Change tint | 10.376 | 0.681 |
+| Replace every symbol | 10.531 | 9.411 |
+
+Each case improved in all eight pairs. At single scale the prior build
+still produced 48-pixel images on the Air. On a desktop Mac with
+single-scale output it always produced 24 pixels. In one desktop run
+replacing every symbol at double scale cost 10.48 ms for 48 pixels
+instead of 9.82 ms for 24 pixels.
+
+The updated desktop Mac and Air matched all 48 bitmap samples across
+both scales. The AppKit width windows alternate the reported backing
+scale and check the system bitmap and SVG shape layer. The image test
+checks bitmap reuse, tint opacity, paint changes and recycling.
 
 ### Writing Ibex3 replies on the M5 MacBook Air, 2026-12-13
 

@@ -9,6 +9,11 @@ struct PixelGrid {
     guard scale > 0 else { return value }
     return floor(value * scale + 0.5) / scale
   }
+  func changesAlignment(from old: ExactSceneNode, to new: ExactSceneNode) -> Bool {
+    let dx = CGFloat(new.x) - CGFloat(old.x)
+    let dy = CGFloat(new.y) - CGFloat(old.y)
+    return snap(dx) != dx || snap(dy) != dy
+  }
   func snapRect(_ frame: CGRect, origin: CGPoint) -> CGRect {
     // Placement already includes the local offset in the absolute origin.
     let x0 = snap(origin.x)
@@ -56,6 +61,9 @@ extension SessionView {
     var reorderedParents: [UInt32] = []
     var placementSet = Set<UInt32>()
     var movedParents = Set<UInt32>()
+    let grid = PixelGrid(scale: textScale)
+    let newScale = grid.scale != placementScale
+    var resnapRoots: [UInt32] = []
     if !whole {
       let children = revision.children
       let focusFlags =
@@ -66,21 +74,23 @@ extension SessionView {
         let before = snapshot.node(row.node)
         if row.children_count > 0 {
           let next = children.dropFirst(Int(row.children_offset)).prefix(Int(row.children_count))
-          if snapshot.hasHiddenRoots {
-            // A retained subtree can move out of a hidden parent without a role change.
-            for child in next
-            where snapshot.parent(child) != Int64(row.node) && snapshot.node(child) != nil {
-              accessibilityRoots.append(child)
-            }
-          }
           let reordered = row.children_count > 1 && !snapshot.children(row.node).elementsEqual(next)
           if reordered { reorderedParents.append(row.node) }
-          if before?.generation != row.generation || before?.x != row.x || before?.y != row.y {
-            movedParents.insert(row.node)
-          } else if reordered || row.children_count == 1 {
-            // An unchanged child can move between parents without a node update.
-            for child in next where snapshot.parent(child) != Int64(row.node) {
-              placementSet.insert(child)
+          if reordered || row.children_count == 1 {
+            // A retained subtree can inherit a different pixel origin or hidden ancestor.
+            for child in next
+            where snapshot.parent(child) != Int64(row.node) && snapshot.node(child) != nil {
+              resnapRoots.append(child)
+              if snapshot.hasHiddenRoots { accessibilityRoots.append(child) }
+            }
+          }
+          if before?.generation != row.generation { movedParents.insert(row.node) }
+          if let before, before.x != row.x || before.y != row.y {
+            if grid.changesAlignment(from: before, to: row) {
+              resnapRoots.append(row.node)
+            } else if views[row.node] == nil {
+              // A mounted parent carries its children by whole pixels.
+              movedParents.insert(row.node)
             }
           }
         }
@@ -177,7 +187,13 @@ extension SessionView {
       }
       touched = set
       updates = Array(set)
-      for child in placementSet where views[child] == nil { movedParents.insert(child) }
+      // Even unchanged frames depend on the absolute pixel grid. A fractional
+      // move can change a local edge at any depth below a mounted view.
+      if newScale {
+        placementSet.formUnion(views.keys)
+      } else if !resnapRoots.isEmpty {
+        placementSet.formUnion(snapshot.subtree(resnapRoots))
+      }
       placementSet.formUnion(set)
       placementSet.formUnion(dirtyScrollIds)
     }
@@ -185,7 +201,6 @@ extension SessionView {
     // A layout-only node can own keydown without mounting an AppKit view.
     syncMacKeyListeners(self, snapshot, revision, touched, removed, !reorderedParents.isEmpty)
     var newlyMountedIds: [UInt32] = []
-    let grid = PixelGrid(scale: textScale)
 
     for id in updates {
       guard let node = snapshot.node(id) else { continue }
@@ -263,7 +278,9 @@ extension SessionView {
       }
       updateAppScrollExtent(view, snapshot.scrollExtent(id))
     }
-    applyMacSectionHeaders(self, snapshot, placementIds, grid, changed: whole ? nil : touched)
+    placementScale = grid.scale
+    applyMacSectionHeaders(
+      self, snapshot, placementIds, grid, changed: whole || newScale ? nil : touched)
     lastApplyPlacementCount = placedCount
 
     // Keyed siblings can trade places without changing their frames, superview or z-index.
