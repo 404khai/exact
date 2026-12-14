@@ -993,6 +993,7 @@ grow = [
   [13, "Publish the logical list count and keyed displacement together to AppKit (LLP 1252 D3)."],
   [2, "Apply authored snap padding inside current visible bounds. LLP 1172.002 E7."],
   [83, "Mount views and layers on physical pixels without changing text offers or live offsets (LLP 1172.001 E12)."],
+  [43, "Align explicit line baselines on the display grid and check backing rows separately from layout (LLP 1172.004 E8)."],
 ]
 
 [[piece]]

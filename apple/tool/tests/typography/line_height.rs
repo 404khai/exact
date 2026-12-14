@@ -5,7 +5,7 @@ pub(super) fn geometry(row: &Value) -> Vec<String> {
     for (actual, expected) in [
         ("kernelHeight", "expectedHeight"),
         ("labelHeight", "expectedHeight"),
-        ("frameHeight", "expectedHeight"),
+        ("frameHeight", "expectedFrameHeight"),
         ("kernelBaseline", "expectedBaseline"),
         ("labelBaseline", "expectedBaseline"),
         ("lineCount", "expectedLineCount"),
@@ -27,12 +27,13 @@ pub(super) fn geometry(row: &Value) -> Vec<String> {
 }
 #[test]
 fn line_height_readback_refuses_measure_only_and_draw_only_seeds() {
-    let good = json!({"kernelHeight":96.,"labelHeight":96.,"frameHeight":96.,"expectedHeight":96.,
+    let good = json!({"kernelHeight":96.,"labelHeight":96.,"frameHeight":96.,"expectedFrameHeight":96.,"expectedHeight":96.,
         "kernelBaseline":23.,"labelBaseline":23.,"expectedBaseline":23.,"lineCount":3,"expectedLineCount":3,
         "baselines":[23.,55.,87.],"expectedBaselines":[23.,55.,87.],"pixels":"ink","expectedPixels":"ink"});
     assert!(geometry(&good).is_empty());
     for (field, value) in [
         ("kernelHeight", json!(80.)),
+        ("frameHeight", json!(95.5)),
         ("pixels", json!("wrong")),
         ("labelBaseline", json!(25.)),
         ("lineCount", json!(2)),
