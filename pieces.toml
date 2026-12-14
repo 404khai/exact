@@ -1080,6 +1080,7 @@ grow = [
   [4, "Share the literal viewport cover check with the AppKit builder (LLP 1252 D3)."],
   [19, "Scan UTF-8 prefixes in blocks for turn writes and native properties (LLP 1172.005 E12)."],
   [28, "Initialize state slots in the enclosing arm of each repeated or conditional view during static publication."],
+  [4, "Use the presenter to admit vertical virtual list padding with shared UIKit metrics (LLP 1263.003 D2)."],
 ]
 
 [[piece]]
