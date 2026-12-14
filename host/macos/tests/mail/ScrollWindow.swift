@@ -176,7 +176,15 @@ extension ExactMacAppDelegate {
     let clip = RangeProbeClip(frame: probe.bounds)
     probe.contentView = clip
     probe.documentView = probe.flippedDoc
-    probe.flippedDoc.frame.size = CGSize(width: clip.bounds.width + 90, height: 10)
+    var reads = 0
+    func extent() -> CGSize {
+      reads += 1
+      return CGSize(width: clip.bounds.width + 90, height: 10)
+    }
+    updateAppScrollExtent(probe.flippedDoc, extent())
+    precondition(reads == 0, "placing a non-scroll view measured its subtree")
+    updateAppScrollExtent(probe, extent())
+    precondition(reads == 1 && probe.flippedDoc.frame.width == clip.bounds.width + 90)
     clip.scroll(to: CGPoint(x: 60, y: 0))
     host.views[id] = probe
     host.enqueueMacScroll(probe, allowQuiet: false, interactive: true)
