@@ -3,7 +3,7 @@ import QuartzCore
 
 /// Layer-backed box view (`wantsUpdateLayer = true` for uniform backgrounds, borders, and continuous
 /// corner radii so AppKit allocates zero backing bitmaps on ordinary boxes; `LLP 1252` D3.4).
-class SceneBoxView: NSView {
+class SceneBoxView: SceneIdentifiedView {
   var nodeId: UInt32
   var incarnation: UInt64 = 1
   var paint: ExactScenePaint?
@@ -15,10 +15,9 @@ class SceneBoxView: NSView {
   var isFocusableNode: Bool = false
   var axRole: NSAccessibility.Role = .group
   var axLabel: String = ""
-  var axIdentifier: String = ""
   var axEnabled: Bool = true
   var axHidden: Bool = false
-  private var lastAxHash: Int = 0
+  private var hasAccessibilityState = false
   private var borderLayers: [CALayer] = []
   private var fillLayer: CALayer?
   private var clipMaskLayer: CAShapeLayer?
@@ -77,14 +76,8 @@ class SceneBoxView: NSView {
     listensKey = false
     listensContextMenu = false
     hitSlop = NSEdgeInsets()
-    lastAxHash = 0
-    axRole = .group
-    axLabel = ""
-    axIdentifier = ""
-    axEnabled = true
-    axHidden = false
-    setAccessibilityIdentifier("")
-    appearance = nil
+    syncAccessibility(role: .group, label: "", identifier: "", enabled: true)
+    if appearance != nil { appearance = nil }
     removeAppMaterialFromBox(self)
     applyClip(nil)
     clearBorderLayers()
@@ -453,24 +446,18 @@ class SceneBoxView: NSView {
     role: NSAccessibility.Role, label: String, identifier: String, enabled: Bool,
     hidden: Bool = false
   ) {
-    var hasher = Hasher()
-    hasher.combine(role.rawValue)
-    hasher.combine(label)
-    hasher.combine(identifier)
-    hasher.combine(enabled)
-    hasher.combine(hidden)
-    let h = hasher.finalize()
-    if h == lastAxHash { return }
-    lastAxHash = h
+    let writeRole = !hasAccessibilityState || axRole != role
+    let writeLabel = !hasAccessibilityState || !axLabel.utf8.elementsEqual(label.utf8)
+    let writeEnabled = !hasAccessibilityState || axEnabled != enabled
+    hasAccessibilityState = true
     axRole = role
     axLabel = label
-    axIdentifier = identifier
     axEnabled = enabled
     axHidden = hidden
-    setAccessibilityRole(role)
-    setAccessibilityLabel(label.isEmpty ? nil : label)
-    setAccessibilityIdentifier(identifier)
-    setAccessibilityEnabled(enabled)
+    if writeRole { setAccessibilityRole(role) }
+    if writeLabel { setAccessibilityLabel(label.isEmpty ? nil : label) }
+    syncMacIdentifier(identifier)
+    if writeEnabled { setAccessibilityEnabled(enabled) }
   }
 
   override func isAccessibilityElement() -> Bool {
@@ -550,7 +537,7 @@ class SceneBoxView: NSView {
     }
     guard !maskClipped, !pointerEventsNone, expandedHitBounds.contains(local),
       isPressable || listensHover || pointerTarget.hits || headerFace.pinned
-        || (listensContextMenu && appContextClick(self)), !isDisabled
+        || (listensContextMenu && appContextClick(self)) || isLocalDropHit(self), !isDisabled
     else { return nil }
     return self
   }
@@ -605,7 +592,8 @@ class SceneControlView: SceneBoxView {
     let selected = drawBezel && isAccessibilitySelected()
     let bordered = drawBezel && !selected
     if let face, face.selectedBezel == selected, face.cell.isBordered == bordered,
-      face.cell.isHighlighted == pressed, face.cell.font == font, face.cell.title == title,
+      face.cell.isHighlighted == pressed, face.cell.font == font,
+      face.cell.title?.utf8.elementsEqual(title.utf8) == true,
       face.titleInk?.light == ink?.light, face.titleInk?.dark == ink?.dark
     {
       return face

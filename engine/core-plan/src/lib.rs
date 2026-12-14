@@ -30,8 +30,8 @@ mod paint_field;
 pub use computed::{
     bind_border, bind_guarded_border, bind_guarded_style, bind_painted_style, bind_scalar_style,
     bind_selected_style, bind_style, display_forms, flex_columns, forms, guard_calls,
-    guarded_forms, literal_value, open_style_supported, parse_scalar_open, solvers, BoundStyle,
-    Declaration, GridLink, StyleLink, StyleUnit, SCALAR_STYLES,
+    guarded_forms, literal_value, math_px, open_style_supported, parse_scalar_open, solvers,
+    BoundStyle, Declaration, GridLink, StyleLink, StyleUnit, SCALAR_STYLES,
 };
 pub use exact_core::style_ir::{Direction, StyleValue};
 pub use exact_core_data::{
@@ -224,7 +224,7 @@ impl Links {
         let appkit = host == AdmissionHost::AppKit;
         let uikit = native_tables::uikit_scene(host, self.style_column);
         move |key| {
-            support::lookup_for(key, uikit)
+            support::lookup_for(key, uikit, appkit)
                 .filter(|rule| {
                     (host == AdmissionHost::UIKit || !matches!(rule, Lower::Paint(id) if matches!(exact_schema::StyleId::from_bit(u32::from(*id)), Some(exact_schema::StyleId::PressHaptic | exact_schema::StyleId::Filter))))
                         && (appkit || (!matches!(rule, Lower::Style(p) if p.scroll_spacing())
@@ -233,16 +233,16 @@ impl Links {
                 .or_else(|| {
                     (host == AdmissionHost::UIKit && matches!(key, "style.rotate" | "style.rotate_axis")).then_some(Lower::Metadata)
                 })
-                .or_else(|| (uikit && key == "handlers.event.pan").then_some(Lower::Metadata))
+                .or_else(|| ((uikit || appkit) && key == "handlers.event.pan").then_some(Lower::Metadata))
                 .or_else(|| {
                     (appkit && matches!(key,
                         "handlers.event.pointerdown" | "handlers.event.pointermove" | "handlers.event.pointerup"))
                         .then_some(Lower::Metadata)
                 })
                 .or_else(|| {
-                    (appkit
-                        && SELECT & self.property_mask & HOST_COMMANDS != 0
-                        && (key == "command.scrollIntoView" || key.strip_prefix("command.").is_some_and(appkit_command)))
+                    (SELECT & self.property_mask & HOST_COMMANDS != 0
+                        && ((host != AdmissionHost::Portable && key == "command.share")
+                            || (appkit && (key == "command.scrollIntoView" || key.strip_prefix("command.").is_some_and(appkit_command)))))
                     .then_some(Lower::Metadata)
                 })
                 .or_else(|| {

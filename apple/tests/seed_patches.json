@@ -480,8 +480,8 @@
         "back-reads-last"
       ],
       "infrastructure": false,
-      "find": "            + splitColumnNavs().map(\\.navigationBar)\n          return bars + content()\n        }\n",
-      "replace": "            + splitColumnNavs().map(\\.navigationBar)\n          return seeded(\"back-reads-last\") ? content() + bars : bars + content()\n        }\n"
+      "find": "          return bars + content()\n        }\n",
+      "replace": "          return seeded(\"back-reads-last\") ? content() + bars : bars + content()\n        }\n"
     },
     {
       "file": "App.swift",
@@ -2132,8 +2132,8 @@
         "allows-guarded-swipe"
       ],
       "infrastructure": false,
-      "find": "      let guarded = topViewController?.navigationItem.backAction != nil\n      if guarded || interactivePopGestureRecognizer?.delegate is PopGuard {\n",
-      "replace": "      let guarded = topViewController?.navigationItem.backAction != nil\n      #if DEVELOPMENT\n        if argument(\"--applier-seed\") == \"allows-guarded-swipe\" { return }\n      #endif\n      if guarded || interactivePopGestureRecognizer?.delegate is PopGuard {\n"
+      "find": "      let guarded = topViewController?.navigationItem.routeBackAction != nil\n      if guarded || interactivePopGestureRecognizer?.delegate is PopGuard {\n",
+      "replace": "      let guarded = topViewController?.navigationItem.routeBackAction != nil\n      #if DEVELOPMENT\n        if argument(\"--applier-seed\") == \"allows-guarded-swipe\" { return }\n      #endif\n      if guarded || interactivePopGestureRecognizer?.delegate is PopGuard {\n"
     },
     {
       "file": "Reports.swift",
@@ -2209,8 +2209,8 @@
         "moves-scroll-clip"
       ],
       "infrastructure": false,
-      "find": "    (mask.frame, mask.path) = (\n      view.bounds,\n      CGPath(\n",
-      "replace": "    (mask.frame, mask.path) = (\n      seeded(\"moves-scroll-clip\") ? CGRect(origin: .zero, size: view.bounds.size) : view.bounds,\n      CGPath(\n"
+      "find": "    (mask.frame, mask.path) = (\n      bounds,\n      CGPath(\n",
+      "replace": "    (mask.frame, mask.path) = (\n      seeded(\"moves-scroll-clip\") ? CGRect(origin: .zero, size: bounds.size) : bounds,\n      CGPath(\n"
     },
     {
       "file": "Style.swift",

@@ -196,6 +196,8 @@ struct ExactSceneEntry {
   var column: UInt32
 }
 
+@MainActor func barMenu(_ host: SessionView, _ id: UInt32, _ item: UIBarButtonItem) -> UIMenu? { nil }
+
 struct ExactSceneChrome {
   var node: UInt32
   var bar: UInt32
@@ -235,7 +237,9 @@ struct ExactSceneTabBarItem {
   var flags: UInt32
 }
 
+enum SceneFlag { static let disabled: UInt32 = 2 }
 struct ExactSceneNode {
+  var flags: UInt32 = 0
   var kind = SceneKind.button.rawValue
   var node: UInt32
   var generation: UInt32
@@ -251,7 +255,8 @@ func exact_session_identifiers(
   _ context: UnsafeMutableRawPointer?,
   _ receive: ExactIdentifierReceive
 ) -> OpaquePointer? {
-  cursor
+  receive(context, 70, 70, nil, 0)
+  return cursor
 }
 
 final class TextStore {
@@ -312,7 +317,15 @@ final class Snapshot {
 final class SessionView: UIView {
   var snapshot: Snapshot?
   var testIdentifiers = TestIdentifiers()
-  var controllers: [UInt64: UIViewController] = [:]
+  private var stack: [UInt64: UIViewController] = [:]
+  var stackReads = 0
+  var controllers: [UInt64: UIViewController] {
+    get {
+      stackReads += 1
+      return stack
+    }
+    set { stack = newValue }
+  }
   var navigation: [UInt32: UINavigationController] = [:]
   var views: [UInt32: UIView] = [:]
   var groups: [UInt32: [ExactSceneEntry]] = [:]
@@ -327,7 +340,10 @@ final class SessionView: UIView {
   func symbolImage(_ key: String, points: CGFloat) -> UIImage? {
     key.isEmpty ? nil : UIImage(systemName: key)
   }
-  func entryGroups() -> [UInt32: [ExactSceneEntry]] { groups }
+  func entryGroups() -> [UInt32: [ExactSceneEntry]] {
+    stackReads += 1
+    return groups
+  }
   func modalEntryGroups() -> [ModalGroup] { [] }
   func splitColumnNav(_ outlet: UInt32, _ col: UInt32) -> UINavigationController? { nil }
   func splitColumnCount(_ outlet: UInt32) -> Int { 1 }
@@ -376,6 +392,29 @@ enum Main {
 
     let snap = Snapshot()
     session.snapshot = snap
+
+    if #available(iOS 17.0, *) {
+      snap.nodes[70] = ExactSceneNode(node: 70, generation: 1)
+      session.testIdentifiers.names[70] = (70, "page")
+      session.testIdentifiers.slots[70] = 70
+      func page() -> UIAccessibilityElement? {
+        session.identifiedContainer(70, forAutomation: true, children: { [] })?.first
+          as? UIAccessibilityElement
+      }
+      let first = page()
+      check(first != nil && first === page(), "page must keep its element between reads")
+      snap.nodes[70]?.generation = 2
+      weak var second = page()
+      check(second != nil && second !== first, "a new generation must replace the page element")
+      session.views[70] = UIView()
+      check(page() == nil && second == nil, "a mounted view must retire the page element")
+      session.views[70] = nil
+      weak var restored = page()
+      check(restored != nil, "a viewless page must regain its element")
+      session.syncTestIdentifiers(Unmanaged.passUnretained(session).toOpaque())
+      check(restored == nil && page() == nil, "clearing an identifier must release its element")
+      snap.nodes[70] = nil
+    }
 
     let homeVC = UIViewController()
     let detailVC = UIViewController()
@@ -439,6 +478,8 @@ enum Main {
       initialBackItem?.accessibilityLabel == "Back",
       "native Back item must preserve Back label; got \(String(describing: initialBackItem?.accessibilityLabel))"
     )
+    check(initialBackItem?.image != nil, "guarded Back must show its chevron")
+    check(detailVC.navigationItem.backAction == nil, "a second UIKit Back action must not synthesize a duplicate")
     initialBackItem?.primaryAction?.performWithSender(nil, target: nil)
     check(
       backActionHits == 1,
@@ -507,6 +548,22 @@ enum Main {
       !detailVC.navigationItem.hidesBackButton && detailVC.navigationItem.leftBarButtonItems == nil,
       "clearing Back testId must restore the stock untagged Back button"
     )
+    check(detailVC.navigationItem.backAction != nil, "clearing the identifier must restore the guard")
+    session.stackReads = 0
+    snap.nodes[30]?.flags = SceneFlag.disabled
+    session.applyNavigationChrome(changed: false, coverage: [], gates: [30])
+    check(session.stackReads == 0, "a flag change must use the retained Back binding")
+    let disabledItem = detailVC.navigationItem.leftBarButtonItem
+    check(disabledItem?.image != nil, "disabled Back must show its chevron")
+    check(disabledItem?.isEnabled == false, "a disabled Back control must disable the bar item")
+    check(detailVC.navigationItem.backAction == nil, "disabled Back must have no second action")
+    disabledItem?.primaryAction?.performWithSender(nil, target: nil)
+    check(backActionHits == 1, "disabled Back must ignore direct activation")
+    snap.nodes[30]?.flags = 0
+    session.applyNavigationChrome(changed: false, coverage: [], gates: [30])
+    check(detailVC.navigationItem.leftBarButtonItem == nil, "reenabling untagged Back must use the platform item")
+    detailVC.navigationItem.backAction?.performWithSender(nil, target: nil)
+    check(backActionHits == 2, "restoring platform Back must preserve its guard")
     let clearedTbc = rootVC.children.compactMap { $0 as? UITabBarController }.first
     check(clearedTbc != nil, "UITabBarController must remain attached after live clear")
     if #available(iOS 18.0, *) {
@@ -544,6 +601,13 @@ enum Main {
       !detailVC.navigationItem.hidesBackButton && detailVC.navigationItem.leftBarButtonItems == nil,
       "hidden bar must clear custom Back bar button item"
     )
+
+    snap.chromes[20]?.bar = 0
+    session.applyNavigationChrome(changed: true, coverage: [])
+    check(session.chromeOwnsBackTestIdentifier(30), "restored bar must own the identifier")
+    snap.nodes[30] = nil
+    session.applyNavigationChrome(changed: false, coverage: [], nodesRemoved: true)
+    check(!session.chromeOwnsBackTestIdentifier(30), "removed controls must release their Back binding")
 
     print("NATIVE_BAR_IDENTIFIERS_SIM_PASSED")
     exit(0)
@@ -637,6 +701,40 @@ fn native_back_and_tab_bar_identifiers_bind_rename_clear_with_w1_seeds() {
         "native bar identifiers probe failed:\nstatus={:?}\nstdout:\n{stdout}\nstderr:\n{stderr}",
         res.status
     );
+
+    for (anchor, replacement, failure) in [
+        (
+            "if changed || nodesRemoved,",
+            "if true,",
+            "a flag change must use the retained Back binding",
+        ),
+        (
+            "if backAction != nil { backAction = nil }",
+            "",
+            "a second UIKit Back action",
+        ),
+        (
+            "backButton.isEnabled = !back.disabled",
+            "backButton.isEnabled = true",
+            "a disabled Back control",
+        ),
+    ] {
+        assert_eq!(chrome_src.matches(anchor).count(), 1);
+        let path = tmp.path().join("BackMutation.swift");
+        let exe = tmp.path().join("mutated_back");
+        fs::write(&path, chrome_src.replacen(anchor, replacement, 1)).unwrap();
+        compile_swift(
+            &[&path, &ids_path, &tabs_path, &harness_path],
+            &defines,
+            &exe,
+        );
+        let result = run_on_sim(&sim, &exe);
+        let stderr = String::from_utf8_lossy(&result.stderr);
+        assert!(
+            !result.status.success() && stderr.contains(failure),
+            "{anchor}: {stderr}"
+        );
+    }
 
     let r1 = run_on_sim(&sim, &seed_back_bin);
     assert!(

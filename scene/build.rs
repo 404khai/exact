@@ -257,7 +257,7 @@ fn raises(table: &Value, rust: &mut String, swift: &mut String) {
             w!(held, "if self.{rows}.contains_key(&u64::from(node)) {{ let r = match host {{ {tier} }}; if r as u32 > t as u32 {{ t = r; }} }}\n");
         }
         w!(named, "n.extend(self.{rows}.iter().map(|r| r.node));\nn.extend(self.removals.iter().filter(|x| x.table == Table::{name} as u32).map(|x| x.key as u32));\n");
-        w!(uikit, "if has(.{low}) && t.rawValue < SceneTier.{up}.rawValue {{ t = .{up} }}\n");
+        w!(uikit, "if t.rawValue < SceneTier.{up}.rawValue && has(.{low}) {{ t = .{up} }}\n");
         w!(scope, "{rows}.map {{ $0.node }} + removals.filter {{ $0.table == SceneTable.{low}.rawValue }}.map {{ UInt32(truncatingIfNeeded: $0.key) }} + ");
     }
     w!(rust, "impl Sides {{\n/// The node's tier on `host`: `own`, raised by the node's rows.\npub fn tier(&self, node: u32, host: Host, own: Tier) -> Tier {{\nlet mut t = own;\n{held}t\n}}\n}}\n\
@@ -1092,10 +1092,10 @@ extension ExactSceneNode {
         .map(|row| format!("Kind::{}", s(row)))
         .collect::<Vec<_>>();
     let drawn = if drawers.is_empty() {
-        "false".into()
+        "|_| false".into()
     } else {
         format!(
-            "matches!(host, Host::Uikit | Host::Appkit) && matches!(k, {})",
+            "|k| matches!(host, Host::Uikit | Host::Appkit) && matches!(k, {})",
             drawers.join(" | ")
         )
     };
@@ -1106,20 +1106,7 @@ extension ExactSceneNode {
 impl Revision {{
     /// Check a revision for a UIKit catalogue whose plan's canvases all have 2D drawers.
     pub fn presentable_with_canvas(&self, host: Host) -> Refusal {{
-        let kinds = self.nodes.iter().map(|n| {{
-            (Kind::of(n.kind).map(|k| {{
-                let drawn = {drawn};
-                (k.presented(host) || drawn, k.name())
-            }}), n.node)
-        }});
-        let roles = self.roles.iter().map(|r| (Role::of(r.role).map(|v| (v.presented(host), v.name())), r.node));
-        match kinds.chain(roles).find(|(r, _)| !matches!(r, Some((true, _)))) {{
-            None => Ok(()),
-            Some((r, node)) => Err(format!(
-                "{{}} does not present {{}} (node {{node}}); see scene/tables/scene.json",
-                host.name(), r.map_or("a value outside the scene's table", |r| r.1)
-            )),
-        }}
+        self.check_presentation(host, {drawn})
     }}
 }}
 "#

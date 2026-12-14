@@ -311,3 +311,56 @@ fn refuses_uikit_unpresented_popovers_and_admits_alertdialog_close_and_dialogs()
         );
     }
 }
+
+#[test]
+fn bar_menu_needs_a_local_target_and_actionable_rows() {
+    let source = r#"routes nav:
+  home "/"
+component App:
+  state checked = false
+  action toggle:
+    checked = !checked
+  view:
+    main:
+      for e in stack(nav) key=e.id:
+        column navigationKey=`${e.id}`:
+          header:
+            h2 "Page"
+            row role="group":
+              button popovertarget="choices" testId="open":
+                text "Collections"
+          column id="choices" popover="auto" role="menu" testId="menu":
+            for i in ["Lake", "City"] key=i:
+              button role="menuitemcheckbox" aria-checked=checked press=toggle popovertarget="choices" popovertargetaction="hide" testId=i:
+                text i
+"#;
+    let (dir, plan) = compile_ios_plan(source);
+    admit_ios_plan(&plan, dir.path(), false).unwrap();
+    for (from, to) in [
+        ("popover=\"auto\"", "popover=\"manual\""),
+        ("press=toggle ", ""),
+        (
+            "popovertarget=\"choices\" testId",
+            "popovertarget=\"other\" testId",
+        ),
+        ("action=\"hide\"", "action=\"show\""),
+        ("header:", "column:"),
+        ("h2 \"Page\"", "h2 \"Page\"\n            h2 \"More\" display=(checked ? \"flex\" : \"none\")"),
+        ("h2 \"Page\"", "for name in [\"Lake\", \"City\"] key=name:\n              h2 name"),
+        ("h2 \"Page\"", "h2 \"Page\"\n            h2 \"Second\""),
+        ("main:", "main:\n      column contextmenu=toggle contextPopover=\"choices\":\n        text \"Context\""),
+        ("navigationKey=", "navigationBar=\"none\" navigationKey="),
+        ("header:", "header display=\"none\":"),
+        (
+            "button popovertarget=",
+            "button press=toggle popovertarget=",
+        ),
+        ("text i", "text i\n                text i"),
+    ] {
+        let (dir, plan) = compile_ios_plan(&source.replace(from, to));
+        assert!(
+            admit_ios_plan(&plan, dir.path(), false).is_err(),
+            "{from} -> {to}"
+        );
+    }
+}
