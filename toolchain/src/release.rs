@@ -187,7 +187,7 @@ pub fn signature_hex(bytes: &[u8]) -> String {
     bytes.iter().map(|b| format!("{b:02x}")).collect()
 }
 
-fn decode<const N: usize>(value: &str) -> Option<[u8; N]> {
+pub(crate) fn decode<const N: usize>(value: &str) -> Option<[u8; N]> {
     if !hex(value, N * 2) {
         return None;
     }
