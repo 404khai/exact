@@ -100,9 +100,7 @@ import UIKit
     private func clearContainerElements(_ object: NSObject) {
       guard containerAccess.remove(ObjectIdentifier(object)) != nil else { return }
       object.accessibilityElements = nil
-      #if TEST_IDENTIFIERS
-        setContainerElements(object, nil, forAutomation: true)
-      #endif
+      setAutomationElements(object, nil)
     }
     func resetRecycledAccess(_ id: UInt32, _ view: UIView) {
       if let element = accessObjects.removeValue(forKey: id)?.1 {
@@ -240,37 +238,21 @@ import UIKit
             if let view = views[id], isNativeViewHook(self, view) {
               return [view]
             }
-            #if TEST_IDENTIFIERS
-              if let identified = identifiedContainer(
-                id, forAutomation: forAutomation, children: children)
-              {
-                return identified
-              }
-            #endif
-            return children()
+            return identifiedContainer(id, forAutomation: forAutomation, children: children)
+              ?? children()
           }
           if let access = role.access, !access.element {
             let name = snapshot.name(id)
             let silent = access.container == .none && access.traits.isEmpty && !access.modal
             if silent || (access.named && name.isEmpty) {
-              #if TEST_IDENTIFIERS
-                if let identified = identifiedContainer(
-                  id, forAutomation: forAutomation, children: children)
-                {
-                  return identified
-                }
-              #endif
-              return children()
+              return identifiedContainer(id, forAutomation: forAutomation, children: children)
+                ?? children()
             }
             if let view = views[id] {
               if view.accessibilityViewIsModal { modal = view }
               let kids = modalScoped(children())
               containerAccess.insert(ObjectIdentifier(view))
-              #if TEST_IDENTIFIERS
-                setContainerElements(view, kids, forAutomation: forAutomation)
-              #else
-                view.accessibilityElements = kids
-              #endif
+              setContainerElements(view, kids, forAutomation: forAutomation)
               return [view]
             }
             guard let container = accessObject(id) else { return children() }
@@ -283,12 +265,8 @@ import UIKit
             if container.accessibilityViewIsModal { modal = container }
             let kids = modalScoped(children())
             containerAccess.insert(ObjectIdentifier(container))
-            #if TEST_IDENTIFIERS
-              setContainerElements(
-                container, kids, forAutomation: forAutomation, modal: modal as? NSObject)
-            #else
-              container.accessibilityElements = kids
-            #endif
+            setContainerElements(
+              container, kids, forAutomation: forAutomation, modal: modal as? NSObject)
             return [container]
           }
           let element: NSObject
@@ -312,12 +290,9 @@ import UIKit
             clearContainerElements(synthesized)
             element = synthesized
           }
-          #if TEST_IDENTIFIERS
-            if forAutomation && role.control {
-              setContainerElements(
-                element, children(), forAutomation: true, modal: modal as? NSObject)
-            }
-          #endif
+          if forAutomation && role.control {
+            setAutomationElements(element, children(), modal: modal as? NSObject)
+          }
           return [element] + (role.control ? [] : children())
         }
       }
@@ -349,11 +324,7 @@ import UIKit
       accessObjects[id] = (n.generation, element)
       element.accessibilityContainer = parent
       element.accessibilityFrameInContainerSpace = safeFrame
-      #if TEST_IDENTIFIERS
-        element.accessibilityIdentifier = testIdentifier(id) ?? String(id)
-      #else
-        element.accessibilityIdentifier = String(id)
-      #endif
+      element.accessibilityIdentifier = testIdentifier(id) ?? String(id)
       return element
     }
     func announceModal() {
