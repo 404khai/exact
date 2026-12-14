@@ -1099,7 +1099,7 @@ pub fn host_command_wire(command: HostCommand) -> impl Iterator<Item = (u32, u32
 
 mod controller;
 mod share;
-pub use controller::exact_session_update_controller;
+pub use controller::{exact_session_update_controller, exact_session_update_controller_regions};
 
 /// Multi-window, split/fold geometry, auth-fence, and NavSnapshot C ABI exports for
 /// captured-input Apple sessions (`LLP 1212.003` D1/D2).
@@ -1249,7 +1249,8 @@ macro_rules! window_entries {
 
         $crate::controller_entry!(
             $crate::captured_session::Session<$engine>,
-            export_name = concat!($prefix, "update_controller")
+            export_name = concat!($prefix, "update_controller"),
+            export_name = concat!($prefix, "update_controller_regions")
         );
 
         #[export_name = concat!($prefix, "target_id")]

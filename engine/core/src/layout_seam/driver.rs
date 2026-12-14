@@ -16,22 +16,34 @@ pub struct OwnerBlock {
     pub reserved: u8,
     /// Physical left and right system minimums, independent of the safe band.
     pub minimum_margins: Option<[i32; 2]>,
+    /// Physical regions for this allocation, in the document region order.
+    pub regions: Option<[[i32; 4]; 5]>,
 }
 
 impl OwnerBlock {
     /// A box reaching beyond the allocation observes at most the full band.
-    pub fn overlap(self, x: i64, y: i64, width: i64, height: i64) -> [i32; 4] {
+    pub fn overlap(&self, x: i64, y: i64, width: i64, height: i64) -> [i32; 4] {
+        self.overlap_with(self.band, x, y, width, height)
+    }
+
+    pub fn overlap_with(
+        &self,
+        mut band: [i32; 4],
+        x: i64,
+        y: i64,
+        width: i64,
+        height: i64,
+    ) -> [i32; 4] {
         let gaps = [
             y,
             i64::from(self.size.width) - x - width,
             i64::from(self.size.height) - y - height,
             x,
         ];
-        let mut result = self.band;
-        for (depth, gap) in result.iter_mut().zip(gaps) {
+        for (depth, gap) in band.iter_mut().zip(gaps) {
             *depth = (i64::from(*depth) - gap.max(0)).max(0) as i32;
         }
-        result
+        band
     }
 
     /// Require a positive content rectangle after rounding each edge to layout units.
@@ -53,6 +65,7 @@ impl OwnerBlock {
             keyboard: None,
             reserved: 0,
             minimum_margins: None,
+            regions: None,
         })
     }
 }

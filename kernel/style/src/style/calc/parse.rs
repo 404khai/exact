@@ -141,12 +141,12 @@ pub fn parse(text: &str) -> Result<Option<Dimension>, Refused> {
     }
 }
 
-pub(crate) fn font_size(text: &str) -> Option<super::Comparison> {
+pub(crate) fn font_length(text: &str, id: crate::StyleId) -> Option<super::Comparison> {
     if !top_function(text).is_some_and(|name| FUNCTIONS.contains(&name.as_str())) {
         return None;
     }
     let tree = calculation(text, true, Mode::Font).ok()?;
-    tree.font_operands()
+    tree.font_operands(id)
         .then(|| super::Comparison::intern(super::simplify::simplify(tree)))
 }
 
@@ -531,6 +531,14 @@ impl Calc {
             .and_then(env::Edge::from_name)
         {
             Node::Env(EnvTerm::Local(edge))
+        } else if let Some((region, edge)) = name.strip_prefix('-').and_then(env::Region::from_name)
+        {
+            self.owner_read = true;
+            match self.mode {
+                Mode::Owner => Node::Env(EnvTerm::LocalRegion(region, edge)),
+                Mode::WithoutKeyboard => Node::Env(EnvTerm::Local(edge)),
+                _ => return why(p, refusal::VAR),
+            }
         } else if name.as_ref() == env::KEYBOARD_BOTTOM {
             self.owner_read = true;
             match self.mode {

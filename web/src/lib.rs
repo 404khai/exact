@@ -1237,18 +1237,16 @@ fn prepare_inner(
                 (scheme.is_none() && census.scheme_cookie.is_none()).then_some(census.edit_scheme);
             layout_css.push_str(&projection::props::destructive::stylesheet(button_scheme));
         }
-        if census.local_insets
-            || pointer_local_insets
-            || projection::styles::reads_local_inset(&page.grouped_style)
-        {
-            local_insets(
-                &mut layout_css,
-                if options.fragment.is_some() {
-                    ":scope"
-                } else {
-                    ":root"
-                },
-            );
+        let insets = census.local_insets
+            | pointer_local_insets
+            | projection::styles::reads_local_inset(&page.grouped_style);
+        if insets != 0 {
+            let selector = if options.fragment.is_some() {
+                ":scope"
+            } else {
+                ":root"
+            };
+            local_insets(&mut layout_css, selector, insets);
         }
         let route_css = if page.covered && page.split_style.is_empty() {
             output::covering_css(output::plan_has_tabpanel(&plan))

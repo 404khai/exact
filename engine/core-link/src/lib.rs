@@ -933,8 +933,9 @@ fn style_entries(
             styled = true;
             continue;
         }
+        let id = exact_kernel_style::StyleId::from_bit(u32::from(b.id))?;
         let mut link_math = |orig_id, combine: Option<style::math::Combine>, insets: &mut bool| {
-            if b.id == exact_kernel_style::StyleId::FontSize as u16 {
+            if style_operand(id).is_some_and(|prop| prop.font_math()) {
                 font_math = true;
                 *insets = true;
             } else {
@@ -1092,7 +1093,6 @@ fn style_entries(
             };
             Some(expr)
         };
-        let id = exact_kernel_style::StyleId::from_bit(u32::from(b.id))?;
         if exact_core_plan::unread_style(id) || exact_core_plan::visibility::declaration(&b) {
             continue;
         }
