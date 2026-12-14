@@ -1252,6 +1252,7 @@ fn build_at(
         hooks.emit(&mut registry);
         let haptic_commands = own.select_haptic_commands(&plan, &hooks);
         let prefix = haptics::action_prefix(origin.as_ref(), selected_inputs, worker_engine);
+        swift_link::foreground_blur(&plan, reloadable, &mut registry, &mut sources);
         let press_feedback = haptics::link_press(&plan, reloadable, &mut registry, &mut sources);
         haptics.link(
             haptic_commands.then_some(prefix),

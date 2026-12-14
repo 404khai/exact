@@ -216,7 +216,7 @@ impl Links {
         move |key| {
             support::lookup(key)
                 .filter(|rule| {
-                    (host == AdmissionHost::UIKit || !matches!(rule, Lower::Paint(id) if *id == crate::vocab::StyleId::PressHaptic as u16))
+                    (host == AdmissionHost::UIKit || !matches!(rule, Lower::Paint(id) if matches!(exact_schema::StyleId::from_bit(u32::from(*id)), Some(exact_schema::StyleId::PressHaptic | exact_schema::StyleId::Filter))))
                         && (appkit || (!matches!(rule, Lower::Style(p) if p.scroll_spacing())
                         && !matches!(rule, Lower::Paint(id) if *id == crate::vocab::StyleId::CaretColor as u16)))
                 })
@@ -1092,7 +1092,21 @@ fn inspect_selected<const DATA: bool, const SELECT: u32>(
     } else {
         Default::default()
     };
+    let filters = host == AdmissionHost::UIKit
+        && rules.contains_key(&(BindingKind::Style, exact_schema::StyleId::Filter as u16));
     for (i, n) in p.nodes.iter().enumerate() {
+        if filters {
+            for id in n.bindings.iter().filter(|id| {
+                let b = p.binding(*id);
+                b.kind == BindingKind::Style && b.id == exact_schema::StyleId::Filter as u16
+            }) {
+                if children[i] != 0 || !sites::foreground_text(p, exact_plan::NodesId(i as u32)) {
+                    let key = "value.style.filter";
+                    site(AdmissionSite::Binding(id), key);
+                    mapped(key.into(), 1);
+                }
+            }
+        }
         if SELECT & BOUND_STYLE != 0
             && control_ancestors.contains(&(i as u32))
             && n.bindings.iter().any(|id| {

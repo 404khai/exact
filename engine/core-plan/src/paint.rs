@@ -66,6 +66,7 @@ pub struct PaintInputs<'a> {
     /// Zero for an absent declaration, otherwise one plus the schema enum.
     pub object_fit: u32,
     pub press_haptic: u32,
+    pub foreground_blur: Option<f32>,
     pub symbol_rendering: u32,
     pub symbol_palette: Option<Palette>,
     pub tint: Option<Tint>,
@@ -336,6 +337,13 @@ impl PaintOp {
             },
         }
     }
+    pub fn foreground_blur(bits: u32) -> Self {
+        Self {
+            field: PaintField::ForegroundBlur,
+            value: PaintValue::Points(bits),
+            apply: |out, [bits, _], _, _| out.foreground_blur = Some(f32::from_bits(bits)),
+        }
+    }
     pub fn press_haptic(cue: u32) -> Self {
         Self {
             field: PaintField::PressHaptic,
@@ -457,6 +465,7 @@ impl Op {
                     | PaintField::Translate
                     | PaintField::TranslatePercent
                     | PaintField::TranslateZ
+                    | PaintField::ForegroundBlur
                     | PaintField::PressHaptic
                     | PaintField::Scale
                     | PaintField::TransformOrigin

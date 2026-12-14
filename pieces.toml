@@ -788,6 +788,7 @@ grow = [
   [2, "Carry the first insertion position through the existing snapshot visitor (LLP 1215.004)."],
   [128, "Link touch-down feedback only for controls that declare a cue and read the mounted cue on each press."],
   [64, "Check that Apple title lookup requests reading order only for a tie among the deepest active titles (LLP 1172.001 E5)."],
+  [106, "Render the foreground ink of selected UIKit labels at display scale and share their Core Image context within the session."],
 ]
 
 [[piece]]
@@ -1147,6 +1148,7 @@ grow = [
   [4, "Use the presenter to admit vertical virtual list padding with shared UIKit metrics (LLP 1263.003 D2)."],
   [7, "Publish the settled first slot of an empty reorder list (LLP 1215.004)."],
   [33, "Compile touch-down cues and publish them for interactive UIKit nodes."],
+  [107, "Admit Gaussian blur on standalone UIKit labels and carry the resolved radius in the mounted scene."],
 ]
 
 [[piece]]

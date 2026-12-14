@@ -3572,6 +3572,25 @@
       ]
     },
     {
+      "name": "ForegroundBlur",
+      "rows": "foreground_blurs",
+      "feature": "native",
+      "presented": true,
+      "key": [
+        "node"
+      ],
+      "fields": [
+        [
+          "node",
+          "u32"
+        ],
+        [
+          "radius",
+          "f32"
+        ]
+      ]
+    },
+    {
       "name": "ColourRoles",
       "rows": "colour_roles",
       "sparse_extension": true,
@@ -4242,8 +4261,8 @@
       "strikethroughStyle"
     ]
   },
-  "native_version": 72,
-  "admission_version": 73,
+  "native_version": 74,
+  "admission_version": 75,
   "field_traits": {
     "content": [
       [
@@ -4686,6 +4705,7 @@
     "scroll_snap_align": "snap",
     "glass_tint": "material",
     "press_haptic": "press_feedback",
+    "filter": "foreground_blur",
     "box_shadow": "shadows",
     "translate": "transforms",
     "translate_percent": "transforms",
@@ -4809,8 +4829,8 @@
   },
   "vector_version": 147,
   "typography_vector_version": 148,
-  "native_vector_version": 157,
-  "admission_vector_version": 158,
+  "native_vector_version": 159,
+  "admission_vector_version": 160,
   "vector_kinds": [
     {
       "name": "Svg",

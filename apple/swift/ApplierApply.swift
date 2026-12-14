@@ -880,6 +880,7 @@ extension SessionView {
           type = PlainTypographyLabel.self
         }
       #endif
+      type = foregroundTextType(self, id, type)
       if let held = views[id], Swift.type(of: held) != type { remove(id) }
       #if APPEARANCE
         if layers[id] != nil && views[id] == nil { remove(id) }
@@ -933,6 +934,7 @@ extension SessionView {
     }
     style(id)
     if let label = views[id] as? UILabel { applyLabel(label, id) }
+    applyForegroundBlur(self, id)
     prepareButtonMaterialHook(self, id)
     controlFace(id)
     selectFaceHook(self, id)
@@ -1236,3 +1238,6 @@ private func retireMaterial<T: UIView>(_: T, _: UInt32, _: UIView) {}
 @inline(__always) private func refreshFitDetents<T: UIView>(_: T, _: [UInt32]) {}
 
 @inline(__always) private func publishShownInputs<T>(_: T, _: UnsafeMutableRawPointer?) {}
+
+@inline(__always) private func foregroundTextType<T: UIView>(_: T, _: UInt32, _ type: UIView.Type) -> UIView.Type { type }
+@inline(__always) private func applyForegroundBlur<T: UIView>(_: T, _: UInt32) {}

@@ -2,6 +2,20 @@
 //! helpers extracted from `build.rs`.
 use super::*;
 
+pub(super) fn foreground_blur(
+    plan: &exact_plan::Plan,
+    universal: bool,
+    out: &mut String,
+    sources: &mut Vec<PathBuf>,
+) {
+    if universal || exact_core_link::plan_uses_foreground_blur(plan) {
+        sources.push(root().join("apple/foreground/ForegroundBlur.swift"));
+        out.push_str("@MainActor func foregroundTextType(_ host: SessionView, _ id: UInt32, _ base: UIView.Type) -> UIView.Type { host.blurLabelType(id, base) }\n@MainActor func applyForegroundBlur(_ host: SessionView, _ id: UInt32) { host.configureBlurLabel(id) }\n");
+    } else {
+        out.push_str("@MainActor @inline(__always) func foregroundTextType(_ host: SessionView, _ id: UInt32, _ base: UIView.Type) -> UIView.Type { base }\n@MainActor @inline(__always) func applyForegroundBlur(_ host: SessionView, _ id: UInt32) {}\n");
+    }
+}
+
 pub(super) fn text_sources(sources: &mut Vec<PathBuf>, text_styles: bool, typography: bool) {
     if text_styles {
         sources.extend(

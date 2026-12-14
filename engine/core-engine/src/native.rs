@@ -927,6 +927,9 @@ pub(super) fn present<const SELECT: u32>(
     if SELECT & exact_core_plan::CARRIED != 0 || presentation.depth != 0 {
         record_gesture(sides, node, row, style, paint, presentation);
     }
+    if let Some(radius) = paint.and_then(|p| p.foreground_blur) {
+        side(sides, exact_scene::ForegroundBlur::new(node, radius));
+    }
     if let Some((shadow, wire)) = crate::carried::box_shadow_row(node, paint) {
         insert(sides, shadow, wire);
     }
