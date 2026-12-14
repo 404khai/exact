@@ -1432,7 +1432,13 @@ pub(crate) fn script(plan: &Plan, page: &mut Page, census: &mut Census) -> Check
     js.push_str(&view_body);
     js.push_str(if turned { ";" } else { ")} " });
     js.push_str(&view_fns);
-    let template = request_mount(RUNTIME, plan)?;
+    // A fixed view with no handlers or gates asks once and only renders on reply.
+    let once = !turned
+        && plan.handlers.is_empty()
+        && plan.regions.is_empty()
+        && plan.resources.iter().all(|row| row.gate.is_empty());
+    let template = crate::routes::select_template(RUNTIME, "reask", !once);
+    let template = request_mount(&template, plan)?;
     let runtime = crate::bindings::data_resource_patch(plan, &template)?;
     let template = crate::head::simple_patch(plan, &runtime, census)?;
     let mut runtime =
