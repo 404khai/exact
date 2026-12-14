@@ -854,16 +854,24 @@ fn layout_assertions_read_the_published_scene_after_a_resize() {
     std::fs::write(
         dir.0.join("app.contract"),
         r#"component App:
+  state bounds = ""
+  action read:
+    let card = frame("card")
+    bounds = `${card.x},${card.y} ${card.width}x${card.height} in ${measure("page").width}`
   view:
-    column testId="root":
+    column id="page" testId="root":
       column margin-left=12 padding-top=4 testId="outer":
-        column width=80 height=32 testId="meal":
+        column id="card" width=80 height=32 testId="meal":
           text "Meal" testId="title"
+      button "Read" testId="read" press=read
+      text bounds testId="bounds"
 "#,
     )
     .unwrap();
     let script = r#"size 320x480
 test "nested boxes and resize":
+  tap "read"
+  expect text "bounds" == "12,4 80x32 in 320"
   expect layout "root" width == 320
   expect layout "meal" width == 80
   expect layout "meal" x == 12
@@ -874,6 +882,8 @@ test "nested boxes and resize":
   expect layout "meal" height >= 32.25 within 0.25
   expect layout "meal" height == 32.2 within 0.2
   resize 500x600
+  tap "read"
+  expect text "bounds" == "12,4 80x32 in 500"
   expect layout "root" right == 500
   expect layout "meal" bottom <= layout "outer" top + 36
 test "wrong width":

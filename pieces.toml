@@ -1351,6 +1351,7 @@ grow = [
   [125, "Resolve linear backgrounds at link time and publish typed stops. LLP 1263."],
   [5, "Walk mounted subtrees with one pending stack and retire dropped slots in order (LLP 1190 C3)."],
   [164, "Check all mounts with the shared ancestor walk and publish selectable paragraphs. LLP 1263."],
+  [17, "Read settled scene boxes in a development action before any host takes a revision (LLP 1172.025 A8)."],
 ]
 
 [[piece]]
