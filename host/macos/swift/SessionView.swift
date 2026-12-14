@@ -304,6 +304,7 @@ final class SessionView: NSView {
   }
 
   private(set) var textScale: CGFloat = 1
+  var placementScale: CGFloat = 1
 
   private func updateWindowTextScale() {
     guard let window else { return }

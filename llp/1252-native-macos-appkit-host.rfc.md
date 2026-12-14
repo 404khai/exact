@@ -908,6 +908,10 @@ and `mail::system_label_widths_on_main` check all 24 widths and origins
 against the drawn fonts in a wide row and a narrow wrapping row after a
 weight change. They check italic text on either side of a system face
 transition and alternate 1× and 2× without resizing the viewport.
+The scale change can arrive as a partial revision. Align every mounted
+view to the new grid even when its layout box did not change. The same
+windows check a nested button and its adjoining divider after fractional
+moves and scale changes (LLP 1253.000 D1).
 
 A virtualized inbox can display local HTML messages in a WebKit reader.
 The worker selects the document for the displayed frame and receives

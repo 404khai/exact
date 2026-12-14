@@ -2,10 +2,21 @@ component App:
   state titles = ["Inbox", "Archive", "Unread", "Conversations", "Beautiful", "Follow Up", "Reminders", "Primary", "Later", "Everything", "Important", "Receipts", "Documents", "Messages", "Snoozed", "Starred", "Settings", "Updates", "Files", "All Mail", "Drafts", "Sent", "Trash", "Compose"]
   state rows = range(80)
   state heavy = false
+  state offset = 1.0
+  action shift:
+    offset = offset == 1 ? 1.25 : 2.25
   action toggle:
     heavy = !heavy
   view:
     column width="100%" height="100%":
+      row width=180 height=36 margin-top=offset:
+        box width=(heavy ? 1.25 : 1) height=36
+        row width=150 height=36 background-color="#ddeeff":
+          row width=120 height=36 background-color="#bcddef" testId="panel":
+            box width=3.25 height=36
+            button press=shift margin-top=3.25 testId="chip" width=40.25 height=32 background-color="#0066cc":
+              text "Go"
+            box width=1 height=32 background-color="#ff8888" testId="edge"
       button press=toggle testId="switch":
         text (heavy ? "Regular" : "Heavy") testId="caption"
       row width=(heavy ? 357 : 2200) flex-wrap="wrap" gap=5 testId="bar":
