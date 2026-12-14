@@ -17,11 +17,11 @@ use std::{
     path::{Path, PathBuf},
 };
 #[cfg(windows)]
-pub(crate) use windows::regular;
-#[cfg(windows)]
 pub use windows::{directory, Parent, CWD};
 #[cfg(windows)]
 use windows::{entered, identity, open_optional};
+#[cfg(windows)]
+pub(crate) use windows::{regular, root};
 
 #[cfg(unix)]
 pub fn directory(parent: impl Parent, name: &Path) -> Result<File> {
@@ -233,6 +233,7 @@ pub(crate) fn read_app_at(parent: impl Parent, path: &Path) -> Result<(Vec<u8>, 
     Ok((bytes, metadata))
 }
 
+#[cfg(unix)]
 pub(crate) fn read_enrollment_app(parent: &File, path: &Path) -> Result<(Vec<u8>, Metadata)> {
     read_app_at(parent, path)
 }

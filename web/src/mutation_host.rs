@@ -222,13 +222,49 @@ pub(super) fn reply_recovery(
     )
 }
 
+pub(super) fn checkpoint(
+    template: &str,
+    late: bool,
+    instances: Option<&crate::routes::InstanceSlots<'_>>,
+) -> Checked<String> {
+    let (save, restore) = if late {
+        ("initialized,", "initialized=saved.initialized;")
+    } else {
+        ("", "")
+    };
+    let (locals, rollback) = match instances {
+        Some(slots) if slots.keeps() => (
+            ",kept:keptBegin(),instances:structuredClone(routeLocals)",
+            "routeLocals=saved.instances;keptFinish(saved.kept,true);",
+        ),
+        Some(_) => (
+            ",instances:structuredClone(routeLocals)",
+            "routeLocals=saved.instances;",
+        ),
+        None => ("", ""),
+    };
+    crate::control_emission::parts(
+        template,
+        &[
+            ("late-save", save),
+            ("late-restore", restore),
+            ("instance-save", locals),
+            ("instance-restore", rollback),
+        ],
+    )
+}
+
+pub(super) fn request_template(source: &str, writes: bool) -> String {
+    crate::routes::select_template(source, "writes", writes)
+}
+
 // Local turns omit delivery and scheduling from the same turn template.
 pub(super) const DELIVERY_MARKERS: [&str; 3] = ["/*delivery{*/", "/*}else{*/", "/*}delivery*/"];
 
 #[cfg(test)]
 pub(crate) fn transaction_template(source: &str, local: bool) -> Checked<String> {
     transaction_with_requests(
-        &reply_recovery(source, true, false)?,
+        &reply_recovery(&request_template(source, true), true, false)?,
         local,
         false,
         None,

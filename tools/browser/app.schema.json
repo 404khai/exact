@@ -358,7 +358,7 @@
     },
     "web_live_markdown": {
       "type": "boolean",
-      "description": "Render changing standalone Markdown documents with the shared Rust reader.",
+      "description": "Render changing Markdown documents and keyed resource rows with the shared Rust reader.",
       "x-ios-impact": "metadata-only"
     },
     "web_settings": {

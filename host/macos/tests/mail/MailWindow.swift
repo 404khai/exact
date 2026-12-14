@@ -1,9 +1,13 @@
 extension ExactMacAppDelegate {
   @MainActor func exerciseWindow() {
     let visible = !ProcessInfo.processInfo.arguments.contains("--exact-background")
+    precondition((Bundle.main.infoDictionary?["LSBackgroundOnly"] as? Bool ?? false) == !visible)
     precondition(!visible || !NSScreen.screens.isEmpty)
     applicationDidFinishLaunching(Notification(name: NSApplication.didFinishLaunchingNotification))
     guard let window, let host = sessionView else { preconditionFailure("missing window") }
+    // Boot must keep the same worker and its outstanding mount request.
+    guard let opening = host.callsStorage else { preconditionFailure("missing worker") }
+    precondition(startMacCalls(host, planData) && host.callsStorage === opening)
     func find(_ name: String) -> UInt32? { host.testIds.first { $0.value == name }?.key }
     func text(_ name: String) -> String {
       guard let id = find(name) else { return "" }
@@ -170,7 +174,6 @@ extension ExactMacAppDelegate {
       return natural.width == 40 && natural.height == 20 && view.bounds.width == 24
         && view.layer?.sublayers?.first?.contents != nil && !macImagesPending(host)
     }
-    print("Checked natural image size and sender bitmap")
     key("first_j", "j", 38)
     expect("cursor", "Thread 1")
     let usable =
@@ -273,7 +276,6 @@ extension ExactMacAppDelegate {
             editingFilter() && window.appearance == nil
           }
           expect("filter-value", "i")
-          print("Checked automatic search focus, blur, scheme and refocus")
         }
         if mode == "search" { precondition(text("count") != "200 loaded") }
         if cycle == 0 {
@@ -297,7 +299,6 @@ extension ExactMacAppDelegate {
         escape()
         if cycle == 0 {
           precondition(backdrop("commands") == nil, "a closed command retained its glass")
-          print("Checked \(mode) material and removal")
         }
       }
       key("compose", "c", 8)

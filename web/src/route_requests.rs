@@ -5,14 +5,16 @@ use exact_plan::launch_set::{Launch as Term, LaunchSet};
 use exact_plan::{RenderPolicy, TypeKind, Value};
 use std::collections::BTreeSet;
 
+const RETIRE_LAUNCH: &str = "launch.retire();launch=null;";
+
 pub(crate) fn attach_launch(startup: bool) -> String {
-    const ATTACH: &str = "const launchScript=r.exactLaunchScript;delete r.exactLaunchScript;let launch=launchScript.exactLaunch;";
+    // Adoption pairs the root's children with view rows before the retirement microtask.
+    const ATTACH: &str = "const launchScript=r.exactLaunchScript;delete r.exactLaunchScript;let launch=launchScript.exactLaunch;launchScript.remove();";
     const SHARE: &str = "const {routeRows,paramNames,routeURL,routePathname,urlEncode,encode,formatters,fetchRequest,requestArgs}=launch;";
-    const RETIRE: &str = "launch.retire();launch=null;launchScript.remove();";
     if startup {
-        format!("{ATTACH}launchScript.remove();{SHARE}")
+        format!("{ATTACH}{SHARE}")
     } else {
-        format!("{ATTACH}{SHARE}launch.attach();queueMicrotask(()=>{{{RETIRE}}});")
+        format!("{ATTACH}{SHARE}launch.attach();queueMicrotask(()=>{{{RETIRE_LAUNCH}}});")
     }
 }
 
@@ -563,7 +565,7 @@ pub(crate) fn startup_activation(
         js.push_str("controlRestored=undefined;");
     }
     if launch {
-        js.push_str("launch.retire();launch=null;");
+        js.push_str(RETIRE_LAUNCH);
     }
     js.push_str("}}if(");
     if development {
