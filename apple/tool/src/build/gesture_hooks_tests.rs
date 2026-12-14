@@ -46,6 +46,23 @@ fn a_gesture_releases_the_box_presenter_only_when_linked() {
 }
 
 #[test]
+fn press_shadows_require_motion_and_an_outer_shadow_presenter() {
+    for (motion, box_shadow) in [(false, false), (true, false), (false, true), (true, true)] {
+        let mut links = String::new();
+        SwiftHooks {
+            motion,
+            box_shadow,
+            ..SwiftHooks::default()
+        }
+        .emit(&mut links);
+        assert_eq!(
+            links.contains("func pressShadowLayers("),
+            motion && box_shadow
+        );
+    }
+}
+
+#[test]
 fn gesture_samples_and_motion_channels_link_only_together() {
     for (gestures, motion) in [(false, false), (true, false), (false, true), (true, true)] {
         let mut links = String::new();

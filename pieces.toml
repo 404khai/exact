@@ -905,6 +905,7 @@ grow = [
   [9, "Select paint layer transform inheritance with UIKit transform-aware framing (LLP 1172.012 E1)."],
   [7, "Copy the current matrix when a border creates a sibling paint layer (LLP 1172.012 E1)."],
   [36, "Compose held keyframes and press feedback in the selected gesture and motion presenters (LLP 1172.012 E1)."],
+  [16, "Match outer shadows to the press curve and release moving channels across all three layers (LLP 1172.012 E1)."],
 ]
 
 [[piece]]

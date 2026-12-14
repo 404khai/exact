@@ -660,9 +660,14 @@ enum GestureSessionHost {{
   }}
 }}
 {gesture_hooks}
+@MainActor func pressShadowLayers(_ view: SessionView, _ id: UInt32) -> [CALayer] {{
+  guard let gesture = view.gesture, gesture.nodeId == id else {{ return [] }}
+  return [gesture.hostSession.shadow]
+}}
 @MainActor @inline(__always)
 func syncBoxShadowTransformHook(_ view: SessionView, _ id: UInt32, _ transform: CATransform3D) {{
   view.shadowTransforms[id] = transform
+  for layer in pressShadowLayers(view, id) {{ layer.transform = transform }}
 }}
 
 func check(_ cond: Bool, _ msg: String) {{
@@ -830,25 +835,37 @@ func runProbe() {{
   check(abs(held.m12 + 1.9) < 0.001 && abs(held.m41 - 7) < 0.001,
     "the press scales the current gesture pose")
   gesture.sampleAndApply(now: 1)
-  check(control.layer.animation(forKey: "exact.press.transform") != nil,
-    "a stationary sample cancelled the press curve")
+  func checkPressCurve(_ expected: Bool) {{
+    let key = "exact.press.transform"
+    let curve = control.layer.animation(forKey: key) as? CABasicAnimation
+    check((curve != nil) == expected, "gesture and press disagreed on the transform owner")
+    for layer in [paintLayer, gesture.hostSession.shadow] {{
+      let other = layer.animation(forKey: key) as? CABasicAnimation
+      check(curve?.duration == other?.duration &&
+        (curve?.fromValue as? NSValue) == (other?.fromValue as? NSValue) &&
+        (curve?.toValue as? NSValue) == (other?.toValue as? NSValue),
+        "paint or shadow departed from the press curve")
+    }}
+  }}
+  checkPressCurve(true)
   gesture.values[3] = 90
   gesture.sampleAndApply(now: 2)
+  checkPressCurve(false)
   for layer in [control.layer, paintLayer] {{
-    check(layer.animation(forKey: "exact.press.transform") == nil, "press hid a moving gesture")
     check(abs(layer.transform.m12 - 1.9) < 0.001 && abs(layer.opacity - 0.4) < 0.001,
       "a gesture sample lost a press channel")
   }}
   triggerEvent(control, .touchUpOutside)
+  checkPressCurve(true)
   check(abs(control.layer.transform.m12 - 2) < 0.001 && abs(paintLayer.transform.m12 - 2) < 0.001,
     "release uses the latest gesture angle on both layers")
   check(abs((session.shadowTransforms[btnId]?.m12 ?? 0) - 2) < 0.001,
     "the shadow follows the gesture on release")
   gesture.values = [7, 9, 1, 0, 0.6, -1]
   gesture.sampleAndApply(now: 3)
+  checkPressCurve(false)
   for layer in [control.layer, paintLayer] {{
-    check(layer.animation(forKey: "exact.press.transform") == nil &&
-      layer.animation(forKey: "exact.press.opacity") == nil, "release hid a moving gesture")
+    check(layer.animation(forKey: "exact.press.opacity") == nil, "release hid a moving gesture")
   }}
 
   // A sibling's display link samples this gesture even when only the angle changes.

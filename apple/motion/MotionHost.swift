@@ -8,6 +8,9 @@ import UIKit
 private let pressDuration: CFTimeInterval = 0.12
 private let maxGhostPixels: CGFloat = 2048.0
 
+@inline(__always)
+private func pressShadowLayers<T: UIView>(_: T, _: UInt32) -> [CALayer] { [] }
+
 /// Opt-in native iOS tactile press feedback (`Table::PressFeedback`, `LLP 1061` D1/D7) and
 /// Core Animation CSS keyframe / exit animation presenter (`Table::KeyframeAnim`, `LLP 1055` D5,
 /// `LLP 1063`). Session-scoped via associated object on `SessionView` (`P12`), `0 B` on apps
@@ -468,6 +471,7 @@ final class MotionHost: NSObject {
     }
     let paintLayer = paintLayerFor(id, on: session)
     removePressAnimations(from: view.layer)
+    clearShadowPress(id, on: session)
     if let paintLayer {
       removePressAnimations(from: paintLayer)
     }
@@ -497,6 +501,12 @@ final class MotionHost: NSObject {
     CATransaction.commit()
   }
 
+  private func clearShadowPress(_ id: UInt32, on session: SessionView) {
+    for layer in pressShadowLayers(session, id) {
+      layer.removeAnimation(forKey: "exact.press.transform")
+    }
+  }
+
   func gestureVisual(
     for id: UInt32, rest: MotionRestTransform, alpha: CGFloat
   ) -> (CATransform3D, CGFloat)? {
@@ -511,12 +521,16 @@ final class MotionHost: NSObject {
     // over while a stationary one finishes its press curve.
     if let press, let layer = press.control?.layer, let session {
       if press.row.flags & MotionPressFlag.hasScale != 0,
-        !CATransform3DEqualToTransform(layer.transform, matrix)
+        !CATransform3DEqualToTransform(layer.transform, matrix),
+        layer.animation(forKey: "exact.press.transform") != nil
       {
         layer.removeAnimation(forKey: "exact.press.transform")
         paintLayerFor(id, on: session)?.removeAnimation(forKey: "exact.press.transform")
+        clearShadowPress(id, on: session)
       }
-      if press.row.flags & MotionPressFlag.hasOpacity != 0, layer.opacity != Float(opacity) {
+      if press.row.flags & MotionPressFlag.hasOpacity != 0, layer.opacity != Float(opacity),
+        layer.animation(forKey: "exact.press.opacity") != nil
+      {
         layer.removeAnimation(forKey: "exact.press.opacity")
         paintLayerFor(id, on: session)?.removeAnimation(forKey: "exact.press.opacity")
       }
@@ -665,23 +679,20 @@ final class MotionHost: NSObject {
       let restTransform = gesture?.transform ?? restingTransform(for: id, size: size, on: session)
       let target = makeTransform(
         for: committed ?? MotionPose(), restTransform: restTransform, press: pressed ? row : nil)
-      let oldViewT = view.layer.presentation()?.transform ?? view.layer.transform
+      let start = view.layer.presentation()?.transform ?? view.layer.transform
       view.layer.transform = target
-      animatePressProp(
-        on: view.layer, keyPath: "transform", key: "exact.press.transform",
-        from: NSValue(caTransform3D: oldViewT), to: NSValue(caTransform3D: target),
-        duration: dur, timing: timing
-      )
-      if let paintLayer {
-        let oldPaintT = paintLayer.presentation()?.transform ?? paintLayer.transform
-        paintLayer.transform = target
+      paintLayer?.transform = target
+      syncBoxShadowTransformHook(session, id, target)
+      func animate(_ layer: CALayer) {
         animatePressProp(
-          on: paintLayer, keyPath: "transform", key: "exact.press.transform",
-          from: NSValue(caTransform3D: oldPaintT), to: NSValue(caTransform3D: target),
+          on: layer, keyPath: "transform", key: "exact.press.transform",
+          from: NSValue(caTransform3D: start), to: NSValue(caTransform3D: target),
           duration: dur, timing: timing
         )
       }
-      syncBoxShadowTransformHook(session, id, target)
+      animate(view.layer)
+      if let paintLayer { animate(paintLayer) }
+      for layer in pressShadowLayers(session, id) { animate(layer) }
     }
 
     if row.flags & MotionPressFlag.hasBg != 0 {
@@ -715,6 +726,7 @@ final class MotionHost: NSObject {
     guard let old = pressStates.removeValue(forKey: id) else { return }
     old.control?.removeTarget(self, action: nil, for: .allEvents)
     if departing { return }
+    clearShadowPress(id, on: session)
     if let view = session.views[id] {
       removePressAnimations(from: view.layer)
     }
