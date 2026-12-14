@@ -149,7 +149,9 @@ final class MotionHost: NSObject {
     for row in revision.transforms {
       ids.insert(row.node)
     }
-    for r in revision.removals where r.table == SceneTable.transform.rawValue {
+    // A gesture can give up a rotated pose without a replacement box row.
+    for r in revision.removals
+    where r.table == SceneTable.transform.rawValue || r.table == SceneTable.gesture.rawValue {
       ids.insert(UInt32(truncatingIfNeeded: r.key))
     }
     guard !ids.isEmpty else { return }

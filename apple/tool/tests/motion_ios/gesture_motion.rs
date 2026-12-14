@@ -55,8 +55,34 @@ pub(super) fn checks() -> String {
     }}
   }}
 
-  session.gesture = gesture
   gesture.paintLayer = paintLayer
+  // Removing the gesture can return to identity without publishing a box row.
+  for angle: Float in [0, 45] {{
+    session.gesture = gesture
+    snap.gestures[btnId] = ExactSceneGesture(rotate: angle)
+    gesture.values = [0, 0, 1, Double(angle), 0.8, -1]
+    gesture.sampleAndApply(now: CACurrentMediaTime())
+    triggerEvent(control, .touchDown)
+    triggerEvent(control, .touchUpOutside)
+    checkPressCurve(true)
+    snap.gestures.removeValue(forKey: btnId)
+    gesture.close(returningTo: session)
+    session.gesture = nil
+    session.syncMotionApply([btnId])
+    session.reapplyMotionTransforms(MockRevision(removals: [
+      ExactSceneRemoval(key: UInt64(btnId), table: SceneTable.gesture.rawValue)
+    ]))
+    for layer in [control.layer, paintLayer, gesture.hostSession.shadow] {{
+      check(CATransform3DIsIdentity(layer.transform) &&
+        (layer.animation(forKey: "exact.press.transform") != nil) == (angle == 0),
+        "wrong release curve after gesture removal at \(angle)")
+    }}
+    for layer in [control.layer, paintLayer] {{
+      check(layer.animation(forKey: "exact.press.opacity") != nil,
+        "gesture removal stopped an unchanged opacity release")
+    }}
+  }}
+  session.gesture = gesture
   gesture.values = [7, 9, 2, -90, 0.8, -1]
   triggerEvent(control, .touchDown)
   let held = control.layer.transform

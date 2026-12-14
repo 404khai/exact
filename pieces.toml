@@ -1028,6 +1028,7 @@ grow = [
   [4, "Keep Mac draft review pending while AppKit has unread window commands (LLP 1250.001 D3)."],
   [95, "Give UIKit adjacent sidebar and inspector columns and confine extended image paint to the requested bands. LLP 1263.001."],
   [3, "Publish native controls once when two columns share a split view. LLP 1263.002."],
+  [2, "Reconcile press feedback when a gesture returns to identity without a box row (LLP 1172.012 E1)."],
 ]
 
 [[piece]]
