@@ -202,16 +202,26 @@ fn display_guard_refuses_a_shared_fill_that_calls_itself() {
         "        Wrapper():\n          view height=8",
         "        Wrapper()",
     );
-    let mut plan = contract::compile_at_tier(&source, contract::ComponentTier::Frames).unwrap();
-    let fill = plan.component_use_frames[0].slot_arm.unwrap();
-    let mut wire = share_fill(&mut plan, fill);
-    // Only the second caller supplies a loop item. The first enters the same fill again.
-    wire.component_uses[0].parent = None;
-    wire.component_uses[0].arm = Some(fill);
-    wire.component_uses[0].order = 1;
-    let invalid = exact_plan::Plan::decode(&wire.encode()).unwrap();
-    reject_display(&invalid);
-    assert!(exact_core_link::emit(&invalid).is_err());
+    let root = source.replace("name.length", "query.length");
+    let nested = root.replace(
+        "          view height=24",
+        "          if query.length > 0:\n            view height=24",
+    );
+    for source in [source, root, nested] {
+        let mut plan = contract::compile_at_tier(&source, contract::ComponentTier::Frames).unwrap();
+        let fill = plan.component_use_frames[0].slot_arm.unwrap();
+        let mut wire = share_fill(&mut plan, fill);
+        // The first caller re-enters the fill. The second enters it from the loop.
+        wire.component_uses[0].parent = None;
+        wire.component_uses[0].arm = Some(fill);
+        wire.component_uses[0].order = 1;
+        let invalid = exact_plan::Plan::decode(&wire.encode()).unwrap();
+        reject_display(&invalid);
+        assert!(exact_core_link::emit(&invalid).is_err());
+
+        let acyclic = without_children(&invalid, |id| id.0 == 0);
+        exact_core_link::emit(&acyclic).unwrap();
+    }
 }
 
 #[test]

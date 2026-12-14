@@ -10,6 +10,30 @@ use exact_plan::{ArmsId, BindingsRow, Opcode, Plan, RegionKind};
 
 type FillCallers = BTreeMap<ArmsId, Vec<Option<ArmsId>>>;
 
+// A shared fill can re-enter itself even when its guard reads only root state.
+// Resolve the caller paths once, including branches nested under each fill.
+fn blocked_by_fill_cycle(p: &Plan, fills: &FillCallers) -> Vec<bool> {
+    if fills.is_empty() {
+        return Vec::new();
+    }
+    let mut paths = DependencyOrder::new(p.arms.len());
+    for (i, arm) in p.arms.iter().enumerate() {
+        if let Some(parent) = p.region(arm.region).arm {
+            paths.reads(i, parent.0 as usize);
+        }
+    }
+    for (fill, callers) in fills {
+        for caller in callers.iter().flatten() {
+            paths.reads(fill.0 as usize, caller.0 as usize);
+        }
+    }
+    let mut blocked = vec![true; p.arms.len()];
+    for i in paths.resolvable() {
+        blocked[i] = false;
+    }
+    blocked
+}
+
 // A fill enters its caller without adding a frame, as in core-regions' CallerScope.
 // Sibling calls share no nesting budget. Coalesce paths with the same frame
 // depth and remaining budget, and bound cycles along each path.
@@ -127,6 +151,7 @@ pub struct DisplayScope<'p> {
 pub(super) struct Inputs {
     ready: Vec<Readiness>,
     calls: Vec<BodyCalls>,
+    blocked_arms: Vec<bool>,
     fills: FillCallers,
 }
 
@@ -235,6 +260,13 @@ pub fn display_in_scope<const COMPONENTS: bool>(
         return false;
     }
     let check = |inputs: &Inputs| {
+        if COMPONENTS
+            && node
+                .arm
+                .is_some_and(|a| inputs.blocked_arms.get(a.0 as usize) == Some(&true))
+        {
+            return false;
+        }
         !scope
             .reads::<COMPONENTS>(node.arm, binding.expr, inputs)
             .unavailable
@@ -348,6 +380,11 @@ impl DisplayScope<'_> {
         let mut inputs = Inputs {
             ready: vec![unavailable; p.derives.len() + slots],
             calls,
+            blocked_arms: if COMPONENTS {
+                blocked_by_fill_cycle(p, &fills)
+            } else {
+                Vec::new()
+            },
             fills,
         };
         let mut blocked = vec![false; if slots == 0 { 0 } else { p.arms.len() }];

@@ -1334,6 +1334,7 @@ grow = [
   [8, "Cache lazy arguments with their reads and let each window schedule its own key and row edits (LLP 1190)."],
   [-40, "Check each display argument at its caller and keep window reachability only for child outlets (LLP 1190)."],
   [7, "Keep captured arguments and follow supplied children only for components with an outlet (LLP 1190)."],
+  [34, "Check shared fill cycles once for display choices that can read root state (LLP 1190)."],
 ]
 
 [[piece]]
