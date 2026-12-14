@@ -877,7 +877,7 @@ fn link_and_finalize(
         ctx.multiple_scenes,
         ctx.app_fonts.to_vec(),
     )
-    .with_app_names(ctx.manifest);
+    .with_app_preferences(ctx.manifest);
     opts.minimum_os = ctx.minimum_os.to_owned();
     let plist = ctx
         .own
