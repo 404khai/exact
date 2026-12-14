@@ -1,7 +1,7 @@
 use super::*;
 
 #[test]
-fn uikit_live_roles_are_admitted_and_timer_is_still_refused() {
+fn uikit_live_roles_and_separator_are_admitted_and_timer_is_still_refused() {
     use exact_scene::{Authored, Host, Item, Kind, Node, Producer, Role, Tables};
 
     let revision = |role: Role| {
@@ -28,6 +28,7 @@ fn uikit_live_roles_are_admitted_and_timer_is_still_refused() {
         revision(Role::Timer).presentable(Host::Uikit).unwrap_err(),
         "uikit does not present timer (node 1); see scene/tables/scene.json"
     );
+    revision(Role::Separator).presentable(Host::Uikit).unwrap();
     revision(Role::Status).presentable(Host::Uikit).unwrap();
     revision(Role::Alert).presentable(Host::Uikit).unwrap();
 }

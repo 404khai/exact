@@ -274,6 +274,7 @@ fn nonfinite_rect_json_guard_and_live_region_debounce_pass_with_w1_seeds() {
     let acc_path = tmp.path().join("Accessibility.swift");
     let harness_path = tmp.path().join("Harness.swift");
     let bin = tmp.path().join("access_obs_fix");
+    let separator = repo_root().join("apple/swift/Separator.swift");
 
     fs::write(&obs_path, &obs_src).unwrap();
     fs::write(&acc_path, &acc_src).unwrap();
@@ -283,7 +284,11 @@ fn nonfinite_rect_json_guard_and_live_region_debounce_pass_with_w1_seeds() {
         "STATUS_ANNOUNCEMENTS",
         "STATUS_OBSERVATION",
     ];
-    compile_swift(&[&obs_path, &acc_path, &harness_path], &defines, &bin);
+    compile_swift(
+        &[&obs_path, &acc_path, &separator, &harness_path],
+        &defines,
+        &bin,
+    );
 
     // W1 seed 1: raw Double.init in Observation.swift must fail non-finite rect test.
     let seeded_obs = obs_src.replacen(
@@ -299,7 +304,7 @@ fn nonfinite_rect_json_guard_and_live_region_debounce_pass_with_w1_seeds() {
     let seeded_obs_bin = tmp.path().join("access_obs_seed_rect");
     fs::write(&seeded_obs_path, &seeded_obs).unwrap();
     compile_swift(
-        &[&seeded_obs_path, &acc_path, &harness_path],
+        &[&seeded_obs_path, &acc_path, &separator, &harness_path],
         &defines,
         &seeded_obs_bin,
     );
@@ -318,7 +323,7 @@ fn nonfinite_rect_json_guard_and_live_region_debounce_pass_with_w1_seeds() {
     let seeded_acc_bin = tmp.path().join("access_obs_seed_live");
     fs::write(&seeded_acc_path, &seeded_acc).unwrap();
     compile_swift(
-        &[&obs_path, &seeded_acc_path, &harness_path],
+        &[&obs_path, &seeded_acc_path, &separator, &harness_path],
         &defines,
         &seeded_acc_bin,
     );
@@ -329,7 +334,7 @@ fn nonfinite_rect_json_guard_and_live_region_debounce_pass_with_w1_seeds() {
     let ungrouped_bin = tmp.path().join("ungrouped");
     fs::write(&ungrouped_path, ungrouped).unwrap();
     compile_swift(
-        &[&obs_path, &ungrouped_path, &harness_path],
+        &[&obs_path, &ungrouped_path, &separator, &harness_path],
         &defines,
         &ungrouped_bin,
     );
