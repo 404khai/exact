@@ -767,4 +767,6 @@ impl Session {
 }
 
 #[cfg(test)]
+mod dynamic_colours_tests;
+#[cfg(test)]
 mod tests;

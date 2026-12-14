@@ -2410,6 +2410,7 @@ grow = [
   [853, "Resolve Android colour roles from the current system palette and update any affected nodes (LLP 1095)."],
   [203, "Apply the selected translations and dispatch links through the Android session (LLP 1215.005)."],
   [1, "Keep the existing origin for Android reorder lists (LLP 1215.004)."],
+  [274, "Harden Android dynamic colour invalidation, top-down AccentColorText/field/Glass/platform-accent contrast, in-place scope replacement, button-symbol tinting, and literal-only fail-closed guards (LLP 1095, LLP 1115.001)."],
 ]
 
 [[piece]]

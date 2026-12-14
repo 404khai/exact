@@ -88,8 +88,8 @@ impl Session {
         self.dialogs.clear_cache();
         #[cfg(all(exact_native, exact_scene_admission))]
         self.sent_scopes.clear();
-        #[cfg(all(exact_dynamic_colours, exact_native, exact_scene_admission))]
-        self.dynamic_colours.accent_text_nodes.clear();
+        #[cfg(exact_dynamic_colours)]
+        self.dynamic_colours.clear_accent_text();
     }
 
     /// Acknowledge the currently in-flight delta once Kotlin has applied it on the UI thread (`LLP 1247.000` D1).
@@ -203,6 +203,29 @@ impl Session {
             for _attempt in 0..2 {
                 match self.engine.take_revision() {
                     Ok(Some(rev)) => {
+                        #[cfg(not(exact_dynamic_colours))]
+                        {
+                            #[cfg(not(exact_no_scene_colours))]
+                            let has_colour_roles = !rev.colour_roles.is_empty();
+                            #[cfg(exact_no_scene_colours)]
+                            let has_colour_roles = false;
+                            #[cfg(exact_canvas_images)]
+                            let has_symbol_ink = rev.imagery.iter().any(|s| s.symbol_ink != 0);
+                            #[cfg(not(exact_canvas_images))]
+                            let has_symbol_ink = false;
+                            if has_colour_roles || has_symbol_ink {
+                                self.error =
+                                    "scene emitted colour roles without --cfg exact_dynamic_colours"
+                                        .into();
+                                let ack = Acknowledgement::new(
+                                    rev.header.session,
+                                    rev.header.revision,
+                                    rev.header.generation,
+                                );
+                                let _ = self.engine.refuse(ack);
+                                return None;
+                            }
+                        }
                         if let Err(err) = self.snapshot.apply(&rev) {
                             self.error = err;
                             let ack = Acknowledgement::new(

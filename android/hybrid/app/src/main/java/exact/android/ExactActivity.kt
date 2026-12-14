@@ -841,7 +841,9 @@ class ExactActivity : Activity() {
             if (darkChanged) canvasView.isDarkMode = nextDark
             canvasView.invalidate()
         }
-        window.decorView.setBackgroundColor(themeState.surfaceArgb(nextDark))
+        if (!windowBgCleared) {
+            window.decorView.setBackgroundColor(themeState.surfaceArgb(nextDark))
+        }
         if (::dialogHost.isInitialized) {
             dialogHost.onThemeChanged(nextDark)
         }
