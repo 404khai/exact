@@ -618,3 +618,48 @@ component App:
         }
     }
 }
+
+#[test]
+fn reorder_list_publishes_credited_padding_and_document_rows_together() {
+    let plan = compile(
+        r#"
+component App
+  state rows = range(40)
+  view
+    main viewport-fit="cover" width="100%" height="100%"
+      list id="cards" testId="cards" virtualized=true listStyle="none" estimated-item-height=40 height=400 width="100%" box-sizing="border-box" padding-top="max(110px, env(safe-area-inset-top))"
+        for i in rows key=`r${i}`
+          row height=40 testId=`card-${i}`
+            box reorderFor="cards" width=24 height=24
+            text `Card ${i}`
+"#,
+    );
+    let mut sample = sample_at(360., 400.);
+    let mut inputs = host(sample.viewport());
+    inputs.column = Column::Ios;
+    let mut engine = CoreEngine::new(&plan, 1, inputs).unwrap();
+    engine.open("/").unwrap();
+    let mut scene = Snapshot::default();
+    sync_snapshot(&mut engine, &mut scene);
+    let list = node_id(&mut engine, "cards");
+    let revision = scene.header.revision;
+    for top in [64., 96., 0.] {
+        sample.safe_area.top = top;
+        assert_eq!(engine.resize_with_sample(sample), Verdict::Idle);
+        assert!(engine.take_revision().unwrap().is_none());
+        let clearance = engine.scroll_clearance(revision, list).unwrap();
+        assert_eq!(clearance.credit.top, top);
+        assert_eq!(clearance.padding.top, 110.);
+        for (card, y) in [("card-0", 110.), ("card-1", 150.)] {
+            // The virtual list owns the wrapper that supplies the drag slot.
+            let row = scene.parent(node_id(&mut engine, card)).unwrap();
+            assert_eq!(scene.parent(row), Some(list));
+            assert_eq!(scene.item(row).unwrap().node.y, y);
+            #[cfg(exact_native)]
+            assert_eq!(
+                scene.row::<exact_scene::Reorder>(row).unwrap().0.row_node,
+                row
+            );
+        }
+    }
+}
