@@ -920,6 +920,7 @@ grow = [
   [38, "Capture the same route's resting list when a floating search field gains focus before UIKit removes safe-area clearance (LLP 1263.002 D2)."],
   [372, "Present a flat navigation menu with UIKit and check the supported shape. LLP 1245.000 S4."],
   [70, "Keep native grouped rows in mixed UIKit text products. LLP 1258.003 D4."],
+  [65, "Sample UIKit appearance and accessibility changes only for documents requesting viewport preferences (LLP 1245.000 S1)."],
   [59, "Reuse unchanged AppKit worker identifiers and store changed names together (LLP 1250.001 D3)."],
   [1, "Select native dialog commands and Back guards before opening each app window. LLP 1172.023.000 section 9."],
   [66, "Give the visible Back button sole ownership of the route guard and reflect disabled changes. LLP 1172.007 E7."],
@@ -1368,6 +1369,7 @@ grow = [
   [-6, "Borrow published row positions when pairing native list changes (LLP 1250.003 D1)."],
   [167, "Bind native menu actions to the current route and test reused ids. LLP 1245.000 S4."],
   [144, "Select a measured label per paragraph and test inherited changes. LLP 1258.003 D4."],
+  [32, "Carry viewport preference bits through boot and settlement, and project live appearance and accessibility preferences (LLP 1245.000 S1)."],
   [1, "Admit string conversion in a closed display guard. LLP 1190 C7."],
   [6, "Distinguish a disabled route Back control from an absent one and share guard selection. LLP 1172.023.000 section 9."],
   [75, "Publish ranges of created list rows in preorder and check edits across moved subtrees (LLP 1250.003 D1)."],
@@ -2371,6 +2373,7 @@ grow = [
   [18, "Keep the counted order path in the cursor and reuse sibling storage (LLP 1190 C3)."],
   [22, "Reserve complete keyed rows and borrow plain labels from incoming receipts (LLP 1190 C3)."],
   [15, "Reuse row positions and rendered counts when editing child orders (LLP 1190 C3)."],
+  [3, "Supply initial viewport preferences independently of layout geometry (LLP 1245.000 S1)."],
 ]
 
 [[piece]]

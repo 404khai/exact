@@ -11,6 +11,7 @@ pub struct Sample {
     pub points: [f32; 2],
     pub safe_area: [f32; 4],
     pub keyboard_height: f32,
+    pub preferences: u32,
     pub fold: ViewportFold,
     /// Only iOS maps the host body font to a Dynamic Type category.
     pub ios_accessibility_text_size: Option<bool>,
@@ -39,6 +40,7 @@ impl Sample {
             points,
             safe_area: [0.0; 4],
             keyboard_height: 0.0,
+            preferences: 0,
             fold: ViewportFold::continuous(),
             ios_accessibility_text_size: None,
         }
@@ -49,6 +51,7 @@ impl Sample {
             points: env.viewport,
             safe_area: env.safe_area,
             keyboard_height: env.keyboard_height,
+            preferences: 0,
             fold: env.fold,
             ios_accessibility_text_size: None,
         }
@@ -125,9 +128,21 @@ pub fn project(plan: &Plan, ty: TypesId, sample: &Sample) -> Option<Value> {
                 "safeAreaRight" => Value::Number(f64::from(safe_right)),
                 "safeAreaBottom" => Value::Number(f64::from(safe_bottom)),
                 "safeAreaLeft" => Value::Number(f64::from(safe_left)),
-                "prefersReducedMotion" | "prefersReducedTransparency" => Value::Bool(false),
-                "prefersContrast" => Value::str("no-preference"),
-                "prefersColorScheme" => Value::str("light"),
+                // Same wire bits as plan analysis's Preferences, without linking
+                // the compiler's viewport analysis into a generated product.
+                "prefersReducedMotion" => Value::Bool(sample.preferences & 1 != 0),
+                "prefersReducedTransparency" => Value::Bool(sample.preferences & 2 != 0),
+                "prefersContrast" => Value::str(match sample.preferences & 12 {
+                    4 => "more",
+                    8 => "less",
+                    12 => "custom",
+                    _ => "no-preference",
+                }),
+                "prefersColorScheme" => Value::str(if sample.preferences & 16 != 0 {
+                    "dark"
+                } else {
+                    "light"
+                }),
                 "colorGamut" => Value::str("srgb"),
                 "dynamicRange" => Value::str("standard"),
                 "displayMode" => Value::str(if cfg!(target_os = "ios") {
