@@ -403,6 +403,8 @@ component App:
         let mut expected = positive.clone();
         if host == AdmissionHost::UIKit {
             expected.extend(ios_styles.map(String::from));
+        } else {
+            assert!(expected.remove("style.press_haptic"));
         }
         if host != AdmissionHost::AppKit {
             assert!(expected.remove("style.caret_color"));
