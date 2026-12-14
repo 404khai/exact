@@ -42,7 +42,7 @@ pub fn rotates(b: &BindingsRow) -> bool {
 
 /// Both fields come from one expression. Repeated declarations must agree in
 /// order so the winning angle keeps its own axis.
-pub(crate) fn rotation_on_node(p: &Plan, node: &NodesRow) -> bool {
+pub(crate) fn rotation_on_node<const SELECT: u32>(p: &Plan, node: &NodesRow) -> bool {
     let fields = |style| {
         node.bindings
             .iter()
@@ -56,6 +56,7 @@ pub(crate) fn rotation_on_node(p: &Plan, node: &NodesRow) -> bool {
     fields(StyleId::Rotate).all(|angle| {
         axes.next()
             .is_some_and(|axis| p.code(axis.expr) == p.code(angle.expr))
+            && (SELECT & crate::BOUND_STYLE == 0 || rotation_inputs(p, node, &angle).is_some())
             && (!gesture || carries_on_gesture(p, &angle))
     }) && axes.next().is_none()
 }
@@ -212,11 +213,170 @@ impl Presentation {
     }
 }
 
+// A slot may belong to the enclosing instance. A settled derive runs at the root.
+fn input_type(
+    p: &Plan,
+    arm: Option<exact_plan::ArmsId>,
+    op: Opcode,
+    id: u32,
+) -> Option<exact_plan::TypesId> {
+    match op {
+        Opcode::LoadSlot => {
+            let id = exact_plan::SlotsId(id);
+            let slot = p.slot(id);
+            (!slot.late
+                && p.route_hold_slot() != Some(id)
+                && slot
+                    .owner
+                    .is_none_or(|a| crate::grid_guard_in_scope(p, arm, a)))
+            .then_some(slot.ty)
+        }
+        Opcode::LoadDerive => {
+            let row = &p.derives[id as usize];
+            (!row.unsettled && row.owner.is_none()).then_some(row.ty)
+        }
+        _ => None,
+    }
+}
+
+// The value scan checks the literal arms. Check each scalar predicate in the
+// frame of this mount. Both paths into a decision must agree on the stack.
+fn rotation_inputs(plan: &Plan, node: &NodesRow, b: &BindingsRow) -> Option<()> {
+    use exact_plan::{bytecode::instructions, Opcode as Op, TypeKind as Kind};
+    if crate::literal_value(plan, b).is_some() {
+        return Some(());
+    }
+    let (body, arm) = match crate::direct(plan.code(b.expr), Op::LoadDerive) {
+        Some(id) => {
+            input_type(plan, None, Op::LoadDerive, id)?;
+            (plan.derives[id as usize].body, None)
+        }
+        None => (b.expr, node.arm),
+    };
+    let mut stack = Vec::new();
+    let mut joins = BTreeMap::new();
+    let mut falls_through = true;
+    let mut ops = instructions(plan.code(body));
+    while let Some(step) = ops.next() {
+        let step = step.ok()?;
+        let incoming: Option<Option<Kind>> = joins.remove(&step.pc);
+        if !falls_through {
+            stack.clear();
+            stack.extend(incoming?);
+            falls_through = true;
+        } else if incoming.is_some_and(|ty| ty.as_slice() != stack) {
+            return None;
+        }
+        let arg = step.args[0];
+        let kind = match step.op {
+            Op::Bool => Kind::Bool,
+            Op::Str => Kind::String,
+            Op::Number => Kind::Number,
+            Op::LoadSlot | Op::LoadDerive => {
+                plan.type_(input_type(plan, arm, step.op, arg as u32)?).kind
+            }
+            Op::LoadItem | Op::LoadBound | Op::LoadIndex => {
+                let source = crate::lists::guard_source(plan, arm, arg, step.op == Op::LoadBound)?;
+                if step.op == Op::LoadIndex {
+                    Kind::Number
+                } else {
+                    payload_kind(plan, source, step.op)?
+                }
+            }
+            Op::Neg if stack.last() == Some(&Kind::Number) => continue,
+            Op::Not if stack.last() == Some(&Kind::Bool) => continue,
+            Op::Eq | Op::Ne | Op::Lt | Op::Le | Op::Gt | Op::Ge => {
+                let right = stack.pop()?;
+                if stack.pop()? != right
+                    || (right == Kind::Bool && !matches!(step.op, Op::Eq | Op::Ne))
+                {
+                    return None;
+                }
+                Kind::Bool
+            }
+            Op::JumpIfFalse | Op::Jump => {
+                let target = match (step.op, stack.as_slice()) {
+                    (Op::JumpIfFalse, [Kind::Bool]) => {
+                        stack.clear();
+                        None
+                    }
+                    (Op::Jump, [value]) => {
+                        falls_through = false;
+                        Some(*value)
+                    }
+                    _ => return None,
+                };
+                if joins
+                    .insert(arg as usize, target)
+                    .is_some_and(|ty| ty != target)
+                {
+                    return None;
+                }
+                continue;
+            }
+            Op::Return => {
+                return (matches!(stack.as_slice(), [Kind::Number | Kind::String])
+                    && joins.is_empty()
+                    && ops.next().is_none())
+                .then_some(());
+            }
+            _ => return None,
+        };
+        if !matches!(kind, Kind::Bool | Kind::Number | Kind::String) {
+            return None;
+        }
+        stack.push(kind);
+    }
+    None
+}
+
+fn payload_kind(
+    p: &Plan,
+    source: &exact_plan::RegionsRow,
+    op: Opcode,
+) -> Option<exact_plan::TypeKind> {
+    use exact_plan::{bytecode::instructions, Opcode as Op, TypeKind as Kind};
+    let body = p.code(source.subject);
+    for load in [Op::LoadSlot, Op::LoadDerive] {
+        if let Some(id) = crate::direct(body, load) {
+            let row = p.type_(input_type(p, source.arm, load, id)?);
+            return match (op, row.kind) {
+                (Op::LoadItem, Kind::List) | (Op::LoadBound, Kind::Option) => {
+                    Some(p.type_(row.elem?).kind)
+                }
+                _ => None,
+            };
+        }
+    }
+    let mut kind = None;
+    let mut count = 0;
+    let mut ops = instructions(body);
+    loop {
+        let i = ops.next()?.ok()?;
+        let next = match i.op {
+            Op::Bool => Kind::Bool,
+            Op::Str => Kind::String,
+            Op::Number => Kind::Number,
+            Op::List if op == Op::LoadItem && count == i.args[0] => break,
+            Op::Some if op == Op::LoadBound && count == 1 => break,
+            _ => return None,
+        };
+        if kind.replace(next).is_some_and(|k| k != next) {
+            return None;
+        }
+        count += 1;
+    }
+    (ops.next()?.ok()?.op == Op::Return && ops.next().is_none()).then_some(kind?)
+}
+
 fn rotation_choices(plan: &Plan, b: &BindingsRow, planar: bool) -> Option<()> {
+    let ty =
+        crate::direct(plan.code(b.expr), Opcode::LoadDerive).map(|id| plan.derives[id as usize].ty);
     let check = |value: exact_plan::Value| {
-        if value
-            .as_str()
-            .is_some_and(|s| crate::theme::any_token(plan, s).is_some())
+        if ty.is_some_and(|ty| !value.conforms(plan, ty))
+            || value
+                .as_str()
+                .is_some_and(|s| crate::theme::any_token(plan, s).is_some())
         {
             return None;
         }
@@ -226,7 +386,7 @@ fn rotation_choices(plan: &Plan, b: &BindingsRow, planar: bool) -> Option<()> {
     if let Some(value) = crate::literal_value(plan, b) {
         return check(value);
     }
-    // A slot can gain another writer. Only the guard can depend on that input.
+    // Persisted or host-supplied state can select an angle but cannot bound its values.
     let expr = crate::code::value_expr(plan, b)?;
     if crate::direct(plan.code(expr), Opcode::LoadSlot).is_some() {
         return None;

@@ -1019,7 +1019,7 @@ pub(super) fn inspect_selected<const DATA: bool, const SELECT: u32>(
             #[cfg(not(exact_core_no_std))]
             if native_tables::uikit_scene(host, links.style_column)
                 && presentation::rotates(&b)
-                && !*rotation.get_or_insert_with(|| presentation::rotation_on_node(p, &n))
+                && !*rotation.get_or_insert_with(|| presentation::rotation_on_node::<SELECT>(p, &n))
             {
                 let key = format!("value.{}", bindings[id.0 as usize].name);
                 site(location, &key);

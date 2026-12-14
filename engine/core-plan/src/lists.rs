@@ -356,26 +356,32 @@ fn layout_length(v: &Value) -> Option<f64> {
     (n >= 0. && units == f64::from(units as i32) && n == f64::from(n as f32)).then_some(n)
 }
 
-fn guard_frame(p: &Plan, mut arm: Option<ArmsId>, depth: u64, bound: bool) -> bool {
+pub(crate) fn guard_source(
+    p: &Plan,
+    mut arm: Option<ArmsId>,
+    depth: u64,
+    bound: bool,
+) -> Option<&exact_plan::RegionsRow> {
     for level in 0..=exact_plan::MAX_SITE_DEPTH {
-        let Some(id) = arm else { return false };
+        let id = arm?;
         let source = p.arm(id).region;
         let region = p.region(source);
         if level as u64 == depth {
             // Component frames have no match payload, item or index, regardless of the carrier kind.
             if p.is_component_region(source) {
-                return false;
+                return None;
             }
             // Only the some arm carries a match payload. A loop carries an item and index.
-            return if bound {
+            let carries = if bound {
                 region.kind == RegionKind::Match && region.arms.start == id.0
             } else {
                 region.kind == RegionKind::Each
             };
+            return carries.then_some(region);
         }
         arm = region.arm;
     }
-    false
+    None
 }
 
 fn local_values(p: &Plan, site: NodesId, b: &BindingsRow, allows: impl Fn(&Value) -> bool) -> bool {
@@ -399,7 +405,8 @@ fn local_values(p: &Plan, site: NodesId, b: &BindingsRow, allows: impl Fn(&Value
         | Opcode::BindLocal
         | Opcode::DropLocal => scoped = false,
         Opcode::LoadBound | Opcode::LoadItem | Opcode::LoadIndex => {
-            scoped &= guard_frame(p, p.node(site).arm, i.operand, i.op == Opcode::LoadBound);
+            scoped &=
+                guard_source(p, p.node(site).arm, i.operand, i.op == Opcode::LoadBound).is_some();
         }
         Opcode::LoadSlot => {
             let slot = SlotsId(i.operand as u32);

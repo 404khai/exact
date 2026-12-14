@@ -124,6 +124,169 @@ fn uikit_rotation_checks_gesture_ownership_on_decoded_datasets() {
     }
 }
 
+fn refuse_rotation(plan: &Plan) {
+    let wire = Plan::decode(&plan.encode()).unwrap();
+    assert!(exact_core_link::admit_ios(&wire, false).is_err());
+    assert!(exact_core_link::emit_uikit(&wire, false, false, true, false).is_err());
+}
+
+#[test]
+fn uikit_rotation_checks_the_guard_at_the_mounted_node() {
+    use exact_plan::Opcode;
+    let p = contract::compile(
+        r#"component App:
+  state turned = false
+  view:
+    text "Arrow" rotate=(turned ? "90deg" : "none")
+"#,
+    )
+    .unwrap();
+    exact_core_link::admit_ios(&p, false).unwrap();
+    let pair = p
+        .bindings
+        .iter()
+        .filter(exact_core_plan::presentation::rotates)
+        .map(|b| b.expr)
+        .collect::<Vec<_>>();
+    let expr = pair[0];
+    assert_eq!(pair, [expr, expr]);
+    let at = expr.offset as usize;
+    assert_eq!(p.code(expr)[0], Opcode::LoadSlot as u8);
+    for op in [
+        Opcode::LoadParam,
+        Opcode::LoadItem,
+        Opcode::LoadBound,
+        Opcode::LoadIndex,
+        Opcode::LoadLocal,
+        Opcode::Str,
+    ] {
+        let mut plan = p.clone();
+        let read = if op == Opcode::Str {
+            [op as u8, 0, 0, 0, 0]
+        } else {
+            [op as u8, 0, 0, Opcode::Not as u8, Opcode::Not as u8]
+        };
+        plan.code.to_mut()[at..at + 5].copy_from_slice(&read);
+        refuse_rotation(&plan);
+    }
+    let mut late = p;
+    late.slots[0].late = true;
+    refuse_rotation(&late);
+}
+
+#[test]
+fn uikit_rotation_checks_item_access_at_each_use() {
+    use exact_plan::NodesId;
+    let mut p = contract::compile(
+        r#"component App:
+  state turned = false
+  view:
+    column:
+      text "Root" rotate=(turned ? "90deg" : "none")
+      for name in ["Left", "Right"] key=name:
+        text name rotate=(turned == (name == "Left") ? "90deg" : "none")
+"#,
+    )
+    .unwrap();
+    exact_core_link::emit_uikit(&p, false, false, true, false).unwrap();
+    let angles = |node| {
+        p.node(NodesId(node))
+            .bindings
+            .iter()
+            .filter(|id| exact_core_plan::presentation::rotates(&p.binding(*id)))
+            .collect::<Vec<_>>()
+    };
+    let root = angles(1);
+    let row = angles(2);
+    assert_eq!((root.len(), row.len()), (2, 2));
+    for (dest, source) in root.into_iter().zip(row) {
+        p.bindings.to_mut()[dest.0 as usize].expr = p.binding(source).expr;
+    }
+    let wire = Plan::decode(&p.encode()).unwrap();
+    let mut sites = Vec::new();
+    exact_core_link::DYNAMIC
+        .admit_on(exact_core_plan::AdmissionHost::UIKit, &wire, |site, key| {
+            if let exact_core_plan::AdmissionSite::NodeBinding(node, _) = site {
+                if key.starts_with("value.style.rotate") {
+                    sites.push(node.0);
+                }
+            }
+        })
+        .unwrap();
+    assert_eq!(sites, [1, 1]);
+    assert!(exact_core_link::emit_uikit(&wire, false, false, true, false).is_err());
+}
+
+#[test]
+fn uikit_rotation_uses_the_returned_list_to_type_an_item() {
+    let p = contract::compile(
+        r#"component App:
+  view:
+    column:
+      for name in ["Left", "Right"] key=name:
+        text name rotate=(name < "Z" ? "90deg" : "none")
+"#,
+    )
+    .unwrap();
+    exact_core_link::emit_uikit(&p, false, false, true, false).unwrap();
+    let mut builder = exact_plan::builder::PlanBuilder::from_plan(p);
+    let mut asm = exact_plan::asm::Asm::new();
+    asm.str(builder.str("Left"))
+        .list(1)
+        .simple(exact_plan::Opcode::Pop)
+        .number(42.)
+        .list(1);
+    let source = builder.code(asm);
+    let mut p = builder.finish().unwrap();
+    p.regions[0].subject = source;
+    refuse_rotation(&p);
+}
+
+#[test]
+fn uikit_rotation_requires_a_well_typed_derived_choice() {
+    let mut p = contract::compile(
+        r#"component App:
+  state turned = false
+  derive angle = turned ? "90deg" : "none"
+  view:
+    text "Arrow" rotate=angle
+"#,
+    )
+    .unwrap();
+    exact_core_link::emit_uikit(&p, false, false, true, false).unwrap();
+    p.derives[0].ty = p.slot(SlotsId(0)).ty;
+    refuse_rotation(&p);
+}
+
+#[test]
+fn uikit_rotation_checks_both_paths_to_a_decision() {
+    let p = contract::compile("component App:\n  view:\n    view rotate=\"90deg\"\n").unwrap();
+    let mut builder = exact_plan::builder::PlanBuilder::from_plan(p);
+    let mut asm = exact_plan::asm::Asm::new();
+    let (other, test, no, end) = (asm.label(), asm.label(), asm.label(), asm.label());
+    asm.bool(true)
+        .jump_if_false(other)
+        .str(builder.str("not a Boolean"))
+        .jump(test)
+        .place(other)
+        .bool(false)
+        .place(test)
+        .jump_if_false(no)
+        .str(builder.str("90deg"))
+        .jump(end)
+        .place(no)
+        .str(builder.str("none"))
+        .place(end);
+    let expr = builder.code(asm);
+    let mut p = builder.finish().unwrap();
+    for b in p.bindings.to_mut().iter_mut() {
+        if exact_core_plan::presentation::rotates(b) {
+            b.expr = expr;
+        }
+    }
+    refuse_rotation(&p);
+}
+
 #[test]
 fn uikit_accepts_closed_rotation_choices_only() {
     use exact_core_plan::{AdmissionHost, AdmissionSite};
