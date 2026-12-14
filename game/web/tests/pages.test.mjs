@@ -74,6 +74,9 @@ describe('a description is refused before anything compiles', () => {
     try {
       const seeds = [
         ['good', good, null],
+        ['frame rate', good.replace('  keys:', '  frameRate: true, keys:'), null],
+        ['rate disabled', good.replace('  keys:', '  frameRate: false, keys:'), null],
+        ['rate as text', good.replace('  keys:', "  frameRate: 'false', keys:"), /frameRate.*boolean/],
         ['read-only embed', good.replace('  keys:', "  embed: { html: 'web/embed.html' },\n  keys:"), null],
         ['non-string command', good.replace('  keys:', "  embed: { html: 'web/embed.html', command: 3 },\n  keys:"), /embed is invalid/],
         ['no tier', good.replace(" tier: 'simple',", ''), /page\.mjs has no tier; fix: add tier: simple \| sound \| capabilities \| whole/],
