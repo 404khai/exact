@@ -70,8 +70,9 @@ class PackHost(unittest.TestCase):
                 ("Darwin", "arm64", mac, mac, "cafebabe00000002" + fat_x86 + fat_arm, True),
                 ("Darwin", "arm64", mac, mac, thin_x86, False),
                 ("Darwin", "arm64", mac, mac, "cafebabe00000001" + fat_x86, False),
+                ("Linux", "aarch64", "aarch64-unknown-linux-gnu", "aarch64-unknown-linux-musl", "", True),
                 ("Linux", "x86_64", "x86_64-unknown-linux-gnu", "x86_64-unknown-linux-musl", "", True)):
-            with self.subTest(system=system, header=header), tempfile.TemporaryDirectory() as tmp:
+            with self.subTest(system=system, machine=machine, header=header), tempfile.TemporaryDirectory() as tmp:
                 root = Path(tmp)
                 for name in ("apps/hello", "apps/notes", "origin", "cli"):
                     (root / name).mkdir(parents=True)

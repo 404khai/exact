@@ -15,11 +15,8 @@ const BOOTSTRAP: &str = env!("CARGO_BIN_EXE_exact-bootstrap");
 const CORE: &[u8] = b"#!/bin/sh\nprintf 'target fixture ran\\n'\n";
 
 fn host_and_other() -> (&'static str, &'static str) {
-    if cfg!(all(target_os = "macos", target_arch = "aarch64")) {
-        (MAC, LINUX)
-    } else {
-        (LINUX, MAC)
-    }
+    let host = exact_toolchain::TARGET;
+    (host, if host == LINUX { MAC } else { LINUX })
 }
 
 fn stage(root: &Path) {

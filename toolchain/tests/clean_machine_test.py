@@ -598,17 +598,16 @@ class CleanMachine(unittest.TestCase):
         """On macOS, iOS is ready exactly when `/Applications/Xcode.app` exists, and `build ios`
         then reports `local-xcode` without writing to the app; without Xcode both refuse naming
         Xcode. On Linux, iOS requires a remote prebuilt host (`setup.remote-ios-required`)."""
+        assert report["host"] == c.o.record["target"], report
         ios = report["targets"]["ios"]
         if IS_MACOS:
             xcode = Path("/Applications/Xcode.app").exists()
-            assert report["host"] == "aarch64-apple-darwin", report
             if xcode:
                 assert ios == {"ready": True, "mode": "local-xcode", "remedy": None}, ios
             else:
                 assert ios["ready"] is False and ios["mode"] is None and "Xcode" in (ios["remedy"] or ""), ios
         else:
             xcode = False
-            assert report["host"] == "x86_64-unknown-linux-gnu", report
             assert (ios["ready"] is False and ios["mode"] is None
                     and "remote" in (ios["remedy"] or "").lower()), ios
         for name in APPS:
