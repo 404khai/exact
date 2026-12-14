@@ -414,8 +414,7 @@ pub(super) fn inspect_selected<const DATA: bool, const SELECT: u32>(
         order: &order,
         inputs: None,
         // Mount selects windows from SELECT even when a controls host masks them.
-        windows: if SELECT & COMPONENTS != 0
-            && SELECT & WINDOWS != 0
+        windows: if const { SELECT & WINDOWS != 0 && SELECT & COMPONENTS != 0 }
             && !p.component_defs.is_empty()
             && (!p.component_slots.is_empty()
                 || (SELECT & BOUND_STYLE != 0 && display_scope.is_some()))
