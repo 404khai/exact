@@ -2754,6 +2754,7 @@ grow = [
   [19, "Defer viewport sampling during native scene application (LLP 1252 D3)."],
   [-17, "Share single-line field styles and inset native address tokens on Mac (LLP 1253.000 D3 and D4)."],
   [4, "Separate active Mac drags from the destination kept for momentum (LLP 1252 D3)."],
+  [47, "Match AppKit row children in order with one index for mismatched siblings (LLP 1252 D3)."],
 ]
 
 [[piece]]
