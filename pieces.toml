@@ -1284,6 +1284,7 @@ grow = [
   [22, "Publish numeric lift geometry and the host background role (LLP 1263.003 D1)."],
   [28, "Publish photo paths and names together on the drag offer (LLP 1263.003 D1)."],
   [79, "Publish independent list edits in native windows with dialogs and context menus (LLP 1250.003 D1)."],
+  [34, "Prove every eager block row percentage against each fixed parent height on the layout grid (LLP 1190)."],
 ]
 
 [[piece]]

@@ -202,6 +202,7 @@ component App:
       button "Toggle" press=toggle testId="apply"
       list listStyle="none" height=64 testId="port":
         view height=(full ? "100%" : "0%")
+        view height=(full ? "12.5%" : "75%")
         text "A" role="status"
 "#,
         r#"list listStyle="none""#,
