@@ -779,63 +779,7 @@ fn check_surfaces(plan: &Plan, template: &HostTemplate, reasons: &mut Vec<Native
     }
 }
 
-/// Walk every ancestor `NodesId` reachable from `(start, start_arm)`, traversing regions,
-/// compiled-once `component_defs`/`component_uses`, and `component_slots` call-site boundaries
-/// (`LLP 1243.002` D1/D4).
-pub fn ancestor_nodes(
-    plan: &Plan,
-    start: Option<NodesId>,
-    start_arm: Option<exact_plan::ArmsId>,
-) -> Vec<NodesId> {
-    let mut visited_nodes = BTreeSet::new();
-    let mut visited_arms = BTreeSet::new();
-    let mut out = Vec::new();
-    let mut stack = vec![(start, start_arm)];
-    while let Some((node, arm)) = stack.pop() {
-        if let Some(id) = node {
-            if visited_nodes.insert(id.0) {
-                out.push(id);
-                let row = plan.node(id);
-                stack.push((row.parent, row.arm));
-            }
-            continue;
-        }
-        let Some(arm_id) = arm else { continue };
-        if !visited_arms.insert(arm_id.0) {
-            continue;
-        }
-        let region_id = plan.arm(arm_id).region;
-        let region = plan.region(region_id);
-        if region.parent.is_some() || region.arm.is_some() {
-            stack.push((region.parent, region.arm));
-            continue;
-        }
-        for (def_idx, def) in plan.component_defs.iter().enumerate() {
-            if plan.arm(def.arm).region == region_id {
-                for u in &plan.component_uses {
-                    if u.def.0 == def_idx as u32 {
-                        stack.push((u.parent, u.arm));
-                    }
-                }
-            }
-        }
-        for uf in &plan.component_use_frames {
-            if uf
-                .slot_arm
-                .is_some_and(|slot_arm| plan.arm(slot_arm).region == region_id)
-            {
-                let u = plan.component_use(uf.use_id);
-                for sl in &plan.component_slots {
-                    if sl.def == u.def {
-                        stack.push((sl.parent, sl.arm));
-                    }
-                }
-                stack.push((u.parent, u.arm));
-            }
-        }
-    }
-    out
-}
+pub use exact_core_plan::ancestor_nodes;
 
 /// All plan node indices that are SVG roots lowered by `exact_vector` or descendants of one,
 /// crossing conditional arms, `component_uses`, and `component_slots`.
@@ -886,22 +830,25 @@ pub fn has_heading(plan: &Plan, node: &exact_plan::NodesRow) -> bool {
 /// UIKit styles carried by both per-app and stampable presenters.
 pub fn uikit_node_style(
     plan: &Plan,
-    node: &exact_plan::NodesRow,
+    site: NodesId,
     binding: &exact_plan::BindingsRow,
     gesture: bool,
     glyph_conflict: bool,
 ) -> (&'static str, bool) {
+    let node = plan.node(site);
     let id = binding.id.into();
     let (name, carried, heading_only, _) =
         exact_scene_images::uikit_style(id).expect("plan style row");
     let carried = carried
         || crate::gesture::presentation_style(plan, binding, gesture)
-        || exact_core_plan::presentation::scale_origin(plan, node, binding)
+        || exact_core_plan::presentation::scale_origin(plan, &node, binding)
         || exact_scene::uikit_style(id).is_some_and(|r| r.1)
         || native_row_default(plan, binding, glyph_conflict)
-        || exact_core_plan::plain_text_style(plan, node, binding) == Some(true)
-        || exact_core_plan::visibility::carried(plan, node, binding)
-        || (heading_only && has_heading(plan, node));
+        || exact_core_plan::plain_text_style(plan, &node, binding) == Some(true)
+        || (exact_core_plan::selection_binding(plan, binding)
+            && exact_core_plan::selectable_text::<{ u32::MAX }>(plan, site))
+        || exact_core_plan::visibility::carried(plan, &node, binding)
+        || (heading_only && has_heading(plan, &node));
     (name, carried)
 }
 
@@ -918,7 +865,7 @@ pub fn uikit_style_refusals(plan: &Plan) -> Vec<(u32, &'static str)> {
                 .map(|id| plan.binding(id))
                 .filter(|b| b.kind == BindingKind::Style)
                 .filter_map(move |b| {
-                    let (name, carried) = uikit_node_style(plan, &n, &b, gesture, false);
+                    let (name, carried) = uikit_node_style(plan, NodesId(i as u32), &b, gesture, false);
                     (!carried).then_some((i as u32, name))
                 })
         })

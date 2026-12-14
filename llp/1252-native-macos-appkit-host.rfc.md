@@ -206,6 +206,8 @@ Every structural bottleneck observed in exact2's AppKit host is prevented by des
 
 #### Linear backgrounds
 
+For a selectable paragraph (LLP 1263.001 D2), one read-only `NSTextView` draws the text and handles pointer selection, accessibility and Copy. Suppress the static glyph image and duplicate accessibility element. Remove the reader on reuse. Test range retention on repaint and clearing on replacement on both delivery paths.
+
 Paint a linear background (LLP 1263.001 D2) on the box's native fill during `updateLayer`. Use the box's effective appearance and corner geometry. Resize in the existing display pass. Clear the layer on reuse or removal. Sample a rendered box at three heights on both delivery paths.
 
 #### Scale and translation
@@ -685,8 +687,11 @@ must fill the first viewport before input. End reaches the final thread,
 
 Launch times start at process creation. The first j must advance the cursor
 before the explicit 200 ms settling interval. Timed actions run from dispatch
-of a constructed key-down event through layout. Tab includes the worker reply
-and the new rows. The test verifies each visible subject through its native
+of a constructed key-down event through layout. The separate dispatch
+sample ends when the key handler returns. For selection, archive and undo,
+wait for the expected count because a pending update can publish first.
+Tab, End and Home include the worker reply, loaded count and visibility of
+the requested row. The test verifies each visible subject through its native
 accessibility label after the timer stops. The report retains all 50 switches
 in order in `tab_rows_ms`. The palette uses a native key equivalent. Insertion
 uses the native field editor or text view after explicit focus. Search filters
@@ -1317,6 +1322,13 @@ A text view keeps its normalized string and layout inputs. It builds styled
 text only when drawing a new image. The accessibility label comes from the
 string even before the first draw. Recycling clears the old string, layer
 contents and accessibility identifier.
+
+Track whether the view drew a background, border or rounded corners.
+AppKit can coalesce updates, so the next label configuration alone cannot
+tell whether the layer still carries the previous paint. Clear that paint
+on the first plain draw or on reuse, whichever comes first. The scroll
+exercise counts zero writes to the four box properties when drawing and
+recycling a plain label. It checks both ways of clearing a badge.
 
 In §8 worker builds, a scroll view can reuse a short label's immutable
 image. The key includes the text, font, alignment, decoration, spacing,

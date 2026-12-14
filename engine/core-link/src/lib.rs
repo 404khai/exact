@@ -501,6 +501,11 @@ fn emit_for(
     base_links = base_links.with_clipboard_writer(clipboard_writer);
     let admission = base_links.admit_on(host, p, |_, _| {})?;
     admission.require_supported()?;
+    if native_target.and_then(|t| t.scene_admission).is_none()
+        && exact_core_plan::uses_text_selection(p)
+    {
+        return Err("selectable paragraphs require a native Apple text presenter".into());
+    }
     if native_target.and_then(|t| t.scene_admission).is_none() && plan_uses_gradient(p) {
         return Err("linear backgrounds require a native LinearGradient presenter".into());
     }

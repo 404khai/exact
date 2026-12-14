@@ -495,6 +495,7 @@ pub fn native_hints(plan: &exact_plan::Plan) -> bool {
         .nth(1)
         .is_some()
         || field_insets(plan)
+        || exact_core_plan::uses_text_selection(plan)
         || exact_core_link::plan_uses_gradient(plan)
         || exact_core_link::plan_uses_foreground_blur(plan)
         || press_haptics(plan)
@@ -827,11 +828,12 @@ pub(crate) fn style_refusals_for_product(
                             || ancestor_nodes(plan, n.parent, n.arm)
                                 .any(|id| promoted.contains(&id.0)));
                     let (name, carried) = exact_apple_stamp::classify::uikit_node_style(
-                        plan, &n, &b, gesture, conflicts,
+                        plan, exact_plan::NodesId(i as u32), &b, gesture, conflicts,
                     );
                     if canvas
                         && (id == StyleId::BackgroundImage as u32
-                            || (!gesture && id == StyleId::Scale as u32))
+                            || (!gesture && id == StyleId::Scale as u32)
+                            || exact_core_plan::selection_binding(plan, &b))
                     {
                         return Some((i as u32, name));
                     }

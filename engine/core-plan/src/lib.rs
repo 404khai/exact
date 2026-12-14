@@ -61,7 +61,7 @@ mod sites;
 mod state;
 pub use exact_core::layout_seam::read_border;
 pub use exact_core::style_ir::named::NAMED_STYLES;
-pub use sites::{bound_overflow, bound_overflows, button_box, needs_clips, Site};
+pub use sites::{ancestor_nodes, bound_overflow, bound_overflows, button_box, needs_clips, Site};
 pub mod visibility;
 #[cfg(not(exact_core_no_std))]
 pub use state::hooks::{ActionHook, CanonicalPlanOptions};
@@ -400,8 +400,9 @@ pub use exact_core::vm::{Admission, Counts};
 
 pub use style_selection::{
     grid_column_count, grid_guard_in_scope, grid_style_links, grid_template_id, grid_templates,
-    measures_typography, needs_offset_bases, needs_paint_order, plain_text_style, style_operand,
-    suppress_focus_ring, unread_rows, unread_style, unsupported_blocks, OffsetLink, OFFSET_BASES,
+    measures_typography, needs_offset_bases, needs_paint_order, plain_text_style, selectable_text,
+    selection_binding, style_operand, suppress_focus_ring, unread_rows, unread_style,
+    unsupported_blocks, uses_text_selection, OffsetLink, OFFSET_BASES,
     POSITIONED_VIEWPORT_GEOMETRY,
 };
 pub use translate::{linked_declaration, linked_literal, names_text_style};

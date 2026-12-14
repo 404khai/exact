@@ -393,6 +393,7 @@ fn seeded_stamp_uses_uikit_admission_for_diary_styles() {
   view:
     column rotate="45deg":
       text "Hello" filter="blur(2px)"
+      text "Diary entry" user-select="text"
       button "Save" -exact-press-haptic="impact-light"
 "#;
     let path = app.path().join("app.contract");
@@ -413,9 +414,10 @@ fn seeded_stamp_uses_uikit_admission_for_diary_styles() {
         let result = classify(&req).unwrap();
         assert!(result.stampable, "{sdk:?}: {:?}", result.native_reasons);
 
-        for refused in [
-            source.replace("blur(2px)", "brightness(2)"),
-            source.replace("text \"Hello\"", "button \"Hello\""),
+        for (refused, style) in [
+            (source.replace("blur(2px)", "brightness(2)"), "filter"),
+            (source.replace("text \"Hello\"", "button \"Hello\""), "filter"),
+            (source.replace("text \"Diary entry\"", "button \"Diary entry\""), "user_select"),
         ] {
             fs::write(&path, &refused).unwrap();
             let result = classify(&req).unwrap();
@@ -424,7 +426,7 @@ fn seeded_stamp_uses_uikit_admission_for_diary_styles() {
                 result
                     .native_reasons
                     .iter()
-                    .any(|r| r.detail.contains("filter")),
+                    .any(|r| r.detail.contains(style)),
                 "{:?}",
                 result.native_reasons
             );
