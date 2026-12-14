@@ -48,6 +48,8 @@ struct MacKeyChord: Hashable {
     let raw =
       event.charactersIgnoringModifiers
       ?? event.characters(byApplyingModifiers: modifiers.contains(.shift) ? [.shift] : []) ?? ""
+    // AppKit gives keypad Enter a different character from Return.
+    if event.keyCode == 76 && raw == "\u{3}" { return MacKeyChord(key: "\r", modifiers: modifiers) }
     guard !raw.isEmpty else { return nil }
     return MacKeyChord(key: raw.lowercased(), modifiers: modifiers)
   }

@@ -913,11 +913,6 @@ final class MacEditorWait {
       for key in keys {
         guard !host.retired, host.isWindowKey, host.window === window else { return }
         if replayMacEdit(host, window, key) { continue }
-        if key.type == .keyDown, !key.modifierFlags.isDisjoint(with: [.command, .control, .option]),
-          dispatchAppMenuKeyEquivalent(host, key)
-        {
-          continue
-        }
         window.sendEvent(key)
       }
     }
@@ -1021,7 +1016,7 @@ struct MacPointerInput {
 "#,
         );
     }
-    if selected.opening_keys || selected.editor_keys || selected.pointer {
+    if selected.opening_keys || selected.editor_keys || selected.pointer || selected.shortcuts {
         swift.push_str(
             r#"extension ExactWindow {
   override func sendEvent(_ event: NSEvent) {
@@ -1030,6 +1025,18 @@ struct MacPointerInput {
         );
         if selected.opening_keys {
             swift.push_str("      if host.openingKeys.hold(event, host) { return }\n");
+        }
+        if selected.shortcuts {
+            swift.push_str(
+                r#"      // Window delivery bypasses the menu bar. Queue a matched command by identity
+      // before a pending worker action can change which button owns the chord.
+      if event.type == .keyDown, !event.modifierFlags.isDisjoint(with: [.command, .control, .option]),
+        dispatchAppMenuKeyEquivalent(host, event)
+      {
+        return
+      }
+"#,
+            );
         }
         swift.push_str(
             r#"      if host.shortcutInput.hold(event, session) { return }
