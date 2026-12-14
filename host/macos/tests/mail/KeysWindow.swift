@@ -68,9 +68,40 @@ extension ExactMacAppDelegate {
     press("flip", "order", "Restore")
     send("S")
     send("I", focus: "inbox")
+    func checkElements(_ exposed: Bool) {
+      let elements = host.accessibilityChildren() ?? []
+      for name in [
+        "details", "caption", "decoration", "detail-field", "mark", "flag", "size", "notes",
+      ] {
+        guard let id = find(name), let view = host.views[id], let snapshot = host.snapshot,
+          !view.isHiddenOrHasHiddenAncestor, !snapshot.inert(id)
+        else { fatalError("expected a visible, active view for \(name)") }
+        let expected = exposed && name != "decoration"
+        guard snapshot.isAccessibilityHidden(id) == !expected else {
+          fatalError("wrong accessibility ancestry for \(name), exposed \(exposed)")
+        }
+        let target = macFocusTargetView(view)
+        let control = target as? NSControl
+        precondition(control?.isEnabled != false)
+        let cell = control?.cell
+        let found = elements.contains {
+          let child = $0 as AnyObject
+          return child === target || child === cell || child === view
+        }
+        if !expected {
+          precondition(view.accessibilityChildren()?.isEmpty != false, "exposed child of \(name)")
+        }
+        guard found == expected else {
+          fatalError("stale accessibility for \(name), exposed \(exposed)")
+        }
+      }
+    }
+    checkElements(true)
     press("pause", "enabled", "Resume")
+    checkElements(false)
     send("I")
     press("pause", "enabled", "Pause")
+    checkElements(true)
     send("S")
     press("show", "palette", "Close")
     send("P")

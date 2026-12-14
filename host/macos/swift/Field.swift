@@ -614,6 +614,15 @@ extension NSTextView {
 
 final class SceneTextAreaScroll: NSScrollView {
   let textArea: SceneTextAreaView
+
+  override func isAccessibilityElement() -> Bool {
+    textArea.isAccessibilityElement() && super.isAccessibilityElement()
+  }
+
+  override func accessibilityChildren() -> [Any]? {
+    textArea.isAccessibilityElement() ? super.accessibilityChildren() : []
+  }
+
   var writingSettings: MacWritingSettings? {
     didSet { writingSettings?.apply(to: textArea, replacing: oldValue) }
   }
