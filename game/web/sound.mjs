@@ -36,7 +36,8 @@ export async function mixer(context, module, sounds, hz, held, sentence, current
  * the page's thread a fifth of a second; closing first makes none. A gesture is the gate's (`host.mjs`), heard from the
  * start: one made before the context exists opens the output once it does. `ready` resolves to this once the context's
  * output is linked to the worker, or it was closed before. */
-export function page(request, listen, held, gate) {
+export function page(request, listen, held, gate, settings) {
+  let volume = settings?.volumes.master ?? 1000;
   const abort = new AbortController();
   const refusals = [], openings = [], sentence = sentences(() => readSidecar(new URL('./refusals.json', import.meta.url), abort.signal));
   let module, sounds, hz, context, node, linked, told, reported, begin, gestured = gate.gestured, suspended = false, closed = false, closing;
@@ -79,7 +80,7 @@ export function page(request, listen, held, gate) {
     // A context whose worklet does not load is closed, first or on reopening; the error is still said.
     const made = await mixer(opened, module, sounds, hz, held, sentence, current).catch(error => { if (current()) { context = undefined; opened.close().catch(() => {}); } throw error; });
     if (!current()) { made?.node.disconnect(); made?.port.close(); return; }
-    node = made.node; node.port.postMessage({ held }); node.onrefused = text => { refusals.push(text); console.error(text); };
+    node = made.node; node.port.postMessage({ held, volume }); node.onrefused = text => { refusals.push(text); console.error(text); };
     opened.onstatechange = () => { if (opened.state === 'closed' && current()) { opened.onstatechange = null; node.disconnect(); node = null; linked = null; open().catch(report); } };
     linked = opened; await tell(made.port);
   };
@@ -96,6 +97,13 @@ export function page(request, listen, held, gate) {
   const controller = {
     refusals, openings, send, mixer: (on, held) => loaded.then(() => mixer(on, module, sounds, hz, held, sentence)),
     get context() { return context; }, get node() { return node; },
+    volume(name, level) {
+      if (closed) throw Error('sound closed; fix: open a new game');
+      if (name !== 'master' && settings) return;
+      if (name !== 'master' || !Number.isInteger(level) || level < 0 || level > 1000) throw Error('invalid volume; fix: set master to an integer from 0 through 1000');
+      volume = level;
+      node?.port.postMessage({ volume });
+    },
     clock: value => { if (closed) return; held = value; node?.port.postMessage({ held: value }); },
     suspend: value => { suspended = value; return apply(); },
     close: () => {

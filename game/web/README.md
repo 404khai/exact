@@ -358,6 +358,18 @@ worklet copies into a buffer it reserved and transfers. The page reads the
 sentence from the sidecar, once a page session, and names each id from the
 sounding game's `refusals.json` (`sounding/examples/sounds.rs`).
 
+On a page with sound, `await game.volume('master', 350)` sets this session to
+35% output gain. Use an integer from 0 (mute) to 1000 (the default). You can
+set it before the first gesture, while held or while suspended. A live change
+ramps over five milliseconds, including sounds already playing. A suspended
+output resumes at the chosen level from its first sample. Muting a running
+game lets its voices advance. Suspending it stops playback.
+
+The level survives a new audio device. With a page store it also survives
+reloads, and a failed settings write leaves the previous level in effect.
+Other bus names remain settings for the game. The player applies master
+volume after computing the mix digest, outside the world's tick, hash and save.
+
 The audio thread's clock is the player's (`game/audio/web/src/lib.rs`): two ticks
 behind the newest tick it holds, measured as the smallest delay that covers the
 worker's jitter (one tick of lead) wherever in the worker's period the audio
