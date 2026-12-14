@@ -696,20 +696,7 @@ fn random_valid_and_refused_sequence_matches_clone_reference() {
                             .iter_mut()
                             .for_each(|i| i.children.retain(|&c| c != victim));
                         let wiped: Ids = [victim].into_iter().collect();
-                        let mut empty_rows = Sides::default();
-                        let mut commit = Pass {
-                            held: &mut next_tables.sides,
-                            rows: &mut empty_rows,
-                            removals: &[],
-                            removal_mask: 0,
-                            gone: &wiped,
-                            after: &|_| true,
-                            commit: true,
-                            result: Ok(()),
-                            touched: &mut 0,
-                            defer_label: false,
-                        };
-                        each_side(&mut commit);
+                        next_tables.sides.remove_nodes(&wiped);
                         let rebind_to = next_tables.items[0].node.node;
                         let mut to_remove = Vec::new();
                         for (&v, (e, _)) in &mut next_tables.sides.entries {

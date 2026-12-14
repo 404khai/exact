@@ -415,6 +415,7 @@ grow = [
   [1, "Exercise native pointer targets in the full scene fixture used by incremental apply tests (LLP 1172.023.000 R6)."],
   [13, "Share the incoming node index across validation and store only changed parent links (LLP 1172.023.000 R6)."],
   [32, "Borrow the native projection for complete comparisons and keep a queued walk’s base (LLP 1172.023.000 R7)."],
+  [33, "Check the smaller set of keys when removing node rows after validation (LLP 1172.023.000 R6)."],
 ]
 
 [[piece]]
@@ -1296,6 +1297,7 @@ grow = [
   [62, "Move native side tables through publication and check storage reuse on install (LLP 1250.003 D1)."],
   [6, "Admit immediate AppKit pivots while retaining the timed scale refusal (LLP 1252 D3)."],
   [27, "Resolve repeated Mac list declarations once per session plan (LLP 1250.003 D1)."],
+  [7, "Remove departing nodes from the projection in one batch (LLP 1250.003 D1)."],
 ]
 
 [[piece]]
