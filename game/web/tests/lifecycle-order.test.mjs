@@ -39,7 +39,7 @@ const seeds = [
   ['queuedLoss', 'worker', 'if ((!away && held && !repaint) || suspended || failed || (stopped || recovering)) return;', 'if ((!away && held && !repaint) || suspended || failed || stopped) return;', 'Error: queued turn never draws on the lost device'],
   ['suspended', 'worker', 'if (!held && !suspended && !recovering)', 'if (!held && !recovering)', 'Error: suspended resize submits nothing'],
   ['firstLoss', 'worker', 'if (++losses >= 5)', 'if (++losses >= 1)'],
-  ['frameRefusal', 'worker', '{ request, refused }', '{ request }'],
+  ['frameRefusal', 'worker', '{ request, refused,', '{ request,', 'Error: frame refusal keeps the session repair'],
   ['diagnostic', 'refusal', 'AbortSignal.timeout(5000)', 'new AbortController().signal'],
   ['soundClock', 'sound', 'node.port.postMessage({ held });', ''],
   ['soundClose', 'sound', 'if (!current()) return null;', ''],
