@@ -314,6 +314,13 @@ pub(super) fn populate_all_sides_for_node(
         );
         sides.drop_targets.insert(key, (DropTarget::new(node, 4, 1, 1, 1), "link".into()));
         sides.press_cues.insert(key, (PressCue::new(node, 1), String::new()));
+        sides.text_selections.insert(key, (TextSelection::new(node, 1), String::new()));
+        let mut ramp = GradientRamp { count: 2, ..Default::default() };
+        ramp.stops[0] = GradientStop::new(0., 0xff000000);
+        ramp.stops[1] = GradientStop::new(1., 0xffffffff);
+        sides
+            .gradients
+            .insert(key, (LinearGradient::new(node, 0., 0., 1., 0., ramp, ramp), String::new()));
         sides.foreground_blurs.insert(key, (ForegroundBlur::new(node, 3.), String::new()));
         sides.scroll_edges.insert(key, (ScrollEdge::new(node, 1, 0, 0, 0), String::new()));
         sides

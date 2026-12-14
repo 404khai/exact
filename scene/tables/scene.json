@@ -3821,34 +3821,6 @@
       ]
     },
     {
-      "name": "TextSelection",
-      "rows": "text_selections",
-      "feature": "native",
-      "presented": true,
-      "key": [
-        "node"
-      ],
-      "fields": [
-        [
-          "node",
-          "u32"
-        ],
-        [
-          "enabled",
-          "u32",
-          [
-            0,
-            1
-          ]
-        ]
-      ],
-      "raises": {
-        "uikit": "View",
-        "painted": "Nothing",
-        "android": "Nothing"
-      }
-    },
-    {
       "name": "ForegroundBlur",
       "rows": "foreground_blurs",
       "feature": "native",
@@ -4080,6 +4052,34 @@
       },
       "rules": {
         "light": "Light and dark ramps each hold count ordered stops with a unit fraction and RGBA colour. Endpoints are relative to the box."
+      }
+    },
+    {
+      "name": "TextSelection",
+      "rows": "text_selections",
+      "feature": "native",
+      "presented": true,
+      "key": [
+        "node"
+      ],
+      "fields": [
+        [
+          "node",
+          "u32"
+        ],
+        [
+          "enabled",
+          "u32",
+          [
+            0,
+            1
+          ]
+        ]
+      ],
+      "raises": {
+        "uikit": "View",
+        "painted": "Nothing",
+        "android": "Nothing"
       }
     },
     {
@@ -4790,8 +4790,8 @@
       "strikethroughStyle"
     ]
   },
-  "native_version": 90,
-  "admission_version": 91,
+  "native_version": 92,
+  "admission_version": 93,
   "field_traits": {
     "content": [
       [
@@ -5403,8 +5403,8 @@
   },
   "vector_version": 147,
   "typography_vector_version": 148,
-  "native_vector_version": 175,
-  "admission_vector_version": 176,
+  "native_vector_version": 177,
+  "admission_vector_version": 178,
   "vector_kinds": [
     {
       "name": "Svg",

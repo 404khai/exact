@@ -308,6 +308,10 @@ fn every_refusal_after_decoding_leaves_snapshot_untouched() {
             let root = node_item(1, 1, 0., 0, vec![5, 2, 3, 6, 5]);
             encode_with_text(0, &[&root], Sides::default(), vec![], "sibling-fail")
         }),
+        ("E19c_duplicate_held_ends", "node 2 is listed more than once", {
+            let root = node_item(1, 1, 0., 0, vec![2, 3, 6, 2, 5, 6]);
+            encode_with_text(0, &[&root], Sides::default(), vec![], "both-ends")
+        }),
         ("E20_listed_missing_node", "is listed but has no record", {
             let p2 = node_item(2, 1, 0.0, 0, vec![999]);
             encode_with_text(0, &[&p2], Sides::default(), vec![], "missing-child")
