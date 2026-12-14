@@ -50,3 +50,36 @@ component App
         live_off
     );
 }
+
+#[test]
+fn a_vertical_splitter_carries_focus_orientation_and_a_fraction_of_its_range() {
+    let src = r#"component App
+  view
+    column
+      view role="separator" tabindex=0 aria-orientation="vertical" aria-valuemin=20 aria-valuemax=100 aria-valuenow=40
+      view role="separator" aria-orientation="horizontal"
+      view tabindex=-1 disabled=true
+"#;
+    let plan = Plan::decode(&contract::compile(src).unwrap().encode()).unwrap();
+    let session = crate::boot(&plan, 1, Default::default()).unwrap();
+    let reader = session.reader();
+    let vertical = catalog::STATES
+        .iter()
+        .find(|row| row.2 == "vertical")
+        .unwrap()
+        .1;
+    let rows: Vec<_> = (0..reader.len())
+        .filter_map(|i| {
+            let p = reader.node_at(i)?.properties;
+            Some((flags(&p, 0, [1, 2]), state(&p)))
+        })
+        .collect();
+    assert_eq!(
+        rows[rows.len() - 3..],
+        [
+            (1, (vertical | catalog::VALUED, 250_000)),
+            (0, (0, 0)),
+            (3, (0, 0))
+        ]
+    );
+}

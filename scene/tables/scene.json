@@ -607,7 +607,12 @@
     },
     {
       "name": "separator",
-      "uikit": null,
+      "uikit": {
+        "feature": "accessibility",
+        "element": true,
+        "value": "percent",
+        "source": "An authored divider exposes its label and range. A focusable splitter with a key handler accepts UIKit increment and decrement actions."
+      },
       "appkit": "",
       "name_from": "author",
       "control": false
@@ -858,6 +863,13 @@
       "word": "false",
       "uikit": "",
       "source": "aria-expanded=\"false\": explicit Wave 3 collapsed state distinct from omitted aria-expanded (LLP 1209.005 D1/D3)"
+    },
+    {
+      "name": "vertical",
+      "prop": "accessibilityOrientation",
+      "word": "vertical",
+      "uikit": "",
+      "source": "A vertical separator moves left and right. A horizontal separator moves up and down."
     }
   ],
   "relations": [

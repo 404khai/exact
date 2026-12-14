@@ -756,8 +756,12 @@ fn build_at(
         gestures = swift_hooks::needs_gesture_bridge(&plan);
         own.set_gestures(gestures);
         let gesture_commits = swift_hooks::plan_uses_gesture_commits(&plan);
-        let native_interactions =
-            alerts || hrefs || field_keys || hover || gesture_commits || search;
+        let separator_keys = resident_submit || crate::selection::separator_keys(&plan);
+        if separator_keys {
+            sources.push(root().join("apple/swift/Separator.swift"));
+        }
+        let keys = field_keys || separator_keys;
+        let native_interactions = alerts || hrefs || keys || hover || gesture_commits || search;
         captured_inputs::add_event_sources(
             &mut sources,
             &plan,
@@ -1079,13 +1083,7 @@ fn build_at(
             &mut registry,
             canvas,
             resident_submit,
-            [
-                field_policy,
-                field_submit,
-                field_keys,
-                hover,
-                gesture_commits,
-            ],
+            [field_policy, field_submit, keys, hover, gesture_commits],
         );
         if development && app == "apple-fields" {
             sources.push(root().join("apple/tool/tests/fields/Checks.swift"));

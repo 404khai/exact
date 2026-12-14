@@ -94,6 +94,8 @@ import UIKit
       if let element = accessObjects.removeValue(forKey: id)?.1 {
         containerAccess.remove(ObjectIdentifier(element))
       }
+      syncSeparatorHook(self, view, id, true)
+      view.accessibilityValue = nil
       presentedStates.removeValue(forKey: id)
       liveRegionCadence.removeValue(forKey: id)
       containerAccess.remove(ObjectIdentifier(view))
@@ -125,7 +127,7 @@ import UIKit
       guard let snapshot = snapshot, let n = snapshot.node(id) else { return }
       let role = snapshot.role(id)
       let state = accessState(id)
-      presentedStates[id] = state
+      let previous = presentedStates.updateValue(state, forKey: id) ?? 0
       var traits = role.access?.traits ?? role.traits
       traits.formUnion(stateTraits(state))
       if n.flags & SceneFlag.disabled != 0 {
@@ -146,6 +148,11 @@ import UIKit
         let name = resolvedName()
         spinner.accessibilityLabel = name.isEmpty ? nil : name
         if !spinner.isAnimating { spinner.startAnimating() }
+      } else if role == .separator {
+        view.isAccessibilityElement = state & SceneState.valued != 0 || !resolvedName().isEmpty
+        view.accessibilityValue = rangeValue(id, role, state)
+      } else if previous & SceneState.valued != 0 {
+        view.accessibilityValue = nil
       }
       view.accessibilityTraits = traits
       view.semanticContentAttribute =
@@ -177,6 +184,14 @@ import UIKit
         view.accessibilityElementsHidden =
           (inert() ?? snapshot.inert(id)) || state & SceneState.hidden != 0
       #endif
+      if role == .separator || previous & SceneState.valued != 0 {
+        syncSeparatorHook(self, view, id, false)
+      }
+    }
+    private func rangeValue(_ id: UInt32, _ role: SceneRole, _ state: UInt32) -> String? {
+      guard role.access?.percent == true, state & SceneState.valued != 0 else { return nil }
+      return NumberFormatter.localizedString(
+        from: NSNumber(value: accessValue(id)), number: .percent)
     }
     func accessibleTree(_ root: UInt32?, forAutomation: Bool = false) -> [Any] {
       guard let snapshot = snapshot else { return [] }
@@ -195,6 +210,11 @@ import UIKit
           // UIKit owns the presented subtree. A sheet asks for its own contents.
           if nativeDialogOwnsAccessibility(id) { return id == root ? children() : [] }
           if spokenByParagraph(self, id, forAutomation) { return children() }
+          if role == .separator && accessState(id) & SceneState.valued == 0
+            && snapshot.name(id).isEmpty
+          {
+            return children()
+          }
           if role == .none {
             if let view = views[id], isNativeViewHook(self, view) {
               return [view]
@@ -264,11 +284,7 @@ import UIKit
             #endif
             synthesized.accessibilityTraits = (role.access?.traits ?? role.traits).union(
               stateTraits(state))
-            synthesized.accessibilityValue =
-              role.access?.percent == true && state & SceneState.valued != 0
-              ? NumberFormatter.localizedString(
-                from: NSNumber(value: accessValue(id)), number: .percent)
-              : nil
+            synthesized.accessibilityValue = rangeValue(id, role, state)
             synthesized.accessibilityContainerType = .none
             synthesized.accessibilityViewIsModal = false
             clearContainerElements(synthesized)
@@ -578,6 +594,7 @@ import UIKit
   func disposeAccess(_ view: SessionView) { view.clearAccessibilityState() }
 #endif
 
+@inline(__always) private func syncSeparatorHook<T: UIView>(_: T, _: UIView, _: UInt32, _: Bool) {}
 @inline(__always) private func isNativeViewHook<T: UIView>(_: T, _: UIView) -> Bool { false }
 @inline(__always) private func spokenByParagraph<T: UIView>(_: T, _: UInt32, _: Bool) -> Bool {
   false
