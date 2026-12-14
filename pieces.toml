@@ -369,6 +369,7 @@ grow = [
   [31, "Locate each refused module operation at the calls and resources that use it."],
   [-1, "Resolve UIKit refusals through the authored property or style binding"],
   [5, "Use UIKit admission when checking a Contract for iOS (LLP 1172.012)."],
+  [-4, "Share the requested package target and use AppKit plan admission for macOS checks (LLP 1252 D2)."],
 ]
 
 [[piece]]
