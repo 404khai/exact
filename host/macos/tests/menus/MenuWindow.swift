@@ -221,11 +221,20 @@ extension ExactMacAppDelegate {
     precondition(selectAll.keyEquivalent.isEmpty && forwardItem.keyEquivalent == "a")
     checkOwner(send)
     // A shortcut-only owner can claim a second binding without changing the menu items.
-    precondition(move.keyEquivalent == "u" && host.performAccessiblePress(expand))
+    let alternate = edit.items.first { $0.title == "Alternate" }!
+    func checkAlternate(_ shown: Bool) {
+      guard alternate.isEnabled == shown, handler.validateMenuItem(alternate) == shown,
+        alternate.keyEquivalent.isEmpty, move.keyEquivalent == (shown ? "" : "u")
+      else { fatalError("hidden command changed the owner of ⌘U") }
+    }
+    checkAlternate(false)
+    precondition(host.performAccessiblePress(expand))
+    checkAlternate(true)
     precondition(move.menu === edit && move.keyEquivalent.isEmpty)
     precondition(!bar.performKeyEquivalent(with: moveKey))
     precondition(handler.dispatchKeyEquivalent(moveKey) && recorded() == "SSRRO")
     precondition(host.performAccessiblePress(expand) && move.keyEquivalent == "u")
+    checkAlternate(false)
     precondition(bar.performKeyEquivalent(with: moveKey) && recorded() == "SSRROM")
     let preview = edit.items.first { $0.title == "Preview" }!
     let pasteKey = key("V", [.command, .option, .shift], 9)

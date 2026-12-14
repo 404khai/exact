@@ -3661,6 +3661,31 @@
           ]
         ],
         [
+          "lift_shape",
+          "u32",
+          [
+            0,
+            1
+          ]
+        ],
+        [
+          "lift_inset",
+          "f32"
+        ],
+        [
+          "lift_radius",
+          "f32",
+          "finite_nonneg"
+        ],
+        [
+          "lift_ground",
+          "u32",
+          [
+            0,
+            5
+          ]
+        ],
+        [
           "payload",
           "str"
         ]
@@ -3688,6 +3713,30 @@
         [
           "type_end",
           "u32"
+        ],
+        [
+          "drag_enter",
+          "u32",
+          [
+            0,
+            1
+          ]
+        ],
+        [
+          "drag_over",
+          "u32",
+          [
+            0,
+            1
+          ]
+        ],
+        [
+          "drag_leave",
+          "u32",
+          [
+            0,
+            1
+          ]
         ],
         [
           "payload",
@@ -5008,6 +5057,22 @@
     [
       "local-drop",
       32
+    ],
+    [
+      "local-enter",
+      33
+    ],
+    [
+      "local-over",
+      34
+    ],
+    [
+      "local-leave",
+      35
+    ],
+    [
+      "local-drop-previewed",
+      36
     ]
   ],
   "native_field_events": [],

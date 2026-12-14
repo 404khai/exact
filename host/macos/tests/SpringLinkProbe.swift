@@ -4,6 +4,10 @@ struct ExactSceneDragOffer {
   var plain_end: UInt32 = 3
   var html_end: UInt32 = 11
   var type_end: UInt32 = 15
+  var lift_shape: UInt32 = 0
+  var lift_inset: Float = 0
+  var lift_radius: Float = 0
+  var lift_ground: UInt32 = 0
 }
 enum SceneTable: UInt32 { case dragoffer }
 func exact_snapshot_side_text(_ scene: Snapshot, _ table: UInt32, _ id: UInt64, _ count: inout Int)
@@ -350,5 +354,50 @@ MainActor.assumeIsolated {
     let crop = frame.intersection(window.contentLayoutRect)
     precondition(crop.height < frame.height && crop.contains(exposed))
     precondition(link.lifts.last == crop, "preview included the part behind the toolbar")
+    press(drag(), at: exposed)
+    scene.offer?.lift_shape = 1
+    scene.offer?.lift_inset = -12
+    scene.offer?.lift_radius = 27
+    scene.offer?.lift_ground = 4
+    drag().beginLift()
+    let plate = frame.insetBy(dx: -12, dy: -12).intersection(window.contentLayoutRect)
+    precondition(link.lifts.count == 3 && link.lifts.last == plate)
+    let visible = link.convert(crop, from: nil)
+    let image = NSImage(size: visible.size, flipped: false) { r in
+      NSColor.red.setFill()
+      r.fill()
+      return true
+    }
+    let (_, padded) = drag().source(at: exposed)!.preview(image, in: visible, on: link)
+    let bitmap = NSBitmapImageRep(data: padded.tiffRepresentation!)!
+    func alpha(_ x: Int, _ y: Int) -> CGFloat { bitmap.colorAt(x: x, y: y)!.alphaComponent }
+    let center = bitmap.pixelsHigh / 2
+    precondition(alpha(3, center) > 0.95, "missing background in the margin")
+    precondition(min(alpha(1, 1), alpha(1, bitmap.pixelsHigh - 2)) < 0.05, "square corners")
+    scene.offer?.lift_ground = 1
+    let (_, clear) = drag().source(at: exposed)!.preview(image, in: visible, on: link)
+    let clearRep = NSBitmapImageRep(data: clear.tiffRepresentation!)!
+    precondition(clearRep.colorAt(x: 3, y: center)!.alphaComponent == 0)
+    precondition(clearRep.colorAt(x: clearRep.pixelsWide / 2, y: center)!.alphaComponent == 1)
+
+    // Nested scrollers may expose only the corner outside a rounded mask.
+    scene.offer?.lift_radius = 50
+    scene.offer?.lift_inset = 0
+    let card = NSView(frame: NSRect(x: 50, y: 50, width: 100, height: 100))
+    host.addSubview(card)
+    let corner = NSRect(x: 0, y: 0, width: 8, height: 8)
+    let rounded = drag().source(at: exposed)!
+    let swatch = NSImage(size: corner.size, flipped: false) { r in
+      NSColor.red.setFill()
+      r.fill()
+      return true
+    }
+    let (sliver, sample) = rounded.preview(swatch, in: corner, on: card)
+    precondition(
+      sliver == corner && window.contentLayoutRect.contains(card.convert(sliver, to: nil)))
+    let cropRep = NSBitmapImageRep(data: sample.tiffRepresentation!)!
+    precondition(cropRep.colorAt(x: 3, y: 3)!.alphaComponent == 1, "invisible corner lift")
+    precondition(link.convert(link.bounds, to: nil) == frame)
+    precondition(drag().source(at: held) == nil)
   }
 }

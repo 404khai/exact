@@ -219,22 +219,29 @@ extension SessionView {
     return false
   }
 
+  // Hidden commands have no layout. AppKit sizes native toolbar items separately.
+  func hasCommandLayout(_ node: ExactSceneNode, in snapshot: Snapshot) -> Bool {
+    node.width > 0 || node.height > 0 || isAppToolbarChromeNode(snapshot, node.node)
+  }
+
   private func pressTarget(_ id: UInt32, in snapshot: Snapshot) -> ExactSceneNode? {
     guard let node = snapshot.node(id), snapshot.acceptsTarget(id, generation: node.generation),
-      node.flags & (SceneFlag.pressable | SceneFlag.disabled) == SceneFlag.pressable
+      node.flags & (SceneFlag.pressable | SceneFlag.disabled) == SceneFlag.pressable,
+      hasCommandLayout(node, in: snapshot)
     else { return nil }
-    // The native toolbar owns the size of its projected controls.
-    if node.width <= 0 && node.height <= 0 && !isAppToolbarChromeNode(snapshot, id) {
-      return nil
-    }
     return node
   }
 
   func performAccessiblePress(
-    _ id: UInt32, shortcut: Bool = false, stillEligible: () -> Bool = { true }
+    _ id: UInt32, shortcut: Bool = false, queuedGeneration: UInt32? = nil,
+    stillEligible: () -> Bool = { true }
   ) -> Bool {
     flushPendingFocusOut()
-    guard let session, let snapshot, let node = pressTarget(id, in: snapshot) else { return false }
+    guard let session, let snapshot else { return false }
+    // AppKit already consumed a queued shortcut. If its target changed, skip
+    // this command without losing the keys waiting behind it.
+    guard let node = pressTarget(id, in: snapshot) else { return queuedGeneration != nil }
+    if let queuedGeneration, queuedGeneration != node.generation { return true }
     if finishAppFieldComposition(self) {
       // The edit can remove or disable the command before the press is posted.
       guard !macWorkspaceComposing(self), self.session == session, self.snapshot === snapshot,

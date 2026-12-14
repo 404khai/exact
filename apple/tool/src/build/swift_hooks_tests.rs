@@ -1245,6 +1245,24 @@ fn local_drop_requires_a_destination_and_a_source() {
     )
     .unwrap();
     assert!(!crate::selection::local_drops(&without_offer));
+    for (extra, expected) in [
+        ("", false),
+        (r#", type="x-exact/landmark", data="42""#, true),
+    ] {
+        let observer = contract::compile(&format!(
+            r#"component App:
+  state count = 0
+  action observe(e: DragEvent):
+    count = count + 1
+  view:
+    view dragover=observe:
+      link href="/detail" draggable=true dataTransfer=DataTransfer(text="Lake"{extra}):
+        text "Lift"
+"#
+        ))
+        .unwrap();
+        assert_eq!(crate::selection::local_drops(&observer), expected);
+    }
 }
 
 #[test]
