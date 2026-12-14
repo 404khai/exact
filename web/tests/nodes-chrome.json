@@ -38,6 +38,62 @@
    "reason": "the browser lays out the results in the authored tree and exposes aria-controls"
   },
   {
+   "property": "springload",
+   "reason": "the browser owns drag navigation for ordinary links"
+  },
+  {
+   "property": "draggable",
+   "reason": "link transfers require browser drag delivery"
+  },
+  {
+   "property": "transferText",
+   "reason": "link transfers require browser drag delivery"
+  },
+  {
+   "property": "transferHtml",
+   "reason": "link transfers require browser drag delivery"
+  },
+  {
+   "property": "transferType",
+   "reason": "link transfers require browser drag delivery"
+  },
+  {
+   "property": "transferData",
+   "reason": "link transfers require browser drag delivery"
+  },
+  {
+   "property": "dropAccept",
+   "reason": "local drops require browser drag delivery"
+  },
+  {
+   "property": "dropReject",
+   "reason": "local drops require browser drag delivery"
+  },
+  {
+   "property": "liftInset",
+   "reason": "link lifts require browser drag delivery"
+  },
+  {
+   "property": "liftRadius",
+   "reason": "link lifts require browser drag delivery"
+  },
+  {
+   "property": "liftBackground",
+   "reason": "link lifts require browser drag delivery"
+  },
+  {
+   "property": "transferPictures",
+   "reason": "link transfers require browser drag delivery"
+  },
+  {
+   "property": "transferFiles",
+   "reason": "link transfers require browser drag delivery"
+  },
+  {
+   "property": "transferNames",
+   "reason": "link transfers require browser drag delivery"
+  },
+  {
    "property": "text",
    "reason": "text content is projected by the element"
   },
@@ -1466,16 +1522,16 @@
   "reference": "<div id=\"target\"><div aria-orientation=\"a &amp; &lt; b\"></div></div>",
   "same": true
  },
- "transformDragFor=\"sample\"": {
-  "generated": "<div id=\"target\"><div data-transformdragfor=\"sample\"></div></div>",
-  "live": "[{tag:'div',key:'n0'+k,attrs:{id:\"target\"},children:[{tag:'div',key:'n1'+k,attrs:{'data-transformdragfor':\"sample\"},children:[]}]}]",
-  "reference": "<div id=\"target\"><div data-transformdragfor=\"sample\"></div></div>",
+ "transformDragFor=\"target\"": {
+  "generated": "<div id=\"target\"><div data-transformdragfor=\"target\"></div></div>",
+  "live": "[{tag:'div',key:'n0'+k,attrs:{id:\"target\"},children:[{tag:'div',key:'n1'+k,attrs:{'data-transformdragfor':\"target\"},children:[]}]}]",
+  "reference": "<div id=\"target\"><div data-transformdragfor=\"target\"></div></div>",
   "same": true
  },
- "transformDragFor=\"a & < b\"": {
-  "generated": "<div id=\"target\"><div data-transformdragfor=\"a &amp; &lt; b\"></div></div>",
-  "live": "[{tag:'div',key:'n0'+k,attrs:{id:\"target\"},children:[{tag:'div',key:'n1'+k,attrs:{'data-transformdragfor':\"a & \\u003c b\"},children:[]}]}]",
-  "reference": "<div id=\"target\"><div data-transformdragfor=\"a &amp; &lt; b\"></div></div>",
+ "transformDragFor=\"\"": {
+  "generated": "<div id=\"target\"><div data-transformdragfor=\"\"></div></div>",
+  "live": "[{tag:'div',key:'n0'+k,attrs:{id:\"target\"},children:[{tag:'div',key:'n1'+k,attrs:{'data-transformdragfor':\"\"},children:[]}]}]",
+  "reference": "<div id=\"target\"><div data-transformdragfor=\"\"></div></div>",
   "same": true
  },
  "reorderFor=\"sample\"": {
