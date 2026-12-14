@@ -112,10 +112,8 @@ pub(super) fn engine(
         all(feature = "tier2-text", exact_tier2_text)
     ))]
     let has_plan = plan.clone();
-    #[allow(unused_mut)]
     let mut engine = Interim::product(plan, id, host, LINKS)?;
-    #[cfg(exact_host_appkit)]
-    prepare_appkit(&mut engine);
+    prepare_apple(&mut engine);
     #[cfg(all(exact_core_product, not(exact_apple_world)))]
     maybe_enable_row_pairs(&mut engine, &has_plan);
     #[cfg(all(feature = "tier2-text", exact_tier2_text))]
@@ -137,10 +135,8 @@ pub(super) fn engine_in_app(
         platform: Box::new(Plain(measure)),
         column,
     };
-    #[allow(unused_mut)]
     let mut engine = Interim::product(app.plan().clone(), id, host, LINKS)?;
-    #[cfg(exact_host_appkit)]
-    prepare_appkit(&mut engine);
+    prepare_apple(&mut engine);
     #[cfg(not(exact_apple_world))]
     maybe_enable_row_pairs(&mut engine, app.plan());
     #[cfg(all(feature = "tier2-text", exact_tier2_text))]
@@ -165,10 +161,8 @@ pub(super) fn engine_styled_in_app(
         platform,
         column,
     };
-    #[allow(unused_mut)]
     let mut engine = Interim::product(app.plan().clone(), id, host, LINKS)?;
-    #[cfg(exact_host_appkit)]
-    prepare_appkit(&mut engine);
+    prepare_apple(&mut engine);
     #[cfg(not(exact_apple_world))]
     maybe_enable_row_pairs(&mut engine, app.plan());
     #[cfg(all(feature = "tier2-text", exact_tier2_text))]
@@ -199,10 +193,8 @@ pub(super) fn engine_styled(
         all(feature = "tier2-text", exact_tier2_text)
     ))]
     let has_plan = plan.clone();
-    #[allow(unused_mut)]
     let mut engine = Interim::product(plan, id, host, LINKS)?;
-    #[cfg(exact_host_appkit)]
-    prepare_appkit(&mut engine);
+    prepare_apple(&mut engine);
     #[cfg(all(exact_core_product, not(exact_apple_world)))]
     maybe_enable_row_pairs(&mut engine, &has_plan);
     #[cfg(all(feature = "tier2-text", exact_tier2_text))]
@@ -216,11 +208,11 @@ pub const PAGE_LINKED: bool = match LINKS.data {
     None => false,
 };
 
-#[cfg(exact_host_appkit)]
-fn prepare_appkit(engine: &mut Interim) {
+fn prepare_apple(engine: &mut Interim) {
     engine.set_native_button_sizing(true);
     // A newly constructed window is not key yet. Seed before the first open, including
     // secondary windows that run their launch actions inside the constructor.
+    #[cfg(exact_host_appkit)]
     if PAGE_LINKED {
         engine.set_window_focus(false);
     }

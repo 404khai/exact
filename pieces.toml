@@ -330,6 +330,7 @@ grow = [
   [3, "Select the authored cancellation handler for an interrupted browser layout pan."],
   [285, "Admit sandboxed web previews and deliver frame-scoped load and readiness events from the declared origin (LLP 1241)."],
   [52, "Follow resized tooltip anchors and resolve declared shortcuts for collapsed controls (LLP 1172.011)."],
+  [63, "Publish and resolve a late game delivery through its declared app-local manifest (LLP 1183.011 B4)."],
 ]
 
 [[piece]]
@@ -994,6 +995,7 @@ grow = [
   [2, "Apply authored snap padding inside current visible bounds. LLP 1172.002 E7."],
   [83, "Mount views and layers on physical pixels without changing text offers or live offsets (LLP 1172.001 E12)."],
   [43, "Align explicit line baselines on the display grid and check backing rows separately from layout (LLP 1172.004 E8)."],
+  [-8, "Share caption sizing across Apple session constructors. LLP 1258.003 D1."],
 ]
 
 [[piece]]
@@ -2217,6 +2219,7 @@ grow = [
     [1, "Share the timestamp-ordered input iterator and clear pending releases only after a successful load (LLP 1183.008 F5)."],
     [-6, "Queue the device callback with its captured input so delivery needs no payload downcast (LLP 1183.008 F5)."],
     [22, "Expose pipeline hints after first frame commit and omit warmup from games without the export."],
+  [1, "Expose available development frame reports on the mounted game handle (LLP 1183.011 B4)."],
 ]
 
 [[piece]]
@@ -2714,6 +2717,7 @@ grow = [
   [192, "Project incoming visits and captured column bounds into the Android Back preview and fence commits (LLP 1212.003 D3)."],
   [-38, "Read coverage from the scene entry index without building synthetic revisions (LLP 1212.003 D3)."],
   [17, "Validate displayed Android presses after preceding edits through the shared native input path (LLP 1246.000 D3)."],
+  [6, "Preserve planar angles through Android paint, hit testing and press feedback (LLP 1258.003)."],
 ]
 
 [[piece]]
