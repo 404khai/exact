@@ -154,6 +154,7 @@ final class SceneRecipientField: NSTokenField, NSTokenFieldDelegate, MacDraftEdi
   private var entries: [String] { objectValue as? [String] ?? [] }
 
   private func applyValue(_ value: String) {
+    deferredValue = nil
     // The worker can echo several earlier drafts while the caret is already
     // inside the next address. Assigning objectValue would tokenize that draft.
     if let seen = echoes.lastIndex(where: { sameMacFieldValue($0, value) }) {
@@ -220,7 +221,6 @@ final class SceneRecipientField: NSTokenField, NSTokenFieldDelegate, MacDraftEdi
       writing = false
     }
     if let deferredValue {
-      self.deferredValue = nil
       applyValue(deferredValue)
     } else {
       // AppKit reports attachments through shouldAdd. On blur it can leave
