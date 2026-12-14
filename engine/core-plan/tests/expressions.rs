@@ -487,6 +487,47 @@ fn uikit_rotation_accepts_short_circuit_guards_and_checks_each_local() {
 }
 
 #[test]
+fn uikit_rotation_types_signed_literal_items_and_payloads() {
+    use exact_plan::{asm::Asm, builder::PlanBuilder, Opcode};
+    // Equality works for both strings and numbers. The invalid subject must
+    // fail because it negates a string, independently of the comparison.
+    for (list, body) in [
+        (
+            true,
+            r#"for n in [-1, 1] key=n:
+        text "Arrow" rotate=(n == n ? 90 : 30)"#,
+        ),
+        (
+            false,
+            r#"match some(-1):
+        some(n):
+          text "Arrow" rotate=(n == n ? 90 : 30)
+        none:
+          text "Empty""#,
+        ),
+    ] {
+        let plan = contract::compile(&format!(
+            "component App:\n  view:\n    column:\n      {body}\n"
+        ))
+        .unwrap();
+        exact_core_link::admit_ios(&plan, false).unwrap();
+        exact_core_link::emit_uikit(&plan, false, false, true, false).unwrap();
+        let mut builder = PlanBuilder::from_plan(plan);
+        let mut asm = Asm::new();
+        asm.str(builder.str("one")).simple(Opcode::Neg);
+        if list {
+            asm.list(1);
+        } else {
+            asm.simple(Opcode::Some);
+        }
+        let source = builder.code(asm);
+        let mut invalid = builder.finish().unwrap();
+        invalid.regions[0].subject = source;
+        refuse_rotation(&invalid);
+    }
+}
+
+#[test]
 fn uikit_rotation_checks_the_guard_at_the_mounted_node() {
     use exact_plan::Opcode;
     let p = contract::compile(

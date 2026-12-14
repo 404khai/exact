@@ -819,7 +819,8 @@ mod scalar {
             let next = match i.op {
                 Op::Bool => Kind::Bool,
                 Op::Str => Kind::String,
-                Op::Number => Kind::Number,
+                Op::Number if f64::from_bits(i.args[0]).is_finite() => Kind::Number,
+                Op::Neg if kind == Some(Kind::Number) => continue,
                 Op::List if op == Op::LoadItem && count == i.args[0] => break,
                 Op::Some if op == Op::LoadBound && count == 1 => break,
                 _ => return None,

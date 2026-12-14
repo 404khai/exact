@@ -455,6 +455,27 @@ component Panel:
         }
 
         #[test]
+        fn uikit_rotation_checks_the_sign_of_literal_items_and_payloads() {
+            let (mut engine, scene) = open_ios(
+                r#"component App:
+  view:
+    column:
+      for n in [-1, 1] key=n:
+        text "Item" testId=(n < 0 ? "negative" : "positive") rotate=(n < 0 ? 90 : 30)
+      match some(-1):
+        some(n):
+          text "Value" testId="payload" rotate=(n < 0 ? 60 : 30)
+        none:
+          text "Empty"
+"#,
+            );
+            for (id, angle) in [("negative", 90.), ("positive", 30.), ("payload", 60.)] {
+                let node = find_by_test_id(&mut engine, id);
+                assert_eq!(rotation(&scene, node), Some(([0., 0., 1.], angle)));
+            }
+        }
+
+        #[test]
         fn uikit_rotation_selects_numeric_degrees_and_resets_a_gesture() {
             let (mut engine, mut scene) = open_ios(
                 r#"component App:
