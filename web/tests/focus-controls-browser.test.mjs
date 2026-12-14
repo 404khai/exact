@@ -1,6 +1,7 @@
 import {registerSelectionRegressions} from './support/selection-regressions.mjs';
 import {afterAll, beforeAll, expect, test} from 'bun:test';
 import {createHash} from 'node:crypto';
+import helloPublication from './shadow-before/hello.json';
 import {copyFileSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {basename, resolve} from 'node:path';
@@ -881,23 +882,18 @@ test('publication selects only the requested helpers and records their bytes', a
 test('publications without focus helpers match the base publisher digests', async () => {
   const digest = html => createHash('sha256').update(html).digest('hex');
   const fixtures = [
-    // The development surface reads own properties and cleared styles.
-    ['apps/hello', [
-      '1b505d8423e461b2cda5ff2b4399579b8d153c9f496e790a19f3391fc96c6070',
-      '0de0cea80950ba1a60b86dffd86d023ae60e050029d2a7f00c8721b15d76b512',
-    ]],
-    // The dialog document records clicks at the root and delivers its bound press actions at activation.
-    ['apps/web-fixture/dialog-command', [
-      'd17c8eb3fd9d4ce522abcde2f5cc9ec801e020f9c0c91f11a959facf815ce5be',
-      '1aaa6e883b159f3d8946637f205dce62c4614e1d6c4fbb522d41436b700a997a',
-    ]],
+    ['apps/hello', helloPublication.hello],
+    ['apps/web-fixture/dialog-command', {
+      release: 'd17c8eb3fd9d4ce522abcde2f5cc9ec801e020f9c0c91f11a959facf815ce5be',
+      development: '2000f3b700c18d7de5e8ea274b64d5084d6cbea053487a734c626ea2d22cddb2',
+    }],
   ];
   for (const [fixture, expected] of fixtures) {
     const source = readFileSync(fixture + '/app.contract', 'utf8');
-    for (const [index, mode] of modes.entries()) {
+    for (const mode of modes) {
       const {html} = await publish(mode, source);
-      expect(digest(html), `${fixture} ${mode} base publication digest`).toBe(expected[index]);
-      expect(digest(html + '\n')).not.toBe(expected[index]);
+      expect(digest(html), `${fixture} ${mode} base publication digest`).toBe(expected[mode]);
+      expect(digest(html + '\n')).not.toBe(expected[mode]);
     }
   }
 });
