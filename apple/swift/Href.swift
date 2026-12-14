@@ -1,7 +1,11 @@
 import UIKit
 
 final class LinkTextControl: UIControl {
-  let label = UILabel()
+  #if NATIVE_HINTS && TYPOGRAPHY
+    let label = TypographyLabel()
+  #else
+    let label = UILabel()
+  #endif
   override func layoutSubviews() {
     super.layoutSubviews()
     if label.superview == nil { addSubview(label) }

@@ -33,6 +33,13 @@ final class PlainTypographyLabel: UILabel, TypographyApplied {
 }
 class TypographyLabel: UILabel, TypographyApplied {
   fileprivate var hadTracking = false, suppressedDraw = false, skipKernScan = false
+  #if NATIVE_HINTS
+    fileprivate var contentInsets = UIEdgeInsets.zero {
+      didSet {
+        if oldValue != contentInsets { setNeedsDisplay() }
+      }
+    }
+  #endif
   private var inSelfDrawingControl = false
   fileprivate var applied: (ObjectIdentifier, String, TypographyAttrKey, UInt32)?
   override var attributedText: NSAttributedString? {
@@ -63,6 +70,9 @@ class TypographyLabel: UILabel, TypographyApplied {
     skipKernScan = false
   }
   fileprivate func resetRecycledTypographyState() {
+    #if NATIVE_HINTS
+      contentInsets = .zero
+    #endif
     skipKernScan = true
     attributedText = nil
     text = nil
@@ -95,9 +105,14 @@ class TypographyLabel: UILabel, TypographyApplied {
       suppressedDraw = true
       return
     }
+    var content = hadTracking ? bounds : rect
+    #if NATIVE_HINTS
+      content = content.inset(by: contentInsets)
+      guard content.size.width > 0, content.size.height > 0 else { return }
+    #endif
     hadTracking
-      ? projection(UILabel(frame: bounds), paint: true).drawText(in: bounds)
-      : super.drawText(in: rect)
+      ? projection(UILabel(frame: bounds), paint: true).drawText(in: content)
+      : super.drawText(in: content)
   }
   var lineHeight: CGFloat? {
     guard let t = attributedText, t.length > 0,
@@ -157,7 +172,10 @@ extension SessionView {
     return raw - 1 == SceneKernelDirection.rtl.rawValue ? .rightToLeft : .leftToRight
   }
   func needsTypographyDraw(_ id: UInt32) -> Bool {
-    if (textStyle(id)?.spacing ?? 0) != 0 || (views[id] as? TypographyLabel)?.hadTracking == true {
+    #if NATIVE_HINTS
+      if snapshot?.row(id, .fieldinsets) as ExactSceneFieldInsets? != nil { return true }
+    #endif
+    if (textStyle(id)?.spacing ?? 0) != 0 || views[id] is TypographyLabel {
       return true
     }
     var at = snapshot?.parent(id) ?? -1
@@ -181,6 +199,18 @@ extension SessionView {
     if let cached = label as? TypographyApplied { cached.applied = nil }
   }
   func applyTypography(_ label: UILabel, _ id: UInt32, text rawText: String? = nil) {
+    #if NATIVE_HINTS
+      // Padding can change while every text attribute and the outer frame stay the same.
+      if let label = label as? TypographyLabel {
+        let edges: ExactSceneFieldInsets? = snapshot?.row(id, .fieldinsets)
+        label.contentInsets =
+          edges.map {
+            UIEdgeInsets(
+              top: CGFloat($0.top), left: CGFloat($0.left),
+              bottom: CGFloat($0.bottom), right: CGFloat($0.right))
+          } ?? .zero
+      }
+    #endif
     let row = textStyle(id)
     let height = row.flatMap { $0.line_height_set == 0 ? nil : CGFloat($0.line_height) }
     let (text, white) = (rawText ?? label.text ?? "", row?.whitespace ?? 0)
