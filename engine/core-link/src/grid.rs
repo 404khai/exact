@@ -138,7 +138,7 @@ fn breadth(word: &str) -> Option<Breadth> {
 }
 
 pub const LINK: super::GridLink = super::GridLink {
-    guard_in_scope: Some(super::grid_guard_in_scope),
+    guard_in_scope: Some(super::grid_guard_in_scope::<true>),
     configure,
     columns: |p, b| super::grid_column_count::<true>(p, b, |word| tracks(word).map(|t| t.len())),
 };

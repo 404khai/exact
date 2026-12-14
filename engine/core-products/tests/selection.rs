@@ -546,6 +546,15 @@ fn grid_choices_only_need_the_mounted_table_in_the_keyed_forest() {
     assert!(guard(LINKS).is_some());
     const REGION: Links = include!(concat!(env!("OUT_DIR"), "/grid-region.with.rs"));
     const BETWEEN: Links = include!(concat!(env!("OUT_DIR"), "/grid-between.with.rs"));
+    let plan = Plan::decode(include_bytes!(concat!(
+        env!("OUT_DIR"),
+        "/grid-region.plan"
+    )))
+    .unwrap();
+    let arm = plan.regions[0].arms.iter().next().unwrap();
+    let in_scope = guard(REGION).unwrap();
+    assert!(in_scope(&plan, Some(arm), arm));
+    assert!(!in_scope(&plan, None, arm));
     assert_ne!(BETWEEN.selection() & MOUNTED_STYLE, 0);
     assert_ne!(REGION.selection() & MOUNTED_STYLE, 0);
     assert_eq!(

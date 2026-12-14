@@ -1223,8 +1223,8 @@ fn style_entries(
     } else {
         named
     };
+    let components = !p.component_defs.is_empty();
     let display_scope = if bound_display {
-        let components = !p.component_defs.is_empty();
         format!("Some(exact_core_plan::display_in_scope::<{components}>)")
     } else {
         "None".into()
@@ -1349,9 +1349,9 @@ fn style_entries(
         out.push_str("None");
     } else {
         let guard = if grid_choices {
-            "Some(exact_core_plan::grid_guard_in_scope)"
+            format!("Some(exact_core_plan::grid_guard_in_scope::<{components}>)")
         } else {
-            "None"
+            "None".into()
         };
         let install = if terminal_surface {
             "exact_core_layout::terminal::install_grid_templates"

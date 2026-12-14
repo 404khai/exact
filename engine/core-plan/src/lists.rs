@@ -228,17 +228,18 @@ fn fixed_height(p: &Plan, id: NodesId) -> bool {
     style(p, id, StyleId::Height).is_some_and(|b| every_value(p, &b, |v| fixed(v).is_some()))
 }
 
-fn block_binding(p: &Plan, id: NodesId, b: &BindingsRow) -> bool {
+fn block_binding<const COMPONENTS: bool>(p: &Plan, id: NodesId, b: &BindingsRow) -> bool {
     if b.kind == BindingKind::Prop {
         return !option(b, PropId::SemanticTag)
             && !option(b, PropId::Popover)
             && !option(b, PropId::NavigationKey)
             && !option(b, PropId::NavigationSplit);
     }
-    b.id != StyleId::Display as u16 || local_values(p, id, b, |v| v.as_str() == Some("block"))
+    b.id != StyleId::Display as u16
+        || local_values::<COMPONENTS>(p, id, b, |v| v.as_str() == Some("block"))
 }
 
-fn flow_block(p: &Plan, id: NodesId) -> bool {
+fn flow_block<const COMPONENTS: bool>(p: &Plan, id: NodesId) -> bool {
     matches!(
         NodeType::from_wire(p.node(id).node_type),
         Some(NodeType::View | NodeType::List)
@@ -248,32 +249,34 @@ fn flow_block(p: &Plan, id: NodesId) -> bool {
                 match StyleId::from_bit(b.id.into()) {
                     Some(StyleId::SafeArea) => return false,
                     Some(StyleId::PositionType) => {
-                        return local_values(p, id, &b, |v| {
+                        return local_values::<COMPONENTS>(p, id, &b, |v| {
                             matches!(v.as_str(), Some("static" | "relative"))
                         })
                     }
                     _ => {}
                 }
             }
-            block_binding(p, id, &b)
+            block_binding::<COMPONENTS>(p, id, &b)
         })
 }
 
 // A border style alone can consume the default width inside the declared height.
-fn exact_block_height(p: &Plan, id: NodesId) -> bool {
+fn exact_block_height<const COMPONENTS: bool>(p: &Plan, id: NodesId) -> bool {
     use StyleId::*;
     let in_flow = match crate::sites::enclosing(p, id) {
-        Some(outer) => flow_block(p, outer),
+        Some(outer) => flow_block::<COMPONENTS>(p, outer),
         // A component body or slot fill can mount in a flex container without a declared parent.
         None => p.node(id).arm.is_none(),
     };
-    if !in_flow || !flow_block(p, id) {
+    if !in_flow || !flow_block::<COMPONENTS>(p, id) {
         return false;
     }
     let mut definite = false;
     for b in bindings(p, id).filter(|b| b.kind == BindingKind::Style) {
         match StyleId::from_bit(b.id.into()) {
-            Some(Height) if local_values(p, id, &b, |v| layout_length(v).is_some()) => {
+            Some(Height)
+                if local_values::<COMPONENTS>(p, id, &b, |v| layout_length(v).is_some()) =>
+            {
                 definite = true
             }
             Some(
@@ -300,17 +303,17 @@ fn eager_height_value(v: &Value) -> bool {
     layout_length(v).is_some() || matches!(percent.and_then(basis_points), Some(0 | 10_000))
 }
 
-fn exact_eager_height(p: &Plan, id: NodesId) -> bool {
+fn exact_eager_height<const COMPONENTS: bool>(p: &Plan, id: NodesId) -> bool {
     use StyleId::*;
     p.node(id).node_type == NodeType::View as u8
-        && flow_block(p, id)
-        && crate::sites::enclosing(p, id).is_some_and(|parent| exact_block_height(p, parent))
+        && flow_block::<COMPONENTS>(p, id)
+        && crate::sites::enclosing(p, id).is_some_and(|parent| exact_block_height::<COMPONENTS>(p, parent))
         // An implied limit can clamp a full height between grid points.
         && bindings(p, id)
             .filter(|b| b.kind == BindingKind::Style)
             .all(|b| match StyleId::from_bit(b.id.into()) {
-                Some(Height) => local_values(p, id, &b, eager_height_value),
-                Some(MinHeight | MaxHeight) => local_values(p, id, &b, |v| layout_length(v).is_some()),
+                Some(Height) => local_values::<COMPONENTS>(p, id, &b, eager_height_value),
+                Some(MinHeight | MaxHeight) => local_values::<COMPONENTS>(p, id, &b, |v| layout_length(v).is_some()),
                 _ => true,
             })
 }
@@ -356,7 +359,12 @@ fn layout_length(v: &Value) -> Option<f64> {
     (n >= 0. && units == f64::from(units as i32) && n == f64::from(n as f32)).then_some(n)
 }
 
-fn local_values(p: &Plan, site: NodesId, b: &BindingsRow, allows: impl Fn(&Value) -> bool) -> bool {
+fn local_values<const COMPONENTS: bool>(
+    p: &Plan,
+    site: NodesId,
+    b: &BindingsRow,
+    allows: impl Fn(&Value) -> bool,
+) -> bool {
     use exact_plan::{Opcode, SlotsId};
     let accepted = |v: &Value| {
         v.as_str()
@@ -378,7 +386,7 @@ fn local_values(p: &Plan, site: NodesId, b: &BindingsRow, allows: impl Fn(&Value
         | Opcode::DropLocal => scoped = false,
         Opcode::LoadBound | Opcode::LoadItem | Opcode::LoadIndex => {
             // List geometry requires an item in the row's own arm chain.
-            scoped &= crate::display_scope::guard_payload::<true>(
+            scoped &= crate::display_scope::guard_payload::<COMPONENTS>(
                 p,
                 None,
                 p.node(site).arm,
@@ -392,9 +400,9 @@ fn local_values(p: &Plan, site: NodesId, b: &BindingsRow, allows: impl Fn(&Value
             scoped &= !row.late
                 && p.route_hold_slot() != Some(slot)
                 && (!direct || !crate::code::external_slot(p, slot))
-                && row
-                    .owner
-                    .is_none_or(|owner| crate::grid_guard_in_scope(p, p.node(site).arm, owner));
+                && row.owner.is_none_or(|owner| {
+                    crate::grid_guard_in_scope::<COMPONENTS>(p, p.node(site).arm, owner)
+                });
         }
         _ => {}
     });
@@ -404,7 +412,7 @@ fn local_values(p: &Plan, site: NodesId, b: &BindingsRow, allows: impl Fn(&Value
             .is_some()
 }
 
-fn keyed_min_width(p: &Plan, port: NodesId) -> bool {
+fn keyed_min_width<const COMPONENTS: bool>(p: &Plan, port: NodesId) -> bool {
     use StyleId::*;
     let Ok((arm, row)) = single_row_template(p, port) else {
         return false;
@@ -419,7 +427,7 @@ fn keyed_min_width(p: &Plan, port: NodesId) -> bool {
     {
         return false;
     }
-    let block = |id| bindings(p, id).all(|b| block_binding(p, id, &b));
+    let block = |id| bindings(p, id).all(|b| block_binding::<COMPONENTS>(p, id, &b));
     if !block(port) || !block(row) {
         return false;
     }
@@ -428,11 +436,14 @@ fn keyed_min_width(p: &Plan, port: NodesId) -> bool {
         match StyleId::from_bit(b.id.into()) {
             Some(MinWidth)
                 if b.written
-                    && local_values(p, row, &b, |v| layout_length(v).is_some_and(|n| n > 0.)) =>
+                    && local_values::<COMPONENTS>(p, row, &b, |v| {
+                        layout_length(v).is_some_and(|n| n > 0.)
+                    }) =>
             {
                 positive = true
             }
-            Some(PositionType) if local_values(p, row, &b, |v| v.as_str() == Some("static")) => {}
+            Some(PositionType)
+                if local_values::<COMPONENTS>(p, row, &b, |v| v.as_str() == Some("static")) => {}
             Some(
                 MinWidth | PositionType | MarginLeft | MarginRight | Translate | TranslatePercent
                 | TranslateZ | Scale,
@@ -443,7 +454,12 @@ fn keyed_min_width(p: &Plan, port: NodesId) -> bool {
     positive
 }
 
-fn box_shape(p: &Plan, id: NodesId, window: bool, count: &mut impl FnMut(String, AdmissionSite)) {
+fn box_shape<const COMPONENTS: bool>(
+    p: &Plan,
+    id: NodesId,
+    window: bool,
+    count: &mut impl FnMut(String, AdmissionSite),
+) {
     let parent = exact_core_regions::template::layout_parent(p, &p.node(id));
     let display = parent.and_then(|id| style(p, id, StyleId::Display));
     let flex = display.is_some_and(|b| !every_value(p, &b, |v| v.as_str() != Some("flex")));
@@ -468,7 +484,7 @@ fn box_shape(p: &Plan, id: NodesId, window: bool, count: &mut impl FnMut(String,
         // A zero-area child cannot supply a scrollable overflow rectangle. Its
         // height still contributes to the current engine's eager content size.
         let rows_have_width = if p.regions.iter().any(|r| r.parent == Some(id)) {
-            keyed_min_width(p, id)
+            keyed_min_width::<COMPONENTS>(p, id)
         } else {
             p.nodes
                 .iter()
@@ -596,7 +612,7 @@ fn full_strip_height(
 
 /// Both the flow of eager siblings and the measured index add each row's extent.
 /// Resolve authored nodes through region arms so conditional descendants count too.
-fn row_geometry(
+fn row_geometry<const COMPONENTS: bool>(
     p: &Plan,
     port: NodesId,
     window: bool,
@@ -660,7 +676,7 @@ fn row_geometry(
                                     && v.as_str() == Some("100%")
                                     && full_strip_height(p, port, id, styles)
                         })
-                        && (key != StyleId::Height || !exact_eager_height(p, id)) =>
+                        && (key != StyleId::Height || !exact_eager_height::<COMPONENTS>(p, id)) =>
                 {
                     "list.row-percentage-height"
                 }
@@ -776,8 +792,13 @@ pub(super) fn inspect<const SELECT: u32>(
     }
     if list {
         let images = crate::IMAGE_NODES || (SELECT & links.property_mask & crate::IMAGES != 0);
-        box_shape(p, id, virtualized, count);
-        row_geometry(p, id, virtualized, images, links.styles, count);
+        if const { SELECT & crate::COMPONENTS != 0 } {
+            box_shape::<true>(p, id, virtualized, count);
+            row_geometry::<true>(p, id, virtualized, images, links.styles, count);
+        } else {
+            box_shape::<false>(p, id, virtualized, count);
+            row_geometry::<false>(p, id, virtualized, images, links.styles, count);
+        }
     }
     if !virtualized {
         return;

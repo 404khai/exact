@@ -192,12 +192,18 @@ fn grid_binding(b: &BindingsRow) -> bool {
 }
 
 /// Whether a grid or list binding can read the frame that owns its guard.
-pub fn grid_guard_in_scope(
+pub fn grid_guard_in_scope<const COMPONENTS: bool>(
     p: &Plan,
     arm: Option<exact_plan::ArmsId>,
     owner: exact_plan::ArmsId,
 ) -> bool {
-    crate::display_scope::guard_in_scope(p, arm, owner)
+    if COMPONENTS {
+        crate::display_scope::guard_in_scope(p, arm, owner)
+    } else {
+        p.component_defs.is_empty()
+            && p.frame_cut(arm, Some(owner))
+                .is_some_and(|depth| depth as usize <= exact_plan::MAX_SITE_DEPTH)
+    }
 }
 
 /// Whether the plan has a bound grid choice and whether it needs a mounted
