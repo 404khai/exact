@@ -424,6 +424,29 @@ fn project(
     .to_string())
 }
 
+fn build_manifest(root: &Path, directory: &Path) -> PathBuf {
+    // An absolute verbatim Windows path makes Cargo's crate metadata depend on the app location.
+    directory
+        .strip_prefix(root)
+        .unwrap_or(directory)
+        .join("Cargo.toml")
+}
+
+#[test]
+fn generated_manifest_argument_survives_app_relocation() {
+    let temp = tempfile::tempdir().unwrap();
+    let base = temp.path().canonicalize().unwrap();
+    let relative = Path::new(".exact/web-bake/exact-web-bake/crate/key");
+    let shared = base.join("shared target");
+    for root in [base.join("app"), base.join("moved app")] {
+        assert_eq!(
+            build_manifest(&root, &root.join(relative)),
+            relative.join("Cargo.toml")
+        );
+        assert_eq!(build_manifest(&root, &shared), shared.join("Cargo.toml"));
+    }
+}
+
 fn write_if_changed(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
     match fs::read(path) {
         Ok(current) if current == bytes => return Ok(()),
@@ -546,7 +569,7 @@ strip = true
             "wasm32-unknown-unknown",
             "--manifest-path",
         ])
-        .arg(directory.join("Cargo.toml"))
+        .arg(build_manifest(&root, &directory))
         .env("CARGO_TARGET_DIR", &target)
         .env("CARGO_INCREMENTAL", "0")
         .env_remove("CARGO_ENCODED_RUSTFLAGS")
