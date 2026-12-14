@@ -37,6 +37,7 @@ pub struct Forest {
     /// Lowered argument expressions per `component_uses` row (`LLP 1243.002` D2).
     use_args: Vec<Vec<Body>>,
     initializers: Vec<Vec<(SlotsId, Body)>>,
+    stateful: bool,
     scoped: bool,
 }
 type Lower = fn(&[u8]) -> Result<Body, String>;
@@ -593,20 +594,23 @@ impl Template {
                     .collect::<Result<Vec<_>, String>>()
             })
             .collect::<Result<Vec<_>, String>>()?;
-        // A slot fill reads the caller's item or match payload from the captured context.
-        let scoped = initializers.iter().any(|v| !v.is_empty())
-            || p.component_use_frames
-                .iter()
-                .any(|f| f.slot_arm.is_some() && p.component_use(f.use_id).arm.is_some())
+        let stateful = initializers.iter().any(|v| !v.is_empty())
             || p.nodes
                 .iter()
                 .any(|n| n.arm.is_some() && !n.handlers.is_empty());
+        // A stateless fill captures its caller's item or match payload during traversal.
+        // Direct style updates on a leaf already replay the enclosing items.
+        let scoped = stateful
+            || p.component_use_frames
+                .iter()
+                .any(|f| f.slot_arm.is_some() && p.component_use(f.use_id).arm.is_some());
         Ok(Forest {
             tree: self.tree,
             nodes,
             regions,
             use_args,
             initializers,
+            stateful,
             scoped,
         })
     }
@@ -807,7 +811,7 @@ impl Forest {
         declaration: u32,
         p: &Plan,
     ) -> Option<LeafBindingPlan> {
-        if self.scoped || !self.tree.children(Group::Node(declaration)).is_empty() {
+        if self.stateful || !self.tree.children(Group::Node(declaration)).is_empty() {
             return None;
         }
         let arm = p.regions.get(region as usize)?.arms.iter().next()?;

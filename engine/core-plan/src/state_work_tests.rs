@@ -1129,6 +1129,54 @@ component Wrapper:
     assert_eq!(live.state.as_ref().unwrap().evaluations - before, 1);
 }
 
+#[test]
+fn stateless_slot_fills_keep_direct_style_updates_for_keyed_leaves() {
+    let source = r##"component App:
+  state shown = true
+  action toggle:
+    shown = !shown
+  view:
+    view:
+      for name in ["caller"] key=name:
+        Wrapper():
+          view:
+            for k in range(8) key=k:
+              view background-color=(shown ? "#111111" : "#222222")
+        Wrapper():
+          view
+component Wrapper:
+  slot
+  view:
+    view:
+      children
+"##;
+    let plan = contract::compile_at_tier(source, contract::ComponentTier::Frames).unwrap();
+    assert_eq!(plan.component_defs.len(), 1);
+    let mut links = crate::DYNAMIC;
+    links.property_mask |= crate::COMPONENTS;
+    let mut live = crate::boot_selected(&plan, 1, Default::default(), "/", 0., links).unwrap();
+    let field = plan
+        .bindings
+        .iter()
+        .find(|b| b.kind == exact_plan::BindingKind::Style)
+        .unwrap()
+        .id;
+    let choices = |s: &Session| {
+        let scene = s.reader();
+        (0..scene.len())
+            .filter_map(|i| scene.node_at(i)?.properties.style_choice(field))
+            .collect::<Vec<_>>()
+    };
+    let original = choices(&live);
+    assert_eq!(original.len(), 8);
+    let before = live.state.as_ref().unwrap().evaluations;
+    live.action(ActionsId(0), &[]).unwrap();
+    let changed = choices(&live);
+    assert_eq!(changed.len(), 8);
+    assert!(changed.iter().zip(&original).all(|(a, b)| a != b));
+    assert_eq!(live.state.as_ref().unwrap().evaluations, before);
+}
+
 /// Keyed regions nested more than one level deep are kept at every depth: a change read
 /// only by one leaf renders only that leaf occurrence, a local write inside a depth-2 leaf
 /// renders only that leaf, and edits at every depth (and refused edits) equal a cold boot.
