@@ -60,6 +60,38 @@ pub fn dialog_commands_required(plan: &Plan) -> bool {
     })
 }
 
+/// The UIKit entry points that can commit a clipboard write. Contract inlines calls
+/// between actions. Compiled component action arguments retain their target row.
+pub fn clipboard_writer_required(plan: &Plan) -> bool {
+    if !plan.strings.iter().any(|s| s == "copyText") || plan.module_named("copyText").is_some() {
+        return false;
+    }
+    let mut seen = BTreeSet::new();
+    let mut scan = Scan::default();
+    let mut actions = plan
+        .handlers
+        .iter()
+        .map(|h| h.action)
+        .chain(plan.component_use_actions.iter().map(|a| a.target))
+        .chain(plan.module_events.iter().map(|e| e.action))
+        .chain(plan.timers.iter().map(|t| t.action))
+        .chain(plan.tools.iter().map(|t| t.action))
+        .chain(plan.sequences.iter().filter_map(|s| s.ended))
+        .chain(plan.mutations.iter().filter_map(|m| m.then));
+    actions.any(|action| {
+        if !seen.insert(action) {
+            return false;
+        }
+        let (bytes, _) = plan.read_code(plan.code(plan.action(action).body));
+        let mut writes = false;
+        scan.walk(bytes, |ins| {
+            writes |= ins.op == Opcode::Command
+                && ins.string.is_some_and(|id| plan.str(id) == "copyText");
+        });
+        writes
+    })
+}
+
 /// Select the native feedback carrier only for executable `haptic(kind)` calls.
 pub fn haptic_commands_required(plan: &Plan) -> bool {
     any_command(plan, |name, _| name == "haptic")

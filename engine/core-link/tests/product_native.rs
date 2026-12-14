@@ -1441,12 +1441,13 @@ fn uikit_blurs_standalone_text_and_refuses_other_filter_surfaces() {
     };
     let plan = contract::compile(source).unwrap();
     assert!(exact_core_link::plan_uses_foreground_blur(&plan));
-    for quiet in ["none", "blur(0px)"] {
-        let quiet = contract::compile(&source.replace(
-            r#"(active ? "blur(2px)" : "none")"#,
-            &format!(r#""{quiet}""#),
-        ))
-        .unwrap();
+    for quiet in [
+        r#""none""#,
+        r#""blur(0px)""#,
+        r#"(active ? "none" : "blur(0px)")"#,
+    ] {
+        let quiet = contract::compile(&source.replace(r#"(active ? "blur(2px)" : "none")"#, quiet))
+            .unwrap();
         assert!(!exact_core_link::plan_uses_foreground_blur(&quiet));
         exact_core_link::emit_uikit(&quiet, false, false, false, false).unwrap();
     }

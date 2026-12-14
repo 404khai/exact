@@ -3,6 +3,8 @@
 #[cfg(all(exact_core_product, exact_apple_canvas))]
 compile_error!("exact_core_product does not admit exact_apple_canvas");
 extern crate alloc;
+#[cfg(feature = "clipboard-writer")]
+extern crate exact_pkg_clipboard;
 #[cfg(exact_core_no_std)]
 #[allow(unused_imports)]
 use alloc::{
@@ -625,6 +627,25 @@ pub unsafe extern "C" fn exact_session_dismiss_modal(
 #[cfg_attr(any(not(feature = "captured-archive"), exact_apple_canvas), no_mangle)]
 pub unsafe extern "C" fn exact_session_run(raw: *mut c_void) -> bool {
     (*raw.cast::<Session>()).run()
+}
+
+pub type ClipboardEmit = Option<extern "C" fn(*mut c_void, *const u8, usize)>;
+
+/// # Safety
+/// The session is live and exclusive. Text belongs to the call; the receiver
+/// must copy it before returning and must not reenter the session.
+#[cfg(all(feature = "clipboard-writer", not(exact_apple_canvas)))]
+#[cfg_attr(not(feature = "captured-archive"), no_mangle)]
+pub unsafe extern "C" fn exact_session_take_clipboard(
+    raw: *mut Session,
+    context: *mut c_void,
+    emit: ClipboardEmit,
+) {
+    if let (Some(loaded), Some(emit)) = (raw.as_mut().and_then(|s| s.engine.as_mut()), emit) {
+        loaded
+            .engine
+            .take_clipboard_writes(|s| emit(context, s.as_ptr(), s.len()));
+    }
 }
 
 /// A synchronous receiver for indices into `exact_plan::HAPTIC_KINDS`.
