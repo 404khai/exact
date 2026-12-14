@@ -159,7 +159,7 @@ final class SceneScrollView: NSScrollView {
   private var measuredPort: CGSize = .zero
   private var pendingEndGeneration: UInt32?
   fileprivate var listRowCount = 0
-  private var roundedMask: CAShapeLayer?
+  private var roundedClip: (mask: CAShapeLayer, radius: CGFloat, border: NSEdgeInsets)?
   private var observers: [NSObjectProtocol] = []
   private var axHidden = false
   private var axLabel = ""
@@ -369,8 +369,14 @@ final class SceneScrollView: NSScrollView {
     adjustingGeometry = true
     defer { adjustingGeometry = adjusting }
     super.viewDidMoveToWindow()
+    fitRoundedClip()
     // Moving into a window can reset AppKit's automatic adjustment policy.
     applyNavigationInsets()
+  }
+
+  override func viewDidChangeBackingProperties() {
+    super.viewDidChangeBackingProperties()
+    fitRoundedClip()
   }
 
   override func layout() {
@@ -378,6 +384,7 @@ final class SceneScrollView: NSScrollView {
     adjustingGeometry = true
     defer { adjustingGeometry = adjusting }
     super.layout()
+    fitRoundedClip()
     if primary && !automaticallyAdjustsContentInsets {
       applyNavigationInsets(previous: documentPadding)
     } else {
@@ -668,24 +675,48 @@ final class SceneScrollView: NSScrollView {
 
   /// Apply rounded corner clipping at the scroller's padding edge (`Exact2 #1442` / `Trap 20`).
   func applyRoundedClip(radius: CGFloat, border: NSEdgeInsets) {
-    guard let layer else { return }
-    if radius > 0 {
-      let inset = CGRect(
-        x: border.left, y: border.top,
-        width: max(0, bounds.width - border.left - border.right),
-        height: max(0, bounds.height - border.top - border.bottom))
-      let r = max(0, radius - min(border.left, border.top))
-      let mask = roundedMask ?? CAShapeLayer()
-      mask.actions = ["position": NSNull(), "bounds": NSNull(), "path": NSNull()]
-      mask.frame = bounds
-      mask.path = CGPath(roundedRect: inset, cornerWidth: r, cornerHeight: r, transform: nil)
-      if let scale = window?.backingScaleFactor { mask.contentsScale = scale }
-      if layer.mask !== mask { layer.mask = mask }
-      roundedMask = mask
-    } else if roundedMask != nil {
-      layer.mask = nil
-      roundedMask = nil
+    guard radius > 0 else {
+      if roundedClip != nil {
+        layer?.mask = nil
+        roundedClip = nil
+      }
+      return
     }
+    if let clip = roundedClip, clip.radius == radius, NSEdgeInsetsEqual(clip.border, border) {
+      return
+    }
+    let mask = roundedClip?.mask ?? CAShapeLayer()
+    if roundedClip == nil {
+      mask.actions = ["position": NSNull(), "bounds": NSNull(), "path": NSNull()]
+    }
+    roundedClip = (mask, radius, border)
+    fitRoundedClip(styleChanged: true)
+  }
+
+  // Configuration can precede the first placement or describe the previous row's size.
+  private func fitRoundedClip(styleChanged: Bool = false) {
+    guard let (mask, radius, border) = roundedClip else { return }
+    if let layer, layer.mask !== mask { layer.mask = mask }
+    if let scale = window?.backingScaleFactor, mask.contentsScale != scale {
+      mask.contentsScale = scale
+    }
+    guard styleChanged || mask.frame != bounds else { return }
+    let inset = CGRect(
+      x: border.left, y: border.top,
+      width: max(0, bounds.width - border.left - border.right),
+      height: max(0, bounds.height - border.top - border.bottom))
+    let r = max(0, radius - min(border.left, border.top))
+    mask.frame = bounds
+    mask.path = CGPath(roundedRect: inset, cornerWidth: r, cornerHeight: r, transform: nil)
+  }
+
+  override func hitTest(_ point: NSPoint) -> NSView? {
+    if let path = roundedClip?.mask.path {
+      let local = convert(point, from: superview)
+      let inMask = CGPoint(x: local.x - bounds.minX, y: local.y - bounds.minY)
+      guard path.contains(inMask) else { return nil }
+    }
+    return super.hitTest(point)
   }
 
   func resetForRecycle(oldId: UInt32, newId: UInt32, host: SessionView?) {

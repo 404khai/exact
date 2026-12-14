@@ -232,7 +232,7 @@ fn exercise_scroll_actions(worker: bool) {
             text `Row ${i}` testId=`item-${i}`
       text `${selected}` testId="selection"
       text page testId="page"
-      scroll width=240 height=60 overflow-x="auto" overflow-y="hidden" scroll=paged testId="strip" scroll-padding-right=20
+      scroll width=240 height=60 border-radius=12 overflow-x="auto" overflow-y="hidden" scroll=paged testId="strip" scroll-padding-right=20
         row width=720 height=40 flex-shrink=0
           text "Pages" width=540
           column id="page-end" scroll-margin-right=8 width=40 height=40
