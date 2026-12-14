@@ -69,7 +69,7 @@ pub fn plan_uses_foreground_blur(plan: &Plan) -> bool {
     plan.bindings.iter().any(|b| {
         b.kind == exact_plan::BindingKind::Style
             && b.id == StyleId::Filter as u16
-            && exact_core_plan::binding_closed_values(plan, &b, |value| {
+            && super::super::binding_closed_values(plan, &b, |value| {
                 let filters = FilterList::parse(value.as_str()?)?;
                 (foreground_blur_radius(&filters) == Some(0.)).then_some(())
             })
