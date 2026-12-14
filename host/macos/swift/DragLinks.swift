@@ -16,17 +16,39 @@ func bindDragLink(_ view: SceneControlView, _ node: ExactSceneNode?, _ snapshot:
   view.addGestureRecognizer(LinkDrag(node))
 }
 
+extension SessionView {
+  func postLinkDrag(_ id: UInt32, _ generation: UInt32, _ kind: SceneNativeEvent, _ scene: Snapshot)
+  {
+    guard !retired, let session else { return }
+    let target = ExactSceneTarget(revision: scene.header.revision, node: id, generation: generation)
+    if postAppNativeEvent(session, target, kind.rawValue, "", scene) { take() }
+  }
+}
+
 @MainActor
 final class LinkSource: NSObject, NSDraggingSource {
   let localTransfer: LocalLinkTransfer?
   let item = NSPasteboardItem()
 
-  init?(_ offer: LinkOffer) {
+  let lift: LinkLift?
+
+  init?(_ offer: LinkOffer, lift: LinkLift?) {
+    self.lift = lift
     localTransfer = offer.localTransfer
     super.init()
     guard offer.plain.isEmpty || item.setString(offer.plain, forType: .string),
       offer.html.isEmpty || item.setData(offer.html, forType: .html)
     else { return nil }
+  }
+
+  func draggingSession(_ session: NSDraggingSession, willBeginAt screenPoint: NSPoint) {
+    lift?.begin()
+  }
+
+  func draggingSession(
+    _ session: NSDraggingSession, endedAt screenPoint: NSPoint, operation: NSDragOperation
+  ) {
+    lift?.finish()
   }
 
   func draggingSession(
@@ -61,7 +83,8 @@ final class LinkDrag: NSPanGestureRecognizer {
 
   func source(at point: NSPoint) -> LinkSource? {
     guard let scene = eligible(at: point), let offer = LinkOffer(scene, id) else { return nil }
-    return LinkSource(offer)
+    guard let host = (view as? SceneControlView)?.enclosingSessionView() else { return nil }
+    return LinkSource(offer, lift: LinkLift(offer, host, scene, id, generation))
   }
 
   override func mouseDown(with event: NSEvent) {

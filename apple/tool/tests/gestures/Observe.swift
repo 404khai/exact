@@ -263,7 +263,9 @@ final class Observe: XCTestCase {
   func testSpringLoadedDrop() {
     continueAfterFailure = false
     let app = XCUIApplication(bundleIdentifier: "org.exact.skeleton.spring-links-core.release")
-    for (name, card) in [("Plain", false), ("Collections", false), ("Collections", true)] {
+    for (name, card) in [
+      ("Plain", false), ("Plain", true), ("Collections", false), ("Collections", true),
+    ] {
       app.launch()
       defer { app.terminate() }
       let field = app.textFields["Source"]
@@ -290,6 +292,9 @@ final class Observe: XCTestCase {
       if name == "Plain" {
         XCTAssertTrue(link.isHittable)
         XCTAssertFalse(destination.exists)
+        if card {
+          XCTAssertTrue(app.staticTexts["Card phases SE"].waitForExistence(timeout: 5))
+        }
       } else {
         XCTAssertTrue(app.staticTexts["Opened 1"].waitForExistence(timeout: 5))
         let detailEdge = app.navigationBars["Detail"].frame.maxY
@@ -301,6 +306,9 @@ final class Observe: XCTestCase {
         XCTAssertTrue(app.staticTexts["Received \(expected)"].waitForExistence(timeout: 5))
         XCTAssertEqual(destination.value as? String, expected)
         XCTAssertTrue(destination.frame.contains(held))
+        if card {
+          XCTAssertTrue(app.staticTexts["Detail phases SE"].waitForExistence(timeout: 5))
+        }
       }
     }
   }

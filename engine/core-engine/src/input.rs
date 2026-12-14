@@ -198,6 +198,20 @@ where
         target: Target,
         kind: exact_scene::NativeEvent,
     ) -> Option<exact_core::SlotId> {
+        // Finishing an existing drag needs the original mount, even under a modal.
+        if kind == exact_scene::NativeEvent::DragEnd {
+            let id = self.displayed(target, |scene, t| {
+                t.revision != 0
+                    && t.revision <= scene.header.revision
+                    && scene
+                        .item(t.node)
+                        .is_some_and(|i| i.node.generation == t.generation)
+            })?;
+            self.session
+                .as_ref()?
+                .handler(id, exact_plan::EventKind::Dragend)?;
+            return Some(id);
+        }
         self.displayed(target, |scene, t| {
             let held = scene.header.revision;
             t.revision != 0
@@ -450,6 +464,36 @@ where
                     return Verdict::Accepted;
                 }
                 self.deliver_action(id, kind, None, writes)
+            }
+            #[cfg(exact_native)]
+            Event::Native {
+                target,
+                kind:
+                    kind @ (exact_scene::NativeEvent::DragStart | exact_scene::NativeEvent::DragEnd),
+                request,
+                value,
+            } => {
+                if *request != 0 || !value.is_empty() {
+                    return Verdict::AppRefused;
+                }
+                let (slot, event) = if *kind == exact_scene::NativeEvent::DragStart {
+                    (
+                        self.live_native_slot(*target, true),
+                        exact_plan::EventKind::Dragstart,
+                    )
+                } else {
+                    (
+                        session.shown_target(&self.view.numbers, target.node, target.generation),
+                        exact_plan::EventKind::Dragend,
+                    )
+                };
+                let Some(id) = slot else {
+                    return Verdict::Dropped;
+                };
+                if self.session.as_ref().unwrap().handler(id, event).is_none() {
+                    return Verdict::Dropped;
+                }
+                self.deliver_action(id, event, None, writes)
             }
             #[cfg(exact_native)]
             Event::Native {

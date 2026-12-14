@@ -39,12 +39,29 @@ extension SessionView: UIDragInteractionDelegate {
     _ interaction: UIDragInteraction, itemsForBeginning session: UIDragSession
   ) -> [UIDragItem] {
     guard let window = interaction.view?.window,
-      let item = linkDragItem(interaction, at: session.location(in: window))
+      let item = linkDragItem(interaction, at: session.location(in: window), session: session)
     else { return [] }
     return [item]
   }
 
-  func linkDragItem(_ interaction: UIDragInteraction, at point: CGPoint) -> UIDragItem? {
+  func dragInteraction(_ interaction: UIDragInteraction, sessionWillBegin session: UIDragSession) {
+    (session.localContext as? LinkLift)?.begin()
+  }
+
+  func dragInteraction(
+    _ interaction: UIDragInteraction, session: UIDragSession, didEndWith operation: UIDropOperation
+  ) {
+    (session.localContext as? LinkLift)?.finish()
+  }
+
+  func postLinkDrag(_ id: UInt32, _: UInt32, _ kind: SceneNativeEvent, _ scene: Snapshot) {
+    guard let target = scene.nativeTarget(id) else { return }
+    _ = nativeInput(target, kind)
+  }
+
+  func linkDragItem(
+    _ interaction: UIDragInteraction, at point: CGPoint, session: UIDragSession? = nil
+  ) -> UIDragItem? {
     guard let drag = interaction as? LinkDrag,
       linkAtPoint(drag.view, point, drag.id, drag.generation) != nil, let scene = snapshot,
       let offer = LinkOffer(scene, drag.id)
@@ -62,6 +79,9 @@ extension SessionView: UIDragInteractionDelegate {
     }
     let item = UIDragItem(itemProvider: provider)
     item.localObject = offer.localTransfer
+    if let session, let lift = LinkLift(offer, self, scene, drag.id, drag.generation) {
+      session.localContext = lift
+    }
     return item
   }
 }

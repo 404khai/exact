@@ -1,4 +1,6 @@
 struct ExactSceneDragOffer {
+  var drag_start: UInt32 = 0
+  var drag_end: UInt32 = 0
   var plain_end: UInt32 = 3
   var html_end: UInt32 = 11
   var type_end: UInt32 = 15
@@ -23,7 +25,15 @@ struct ExactSceneHref {
   var springload: UInt32 = 1
   var external: UInt32 = 0
 }
+enum SceneNativeEvent: UInt32 { case dragstart, dragend }
+struct ExactSceneTarget {
+  let revision: UInt64
+  let node: UInt32
+  let generation: UInt32
+}
 final class Snapshot {
+  var header = (session: UInt64(2), generation: UInt32(3), revision: UInt64(4))
+  func nativeTarget(_ id: UInt32) -> UInt32? { id }
   var raw: Snapshot { self }
   var bytes = Data("山<b>A</b>type42".utf8) as NSData
   var offer: ExactSceneDragOffer? = ExactSceneDragOffer()
@@ -40,7 +50,21 @@ final class Snapshot {
   func inert(_ id: UInt32) -> Bool { covered }
 }
 func appHrefValue(_ scene: Snapshot, _ id: UInt32) -> String { scene.path }
+@MainActor
+func postAppNativeEvent(
+  _ host: SessionView, _ target: ExactSceneTarget, _ kind: UInt32, _ value: String,
+  _ snapshot: Snapshot
+) -> Bool {
+  precondition(target.node == 9 && value.isEmpty)
+  if host.refuseStart && kind == SceneNativeEvent.dragstart.rawValue { return false }
+  host.actions.append(SceneNativeEvent(rawValue: kind)!)
+  return true
+}
 final class SessionView: NSView {
+  var session: SessionView? { self }
+  var refuseStart = false
+  var actions: [SceneNativeEvent] = []
+  func take() {}
   var retired = false
   var views: [UInt32: NSView] = [:]
   var snapshot: Snapshot?
@@ -114,6 +138,60 @@ MainActor.assumeIsolated {
   let initial = drag()
   bind()
   precondition(drag() === initial)
+  let id = scene.published.node
+  @MainActor func actionPair() -> LinkLift? {
+    LinkLift(LinkOffer(scene, id)!, host, scene, id, scene.published.generation)
+  }
+  precondition(actionPair() == nil)
+  scene.offer?.drag_start = 1
+  scene.offer?.drag_end = 1
+  host.refuseStart = true
+  let refused = actionPair()!
+  refused.begin()
+  refused.finish()
+  refused.finish()
+  precondition(host.actions == [.dragend])
+  host.refuseStart = false
+  scene.offer?.drag_start = 0
+  let endOnly = actionPair()!
+  endOnly.begin()
+  endOnly.finish()
+  precondition(host.actions == [.dragend, .dragend])
+  scene.offer?.drag_start = 1
+  scene.offer?.drag_end = 0
+  let startOnly = actionPair()!
+  startOnly.begin()
+  startOnly.finish()
+  precondition(host.actions == [.dragend, .dragend, .dragstart])
+  scene.offer?.drag_end = 1
+  host.actions.removeAll()
+  let oldSession = actionPair()!
+  oldSession.begin()
+  scene.header.generation += 1
+  oldSession.finish()
+  precondition(host.actions == [.dragstart])
+  host.actions.removeAll()
+  let cancelled = actionPair()!
+  cancelled.finish()
+  precondition(host.actions.isEmpty)
+  let actions = actionPair()!
+  actions.begin()
+  actions.begin()
+  scene.header.revision += 1
+  actions.finish()
+  actions.finish()
+  precondition(host.actions == [.dragstart, .dragend])
+  let stale = actionPair()!
+  stale.begin()
+  scene.published.generation += 1
+  stale.finish()
+  scene.published.generation -= 1
+  let replaced = actionPair()!
+  scene.header.session += 1
+  replaced.begin()
+  replaced.finish()
+  precondition(host.actions == [.dragstart, .dragend, .dragstart])
+  scene.offer = ExactSceneDragOffer()
   @MainActor func press(_ recognizer: LinkDrag, at point: NSPoint) {
     // A background window can have no event server. Supply the recognition
     // callback and intercept AppKit at the start of its tracking session.
@@ -132,6 +210,9 @@ MainActor.assumeIsolated {
     precondition(link.lifts[0] == link.convert(link.bounds, to: nil))
   }
   let retained = initial.source(at: point)!
+  precondition(retained.responds(to: #selector(NSDraggingSource.draggingSession(_:willBeginAt:))))
+  precondition(
+    retained.responds(to: #selector(NSDraggingSource.draggingSession(_:endedAt:operation:))))
   precondition(Set(retained.item.types) == [.string, .html])
   precondition(retained.localTransfer?.type == "type" && retained.localTransfer?.data == "42")
   scene.offer = nil

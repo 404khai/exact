@@ -429,11 +429,11 @@ extension SessionView {
         return existing
       }
       retireView(id)
-      let created = makeMacFieldView(id, multiline: multiline, hints: hints, host: self)
-      views[id] = created
-      createdViewCount += 1
+      let (field, reused) = makeMacFieldView(id, multiline: multiline, hints: hints, host: self)
+      views[id] = field
+      if reused { recycledViewCount += 1 } else { createdViewCount += 1 }
       focusChanged = true
-      return created
+      return field
     case .scroll:
       if let existing = views[id], isMacScrollView(existing) { return existing }
       retireView(id)
