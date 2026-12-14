@@ -156,6 +156,36 @@ fn duplicate_handles_and_transactional_refusal() {
 }
 
 #[test]
+fn deletion_runs_stop_at_a_move_and_leave_later_positions_current() {
+    let (mut s, p) = mount(true);
+    apply(&mut s, p, (0..8).map(|i| insert(i, i)).collect());
+    settle(&mut s);
+    let ids: Vec<_> = s.collection(p).unwrap().iter().collect();
+    let mut edits: Vec<_> = [4, 5, 2, 0].map(|i| KeyedEdit::Delete(ids[i])).into();
+    edits.extend([
+        KeyedEdit::Move {
+            id: ids[7],
+            dest_after_removal: 1,
+        },
+        insert(1, 8),
+        KeyedEdit::Delete(ids[3]),
+    ]);
+    apply(&mut s, p, edits);
+    let order = s.reader().child_order(p);
+    let rows: Vec<_> = s.collection(p).unwrap().iter().collect();
+    assert_eq!(rows, [ids[1], order.get(1).unwrap(), ids[7], ids[6]]);
+    assert_eq!(order.len(), 4);
+    for (at, key) in [1, 8, 7, 6].into_iter().enumerate() {
+        let id = rows[at];
+        assert_eq!(order.get(at as u32), Some(id));
+        assert_eq!(
+            s.reader().get(id).unwrap().text,
+            format!("Note {key} at {at} (0)").as_str()
+        );
+    }
+}
+
+#[test]
 fn position_binding_can_use_a_different_display_expression() {
     let (mut s, p) = mount_with_binding(exact_core::keyed::RowBinding::positioned(
         1,

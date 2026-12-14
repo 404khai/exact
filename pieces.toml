@@ -2364,6 +2364,7 @@ grow = [
   [18, "Keep the counted order path in the cursor and reuse sibling storage (LLP 1190 C3)."],
   [22, "Reserve complete keyed rows and borrow plain labels from incoming receipts (LLP 1190 C3)."],
   [15, "Reuse row positions and rendered counts when editing child orders (LLP 1190 C3)."],
+  [43, "Check each row and remove consecutive rendered siblings together before retiring their subtrees (LLP 1190 C3)."],
 ]
 
 [[piece]]
