@@ -194,8 +194,9 @@ final class NavigationChecks {
     check(h.frame == wanted, "viewport frame \(h.frame) expected \(wanted)")
     if mode == 2 {
       // Both sides are read in their windows' coordinates: the header's frame, and where
-      // the scroll's content starts. The scene's geometry is single precision, and the two
-      // sides are held equal at that precision.
+      // the scroll's content starts. Project only the independent UIKit measurements onto
+      // the core's 1/64 point grid, matching layout_seam::point_units (LLP 1186 E1).
+      // Compare the reported frame and origin exactly, including one-unit differences.
       let wanted = heading.convert(heading.bounds, to: window)
       let start = scroll.convert(CGPoint.zero, to: window)
       let route = h.snapshot?.entries.first(where: { h.controllers[$0.visit] === c })
@@ -207,7 +208,7 @@ final class NavigationChecks {
       }
       func point(_ point: CGPoint?) -> [CGFloat] { point.map { [$0.x, $0.y] } ?? [] }
       func same(_ read: [CGFloat], _ wanted: [CGFloat]) -> Bool {
-        read.map { Float($0) } == wanted.map { Float($0) }
+        read.map { Float($0) } == wanted.map { (Float($0) * 64).rounded() / 64 }
       }
       check(
         header?.isHidden == false && same(rect(frame), rect(wanted)),
