@@ -489,24 +489,30 @@ pub fn render_privacy_manifest(
     )
 }
 
-#[allow(clippy::too_many_arguments)]
-pub fn options_from_manifest(
+#[derive(Clone, Copy, Default)]
+pub struct BundleOverrides<'a> {
+    pub bundle_id: Option<&'a str>,
+    pub version: Option<&'a str>,
+    pub build_number: Option<&'a str>,
+}
+
+pub(crate) fn options_from_manifest(
     manifest: &contract::Manifest,
-    bundle_id_override: Option<&str>,
-    version_override: Option<&str>,
-    build_number_override: Option<&str>,
+    flavor: crate::Flavor,
+    overrides: BundleOverrides<'_>,
     executable_name: &str,
     sdk: Option<SdkMetadata>,
-    icon_files: Vec<String>,
 ) -> Result<(PlistOptions, EntitlementsOptions), StampError> {
-    let bundle_id = bundle_id_override.unwrap_or(&manifest.id).to_string();
+    let bundle_id = overrides.bundle_id.unwrap_or(&manifest.id).to_string();
     validate_bundle_id(&bundle_id)?;
-    let short_version = version_override
+    let short_version = overrides
+        .version
         .or_else(|| manifest.version())
         .unwrap_or("1.0.0")
         .to_string();
     validate_apple_version("CFBundleShortVersionString", &short_version)?;
-    let build_version = build_number_override
+    let build_version = overrides
+        .build_number
         .or_else(|| manifest.build_number("ios"))
         .unwrap_or("1")
         .to_string();
@@ -653,7 +659,7 @@ pub fn options_from_manifest(
         high_refresh: game_mode,
         game_mode,
         multiple_scenes: false,
-        icon_files,
+        icon_files: Vec::new(),
         app_fonts: Vec::new(),
         sdk,
         usage_descriptions: BTreeMap::new(),
@@ -662,7 +668,7 @@ pub fn options_from_manifest(
     let entitlements = EntitlementsOptions {
         associated_domains,
         keychain_access_groups: Vec::new(),
-        get_task_allow: true,
+        get_task_allow: flavor == crate::Flavor::Development,
     };
     Ok((plist, entitlements))
 }

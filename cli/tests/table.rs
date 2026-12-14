@@ -965,7 +965,7 @@ fn ios_distinguishes_a_photo_handle_from_a_release_only_gesture() {
 
 #[cfg(target_os = "macos")]
 #[test]
-fn macos_reader_refusals_are_findings_in_check_and_build() {
+fn macos_source_and_reader_refusals_are_findings() {
     let files: Files = &[(
         "app.contract",
         b"component App:\n  view:\n    iframe \"https://example.invalid\" sandbox=\"\"\n",
@@ -976,6 +976,17 @@ fn macos_reader_refusals_are_findings_in_check_and_build() {
     assert_eq!(build.verdict, check.verdict);
     assert_eq!(build.findings[0].message, check.findings[0].message);
     assert!(check.findings[0].message.contains("iframe"));
+
+    let invalid: Files = &[(
+        "app.contract",
+        include_bytes!("../../diag/fixtures/check.finding/input/app.contract"),
+    )];
+    let (build, _) = run("exact build macos --release", invalid);
+    assert_eq!(build.verdict, Verdict::Findings, "{build:?}");
+    let finding = &build.findings[0];
+    assert_eq!(finding.id, "check.finding");
+    assert!(finding.message.contains("app.contract:6:18"));
+    assert!(finding.message.contains("[lower-unknown-attr]"));
 }
 
 #[test]

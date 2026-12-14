@@ -6,7 +6,7 @@ use crate::host_manifest::{sha256_hex, HostPackManifest, HostPartPin, HostTempla
 use crate::manifest_impact::{self, ManifestImpact};
 use crate::plist::{
     derive_plan_grants, options_from_manifest, render_entitlements_plist, render_privacy_manifest,
-    EntitlementsOptions,
+    BundleOverrides, PlistOptions,
 };
 use crate::{Flavor, SdkTarget, StampError};
 use contract::PortCompiled;
@@ -69,7 +69,7 @@ pub struct PlanClassification {
     pub stampable: bool,
     pub build_mode: Option<HostBuildMode>,
     pub plan_digest: String,
-    pub host: ClassifiedHost,
+    pub host: Option<ClassifiedHost>,
     pub native_reasons: Vec<NativeReason>,
     pub grants: Vec<String>,
     pub entitlements: String,
@@ -77,14 +77,20 @@ pub struct PlanClassification {
     pub symbol_archive: Option<String>,
 }
 
+#[derive(Clone, Copy)]
+pub struct DevelopmentHost<'a> {
+    pub manifest: &'a HostPackManifest,
+    pub part_pin: Option<&'a HostPartPin>,
+}
+
 pub struct ClassifyRequest<'a> {
     pub app_dir: &'a Path,
-    pub flavor: Flavor,
+    pub overrides: BundleOverrides<'a>,
     pub sdk: SdkTarget,
     pub host_target: Target,
     pub host_env: HostEnvironment,
-    pub host_manifest: &'a HostPackManifest,
-    pub part_pin: Option<&'a HostPartPin>,
+    /// A release links its own host and has no development template.
+    pub development_host: Option<DevelopmentHost<'a>>,
 }
 
 pub(crate) struct ClassifiedCompiled {
@@ -92,6 +98,7 @@ pub(crate) struct ClassifiedCompiled {
     pub manifest: contract::Manifest,
     pub plan: Plan,
     pub plan_bytes: Vec<u8>,
+    pub plist: PlistOptions,
     pub map: contract::SourceMap,
 }
 
@@ -111,29 +118,7 @@ pub(crate) fn classify_and_compile(
     }
     let manifest = contract::Manifest::read(req.app_dir)
         .map_err(|e| StampError::new("stamp.manifest-invalid", format!("invalid app.json: {e}")))?;
-    let template = req.host_manifest.select_template(req.sdk)?;
     let mut reasons = Vec::new();
-    if req.flavor == Flavor::Release {
-        push(
-            &mut reasons,
-            "release_requires_catalogue_link",
-            "release builds always use per-app dead-stripped catalogue linking (LLP 1242 §1)",
-            None,
-            None,
-        );
-    }
-    classify_manifest(&manifest, template, &mut reasons);
-    if req.app_dir.join("delivery.json").is_file() {
-        push(
-            &mut reasons,
-            "ota_store_requires_native_binary",
-            "delivery.json selects the signed update runtime, which needs a per-app iOS link",
-            Some("delivery.json"),
-            None,
-        );
-    }
-    scan_dir(req.app_dir, req.app_dir, template, &mut reasons)?;
-
     let compiled =
         contract::compile_path_ported_for_target(&contract_path, "ios").map_err(|errors| {
             let messages = errors
@@ -149,16 +134,18 @@ pub(crate) fn classify_and_compile(
     let (plan, map, is_collection) = match compiled {
         PortCompiled::Ordinary(p, m) => (p, m, false),
         PortCompiled::Collection(c) => {
-            push(
-                &mut reasons,
-                "origin_collection_unsupported",
-                format!(
-                    "prebuilt hosts do not yet carry origin collection `{}`",
-                    c.plan.declaration().name
-                ),
-                Some("app.contract"),
-                None,
-            );
+            if req.development_host.is_some() {
+                push(
+                    &mut reasons,
+                    "origin_collection_unsupported",
+                    format!(
+                        "prebuilt hosts do not yet carry origin collection `{}`",
+                        c.plan.declaration().name
+                    ),
+                    Some("app.contract"),
+                    None,
+                );
+            }
             (c.plan.plan().clone(), c.map, true)
         }
     };
@@ -174,7 +161,7 @@ pub(crate) fn classify_and_compile(
         }
     }
     match crate::clipboard_writer(&plan, &manifest.json) {
-        Ok(true) => push(
+        Ok(true) if req.development_host.is_some() => push(
             &mut reasons,
             "clipboard_writer_unlinked",
             "copyText requires a per-app link with the clipboard writer",
@@ -188,67 +175,79 @@ pub(crate) fn classify_and_compile(
             Some("app.contract"),
             None,
         ),
-        Ok(false) => {}
+        Ok(_) => {}
     }
     let plan_bytes = plan.encode();
     let plan_digest = sha256_hex(&plan_bytes);
-    if !is_collection {
-        classify_plan(&plan, req.app_dir, template, &mut reasons)?;
-    }
+    let (host, template) = if let Some(dev) = req.development_host {
+        let template = dev.manifest.select_template(req.sdk)?;
+        classify_manifest(&manifest, template, &mut reasons);
+        if req.app_dir.join("delivery.json").is_file() {
+            push(
+                &mut reasons,
+                "ota_store_requires_native_binary",
+                "delivery.json selects the signed update runtime, which needs a per-app iOS link",
+                Some("delivery.json"),
+                None,
+            );
+        }
+        scan_dir(req.app_dir, req.app_dir, template, &mut reasons)?;
+        if !is_collection {
+            classify_plan(&plan, req.app_dir, template, &mut reasons)?;
+        }
+        let host = ClassifiedHost {
+            part: req.sdk.part_name().into(),
+            part_sha256: dev.part_pin.map(|p| p.sha256.clone()),
+            part_bytes: dev.part_pin.map(|p| p.archive_bytes),
+            host_id: template.id.clone(),
+            engine: template.engine.clone(),
+            style_column: template.style_column.clone(),
+            host_digest: template.executable_sha256.clone(),
+            core_admission_digest: template.core_admission_digest.clone(),
+            commit: dev.manifest.commit.clone(),
+            target: dev.manifest.target.clone(),
+        };
+        (Some(host), Some(template))
+    } else {
+        push(
+            &mut reasons,
+            "release_requires_catalogue_link",
+            "release builds use per-app dead-stripped catalogue linking (LLP 1242 §1)",
+            None,
+            None,
+        );
+        (None, None)
+    };
 
     let grants: Vec<String> = derive_plan_grants(&plan).into_iter().collect();
     let grant_refs: Vec<&str> = grants.iter().map(String::as_str).collect();
-    let privacy_manifest = render_privacy_manifest(&grant_refs, &template.required_privacy_apis);
-    let entitlements = match options_from_manifest(
-        &manifest,
-        None,
-        None,
-        None,
-        &template.executable_name,
-        None,
-        Vec::new(),
-    ) {
-        Ok((_, ent)) => render_entitlements_plist(&ent),
-        Err(e) => {
-            push(
-                &mut reasons,
-                "invalid_ios_manifest_value",
-                e.message,
-                Some("app.json"),
-                None,
-            );
-            render_entitlements_plist(&EntitlementsOptions::default())
-        }
+    let privacy_manifest = render_privacy_manifest(
+        &grant_refs,
+        template.map_or(&[], |t| t.required_privacy_apis.as_slice()),
+    );
+    let flavor = if host.is_some() {
+        Flavor::Development
+    } else {
+        Flavor::Release
     };
-
-    let stampable = req.flavor == Flavor::Development && reasons.is_empty();
+    let (plist, entitlements) = options_from_manifest(
+        &manifest,
+        flavor,
+        req.overrides,
+        template.map_or(&manifest.name, |t| &t.executable_name),
+        req.development_host.map(|dev| dev.manifest.sdk.clone()),
+    )?;
+    let stampable = flavor == Flavor::Development && reasons.is_empty();
     let build_mode = plan_ios_build_mode(
         req.host_target,
-        req.flavor == Flavor::Release,
+        flavor == Flavor::Release,
         stampable,
         req.host_env,
     )
     .ok();
-    let symbol_archive = template
-        .symbols_id
-        .clone()
-        .or_else(|| (req.flavor == Flavor::Release).then(|| "exact-symbols-ios.tar.zst".into()));
-
-    let host = ClassifiedHost {
-        part: req.sdk.part_name().into(),
-        part_sha256: req.part_pin.map(|p| p.sha256.clone()),
-        part_bytes: req.part_pin.map(|p| p.archive_bytes),
-        host_id: template.id.clone(),
-        engine: template.engine.clone(),
-        style_column: template.style_column.clone(),
-        host_digest: template.executable_sha256.clone(),
-        core_admission_digest: template.core_admission_digest.clone(),
-        commit: req.host_manifest.commit.clone(),
-        target: req.host_manifest.target.clone(),
-    };
     Ok(ClassifiedCompiled {
         classification: PlanClassification {
-            flavor: req.flavor,
+            flavor,
             sdk: req.sdk,
             stampable,
             build_mode,
@@ -256,11 +255,12 @@ pub(crate) fn classify_and_compile(
             host,
             native_reasons: reasons,
             grants,
-            entitlements,
+            entitlements: render_entitlements_plist(&entitlements),
             privacy_manifest,
-            symbol_archive,
+            symbol_archive: template.and_then(|t| t.symbols_id.clone()),
         },
         manifest,
+        plist,
         plan,
         plan_bytes,
         map,
