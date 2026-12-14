@@ -107,7 +107,13 @@ component App:
       text(ran, testId="ran")
       text(command, testId="command")
       text(captureLog, testId="capture-log")
-      list virtualized=true listStyle="none" width=320 height=180 estimated-item-height=40:
-        for i in rows key=`m${i}`:
-          row height=40:
-            text `Message ${i}`
+      row:
+        column aria-hidden=paused:
+          list virtualized=true listStyle="none" width=320 height=180 estimated-item-height=40 testId="messages" aria-label=(reversed ? "Search results" : "Inbox"):
+            for i in rows key=`m${i}`:
+              row height=40:
+                text `Message ${i}`
+        column inert=paused:
+          scroll width=160 height=80 testId="preview" aria-label="Preview":
+            column height=480 flex-shrink=0:
+              text "Body"
