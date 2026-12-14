@@ -994,7 +994,7 @@ fn window_row_using_a_lazy_argument_observes_the_outer_item() {
 component Panel(label: string):
   view:
     view:
-      for k in range(4) key=k:
+      for k in range(100) key=k:
         text label height=24 testId=`label-${k}`
 "#;
     let tabbed = with_tab_panel(source);
@@ -1032,6 +1032,14 @@ component Panel(label: string):
         );
         let edited = if fixed { "fixed" } else { "new" };
         assert_eq!(live.reader().get(first).unwrap().text, edited);
+        assert!(live.target("label-99").is_none());
+        while let Some(revision) = live.take_revision() {
+            live.acknowledge(revision.epoch).unwrap();
+        }
+        live.report_window(live.target("port").unwrap(), 2400.)
+            .unwrap();
+        let last = live.target("label-99").unwrap();
+        assert_eq!(live.reader().get(last).unwrap().text, edited);
         if cfg!(debug_assertions) {
             if fixed {
                 // The group label, the port and the optional panel belong to the outer render.

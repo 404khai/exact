@@ -125,6 +125,7 @@ pub fn occurrence<G: Gate>(
         value: Some(keyed.item.clone()),
         index: Some(index),
         context: context.clone(),
+        lazy: None,
     };
     let at = (region, 0, path, keyed.identity.as_str());
     let result = (|| {
@@ -367,7 +368,7 @@ impl<G: Gate> Walk<'_, '_, G> {
                         &child,
                         live,
                         rows,
-                        slots.enter(&call.link),
+                        ScopePath::enter(&call.link),
                     )?;
                 }
                 Site::Slot(slot_idx) => {
@@ -416,6 +417,7 @@ impl<G: Gate> Walk<'_, '_, G> {
                     value: Some(keyed.item),
                     index: Some(index),
                     context: Default::default(),
+                    lazy: None,
                 };
                 let at = (region, 0, path, keyed.identity.as_str());
                 self.arm(at, frame, scope, context, live, rows, slots)?;
@@ -439,6 +441,7 @@ impl<G: Gate> Walk<'_, '_, G> {
             value,
             index: None,
             context: Default::default(),
+            lazy: None,
         };
         let key = branch.to_string();
         self.arm(

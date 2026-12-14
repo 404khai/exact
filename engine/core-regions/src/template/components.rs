@@ -73,6 +73,51 @@ fn call_scope(
     }
 }
 
+/// Lowered once per call site and shared by the frames a window keeps.
+pub struct Call {
+    scope: ComponentScope,
+    start: u32,
+    args: Vec<Body>,
+}
+
+pub(super) fn lower_calls(p: &Plan, lower: Lower) -> Result<Vec<Rc<Call>>, String> {
+    component_scopes(p)
+        .map(|(u, scope)| {
+            let args = u
+                .args
+                .iter()
+                .map(|id| lower(p.code(p.arg(id).expr)))
+                .collect::<Result<_, _>>()?;
+            Ok(Rc::new(Call {
+                scope,
+                start: p.component_def(u.def).props.start,
+                args,
+            }))
+        })
+        .collect()
+}
+
+impl Call {
+    pub(super) fn frame<'a>(
+        &'a self,
+        region: u32,
+        context: &Context<Value>,
+        outer: &'a mut dyn Scope,
+        track_owned: bool,
+    ) -> crate::ComponentFrame<'a> {
+        crate::ComponentFrame {
+            carrier_region: region,
+            props_start: self.start,
+            args: &self.args,
+            cache: vec![None; self.args.len()],
+            context: context.clone(),
+            initializing: Default::default(),
+            outer,
+            track_owned,
+        }
+    }
+}
+
 impl Forest {
     pub(super) fn enter_component<'a>(
         &'a self,
@@ -87,18 +132,15 @@ impl Forest {
         let u = p.component_use(use_id);
         let def = p.component_def(u.def);
         let path = address(path, &format!("u{id}"));
-        let scope = component_scope(p, use_id);
-        let args = &self.use_args[id as usize];
-        let mut frame = crate::ComponentFrame {
-            carrier_region: p.arm(def.arm).region.0,
-            props_start: def.props.start,
-            args,
-            cache: vec![None; args.len()],
-            context: caller.context.clone(),
-            initializing: Default::default(),
-            outer: caller.base,
-            track_owned: caller.track_owned,
-        };
+        let call = &self.calls[id as usize];
+        let scope = &call.scope;
+        let args = &call.args;
+        let mut frame = call.frame(
+            p.arm(def.arm).region.0,
+            caller.context,
+            caller.base,
+            caller.track_owned,
+        );
         // Handlers and slot fills need the caller's argument values even
         // when the frame that evaluated them is no longer on the stack.
         if scope.captured {
@@ -134,15 +176,16 @@ impl Forest {
             )?;
         }
         let link = ComponentLink {
-            frame: (!scope.lazy).then(|| Link {
+            frame: Link {
                 frame: Enclosing {
                     region: frame.carrier_region,
                     value: None,
                     index: None,
                     context: frame.context.clone(),
+                    lazy: scope.lazy.then(|| call.clone()),
                 },
                 up: slots.chain,
-            }),
+            },
             call: (scope.lazy || scope.slot_arm.is_some()).then_some(SlotLink {
                 def: u.def.0,
                 use_id,

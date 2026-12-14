@@ -3,6 +3,7 @@ use super::{Budget, Region};
 #[cfg(exact_core_no_std)]
 #[allow(unused_imports)]
 use crate::no_std_prelude::*;
+use alloc::rc::Rc;
 use exact_core::keyed::{
     instances::{Context, Instances, LocalWrites},
     schedule::{Group, Place, Site, Topology},
@@ -14,7 +15,7 @@ use exact_plan::{BindingsId, NodesId, Opcode, Plan, RegionKind, SlotsId, Value};
 
 mod components;
 use components::use_frames;
-pub use components::{component_fills, component_scope, component_scopes, ComponentScope};
+pub use components::{component_fills, component_scope, component_scopes, Call, ComponentScope};
 
 type Body = Vec<Step>;
 pub struct Template {
@@ -38,8 +39,7 @@ pub struct Forest {
     tree: Topology,
     nodes: Declarations<(BindingsId, Body)>,
     regions: Vec<Region>,
-    /// Lowered argument expressions per `component_uses` row (`LLP 1243.002` D2).
-    use_args: Vec<Vec<Body>>,
+    calls: Vec<Rc<Call>>,
     initializers: Vec<Vec<(SlotsId, Body)>>,
     stateful: bool,
     fill_callers: Vec<bool>,
@@ -126,7 +126,7 @@ struct ComponentCall<'a> {
 }
 
 struct ComponentLink<'a> {
-    frame: Option<Link<'a>>,
+    frame: Link<'a>,
     call: Option<SlotLink<'a>>,
 }
 
@@ -137,9 +137,9 @@ struct ScopePath<'a> {
 }
 
 impl<'a> ScopePath<'a> {
-    fn enter(self, link: &'a ComponentLink<'a>) -> Self {
+    fn enter(link: &'a ComponentLink<'a>) -> Self {
         Self {
-            chain: link.frame.as_ref().or(self.chain),
+            chain: Some(&link.frame),
             call: link.call.as_ref(),
         }
     }
@@ -260,6 +260,8 @@ pub struct Enclosing {
     pub value: Option<Value>,
     pub index: Option<usize>,
     pub context: Context<Value>,
+    /// A lazy argument runs only when a re-entered row reads the prop.
+    pub lazy: Option<Rc<Call>>,
 }
 /// The enclosing frames as a render descends, innermost first.
 pub struct Link<'a> {
@@ -359,6 +361,10 @@ pub(crate) fn within_tracking<T>(
     match frames.split_first() {
         None => f(scope),
         Some((e, rest)) => {
+            if let Some(call) = &e.lazy {
+                let mut frame = call.frame(e.region, &e.context, scope, track_owned);
+                return within_tracking(rest, &mut frame, track_owned, f);
+            }
             let mut item = super::Item {
                 region: Some(e.region),
                 value: e.value.as_ref(),
@@ -643,16 +649,7 @@ impl Template {
                 initializers[arm.0 as usize].push((SlotsId(i as u32), lower(p.code(s.init))?));
             }
         }
-        let use_args = p
-            .component_uses
-            .iter()
-            .map(|u| {
-                u.args
-                    .iter()
-                    .map(|arg_id| lower(p.code(p.arg(arg_id).expr)))
-                    .collect::<Result<Vec<_>, String>>()
-            })
-            .collect::<Result<Vec<_>, String>>()?;
+        let calls = components::lower_calls(p, lower)?;
         let stateful = initializers.iter().any(|v| !v.is_empty())
             || p.nodes
                 .iter()
@@ -661,7 +658,7 @@ impl Template {
             tree: self.tree,
             nodes,
             regions,
-            use_args,
+            calls,
             initializers,
             stateful,
             fill_callers: if stateful {
@@ -789,6 +786,7 @@ impl Forest {
                 value: frame.value.cloned(),
                 index: frame.index,
                 context: context.clone(),
+                lazy: None,
             },
             up: slots.chain,
         });
@@ -1239,7 +1237,7 @@ impl Forest {
                         rows,
                         budget,
                         hook,
-                        slots.enter(&call.link),
+                        ScopePath::enter(&call.link),
                     )?;
                 }
                 Site::Slot(slot_idx) => {

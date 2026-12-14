@@ -1328,6 +1328,7 @@ grow = [
   [2, "Require every row renderer to specify how it handles a slot fill (LLP 1190)."],
   [-1, "Separate local list membership changes from reads by surviving rows (LLP 1190)."],
   [-7, "Separate a component’s saved frame from its link to supplied children (LLP 1190)."],
+  [40, "Replay the lowered argument expressions of a lazy component in the enclosing scope of a new window row (LLP 1190)."],
 ]
 
 [[piece]]
