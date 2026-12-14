@@ -260,6 +260,62 @@ fn uikit_rotation_requires_a_well_typed_derived_choice() {
 }
 
 #[test]
+fn uikit_rotation_checks_guards_and_types_inside_each_derived_arm() {
+    use exact_plan::Opcode;
+    for (id, value) in [
+        (0, "outer"),
+        (0, "(turned ? inner : \"x 45deg\")"),
+        (2, "(ready ? \"90deg\" : \"none\")"),
+    ] {
+        let p = contract::compile(&format!(
+            r#"component App:
+  state turned = false
+  derive inner = turned ? "90deg" : "none"
+  derive outer = inner
+  derive ready = !turned
+  view:
+    text "Arrow" rotate={value}
+"#
+        ))
+        .unwrap();
+        let start = p.derives[id].body.offset as usize;
+        assert_eq!(p.code(p.derives[id].body)[0], Opcode::LoadSlot as u8);
+        exact_core_link::emit_uikit(&p, false, false, true, false).unwrap();
+        let mut invalid = p.clone();
+        invalid.code.to_mut()[start..start + 5].copy_from_slice(&[Opcode::Str as u8, 0, 0, 0, 0]);
+        refuse_rotation(&invalid);
+        invalid.code.to_mut()[start..start + 5].copy_from_slice(&[
+            Opcode::LoadItem as u8,
+            0,
+            0,
+            Opcode::Not as u8,
+            Opcode::Not as u8,
+        ]);
+        refuse_rotation(&invalid);
+        let mut late = p.clone();
+        late.slots[0].late = true;
+        refuse_rotation(&late);
+        if id == 0 {
+            let mut builder = exact_plan::builder::PlanBuilder::from_plan(p.clone());
+            let complete = builder.string_enum(&["none".into(), "90deg".into()]);
+            let incomplete = builder.string_enum(&["none".into()]);
+            let mut restricted = builder.finish().unwrap();
+            restricted.derives[id].ty = complete;
+            exact_core_link::emit_uikit(&restricted, false, false, true, false).unwrap();
+            restricted.derives[id].ty = incomplete;
+            refuse_rotation(&restricted);
+        }
+        let mut wrong = p;
+        wrong.derives[id].ty = if id == 2 {
+            wrong.derives[0].ty
+        } else {
+            wrong.slot(SlotsId(0)).ty
+        };
+        refuse_rotation(&wrong);
+    }
+}
+
+#[test]
 fn uikit_rotation_checks_both_paths_to_a_decision() {
     let p = contract::compile("component App:\n  view:\n    view rotate=\"90deg\"\n").unwrap();
     let mut builder = exact_plan::builder::PlanBuilder::from_plan(p);
