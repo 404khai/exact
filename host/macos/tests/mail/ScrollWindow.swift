@@ -7,6 +7,50 @@ private final class RangeProbeClip: NSClipView {
   }
 }
 
+private final class RecycledBox: SceneBoxView {
+  var appearanceWrites = 0
+  var visibilityWrites = 0
+  override var appearance: NSAppearance? {
+    didSet { appearanceWrites += 1 }
+  }
+  override var isHidden: Bool {
+    didSet { visibilityWrites += 1 }
+  }
+  override var alphaValue: CGFloat {
+    didSet { visibilityWrites += 1 }
+  }
+}
+
+@MainActor private func checkRowReset(_ host: SessionView) {
+  let old = UInt32.max
+  let box = RecycledBox(nodeId: old)
+  precondition(host.views[old] == nil)
+  func recycle(_ view: NSView) {
+    host.views[old] = view
+    let removed = host.detachMacRecycledViews([(old, old - 1)])
+    precondition(removed.count == 1 && removed.first?.view === view && host.views[old] == nil)
+    precondition(view.appearance == nil && view.accessibilityIdentifier() == "")
+    precondition(view.alphaValue == 1 && !view.isHidden)
+  }
+  box.appearance = NSAppearance(named: .darkAqua)
+  box.setAccessibilityIdentifier("prior")
+  box.appearanceWrites = 0
+  box.visibilityWrites = 0
+  recycle(box)
+  guard box.appearanceWrites == 1, box.visibilityWrites == 0 else {
+    fatalError(
+      "recycled row wrote appearance \(box.appearanceWrites) times and default visibility \(box.visibilityWrites) times"
+    )
+  }
+  for view in [SceneTextView(frame: .zero), NSView(frame: .zero)] {
+    view.appearance = NSAppearance(named: .aqua)
+    view.setAccessibilityIdentifier("prior")
+    view.alphaValue = 0.25
+    view.isHidden = true
+    recycle(view)
+  }
+}
+
 extension ExactMacAppDelegate {
   @MainActor func exerciseWindow() {
     applicationDidFinishLaunching(Notification(name: NSApplication.didFinishLaunchingNotification))
@@ -128,6 +172,7 @@ extension ExactMacAppDelegate {
       fatalError("invalid range replaced queued scroll with \(String(describing: pending))")
     }
     host.views[id] = strip
+    checkRowReset(host)
     print("Checked scroll callbacks, pagination, key repeat, list alignment and element reveal")
   }
 }
