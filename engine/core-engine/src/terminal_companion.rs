@@ -25,6 +25,7 @@ pub struct TerminalNodeMeta {
     pub role_log: bool,
     pub aria_busy: bool,
     pub markup_markdown: bool,
+    pub negative_tab_index: bool,
     pub has_press: bool,
     pub has_key: bool,
     pub border_style: [u8; 4],
@@ -414,6 +415,10 @@ where
                 opacity: 1.0,
                 ..Default::default()
             };
+            meta.negative_tab_index = row.properties.carried().is_some_and(|columns| {
+                matches!(columns.get(PropId::TabIndex as u16),
+                    Some(exact_core::scene_delta::columns::Value::Int(index)) if *index < 0)
+            });
             meta.id = row.properties.owned(StringProperty::Id).ok().flatten();
             meta.test_id = row
                 .properties

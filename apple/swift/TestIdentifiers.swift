@@ -30,7 +30,7 @@ extension SessionView {
     views[id]?.accessibilityIdentifier = native ? nil : testIdentifier(id)
   }
 
-  private func bodyTestIdentifier(_ id: UInt32, _ identifier: String?) -> String? {
+  private func viewTestIdentifier(_ id: UInt32, _ identifier: String?) -> String? {
     #if NAV_CHROME
       if chromeOwnsBackTestIdentifier(id) { return nil }
     #endif
@@ -38,20 +38,20 @@ extension SessionView {
   }
 
   func adoptRecycledTestIdentifier(_ id: UInt32, _ view: UIView) {
-    view.accessibilityIdentifier = bodyTestIdentifier(id, testIdentifier(id))
+    view.accessibilityIdentifier = viewTestIdentifier(id, testIdentifier(id))
   }
 
   func updateTestIdentifier(_ id: UInt32) {
-    var identifier = testIdentifier(id)
+    let published = testIdentifier(id)
     #if ALERTS
-      dialogues.setTestIdentifier(id, identifier)
+      dialogues.setTestIdentifier(id, published)
     #endif
     #if NAV_CHROME
-      updateChromeBarItemTestIdentifier(id, identifier)
+      updateChromeBarItemTestIdentifier(id, published)
     #endif
-    updateTabBarTestIdentifierHook(self, id, identifier)
+    updateTabBarTestIdentifierHook(self, id, published)
     guard let view = views[id] else { return }
-    identifier = bodyTestIdentifier(id, identifier)
+    let identifier = viewTestIdentifier(id, published)
     guard view.accessibilityIdentifier != identifier else { return }
     view.accessibilityIdentifier = identifier
     if identifier == nil && snapshot?.role(id) == SceneRole.none {

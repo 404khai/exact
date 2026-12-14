@@ -12,7 +12,7 @@ fn a_pan_without_styles_selects_input_and_the_uikit_scroll_policy() {
     assert!(captured.shown);
     crate::admit::ios_links(&plan, false, false, true, true).unwrap();
     assert!(exact_core_link::emit_native(&plan, false, false, true, true).is_err());
-    assert!(exact_core_link::emit_appkit(&plan, false, false, true, true).is_err());
+    exact_core_link::emit_appkit(&plan, false, false, true, true).unwrap();
     let mut wired = String::new();
     SwiftHooks {
         transform: true,

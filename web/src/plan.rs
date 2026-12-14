@@ -166,9 +166,9 @@ pub(crate) struct Facts {
     pub(crate) slots: OnceCell<Vec<u32>>,
     /// Slots a handler's action writes (`active::writable`).
     pub(crate) writable: OnceCell<BTreeSet<u32>>,
-    pub(crate) length_writes: OnceCell<BTreeSet<u32>>,
+    pub(crate) changing_slots: OnceCell<BTreeSet<u32>>,
     pub(crate) length_stops: OnceCell<crate::bindings::stops::Stops>,
-    pub(crate) fixed_lengths: RefCell<BTreeMap<(u32, u32), Option<exact_plan::Value>>>,
+    pub(crate) fixed_values: RefCell<BTreeMap<(u32, u32), Option<exact_plan::Value>>>,
     pub(crate) validation_writes: OnceCell<BTreeSet<u32>>,
     /// Whether any reachable code does arithmetic (`resource::guarded`).
     pub(crate) guarded: OnceCell<bool>,

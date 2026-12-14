@@ -292,10 +292,9 @@ fn strip_adopt_fn(runtime: &mut String) {
     }
 }
 
-/// Emit `applyWrite` with dead `ended`/`mode` branches pruned when release `tx_split` has
-/// no resources.
+/// Slot writes invalidate pending work only when the plan declares mutations.
 pub(crate) fn apply_write(plan: &Plan, development: bool) -> &'static str {
-    if crate::resource::sources::read_only(plan) {
+    if plan.mutations.is_empty() {
         "function applyWrite(i,v){const a=read();a[i]=v;restore(a);}"
     } else if newest_only_no_resources(plan, development) {
         "function applyWrite(i,v){const a=read();a[i]=v;restore(a);if(writes[i]>=0){const m=mutations[writes[i]];m.failure=null;m.active=[];}}"

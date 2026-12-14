@@ -259,9 +259,7 @@ fn continuation(
     }
     js.push_str("regionState.retire?.();");
     if timers {
-        js.push_str(
-            "if(regionState.clock){regionState.clock(T,clockKeys(),c.now());tick(T.map(t=>t.k));}",
-        );
+        js.push_str("if(regionState.clock){regionState.clock(T,clockKeys(),c.now());tick();}");
     }
     js.push_str(concat!(
         "const setup=regionSetup;regionSetup=null;for(const start of setup)start();",

@@ -1,5 +1,13 @@
 use super::*;
 
+pub fn catalogue_archive(simulator: bool, directory: &str, piece: &str) -> Result<PathBuf> {
+    Ok(catalogue::read(simulator)?
+        .join(directory)
+        .join(catalogue::target(simulator))
+        .join("release")
+        .join(format!("libexact_apple_{piece}.a")))
+}
+
 /// Preserve readable locations without embedding checkout or generated-directory names.
 pub(super) fn source_paths(args: &mut Vec<String>, out: &Path, sdk: &str) {
     for (from, to) in [
