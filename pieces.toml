@@ -993,6 +993,7 @@ grow = [
   [13, "Publish the logical list count and keyed displacement together to AppKit (LLP 1252 D3)."],
   [2, "Apply authored snap padding inside current visible bounds. LLP 1172.002 E7."],
   [-8, "Share caption sizing across Apple session constructors. LLP 1258.003 D1."],
+  [8, "Keep scene text names accessible when UILabel has no direct text (LLP 1172.023.000 R8)."],
 ]
 
 [[piece]]
