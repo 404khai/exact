@@ -158,6 +158,22 @@ fn display_length_guard_reads_locals_only_while_bound() {
 
 #[test]
 fn display_length_guard_balances_callback_locals() {
+    use exact_core_eval::{Scope, Step, Trap};
+
+    struct Query;
+    impl Scope for Query {
+        fn slot(&mut self, slot: SlotsId, _: usize) -> Result<Value, Trap> {
+            assert_eq!(slot, SlotsId(0));
+            Ok(Value::str("a"))
+        }
+        fn executable(&self, _: u32) -> Option<std::rc::Rc<[Step]>> {
+            None
+        }
+        fn cut(&self, region: Option<u32>) -> Option<u16> {
+            region.is_none().then_some(0)
+        }
+    }
+
     let row = include_str!("../../fixtures/display-length-row.contract");
     for guard in [
         r#"[query].filter((v, i) => !(v == "")).length > 0"#,
@@ -179,6 +195,12 @@ fn display_length_guard_balances_callback_locals() {
         };
         exact_core_link::boot(&plan, 1, Default::default(), StyleColumn::Web).unwrap();
         exact_core_link::emit(&plan).unwrap();
+        // Run the same bytes without admission so either side can expose a mismatch.
+        let evaluate = |p: &Plan| {
+            let steps = exact_core_eval::lower(p.code(expr)).unwrap();
+            exact_core_eval::run(&steps, p, &mut Query)
+        };
+        evaluate(&plan).unwrap();
         let pc = instruction_offset(&plan, expr, Opcode::Not);
         for op in [Opcode::DropLocal, Opcode::BindLocal] {
             let mut changed = plan.clone();
@@ -188,6 +210,11 @@ fn display_length_guard_balances_callback_locals() {
                 changed.code.to_mut()[pc + 1] = Opcode::BindLocal as u8;
             }
             let wire = Plan::decode(&changed.encode()).unwrap();
+            let error = evaluate(&wire).unwrap_err();
+            assert!(
+                matches!(error, Trap::Malformed { .. } | Trap::StackUnderflow { .. }),
+                "{op:?} in {guard} produced {error:?}"
+            );
             reject_display(&wire);
             assert!(exact_core_link::emit(&wire).is_err());
         }
