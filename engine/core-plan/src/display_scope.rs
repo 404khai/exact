@@ -64,7 +64,7 @@ pub(super) fn guard_in_scope<const SHARED: bool>(
     derive: Option<Readiness>,
 ) -> bool {
     guard_frames::<true, SHARED>(p, arm, |id, _, across_fill| {
-        (id == owner).then_some(!across_fill || derive != Some(Readiness::CallerOnly))
+        (id == owner).then_some(!across_fill || !derive.is_some_and(|d| d.caller_only))
     }) && (derive.is_some() || captured(p, owner))
 }
 
@@ -114,15 +114,25 @@ fn needs_live_call(p: &Plan, owner: ArmsId) -> bool {
             .any(|f| f.slot_arm == Some(owner) || needs(p.component_use(f.use_id), Some(f)))
 }
 
-// Window replay loses live calls. A caller-only derive also loses its frame
-// in a slot fill. The most restrictive input determines where a derive can run.
-#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
-pub(super) enum Readiness {
-    Early,
-    Late,
-    Component,
-    CallerOnly,
-    Unavailable,
+// A stateless carrier survives window replay but is absent from a fill's
+// captured context. A framed call with arguments has the opposite constraint.
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
+pub(super) struct Readiness {
+    late: bool,
+    live_call: bool,
+    caller_only: bool,
+    unavailable: bool,
+}
+
+impl Readiness {
+    fn combine(self, other: Self) -> Self {
+        Self {
+            late: self.late || other.late,
+            live_call: self.live_call || other.live_call,
+            caller_only: self.caller_only || other.caller_only,
+            unavailable: self.unavailable || other.unavailable,
+        }
+    }
 }
 
 /// Per-admission answers for derives and local initializers shared by display guards.
@@ -207,9 +217,12 @@ pub fn display_in_scope<const COMPONENTS: bool>(
     if !COMPONENTS && !p.component_defs.is_empty() {
         return false;
     }
-    use Readiness::{CallerOnly, Component, Early, Late, Unavailable};
+    let unavailable = Readiness {
+        unavailable: true,
+        ..Readiness::default()
+    };
     let reads = |arm, expr, inputs: &[Readiness], nested: bool| {
-        let mut ready = Early;
+        let mut ready = Readiness::default();
         let code = p.code(expr);
         let mut check_flow = false;
         crate::code::Scan::default().walk(code, |step| {
@@ -217,23 +230,19 @@ pub fn display_in_scope<const COMPONENTS: bool>(
             let owner = match step.op {
                 Opcode::LoadSlot => {
                     let slot = &p.slots[index];
-                    if slot.owner.is_some()
-                        && inputs.get(p.derives.len() + index) == Some(&Unavailable)
-                    {
-                        ready = Unavailable;
+                    if slot.owner.is_some() {
+                        ready.unavailable |= inputs[p.derives.len() + index].unavailable;
                     }
-                    if slot.late {
-                        ready = ready.max(Late);
-                    }
+                    ready.late |= slot.late;
                     slot.owner
                 }
                 Opcode::LoadDerive => {
-                    ready = ready.max(inputs[index]);
+                    ready = ready.combine(inputs[index]);
                     p.derives[index].owner
                 }
                 Opcode::LoadItem | Opcode::LoadIndex | Opcode::LoadBound => {
                     if !guard_payload::<COMPONENTS, COMPONENTS>(p, arm, index, step.op) {
-                        ready = Unavailable;
+                        ready.unavailable = true;
                     }
                     return;
                 }
@@ -250,7 +259,7 @@ pub fn display_in_scope<const COMPONENTS: bool>(
                     return;
                 }
                 Opcode::LoadParam => {
-                    ready = Unavailable;
+                    ready.unavailable = true;
                     return;
                 }
                 _ => return,
@@ -264,25 +273,25 @@ pub fn display_in_scope<const COMPONENTS: bool>(
                         && (nested || derive.is_some())
                         && needs_live_call(p, owner)
                     {
-                        ready = ready.max(Component);
+                        ready.live_call = true;
                     }
                     guard_in_scope::<true>(p, arm, owner, derive)
                 } else {
                     p.frame_cut(arm, Some(owner)).is_some()
                 };
                 if !visible {
-                    ready = Unavailable;
+                    ready.unavailable = true;
                 }
             }
         });
         if check_flow && !crate::code::valid_guard_flow(code) {
-            return Unavailable;
+            return unavailable;
         }
         if COMPONENTS
-            && matches!(ready, Component | CallerOnly)
+            && ready.live_call
             && arm.is_some_and(|a| scope.windows.get(a.0 as usize).is_some_and(Option::is_some))
         {
-            return Unavailable;
+            return unavailable;
         }
         ready
     };
@@ -292,16 +301,16 @@ pub fn display_in_scope<const COMPONENTS: bool>(
             .then(|| input_order(p, &[]));
         let ordered = callers.as_ref().map(|(_, ids)| ids).or(locals.as_ref());
         let slots = if ordered.is_some() { p.slots.len() } else { 0 };
-        let mut ready = vec![Unavailable; p.derives.len() + slots];
+        let mut ready = vec![unavailable; p.derives.len() + slots];
         for &i in ordered.map_or(scope.order, Vec::as_slice) {
             let Some(row) = p.derives.get(i) else {
                 if ordered.is_some() {
                     let slot = &p.slots[i - p.derives.len()];
                     // A captured value no longer needs the initializer's frame.
                     if slot.owner.is_none()
-                        || reads(slot.owner, slot.init, &ready, false) != Unavailable
+                        || !reads(slot.owner, slot.init, &ready, false).unavailable
                     {
-                        ready[i] = Early;
+                        ready[i] = Readiness::default();
                     }
                 }
                 continue;
@@ -309,7 +318,7 @@ pub fn display_in_scope<const COMPONENTS: bool>(
             let arguments = callers
                 .as_ref()
                 .map_or(&[][..], |(args, _)| args[i].as_slice());
-            if let Some(input) = arguments
+            if let Some(mut input) = arguments
                 .iter()
                 .map(|&(id, expr)| {
                     // Framed calls capture arguments at depth zero. Lazy arguments
@@ -317,28 +326,27 @@ pub fn display_in_scope<const COMPONENTS: bool>(
                     let lazy = !scope.windows.is_empty() && !framed(p, id);
                     reads(p.component_use(id).arm, expr, &ready, lazy)
                 })
-                .max()
+                .reduce(Readiness::combine)
             {
                 // A prop evaluates its argument in the caller. The fill reads
                 // the resulting value without entering the argument's frame.
-                ready[i] = if input == CallerOnly { Late } else { input };
+                input.late |= input.caller_only;
+                input.caller_only = false;
+                ready[i] = input;
                 continue;
             }
-            let inputs = reads(row.owner, row.body, &ready, true);
+            let mut inputs = reads(row.owner, row.body, &ready, true);
             // state::mount installs a direct alias without reading the slot. Other settled
             // derives evaluate before late slot initialization.
             if row.unsettled
-                || inputs == Early
+                || inputs == Readiness::default()
                 || crate::direct(p.code(row.body), Opcode::LoadSlot).is_some()
             {
-                ready[i] = if COMPONENTS && row.owner.is_some_and(|id| !captured(p, id)) {
-                    inputs.max(CallerOnly)
-                } else {
-                    inputs
-                };
+                inputs.caller_only |= COMPONENTS && row.owner.is_some_and(|id| !captured(p, id));
+                ready[i] = inputs;
             }
         }
         ready
     });
-    reads(node.arm, binding.expr, inputs, false) != Unavailable
+    !reads(node.arm, binding.expr, inputs, false).unavailable
 }

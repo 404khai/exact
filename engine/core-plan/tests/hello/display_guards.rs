@@ -1157,6 +1157,7 @@ component Tile(word: string):
     for (source, replayable) in [
         (source.to_owned(), false),
         (local.clone(), false),
+        (independent.replace("state word =", "derive word ="), true),
         (independent, true),
         (with_fill, false),
         // The compiler drops unused arguments. Initializing word from query retains it.
