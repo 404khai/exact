@@ -74,15 +74,15 @@ pub(super) fn slate_legacy_fix(
             }
         }
         "type-legacy-record-copy" => {
-            let (cs, ce, rep) = rewrite_legacy_record_copy(text, start, end)?;
+            let edit = record_copy_replacement(text, error.span)?;
             return Some(single_edit_fix(
-                format!("Rewrite record copy as `{rep}`"),
+                format!("Rewrite record copy as `{}`", edit.text),
                 FixApplicability::MachineApplicable,
                 file_display,
                 text,
-                cs,
-                ce,
-                rep,
+                edit.start,
+                edit.end,
+                edit.text,
             ));
         }
         _ => {}
@@ -92,11 +92,11 @@ pub(super) fn slate_legacy_fix(
 
 /// The type checker identifies the constructor. Keep its argument spelling, including
 /// comments, and group a compound base before applying a postfix update or field read.
-fn rewrite_legacy_record_copy(
+pub(crate) fn record_copy_replacement(
     text: &str,
-    start: usize,
-    name_end: usize,
-) -> Option<(usize, usize, String)> {
+    span: contract_syntax::Span,
+) -> Option<super::TextReplacement> {
+    let (start, name_end) = super::span_byte_range(text, span)?;
     use contract_syntax::lex_raw::{scan_raw, RawKind, RawToken};
 
     let src = text.get(name_end..)?;
@@ -188,5 +188,9 @@ fn rewrite_legacy_record_copy(
     if src[..close.start as usize].contains('\n') {
         result = format!("({result})");
     }
-    Some((start, name_end + close.end as usize, result))
+    Some(super::TextReplacement {
+        start,
+        end: name_end + close.end as usize,
+        text: result,
+    })
 }
