@@ -341,6 +341,74 @@ component Panel(query: string):
 }
 
 #[test]
+fn window_reads_a_prop_captured_from_a_lazy_caller() {
+    use exact_core::layout_seam::Constraints;
+    use exact_core_plan::StyleColumn;
+    use exact_plan::Plan;
+
+    let source = r#"component App:
+  state extra = false
+  view:
+    column:
+      Outer(query="hello")
+      if extra:
+        Outer(query="")
+        Panel(query="")
+        list virtualized=true listStyle="none" width=160 height=96 estimated-item-height=24 testId="port":
+          for t in range(1) key=t:
+            view height=24
+component Outer(query: string):
+  view:
+    column:
+      Panel(query=query)
+component Panel(query: string):
+  state word = "hi"
+  view:
+    view:
+      for k in range(100) key=k:
+        view height=24:
+          view height=12 testId=`guard-${k}` display=(query.length > 0 ? "flex" : "none")
+"#;
+    for source in [source, &with_tab_panel(source)] {
+        let mut plan = contract::compile_at_tier(source, contract::ComponentTier::Frames).unwrap();
+        let outer = plan
+            .component_uses
+            .iter()
+            .find(|u| u.arm.is_none())
+            .unwrap()
+            .def;
+        assert_eq!(plan.str(plan.component_def(outer).name), "Outer");
+        assert_eq!(plan.component_defs.len(), 2);
+        plan.component_def_frames.retain(|f| f.def != outer);
+        plan.component_use_frames
+            .retain(|f| plan.component_uses[f.use_id.0 as usize].def != outer);
+        let mut wire = window_in_branch(&mut plan);
+        assert_eq!(wire.component_def_frames.len(), 1);
+        exact_core_link::emit(&wire).unwrap();
+        let space = Constraints::new(320 * 64, 640 * 64);
+        let mut live = boot(&wire, 1, space, StyleColumn::Web).unwrap();
+        assert!(live.target("guard-99").is_none());
+        while let Some(revision) = live.take_revision() {
+            live.acknowledge(revision.epoch).unwrap();
+        }
+        live.report_window(live.target("port").unwrap(), 2400.)
+            .unwrap();
+        let last = live.target("guard-99").unwrap();
+        let scene = live.reader();
+        assert_eq!(
+            scene.get(last).unwrap().layout.unwrap().rect.height,
+            12 * 64
+        );
+        // Capture only the outer prop. The row still needs Panel's own value.
+        wire.component_def_frames[0].def = outer;
+        wire.component_def_frames[0].slots.len = 0;
+        let lazy = Plan::decode(&wire.encode()).unwrap();
+        reject_display(&lazy);
+        assert!(exact_core_link::emit(&lazy).is_err());
+    }
+}
+
+#[test]
 fn display_window_requires_inputs_that_survive_scroll() {
     use exact_core_plan::StyleColumn;
     use exact_plan::Plan;

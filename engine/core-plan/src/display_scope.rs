@@ -379,10 +379,12 @@ impl DisplayScope<'_> {
             if let Some(mut input) = arguments
                 .iter()
                 .map(|arg| {
-                    // Framed calls capture arguments at depth zero. Lazy arguments
-                    // run inside component_prop and need the live owner's frame.
+                    // Check the argument where it runs. A captured value can
+                    // outlive the call that supplied it.
                     let lazy = !self.windows.is_empty() && !arg.captured;
-                    self.reads::<COMPONENTS>(arg.arm, arg.expr, &inputs, lazy)
+                    let mut input = self.reads::<COMPONENTS>(arg.arm, arg.expr, &inputs, lazy);
+                    input.live_call &= !arg.captured;
+                    input
                 })
                 .reduce(Readiness::combine)
             {
