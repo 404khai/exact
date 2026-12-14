@@ -892,6 +892,7 @@ grow = [
   [821, "Keep retiring sheets and dialogs attached until UIKit finishes their transition and reconcile late requests (LLP 1172.007 E6)."],
   [2679, "Play press feedback and keyframes in UIKit and keep outgoing views with their current transition (LLP 1172.012 E1 and E4)."],
   [2, "Carry the first insertion position through the existing snapshot visitor (LLP 1215.004)."],
+  [57, "Preserve module navigation items through UIKit bar updates and withdrawal, with signed host regressions and fault checks (LLP 1245.000)."],
   [128, "Link touch-down feedback only for controls that declare a cue and read the mounted cue on each press."],
   [64, "Check that Apple title lookup requests reading order only for a tie among the deepest active titles (LLP 1172.001 E5)."],
   [108, "Render the foreground ink of selected UIKit labels at display scale and share their Core Image context within the session."],

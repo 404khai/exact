@@ -5,6 +5,30 @@ private final class ChromeBarCacheAssocKey {
   static let token = ChromeBarCacheAssocKey()
 }
 
+// A module can install a menu anywhere in the navigation item. Replace
+// only the buttons created here, in UIKit order from the outside edge.
+private class ProjectedBarButton: UIBarButtonItem {}
+
+@MainActor
+private func replacingProjectedButtons(
+  _ current: [UIBarButtonItem]?, with buttons: [UIBarButtonItem]
+) -> [UIBarButtonItem]? {
+  guard let current, current.contains(where: { !($0 is ProjectedBarButton) }) else {
+    return buttons.isEmpty ? nil : buttons
+  }
+  var replacements = buttons.makeIterator()
+  var result = current.compactMap { item in
+    item is ProjectedBarButton ? replacements.next() : item
+  }
+  result.append(contentsOf: replacements)
+  // The guard and native pop action live on the first leading item.
+  if let back = buttons.first as? BoundBackItem, let index = result.firstIndex(of: back), index > 0
+  {
+    result.insert(result.remove(at: index), at: 0)
+  }
+  return result
+}
+
 private struct ChromeBarItemKey: Equatable {
   let id: UInt32
   let flags: UInt32
@@ -18,7 +42,7 @@ private struct ChromeBackKey: Equatable {
   let disabled: Bool
 }
 
-private final class BoundBackItem: UIBarButtonItem {
+private final class BoundBackItem: ProjectedBarButton {
   var guardAction: UIAction?
 }
 
@@ -266,14 +290,14 @@ extension SessionView {
           }
         }
       }
-      let item = controller.navigationItem
-      if item.hidesBackButton || item.leftItemsSupplementBackButton
-        || item.leftBarButtonItems != nil
+      let bar = controller.navigationItem
+      if bar.hidesBackButton
+        || bar.leftBarButtonItems?.contains(where: { $0 is ProjectedBarButton }) == true
       {
-        item.installLeadingItems([])
+        bar.installLeadingItems(replacingProjectedButtons(bar.leftBarButtonItems, with: []) ?? [])
       }
-      if controller.navigationItem.rightBarButtonItems != nil {
-        controller.navigationItem.rightBarButtonItems = nil
+      if bar.rightBarButtonItems?.contains(where: { $0 is ProjectedBarButton }) == true {
+        bar.rightBarButtonItems = replacingProjectedButtons(bar.rightBarButtonItems, with: [])
       }
       return
     }
@@ -330,7 +354,7 @@ extension SessionView {
         else { return }
         self.dispatchPress(node.node, generation: node.generation, snapshot: snap)
       }
-      let barButton = UIBarButtonItem(primaryAction: action)
+      let barButton = ProjectedBarButton(primaryAction: action)
       if let menu = barMenu(self, id, barButton) {
         barButton.primaryAction = nil
         barButton.title = image == nil ? title : nil
@@ -375,11 +399,13 @@ extension SessionView {
       leftItems.append(backButton)
     }
     leftItems.append(contentsOf: sig.leading.map { makeBarItem($0) })
-    controller.navigationItem.installLeadingItems(leftItems)
+    let bar = controller.navigationItem
+    bar.installLeadingItems(
+      replacingProjectedButtons(bar.leftBarButtonItems, with: leftItems) ?? [])
     // UIKit places rightBarButtonItems right-to-left (index 0 at the trailing edge),
     // so reverse authored left-to-right trailing order to preserve visual order.
-    controller.navigationItem.rightBarButtonItems =
-      sig.trailing.isEmpty ? nil : sig.trailing.reversed().map { makeBarItem($0) }
+    bar.rightBarButtonItems = replacingProjectedButtons(
+      bar.rightBarButtonItems, with: sig.trailing.reversed().map { makeBarItem($0) })
   }
   func applyModalChrome() {
     guard let s = snapshot else { return }
