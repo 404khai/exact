@@ -108,6 +108,302 @@ pub fn plan_uses_color_scheme(p: &Plan) -> bool {
         .any(|b| b.kind == exact_plan::BindingKind::Style && b.id == color_scheme)
 }
 
+/// Whether `p` declares any `accent-color` binding (`Table::ColourScope` accent override).
+pub fn plan_uses_accent_color(p: &Plan) -> bool {
+    let accent_color = exact_kernel_style::StyleId::AccentColor as u16;
+    p.bindings
+        .iter()
+        .any(|b| b.kind == exact_plan::BindingKind::Style && b.id == accent_color)
+}
+
+/// Whether `p` can emit `Table::ColourRoles` or `ColourScope.accent` at runtime (`P9`, `P13`).
+///
+/// Delegates declaration parsing to [`crate::style::parse_with_roles`] (`P11`) and enumerates
+/// closed binding outcomes through [`exact_core_plan::binding_closed_values`]. Returns `false`
+/// for `apps/hello` and apps using only fixed/literal colours so they carry zero dynamic-colour
+/// host bytes, failing closed (`true`) on open/non-literal colour expressions, metric roles,
+/// sliced or role-bound theme tokens, and drawn border sides without a provably literal colour.
+pub fn plan_uses_colour_roles(p: &Plan) -> bool {
+    use crate::style::{in_column, parse_with_roles, parse_with_roles_and_themes};
+    use exact_core::style_ir::StyleValue;
+    use exact_core_plan::paint::{PaintField, PaintValue};
+    use exact_core_plan::Declaration;
+    use exact_kernel_style::style::metrics::{self, Column};
+    use exact_kernel_style::StyleId;
+    use exact_plan::BindingKind;
+
+    if plan_uses_accent_color(p) {
+        return true;
+    }
+    const COLUMNS: [Column; 5] = [
+        Column::Material,
+        Column::Web,
+        Column::Ios,
+        Column::Mac,
+        Column::Neutral,
+    ];
+    let theme_needs_role = |raw: &str| -> bool {
+        let trimmed = raw.trim();
+        p.theme.iter().any(|row| {
+            let role = p.str(row.role);
+            let matches_row = p.str(row.name).eq_ignore_ascii_case(trimmed)
+                || (!role.is_empty() && role.eq_ignore_ascii_case(trimmed));
+            matches_row
+                && (row.slices.len != 0
+                    || !role.is_empty()
+                    || exact_core_plan::theme_fixed_literal(p, trimmed).is_none())
+        })
+    };
+    let parse_checked = |b: &exact_plan::BindingsRow, v: &Value| -> Option<Declaration> {
+        if v.as_str().is_some_and(theme_needs_role) {
+            return None;
+        }
+        let (decl, read) = parse_with_roles_and_themes(p, b, v, true)?;
+        if read.iter().any(|name| theme_needs_role(name)) {
+            return None;
+        }
+        Some(decl)
+    };
+    let each_expanded =
+        |b: &exact_plan::BindingsRow, v: &Value, f: &dyn Fn(&Value) -> bool| -> bool {
+            if !b.written {
+                if let Some(text) = v.as_str() {
+                    if metrics::named(text).is_some() {
+                        return COLUMNS.iter().all(|&col| match in_column(p, b, v, col) {
+                            Some(expanded) => f(&expanded),
+                            None => false,
+                        });
+                    }
+                }
+            }
+            f(v)
+        };
+    let non_border_value_role_free = |b: &exact_plan::BindingsRow, v: &Value| -> bool {
+        if matches!(v, Value::Option(None)) {
+            return true;
+        }
+        match parse_checked(b, v) {
+            Some(Declaration::Clear) => true,
+            Some(Declaration::Set(StyleValue::Color(_) | StyleValue::ColorPair(_))) => true,
+            Some(Declaration::Paint(op)) => matches!(
+                (op.field, op.value),
+                (_, PaintValue::Pair(_) | PaintValue::None)
+                    | (PaintField::Fill | PaintField::Stroke, PaintValue::Current)
+            ),
+            _ => false,
+        }
+    };
+    let border_color_value_literal = |b: &exact_plan::BindingsRow, v: &Value| -> bool {
+        if matches!(v, Value::Option(None)) {
+            return false;
+        }
+        matches!(
+            parse_checked(b, v),
+            Some(Declaration::Paint(op)) if matches!(op.value, PaintValue::Pair(_))
+        )
+    };
+    let text_color_value_literal = |b: &exact_plan::BindingsRow, v: &Value| -> bool {
+        if matches!(v, Value::Option(None)) {
+            return false;
+        }
+        matches!(
+            parse_checked(b, v),
+            Some(Declaration::Set(
+                StyleValue::Color(_) | StyleValue::ColorPair(_)
+            ))
+        )
+    };
+    let border_color_value_role_free = |b: &exact_plan::BindingsRow, v: &Value| -> bool {
+        if matches!(v, Value::Option(None)) {
+            return true;
+        }
+        match parse_checked(b, v) {
+            Some(Declaration::Clear) => true,
+            Some(Declaration::Paint(op)) => matches!(
+                op.value,
+                PaintValue::Pair(_) | PaintValue::None | PaintValue::Current
+            ),
+            _ => false,
+        }
+    };
+    let border_color_value_literal_or_current = |b: &exact_plan::BindingsRow, v: &Value| -> bool {
+        if matches!(v, Value::Option(None)) {
+            return true;
+        }
+        match parse_checked(b, v) {
+            Some(Declaration::Clear) => true,
+            Some(Declaration::Paint(op)) => {
+                matches!(op.value, PaintValue::Pair(_) | PaintValue::Current)
+            }
+            _ => false,
+        }
+    };
+    let border_style_value_silent = |b: &exact_plan::BindingsRow, v: &Value| -> bool {
+        if matches!(v, Value::Option(None)) {
+            return true;
+        }
+        matches!(
+            parse_with_roles(p, b, v, true),
+            Some(Declaration::Clear) | Some(Declaration::Set(StyleValue::Keyword(0 | 1)))
+        )
+    };
+    let border_style_value_inset = |b: &exact_plan::BindingsRow, v: &Value| -> bool {
+        matches!(
+            parse_with_roles(p, b, v, true),
+            Some(Declaration::Set(StyleValue::Keyword(3)))
+        )
+    };
+    let border_width_value_zero = |b: &exact_plan::BindingsRow, v: &Value| -> bool {
+        if matches!(v, Value::Option(None)) {
+            return false;
+        }
+        match parse_checked(b, v) {
+            Some(Declaration::Set(StyleValue::Length(u))) => u == 0,
+            Some(Declaration::Set(
+                StyleValue::Factor(bits)
+                | StyleValue::Points(bits)
+                | StyleValue::Em(bits)
+                | StyleValue::Rem(bits),
+            )) => f32::from_bits(bits) == 0.0,
+            Some(Declaration::Set(StyleValue::Percent(bp))) => bp == 0,
+            _ => false,
+        }
+    };
+    let all_closed = |b: &exact_plan::BindingsRow,
+                      pred: &dyn Fn(&exact_plan::BindingsRow, &Value) -> bool|
+     -> bool {
+        exact_core_plan::binding_closed_values(p, b, |v| {
+            each_expanded(b, &v, &|ev| pred(b, ev)).then_some(())
+        })
+        .is_some()
+    };
+
+    for b in p.bindings.iter() {
+        if b.kind != BindingKind::Style {
+            continue;
+        }
+        let Some(sid) = StyleId::from_bit(u32::from(b.id)) else {
+            continue;
+        };
+        if matches!(
+            sid,
+            StyleId::BackgroundColor
+                | StyleId::TextColor
+                | StyleId::TintColor
+                | StyleId::Fill
+                | StyleId::Stroke
+        ) && !all_closed(&b, &non_border_value_role_free)
+        {
+            return true;
+        }
+    }
+
+    // Evaluate each border side's effective style, width, and colour together (`ComputedStyle::painted_border`).
+    // A side with zero width or `none`/`hidden` style never emits a border role; an `inset` side without a
+    // role colour uses fixed `INSET_SHADES`; a side using `currentColor` (or omitted colour) on a node with
+    // a provably fixed literal `color` uses that literal ink; any other drawn side without a provably literal
+    // colour falls back to `ColourRole::CanvasText`.
+    for node in p.nodes.iter() {
+        let mut style_can_draw = [false; 4];
+        let mut style_always_inset = [false; 4];
+        let mut width_can_draw = [true; 4];
+        let mut color_always_literal = [false; 4];
+        let mut color_literal_or_current = [true; 4];
+        let mut color_role_free = [true; 4];
+        let mut text_always_literal = false;
+        for bid in node.bindings.iter() {
+            let b = p.binding(bid);
+            if b.kind != BindingKind::Style {
+                continue;
+            }
+            let Some(sid) = StyleId::from_bit(u32::from(b.id)) else {
+                continue;
+            };
+            let set_style =
+                |side: usize, can_draw: &mut [bool; 4], always_inset: &mut [bool; 4]| {
+                    can_draw[side] = !all_closed(&b, &border_style_value_silent);
+                    always_inset[side] = all_closed(&b, &border_style_value_inset);
+                };
+            let set_color = |side: usize,
+                             always_lit: &mut [bool; 4],
+                             lit_or_cur: &mut [bool; 4],
+                             role_free: &mut [bool; 4]| {
+                always_lit[side] = all_closed(&b, &border_color_value_literal);
+                lit_or_cur[side] = all_closed(&b, &border_color_value_literal_or_current);
+                role_free[side] = all_closed(&b, &border_color_value_role_free);
+            };
+            match sid {
+                StyleId::TextColor => {
+                    text_always_literal = all_closed(&b, &text_color_value_literal);
+                }
+                StyleId::BorderStyleTop => {
+                    set_style(0, &mut style_can_draw, &mut style_always_inset)
+                }
+                StyleId::BorderStyleRight => {
+                    set_style(1, &mut style_can_draw, &mut style_always_inset)
+                }
+                StyleId::BorderStyleBottom => {
+                    set_style(2, &mut style_can_draw, &mut style_always_inset)
+                }
+                StyleId::BorderStyleLeft => {
+                    set_style(3, &mut style_can_draw, &mut style_always_inset)
+                }
+                StyleId::BorderWidthTop => {
+                    width_can_draw[0] = !all_closed(&b, &border_width_value_zero);
+                }
+                StyleId::BorderWidthRight => {
+                    width_can_draw[1] = !all_closed(&b, &border_width_value_zero);
+                }
+                StyleId::BorderWidthBottom => {
+                    width_can_draw[2] = !all_closed(&b, &border_width_value_zero);
+                }
+                StyleId::BorderWidthLeft => {
+                    width_can_draw[3] = !all_closed(&b, &border_width_value_zero);
+                }
+                StyleId::BorderColorTop => set_color(
+                    0,
+                    &mut color_always_literal,
+                    &mut color_literal_or_current,
+                    &mut color_role_free,
+                ),
+                StyleId::BorderColorRight => set_color(
+                    1,
+                    &mut color_always_literal,
+                    &mut color_literal_or_current,
+                    &mut color_role_free,
+                ),
+                StyleId::BorderColorBottom => set_color(
+                    2,
+                    &mut color_always_literal,
+                    &mut color_literal_or_current,
+                    &mut color_role_free,
+                ),
+                StyleId::BorderColorLeft => set_color(
+                    3,
+                    &mut color_always_literal,
+                    &mut color_literal_or_current,
+                    &mut color_role_free,
+                ),
+                _ => {}
+            }
+        }
+        for side in 0..4 {
+            if style_can_draw[side] && width_can_draw[side] {
+                let safe = if style_always_inset[side] {
+                    color_role_free[side]
+                } else {
+                    color_always_literal[side]
+                        || (text_always_literal && color_literal_or_current[side])
+                };
+                if !safe {
+                    return true;
+                }
+            }
+        }
+    }
+    false
+}
+
 /// Whether `p` declares any `<dialog>`, `role="alertdialog"`, `popover`, `commandfor`,
 /// `popovertarget`, or imperative `showModal`/`close` dialog commands (`P9`, `P11`).
 pub fn plan_uses_dialogs(p: &Plan) -> bool {

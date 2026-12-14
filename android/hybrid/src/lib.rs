@@ -21,6 +21,8 @@ pub mod deadlines;
 mod delta;
 #[cfg(all(exact_native, exact_dialogs))]
 pub mod dialogs;
+#[cfg(exact_dynamic_colours)]
+pub mod dynamic_colours;
 pub mod entries_delta;
 pub mod fields;
 pub mod flight;
@@ -46,6 +48,8 @@ pub use delta::wire_role;
 pub(crate) use measure::CachedMeasure;
 pub use measure::{AndroidMeasure, FixedMeasure};
 
+#[cfg(not(exact_core_product))]
+pub use core_engine::check_colour_boot_admission;
 #[cfg(any(not(exact_core_product), exact_clock))]
 pub use deadlines::{ScheduledDeadline, WakeOutcome};
 pub use flight::FlightState;
@@ -132,7 +136,9 @@ pub struct Session {
     pub(crate) sent_inert: BTreeSet<u32>,
     pub(crate) sent_entry_nodes: BTreeSet<u32>,
     #[cfg(all(exact_native, exact_scene_admission))]
-    pub(crate) sent_schemes: HashMap<u32, u32>,
+    pub(crate) sent_scopes: HashMap<u32, material::ScopeKey>,
+    #[cfg(exact_dynamic_colours)]
+    pub(crate) dynamic_colours: dynamic_colours::DynamicColourState,
     pub(crate) gesture_nodes: BTreeSet<u32>,
     pub(crate) prev_gesture_styles: HashMap<u32, (u8, [u32; 6])>,
     pub(crate) test_id_cursor: Option<(u64, u64)>,
@@ -310,7 +316,9 @@ impl Session {
             sent_inert: BTreeSet::new(),
             sent_entry_nodes: BTreeSet::new(),
             #[cfg(all(exact_native, exact_scene_admission))]
-            sent_schemes: HashMap::new(),
+            sent_scopes: HashMap::new(),
+            #[cfg(exact_dynamic_colours)]
+            dynamic_colours: dynamic_colours::DynamicColourState::default(),
             gesture_nodes: BTreeSet::new(),
             prev_gesture_styles: HashMap::new(),
             test_id_cursor: None,

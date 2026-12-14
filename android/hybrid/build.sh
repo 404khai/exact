@@ -218,10 +218,10 @@ echo "[2/6] Building libexact_android.so (aarch64-linux-android, profile=$profil
 cargo run --quiet --manifest-path "$root/Cargo.toml" --profile host-dev \
     -p exact-core-link --bin exact-core-link -- \
     --has-images --has-clock --has-app-sources --has-video --has-vectors --has-fonts \
-    --has-font-typography --has-color-scheme --has-dialogs --has-routes --tier2-text --has-paragraphs \
+    --has-font-typography --has-color-scheme --has-accent-color --has-colour-roles --has-dialogs --has-routes --tier2-text --has-paragraphs \
     "$stage/assets/app.plan" > "$stage/plan-flags"
 read -r has_images has_clock has_ibc has_video has_vectors has_fonts \
-    has_font_typography has_color_scheme has_dialogs has_routes has_tier2 has_paragraphs < "$stage/plan-flags"
+    has_font_typography has_color_scheme has_accent_color has_colour_roles has_dialogs has_routes has_tier2 has_paragraphs < "$stage/plan-flags"
 rm -f "$stage/assets/app.bundle.json" "$stage/assets/app.bundle.mjs" "$stage/assets"/.app.*.exact-publication.lock
 if [ "$has_ibc" = "1" ]; then
     if [ ! -s "$stage/assets/app.ibc" ]; then
@@ -235,6 +235,10 @@ if [ "$has_vectors" = "1" ]; then
     cargo run --quiet --offline --manifest-path "$root/Cargo.toml" --profile host-dev \
         -p exact-android-tool --bin exact-android-tool -- \
         bake-vectors "$stage/assets/app.plan" "$stage/assets/vectors.bin" >/dev/null
+fi
+has_scene_admission=0
+if [ "$has_color_scheme" = "1" ] || [ "$has_accent_color" = "1" ]; then
+    has_scene_admission=1
 fi
 has_predictive_back="0"
 if [ "$has_routes" = "1" ]; then
@@ -260,7 +264,7 @@ fi
 if [ "$has_fonts" = "1" ] || [ "$has_font_typography" = "1" ]; then
     rustflags="--cfg exact_typography $rustflags"
 fi
-if [ "$has_color_scheme" = "1" ]; then
+if [ "$has_scene_admission" = "1" ]; then
     rustflags="--cfg exact_scene_admission $rustflags"
 fi
 if [ "$has_clock" = "1" ]; then
@@ -271,6 +275,9 @@ if [ "$has_video" = "1" ]; then
 fi
 if [ "$has_dialogs" = "1" ]; then
     rustflags="--cfg exact_dialogs $rustflags"
+fi
+if [ "$has_colour_roles" = "1" ]; then
+    rustflags="--cfg exact_dynamic_colours $rustflags"
 fi
 vector_cfg=""
 if [ "$has_vectors" = "1" ]; then
@@ -294,7 +301,16 @@ fi
 if [ "$has_ibc" = "1" ]; then
     cargo_feature_flags="$cargo_feature_flags --features ibex-carrier"
 fi
-jni_map_file="$root/target/android/jni-$has_dialogs-$has_ibc.map"
+jni_map_file="$root/target/android/jni.map"
+if [ "$has_dialogs" = "1" ]; then
+    jni_map_file="$root/target/android/jni-dialogs.map"
+fi
+if [ "$has_ibc" = "1" ]; then
+    jni_map_file="${jni_map_file%.map}-ibc.map"
+fi
+if [ "$has_colour_roles" = "1" ]; then
+    jni_map_file="${jni_map_file%.map}-colours.map"
+fi
 {
     echo "{"
     echo "  global:"
@@ -304,6 +320,9 @@ jni_map_file="$root/target/android/jni-$has_dialogs-$has_ibc.map"
     fi
     if [ "$has_ibc" = "1" ]; then
         echo "    Java_exact_android_IbexNative_*;"
+    fi
+    if [ "$has_colour_roles" = "1" ]; then
+        echo "    Java_exact_android_DynamicPaletteNative_*;"
     fi
     echo "  local:"
     echo "    *;"
@@ -333,14 +352,14 @@ fi
 if [ "$has_fonts" = "1" ] || [ "$has_font_typography" = "1" ]; then
     link_cfg="$link_cfg --cfg exact_typography"
 fi
-if [ "$has_color_scheme" = "1" ]; then
+if [ "$has_scene_admission" = "1" ]; then
     link_cfg="$link_cfg --cfg exact_scene_admission"
 fi
 if [ "$has_tier2" = "1" ]; then
     link_cfg="$link_cfg --cfg exact_tier2_text --cfg exact_typography"
 fi
 # shellcheck disable=SC2086
-CARGO_TARGET_DIR="$root/target/android/core-link-${has_images}-${has_vectors}-${has_tier2}-${has_fonts}-${has_font_typography}-${has_color_scheme}" RUSTFLAGS="$link_cfg" \
+CARGO_TARGET_DIR="$root/target/android/core-link-${has_images}-${has_vectors}-${has_tier2}-${has_fonts}-${has_font_typography}-${has_scene_admission}" RUSTFLAGS="$link_cfg" \
 cargo run --quiet --manifest-path "$root/Cargo.toml" --profile host-dev \
     -p exact-core-link --bin exact-core-link -- \
     "$stage/assets/app.plan" "$stage/core-links.rs" $link_extra_flags
@@ -483,6 +502,9 @@ for f in "$root"/android/hybrid/app/src/main/java/exact/android/*.kt; do
     if [ "$has_vectors" = "1" ] && [ "$base" = "ExactVectorRendererStub.kt" ]; then
         continue
     fi
+    if [ "$has_colour_roles" = "1" ] && [ "$base" = "ExactDynamicPaletteStub.kt" ]; then
+        continue
+    fi
     if [ "$has_ibc" = "1" ] && [ "$base" = "ExactIbexBootStub.kt" ]; then
         continue
     fi
@@ -508,6 +530,9 @@ if [ "$has_video" = "1" ]; then
 fi
 if [ "$has_ibc" = "1" ]; then
     kt_sources="$kt_sources $root/android/hybrid/app/src/main/java/exact/android/ibex/ExactIbexBoot.kt"
+fi
+if [ "$has_colour_roles" = "1" ]; then
+    kt_sources="$kt_sources $root/android/hybrid/app/src/main/java/exact/android/colours/ExactDynamicPalette.kt"
 fi
 if [ "$has_vectors" = "1" ]; then
     kt_sources="$kt_sources $root/android/hybrid/app/src/main/java/exact/android/vectors/ExactVectorRenderer.kt"
@@ -764,6 +789,7 @@ fi
 if [ "$allow_cleartext" = "1" ]; then
     set -- "$@" --allow-cleartext
 fi
+if [ "$has_colour_roles" = "1" ]; then set -- "$@" --expect-dynamic-colours; fi
 cargo run --quiet --offline --manifest-path "$root/Cargo.toml" --profile host-dev \
     -p exact-android-tool --bin exact-android-tool -- "$@"
 

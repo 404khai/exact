@@ -57,6 +57,32 @@ fn refuse_unlinked_dialogs(plan: &exact_plan::Plan) -> Result<(), String> {
     Ok(())
 }
 
+/// Fail closed (`P13`) when a non-product build lacks the dynamic-colour or colour-scope
+/// feature flags required by `plan`.
+#[cfg(not(exact_core_product))]
+pub fn check_colour_boot_admission(
+    plan: &exact_plan::Plan,
+    has_dynamic_colours: bool,
+    has_colour_scopes: bool,
+) -> Result<(), String> {
+    if !has_dynamic_colours && exact_core_link::plan_uses_colour_roles(plan) {
+        return Err(
+            "plan uses semantic colour roles or accent-color, which requires --cfg exact_dynamic_colours on android/hybrid"
+                .into(),
+        );
+    }
+    if !has_colour_scopes
+        && (exact_core_link::plan_uses_accent_color(plan)
+            || exact_core_link::plan_uses_color_scheme(plan))
+    {
+        return Err(
+            "plan uses accent-color or color-scheme scopes, which requires --cfg exact_native --cfg exact_scene_admission on android/hybrid"
+                .into(),
+        );
+    }
+    Ok(())
+}
+
 pub(crate) fn boot_with_plan(
     bytes: &[u8],
     session_id: u64,
@@ -88,6 +114,12 @@ fn from_plan(
     if exact_core_link::plan_uses_vectors(plan) {
         return Err("inline SVG requires --cfg exact_vectors on Android".into());
     }
+    #[cfg(not(exact_core_product))]
+    check_colour_boot_admission(
+        plan,
+        cfg!(exact_dynamic_colours),
+        cfg!(all(exact_native, exact_scene_admission)),
+    )?;
     let host = HostInputs {
         viewport,
         platform,

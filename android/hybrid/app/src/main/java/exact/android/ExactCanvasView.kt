@@ -29,6 +29,7 @@ class ExactCanvasView(
     private val measurer: TextMeasurer,
     private val images: ImageStore,
     private val vectors: ExactVectorRenderer,
+    private val themeState: ExactThemeState,
     private val onPress: (Long, Int, Int) -> Unit,
     private val onScrollReport: (Int, Float) -> Unit,
     private val onGestureCommit: (Long, Int, Int, Int, String) -> Unit,
@@ -69,7 +70,7 @@ class ExactCanvasView(
         onScrollAction = ::performAccessibilityScroll,
     )
 
-    private val primitives = CanvasPrimitives(density, measurer, vectors)
+    private val primitives = CanvasPrimitives(density, measurer, vectors, themeState)
 
     private val scroller = OverScroller(context)
     private val topEdge = EdgeEffect(context)
@@ -623,7 +624,7 @@ class ExactCanvasView(
     }
 
     /** The scheme's colour for text that names none. */
-    private fun ink(dark: Boolean = isDarkMode): Int = if (dark) 0xFFF8FAFC.toInt() else 0xFF0F172A.toInt()
+    private fun ink(dark: Boolean = isDarkMode): Int = themeState.onSurfaceArgb(dark)
 
     private fun isOccludedByOpaqueChild(node: SceneNode, parentHasRadius: Boolean): Boolean {
         if (parentHasRadius || node.isScrollable || node.children.isEmpty()) return false
@@ -865,7 +866,7 @@ class ExactCanvasView(
 
         if (node.kind == KIND_IMAGE && node.imageUrl.isNotEmpty() && wPx > 0f && hPx > 0f) {
             if (node.imageUrl.startsWith("exact-vec:")) {
-                symbols.draw(canvas, node.imageUrl, node.textColor, wPx, hPx)
+                primitives.drawSymbol(canvas, node, wPx, hPx, symbols, ink())
             } else {
                 val bmp = images.getOrFetch(node.imageUrl, ceil(wPx).toInt(), ceil(hPx).toInt(), node.objectFit)
                 if (bmp != null) {

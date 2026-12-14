@@ -32,9 +32,10 @@ pub use fonts::{
     plan_uses_select, serialize_custom_font_stacks,
 };
 pub use predicates::{
-    plan_uses_color_scheme, plan_uses_dialogs, plan_uses_field_commands, plan_uses_host_commands,
-    plan_uses_material, plan_uses_native_views, plan_uses_open_window, plan_uses_paragraphs,
-    plan_uses_set_scheme, plan_uses_vectors, plan_uses_video, plan_uses_window_commands,
+    plan_uses_accent_color, plan_uses_color_scheme, plan_uses_colour_roles, plan_uses_dialogs,
+    plan_uses_field_commands, plan_uses_host_commands, plan_uses_material, plan_uses_native_views,
+    plan_uses_open_window, plan_uses_paragraphs, plan_uses_set_scheme, plan_uses_vectors,
+    plan_uses_video, plan_uses_window_commands,
 };
 pub use style::paint_values::{plan_uses_box_shadow, plan_uses_translate};
 

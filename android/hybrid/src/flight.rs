@@ -84,6 +84,10 @@ impl Session {
         self.live_vectors.clear();
         #[cfg(all(exact_native, exact_dialogs))]
         self.dialogs.clear_cache();
+        #[cfg(all(exact_native, exact_scene_admission))]
+        self.sent_scopes.clear();
+        #[cfg(all(exact_dynamic_colours, exact_native, exact_scene_admission))]
+        self.dynamic_colours.accent_text_nodes.clear();
     }
 
     /// Acknowledge the currently in-flight delta once Kotlin has applied it on the UI thread (`LLP 1247.000` D1).

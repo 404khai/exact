@@ -161,6 +161,7 @@ class SceneNode(var id: Int) {
     var radiusBL: Float = 0f
 
     var textColor: Int = 0
+    val hasTextColor: Boolean get() = (textFlags and 16) != 0
     var fontSize: Float = 0f
     var fontWeight: Int = 400
     var fontFamily: Int = 0
@@ -291,25 +292,10 @@ class SceneNode(var id: Int) {
     }
 }
 
-class ReorderSlotMeta(
-    val rowNode: Int,
-    val logicalIndex: Int,
-    val key: String,
-)
-
-class ReorderListMeta(
-    val node: Int,
-    val listId: String,
-    val group: String,
-    val totalCount: Int,
-    val slots: ArrayList<ReorderSlotMeta> = ArrayList(16),
-)
-
-class ReorderHandleMeta(
-    val handleNode: Int,
-    val rowNode: Int,
-    val listNode: Int,
-    val disabled: Boolean,
+private class SavedScroll(
+    val gen: Int,
+    val x: Float,
+    val y: Float,
 )
 
 class SceneState {
@@ -453,7 +439,19 @@ class SceneState {
         if (stateChanged != null && stateChanged.isNotEmpty()) stateChanged.clear()
         axTopologyChanged = !trackAx || whole || removedCount != 0 || !oldRoots.contentEquals(roots)
 
+        var savedScrolls: HashMap<Int, SavedScroll>? = null
         if (whole) {
+            if (scrollableIds.isNotEmpty()) {
+                val renewedSet = if (renewedIds.isNotEmpty()) renewedIds.toHashSet() else null
+                for (sid in scrollableIds) {
+                    if (renewedSet != null && renewedSet.contains(sid)) continue
+                    val prev = nodes[sid] ?: continue
+                    if (prev.scrollX != 0f || prev.scrollY != 0f) {
+                        val map = savedScrolls ?: HashMap<Int, SavedScroll>(scrollableIds.size).also { savedScrolls = it }
+                        map[sid] = SavedScroll(prev.generation, prev.scrollX, prev.scrollY)
+                    }
+                }
+            }
             clearNodes(hardReset = false)
         } else {
             for (id in removedIds) {
@@ -754,6 +752,12 @@ class SceneState {
             if (oldParent != node.parentId) parentsChanged = true
             if (node.isScrollable) {
                 if (scrollableIds.add(id) || oldParent != node.parentId) scrollableTopologyChanged = true
+                savedScrolls?.get(id)?.let { saved ->
+                    if (saved.gen == node.generation) {
+                        node.scrollX = saved.x
+                        node.scrollY = saved.y
+                    }
+                }
                 val prevScrollX = node.scrollX
                 val prevScrollY = node.scrollY
                 node.scrollX = node.scrollX.coerceIn(0f, node.maxScrollX)

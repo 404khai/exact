@@ -81,8 +81,8 @@ fn dark_mode_switches_light_dark_paint_and_refuses_seeded_ignore() {
     let src = r##"
 component App
   view
-    column width="100%" height="100%" background-color="Canvas"
-      text "Theme" color="CanvasText"
+    column width="100%" height="100%" background-color="light-dark(#ffffff, #000000)"
+      text "Theme" color="light-dark(#111111, #eeeeee)"
 "##;
     let plan = contract::compile(src).unwrap().encode();
     let viewport = Viewport {
@@ -128,7 +128,7 @@ component App
   view
     column width="100%" height="100%" color-scheme=scheme
       box backgroundMaterial="glass" width=120 height=44
-        text "GlassLabel" color="CanvasText"
+        text "GlassLabel" color="light-dark(#111111, #eeeeee)"
       button press=toggle width=120 height=44
         text "Toggle"
 "##;
@@ -150,7 +150,12 @@ component App
         .snapshot()
         .all_reading_order()
         .into_iter()
-        .find(|&id| session.snapshot().row::<Material>(id).is_some())
+        .find(|&id| {
+            session
+                .snapshot()
+                .row::<exact_scene::Material>(id)
+                .is_some()
+        })
         .expect("material node");
     assert!(
         material::effective_dark(session.snapshot(), glass_id, false, false),
@@ -274,9 +279,9 @@ component App
   action inc
     count = count + 1
   view
-    column width="100%" height="100%" background-color="Canvas"
+    column width="100%" height="100%" background-color="#ffffff"
       button press=inc testId="inc-btn"
-        text `Count: ${count}` color="CanvasText" testId="count-label"
+        text `Count: ${count}` color="#111111" testId="count-label"
 "##;
     let plan = contract::compile(src).unwrap().encode();
     let viewport = Viewport {
@@ -358,7 +363,7 @@ component App
     );
 }
 
-#[cfg(all(exact_native, exact_canvas_images))]
+#[cfg(all(exact_native, exact_canvas_images, exact_dynamic_colours))]
 #[test]
 fn plant_life_contract_hud_surface_record_and_post_message_round_trip() {
     let manifest_dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
@@ -1117,4 +1122,244 @@ component App:
             .any(|r| word(r, 24) == 1.25f32.to_bits() && word(r, 36) == 0.15f32.to_bits()));
         assert!(session.refuse_delta(session.in_flight_seq(), rev, gen));
     }
+}
+
+#[cfg(all(exact_dynamic_colours, exact_native, exact_scene_admission))]
+#[test]
+fn reparented_subtree_between_unchanged_scopes_invalidates_inherited_colours_and_accent_text() {
+    use exact_scene::{
+        ColourRole, ColourRoles, ColourScope, Kind, Node, Paint, Revision, ScopeAccent,
+        ScopeScheme, Snapshot,
+    };
+    use std::collections::{BTreeMap, HashMap};
+
+    // Build a synthetic scene:
+    //   Root 1 -> ScopeA (2: light + accent #0A84FF) and ScopeB (3: dark + accent #FF3B30)
+    //   Subtree 4 (light-dark Paint + AccentColor bg) starts under ScopeA (2) with children:
+    //     5 (CanvasText + LinkText), 6 (AccentColorText),
+    //     7 (fixed color-scheme="light" override, child 8 with CanvasText).
+    let mut snap = Snapshot::default();
+    let mut rev1 = Revision::default();
+    rev1.header.schema = exact_scene::SCHEMA;
+    rev1.header.session = 1;
+    rev1.header.revision = 1;
+    rev1.header.whole = 1;
+    rev1.header.roots = 1;
+    rev1.nodes = vec![
+        Node {
+            node: 1,
+            generation: 1,
+            kind: Kind::Box as u32,
+            children_offset: 1,
+            children_count: 2,
+            ..Default::default()
+        },
+        Node {
+            node: 2,
+            generation: 1,
+            kind: Kind::Box as u32,
+            children_offset: 3,
+            children_count: 1,
+            ..Default::default()
+        },
+        Node {
+            node: 3,
+            generation: 1,
+            kind: Kind::Box as u32,
+            ..Default::default()
+        },
+        Node {
+            node: 4,
+            generation: 1,
+            kind: Kind::Box as u32,
+            children_offset: 4,
+            children_count: 3,
+            ..Default::default()
+        },
+        Node {
+            node: 5,
+            generation: 1,
+            kind: Kind::Text as u32,
+            ..Default::default()
+        },
+        Node {
+            node: 6,
+            generation: 1,
+            kind: Kind::Text as u32,
+            ..Default::default()
+        },
+        Node {
+            node: 7,
+            generation: 1,
+            kind: Kind::Box as u32,
+            children_offset: 7,
+            children_count: 1,
+            ..Default::default()
+        },
+        Node {
+            node: 8,
+            generation: 1,
+            kind: Kind::Text as u32,
+            ..Default::default()
+        },
+    ];
+    rev1.children = vec![1, 2, 3, 4, 5, 6, 7, 8];
+    rev1.scopes = vec![
+        ColourScope {
+            node: 2,
+            scheme: ScopeScheme::Light as u32,
+            accent: ScopeAccent::Rgba as u32,
+            light: 0x0A84_FFFF,
+            dark: 0x0A84_FFFF,
+        },
+        ColourScope {
+            node: 3,
+            scheme: ScopeScheme::Dark as u32,
+            accent: ScopeAccent::Rgba as u32,
+            light: 0xFF3B_30FF,
+            dark: 0xFF3B_30FF,
+        },
+        ColourScope {
+            node: 7,
+            scheme: ScopeScheme::Light as u32,
+            accent: ScopeAccent::Inherit as u32,
+            light: 0,
+            dark: 0,
+        },
+    ];
+    rev1.paints.push(Paint {
+        node: 4,
+        background_light: 0x1122_33FF,
+        background_dark: 0xDDE0_EEFF,
+        ..Default::default()
+    });
+    rev1.colour_roles = vec![
+        ColourRoles {
+            node: 4,
+            background: ColourRole::AccentColor,
+            ..Default::default()
+        },
+        ColourRoles {
+            node: 5,
+            text: ColourRole::LinkText,
+            ..Default::default()
+        },
+        ColourRoles {
+            node: 6,
+            text: ColourRole::AccentColorText,
+            ..Default::default()
+        },
+        ColourRoles {
+            node: 8,
+            text: ColourRole::CanvasText,
+            ..Default::default()
+        },
+    ];
+    snap.apply(&rev1).expect("initial apply");
+
+    let mut sent_scopes = HashMap::new();
+    let mut tracked = BTreeMap::new();
+    for id in 1..=8 {
+        crate::material::record_whole_scope(&snap, id, &mut sent_scopes);
+        crate::dynamic_colours::record_whole_accent_text(&snap, id, &mut tracked);
+    }
+    assert_eq!(tracked.get(&6).map(Vec::as_slice), Some(&[6, 4, 2, 1][..]));
+
+    // Unrelated revision with zero paint/scope/topology changes exits O(0) with empty invalidations.
+    let empty = Revision::default();
+    assert!(crate::dynamic_colours::collect_role_invalidations(
+        &snap,
+        &empty,
+        &[],
+        &[],
+        &mut tracked
+    )
+    .is_empty());
+
+    // Move same-generation subtree 4 from ScopeA (2) to ScopeB (3) with ZERO scope/paint rows.
+    let mut move_rev = Revision::default();
+    move_rev.header.schema = exact_scene::SCHEMA;
+    move_rev.header.session = 1;
+    move_rev.header.base = 1;
+    move_rev.header.revision = 2;
+    move_rev.header.roots = 1;
+    move_rev.nodes = vec![
+        Node {
+            node: 2,
+            generation: 1,
+            kind: Kind::Box as u32,
+            ..Default::default()
+        },
+        Node {
+            node: 3,
+            generation: 1,
+            kind: Kind::Box as u32,
+            children_offset: 1,
+            children_count: 1,
+            ..Default::default()
+        },
+        Node {
+            node: 4,
+            generation: 1,
+            kind: Kind::Box as u32,
+            children_offset: 2,
+            children_count: 3,
+            ..Default::default()
+        },
+    ];
+    move_rev.children = vec![1, 4, 5, 6, 7];
+    snap.apply(&move_rev).expect("reparent apply");
+
+    let inv =
+        crate::material::collect_scope_invalidations(&snap, &move_rev, &[4], &mut sent_scopes);
+    // Inheriting nodes 4, 5, 6 invalidate for scheme; nested fixed-light override 7 (and child 8)
+    // is pruned from scheme invalidations (`P1`), while accent-following nodes 4, 5, 6 invalidate.
+    assert!(inv.scheme.contains(&4) && inv.scheme.contains(&5) && inv.scheme.contains(&6));
+    assert!(!inv.scheme.contains(&7) && !inv.scheme.contains(&8));
+    assert!(inv.accent.contains(&4) && inv.accent.contains(&5) && inv.accent.contains(&6));
+
+    let role_inv = crate::dynamic_colours::collect_role_invalidations(
+        &snap,
+        &move_rev,
+        &inv.scheme,
+        &[4],
+        &mut tracked,
+    );
+    assert!(role_inv.contains(&6));
+    assert_eq!(tracked.get(&6).map(Vec::as_slice), Some(&[6, 4, 3, 1][..]));
+
+    // Verify full Session::encode_delta incremental output matches whole encoding after reparenting.
+    let plan = contract::compile("component App\n  view\n    text \"Base\"\n")
+        .unwrap()
+        .encode();
+    let vp = Viewport {
+        width: 390.0,
+        height: 844.0,
+        font: 16.0,
+    };
+    let mut sess = Session::boot(&plan, 1, vp, SafeAreaInsets::default(), FixedMeasure).unwrap();
+    let _ = sess.take_and_acknowledge_delta();
+    sess.snapshot = Snapshot::default();
+    sess.snapshot.apply(&rev1).unwrap();
+    sess.encode_delta(&rev1, &[], true);
+    let _ = sess.take_and_acknowledge_delta();
+
+    sess.snapshot.apply(&move_rev).unwrap();
+    sess.encode_delta(&move_rev, &[], false);
+    let inc_bytes = sess.delta_buf.clone();
+    // Node 4's paint must now resolve under ScopeB (accent #FF3B30 -> 0xFFFF3B30 ARGB), matching whole encode.
+    sess.encode_delta(&move_rev, &[], true);
+    let whole_bytes = sess.delta_buf.clone();
+    assert!(
+        inc_bytes
+            .windows(4)
+            .any(|w| w == 0xFFFF_3B30u32.to_le_bytes()),
+        "incremental reparent delta must re-encode AccentColor under new ScopeB (#FF3B30)"
+    );
+    assert!(
+        whole_bytes
+            .windows(4)
+            .any(|w| w == 0xFFFF_3B30u32.to_le_bytes()),
+        "whole delta must encode AccentColor under ScopeB (#FF3B30)"
+    );
 }

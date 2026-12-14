@@ -55,6 +55,9 @@ const IBEX_NATIVE_EXPORT_PREFIX: &str = "Java_exact_android_IbexNative_";
 const IBEX_NATIVE_STANDALONE_EXPORT: &str = "Java_exact_android_IbexNative_createWithKeptAndIbc";
 const IBEX_NATIVE_IN_APP_EXPORT: &str = "Java_exact_android_IbexNative_createInAppWithIbc";
 const NATIVE_IN_APP_EXPORT: &str = "Java_exact_android_Native_createInApp";
+const DYNAMIC_PALETTE_NATIVE_CLASS: &str = "exact.android.DynamicPaletteNative";
+const DYNAMIC_PALETTE_HELPER_CLASS: &str = "exact.android.ExactDynamicPalette";
+const DYNAMIC_PALETTE_SYMBOL: &str = "Java_exact_android_DynamicPaletteNative_setDynamicPalette";
 const HYBRID_ACTIVITY: &str = "exact.android.ExactActivity";
 const HYBRID_MIN_SDK: u32 = 29;
 const WORLD_MIN_SDK: u32 = 33;
@@ -111,6 +114,7 @@ pub struct HybridVerifyOptions {
     pub unstripped_android: Option<PathBuf>,
     pub unstripped_surface: Option<PathBuf>,
     pub allow_cleartext: bool,
+    pub expect_dynamic_colours: bool,
 }
 
 /// Verified byte breakdown of a signed hybrid or embedded-world APK.
@@ -141,6 +145,7 @@ pub(crate) trait HybridTools {
     fn inspect(&self) -> Result<(String, String)>;
     fn needed(&self, entry_name: &str, library: &[u8]) -> Result<String>;
     fn exported(&self, entry_name: &str, library: &[u8]) -> Result<String>;
+    fn dynamic_symbols(&self, entry_name: &str, library: &[u8]) -> Result<String>;
     fn unstripped_symbols(&self, label: &str, path: &Path) -> Result<String>;
     fn verify_shader_bundle(&self, world: &str, entry_name: &str, bytes: &[u8]) -> Result<()>;
     fn verify_shader_bundle_with_assets(
@@ -194,6 +199,17 @@ impl HybridTools for LiveTools<'_> {
                 .args(["--dynamic", "--defined-only", "--format=posix"])
                 .arg(&path),
             &format!("read {entry_name} dynamic exports"),
+        )
+    }
+
+    fn dynamic_symbols(&self, entry_name: &str, library: &[u8]) -> Result<String> {
+        let path = self.extract(entry_name, library)?;
+        run(
+            self.sdk
+                .command(&self.sdk.nm)
+                .args(["--dynamic", "--defined-only"])
+                .arg(&path),
+            &format!("read {entry_name} dynamic symbols"),
         )
     }
 
@@ -350,6 +366,58 @@ pub(crate) fn check_surface_world_isolation(expected_world: &str, symbols: &str)
                 spec.symbol_prefix
             ));
         }
+    }
+    Ok(())
+}
+
+fn parse_nm_symbol_line(line: &str) -> Option<(char, &str)> {
+    let mut parts = line.split_whitespace();
+    let first = parts.next()?;
+    let second = parts.next()?;
+    let (ty, name) = match parts.next() {
+        Some(third) => (second, third),
+        None => (first, second),
+    };
+    let mut chars = ty.chars();
+    let ch = chars.next()?;
+    if chars.next().is_some() {
+        return None;
+    }
+    Some((ch, name))
+}
+
+fn check_dynamic_colour_symbols(expect_dynamic_colours: bool, symbols: &str) -> Result<()> {
+    let mut parsed_count = 0usize;
+    let mut exported = false;
+    let mut any_palette = false;
+    for line in symbols.lines() {
+        let Some((ty, name)) = parse_nm_symbol_line(line) else {
+            continue;
+        };
+        parsed_count += 1;
+        if name == DYNAMIC_PALETTE_SYMBOL
+            || name.starts_with("Java_exact_android_DynamicPaletteNative_")
+        {
+            any_palette = true;
+            if name == DYNAMIC_PALETTE_SYMBOL && matches!(ty, 'T' | 'W') {
+                exported = true;
+            }
+        }
+    }
+    if parsed_count == 0 {
+        return Err(format!(
+            "{HYBRID_LIB} dynamic symbol table contains zero parseable symbols; verify packaged JNI exports"
+        ));
+    }
+    if expect_dynamic_colours && !exported {
+        return Err(format!(
+            "{HYBRID_LIB} is missing exported {DYNAMIC_PALETTE_SYMBOL}; build with --cfg exact_dynamic_colours and JNI version script"
+        ));
+    }
+    if !expect_dynamic_colours && any_palette {
+        return Err(format!(
+            "{HYBRID_LIB} leaked {DYNAMIC_PALETTE_SYMBOL} into a non-dynamic-colour build (violates P9)"
+        ));
     }
     Ok(())
 }
@@ -539,6 +607,7 @@ pub(crate) fn verify_hybrid_with(
     if let Some(unstripped_android) = &options.unstripped_android {
         let symbols = tools.unstripped_symbols(HYBRID_LIB, unstripped_android)?;
         verify::no_driver(&symbols)?;
+        check_dynamic_colour_symbols(options.expect_dynamic_colours, &symbols)?;
     }
     if let Some(world) = expected.world.as_deref() {
         if let Some(unstripped_surface) = &options.unstripped_surface {
@@ -933,17 +1002,38 @@ pub(crate) fn verify_hybrid_with(
         }
     }
 
-    // Dynamic NEEDED checks on stored ELF libraries.
+    // Dynamic NEEDED and packaged `.dynsym` JNI export checks on stored ELF libraries.
     let android_dyn = tools.needed(HYBRID_LIB, android_lib.unwrap())?;
     check_platform_needed(HYBRID_LIB, &android_dyn)?;
+    let android_dynsym = tools.dynamic_symbols(HYBRID_LIB, android_lib.unwrap())?;
+    check_dynamic_colour_symbols(options.expect_dynamic_colours, &android_dynsym)?;
 
-    // DEX class-definition P9 isolation / presence check.
-    let has_world_surface_class = dex_entries
-        .iter()
-        .any(|dex| game::defines(dex, WORLD_SURFACE_CLASS).is_ok());
-    let has_world_glyphs_class = dex_entries
-        .iter()
-        .any(|dex| game::defines(dex, WORLD_GLYPHS_CLASS).is_ok());
+    // Strict fail-closed DEX table & class-definition P9 isolation / presence checks.
+    let mut has_world_surface_class = false;
+    let mut has_world_glyphs_class = false;
+    let mut has_dynamic_palette_class = false;
+    let mut has_dynamic_helper_class = false;
+    for dex in &dex_entries {
+        has_world_surface_class |= game::defines_checked(dex, WORLD_SURFACE_CLASS)?;
+        has_world_glyphs_class |= game::defines_checked(dex, WORLD_GLYPHS_CLASS)?;
+        has_dynamic_palette_class |= game::defines_checked(dex, DYNAMIC_PALETTE_NATIVE_CLASS)?;
+        has_dynamic_helper_class |= game::defines_checked(dex, DYNAMIC_PALETTE_HELPER_CLASS)?;
+    }
+    if options.expect_dynamic_colours && !has_dynamic_palette_class {
+        return Err(format!(
+            "dynamic-colour APK DEX is missing {DYNAMIC_PALETTE_NATIVE_CLASS}"
+        ));
+    }
+    if !options.expect_dynamic_colours && (has_dynamic_palette_class || has_dynamic_helper_class) {
+        let leaked = if has_dynamic_palette_class {
+            DYNAMIC_PALETTE_NATIVE_CLASS
+        } else {
+            DYNAMIC_PALETTE_HELPER_CLASS
+        };
+        return Err(format!(
+            "non-dynamic-colour APK DEX leaked {leaked} (violates P9 zero-cost isolation)"
+        ));
+    }
 
     if let Some(world) = &expected.world {
         let surf =

@@ -38,12 +38,12 @@ pub fn parse_literal_colours(
     parse_with_roles(plan, binding, value, false)
 }
 
-fn parse_with_roles(
+pub(crate) fn parse_with_roles_and_themes(
     plan: &Plan,
     binding: &BindingsRow,
     value: &Value,
     allow_roles: bool,
-) -> Option<Declaration> {
+) -> Option<(Declaration, Vec<Box<str>>)> {
     use exact_kernel_style::style::{metrics, scale, theme};
     // The setter reads a metric's name in the process's column, whoever wrote the row.
     if value.as_str().and_then(metrics::named).is_some() {
@@ -55,7 +55,16 @@ fn parse_with_roles(
     if read.iter().any(|name| scale::is_base(name)) {
         return None;
     }
-    declaration
+    declaration.map(|decl| (decl, read))
+}
+
+pub(crate) fn parse_with_roles(
+    plan: &Plan,
+    binding: &BindingsRow,
+    value: &Value,
+    allow_roles: bool,
+) -> Option<Declaration> {
+    parse_with_roles_and_themes(plan, binding, value, allow_roles).map(|(decl, _)| decl)
 }
 
 /// `value` as `column` has it, where a column decides it: a metric the compiler names on

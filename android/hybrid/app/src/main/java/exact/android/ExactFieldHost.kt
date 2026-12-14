@@ -156,7 +156,9 @@ internal class ExactFieldHost(
         var fontWeight: Int = -1
         var italic: Boolean = false
         var textColor: Int = 0
+        var textColorSet: Boolean = false
         var hintColor: Int = 0
+        var hintColorSet: Boolean = false
         var hint: String = ""
         var contentDesc: String = ""
         var testId: String = ""
@@ -866,8 +868,9 @@ internal class ExactFieldHost(
                 edit.typeface = fonts.resolveTypeface(node.fontFamily, fWeight, node.italic)
             }
         }
-        val tColor = if (node.textColor != 0) node.textColor else if (darkMode) 0xFFF8FAFC.toInt() else 0xFF0F172A.toInt()
-        if (binding.textColor != tColor) {
+        val tColor = if (node.hasTextColor) node.textColor else if (darkMode) 0xFFF8FAFC.toInt() else 0xFF0F172A.toInt()
+        if (!binding.textColorSet || binding.textColor != tColor) {
+            binding.textColorSet = true
             binding.textColor = tColor
             edit.setTextColor(tColor)
         }
@@ -879,7 +882,8 @@ internal class ExactFieldHost(
         } else {
             0xFF64748B.toInt()
         }
-        if (binding.hintColor != hColor) {
+        if (!binding.hintColorSet || binding.hintColor != hColor) {
+            binding.hintColorSet = true
             binding.hintColor = hColor
             edit.setHintTextColor(hColor)
         }

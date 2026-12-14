@@ -384,10 +384,20 @@ mod domain {
         assert!(visit(31).is_none());
     }
 
+    fn host_supplied(p: &Plan, slot: SlotsId) -> bool {
+        let row = p.slot(slot);
+        row.persist
+            || row.late
+            || p.locale == Some(slot)
+            || p.format == Some(slot)
+            || p.mutations.iter().any(|m| m.slot == slot)
+    }
+
     pub(crate) fn values<const SELECT: u32>(
         p: &Plan,
         b: &BindingsRow,
         allow_identical_arms: bool,
+        strict_slots: bool,
         mut add: impl FnMut(Value) -> Option<()>,
     ) -> Option<()> {
         let mut expr = b.expr;
@@ -411,7 +421,9 @@ mod domain {
             }
             return values.into_iter().try_for_each(add);
         };
-        if Some(slot) == p.router || p.slot(slot).owner.is_some() {
+        let row = p.slot(slot);
+        if Some(slot) == p.router || row.owner.is_some() || (strict_slots && host_supplied(p, slot))
+        {
             return None;
         }
         let initial = Scan::default().literal(p.code(p.slot(slot).init)).ok()?;
@@ -471,13 +483,7 @@ mod domain {
 
     // Persisted or host-supplied state can start outside the authored choices.
     pub(crate) fn external_slot(p: &Plan, slot: SlotsId) -> bool {
-        let row = p.slot(slot);
-        row.persist
-            || row.late
-            || p.surface == "terminal"
-            || p.locale == Some(slot)
-            || p.format == Some(slot)
-            || p.mutations.iter().any(|m| m.slot == slot)
+        p.surface == "terminal" || host_supplied(p, slot)
     }
 
     fn display_toggle(p: &Plan, slot: SlotsId, code: &[u8]) -> Option<[Value; 2]> {
@@ -570,7 +576,7 @@ pub(crate) fn closed_values(
     b: &exact_plan::BindingsRow,
     add: impl FnMut(exact_plan::Value) -> Option<()>,
 ) -> Option<()> {
-    domain::values::<0>(p, b, false, add)
+    domain::values::<0>(p, b, false, false, add)
 }
 
 /// [`closed_values`] with the selected guard calls and display option matches.
@@ -579,7 +585,7 @@ pub(crate) fn guarded_values<const SELECT: u32>(
     b: &exact_plan::BindingsRow,
     add: impl FnMut(exact_plan::Value) -> Option<()>,
 ) -> Option<()> {
-    domain::values::<SELECT>(p, b, false, add)
+    domain::values::<SELECT>(p, b, false, false, add)
 }
 
 /// Whether an instruction of a guard is a call the table's `guards` block admits for the
@@ -592,6 +598,27 @@ pub(crate) fn guard_call(b: &exact_plan::BindingsRow, op: Opcode, function: u64)
         && crate::support::GUARD_CALLS
             .iter()
             .any(|&(style, call)| style == b.id && Stdlib::from_wire(function as u8) == Some(call))
+}
+
+/// Visits every closed [`exact_plan::Value`] outcome a binding can produce (following
+/// `LoadDerive` and `LoadSlot`), or returns `None` when the expression is open or backed by
+/// persisted/late/mutated/host-supplied state (`P13`).
+pub fn binding_closed_values(
+    p: &exact_plan::Plan,
+    b: &exact_plan::BindingsRow,
+    mut add: impl FnMut(exact_plan::Value) -> Option<()>,
+) -> Option<()> {
+    if p.code(b.expr) == [Opcode::None as u8, Opcode::Return as u8] {
+        return add(exact_plan::Value::Option(None));
+    }
+    if let Ok(value) = Scan::default().literal(p.code(b.expr)) {
+        return add(match value {
+            Value::Bool(v) => exact_plan::Value::Bool(v),
+            Value::Number(n) => exact_plan::Value::Number(n),
+            Value::Str(id) => exact_plan::Value::str(p.str(id)),
+        });
+    }
+    domain::values::<0>(p, b, true, true, add)
 }
 
 /// Visits the known strings and returns whether they exhaust the possible words.
@@ -619,7 +646,7 @@ pub(crate) fn word_domain<const REJECT_NUMBERS: bool>(
             Value::Bool(_) => true,
         };
     }
-    domain::values::<0>(p, b, true, |value| {
+    domain::values::<0>(p, b, true, false, |value| {
         let accepted = match value {
             exact_plan::Value::Number(_) => !REJECT_NUMBERS,
             _ => value.as_str().is_none_or(&mut valid),

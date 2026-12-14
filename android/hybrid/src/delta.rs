@@ -4,14 +4,14 @@ use exact_scene::{
     flag, state, Authored, ClipRect, Font, Heading, Kind, Label, Paint, Revision, Role, Snapshot,
     Table, Text, TextColour, TextStyle,
 };
-#[cfg(all(exact_native, exact_scene_admission))]
-use exact_scene::{ColourScope, ScopeScheme};
 #[cfg(exact_native)]
 use exact_scene::{Effect, FieldHints, Gesture, Material};
 #[cfg(exact_canvas_images)]
 use exact_scene::{ImageSource, ImageStyle};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
+#[cfg(exact_dynamic_colours)]
+use crate::dynamic_colours;
 #[cfg(exact_native)]
 use crate::material;
 use crate::{
@@ -79,22 +79,54 @@ impl Session {
         }
     }
 
+    #[inline]
+    pub(crate) fn default_on_surface_argb(&self, dark: bool) -> u32 {
+        #[cfg(exact_dynamic_colours)]
+        if let Some(p) = self.dynamic_colours.palette {
+            return p.role(dynamic_colours::MaterialRole::OnSurface, dark);
+        }
+        if dark {
+            0xFFF8FAFC
+        } else {
+            0xFF0F172A
+        }
+    }
+
+    #[inline]
+    fn placeholder_role_argb(&self, dark: bool) -> Option<u32> {
+        #[cfg(exact_dynamic_colours)]
+        {
+            self.dynamic_colours
+                .palette
+                .map(|p| p.role(dynamic_colours::MaterialRole::OnSurfaceVariant, dark))
+        }
+        #[cfg(not(exact_dynamic_colours))]
+        {
+            let _ = dark;
+            None
+        }
+    }
+
     pub(crate) fn encode_whole_from_snapshot(&mut self, revision: u64, generation: u32) {
         self.sent_nodes.clear();
         self.sent_children.clear();
         #[cfg(all(exact_native, exact_scene_admission))]
-        self.sent_schemes.clear();
+        self.sent_scopes.clear();
+        #[cfg(all(exact_dynamic_colours, exact_native, exact_scene_admission))]
+        self.dynamic_colours.accent_text_nodes.clear();
         self.cover_roots = self.snapshot.cover_roots().collect();
         self.rebuild_sent_inert();
         let mut node_ids = Vec::new();
         for id in self.snapshot.all_reading_order() {
             node_ids.push((id, MASK_ALL));
             #[cfg(all(exact_native, exact_scene_admission))]
-            if let Some((scope, _)) = self.snapshot.row::<ColourScope>(id) {
-                if scope.scheme != ScopeScheme::Inherit as u32 {
-                    self.sent_schemes.insert(id, scope.scheme);
-                }
-            }
+            material::record_whole_scope(&self.snapshot, id, &mut self.sent_scopes);
+            #[cfg(all(exact_dynamic_colours, exact_native, exact_scene_admission))]
+            dynamic_colours::record_whole_accent_text(
+                &self.snapshot,
+                id,
+                &mut self.dynamic_colours.accent_text_nodes,
+            );
         }
         #[allow(unused_mut)]
         let mut gestures: Vec<(u32, String)> = Vec::new();
@@ -139,7 +171,9 @@ impl Session {
             self.sent_nodes.clear();
             self.sent_children.clear();
             #[cfg(all(exact_native, exact_scene_admission))]
-            self.sent_schemes.clear();
+            self.sent_scopes.clear();
+            #[cfg(all(exact_dynamic_colours, exact_native, exact_scene_admission))]
+            self.dynamic_colours.accent_text_nodes.clear();
             self.scrollables.clear();
             self.rebuild_sent_inert();
             for id in self.snapshot.all_reading_order() {
@@ -151,11 +185,13 @@ impl Session {
                     self.scrollables.insert(id);
                 }
                 #[cfg(all(exact_native, exact_scene_admission))]
-                if let Some((scope, _)) = self.snapshot.row::<ColourScope>(id) {
-                    if scope.scheme != ScopeScheme::Inherit as u32 {
-                        self.sent_schemes.insert(id, scope.scheme);
-                    }
-                }
+                material::record_whole_scope(&self.snapshot, id, &mut self.sent_scopes);
+                #[cfg(all(exact_dynamic_colours, exact_native, exact_scene_admission))]
+                dynamic_colours::record_whole_accent_text(
+                    &self.snapshot,
+                    id,
+                    &mut self.dynamic_colours.accent_text_nodes,
+                );
             }
         } else {
             let was_inert = !self.sent_inert.is_empty();
@@ -170,7 +206,7 @@ impl Session {
                     self.sent_entry_nodes.remove(&id);
                 }
                 #[cfg(all(exact_native, exact_scene_admission))]
-                self.sent_schemes.remove(&id);
+                self.sent_scopes.remove(&id);
                 self.scrollables.remove(&id);
             }
             for n in &rev.nodes {
@@ -353,12 +389,85 @@ impl Session {
                 add_mask(row.node, MASK_PAINT);
             }
             #[cfg(all(exact_native, exact_scene_admission))]
-            for id in material::collect_scope_invalidations(snapshot, rev, &mut self.sent_schemes) {
-                add_mask(id, MASK_PAINT | MASK_TEXT_STYLE | MASK_META_STR);
+            let reparented_roots = {
+                let mut moved: Vec<u32> = Vec::new();
+                if !self.sent_nodes.is_empty() {
+                    let root_count = (rev.header.roots as usize).min(rev.children.len());
+                    for &r in &rev.children[..root_count] {
+                        if let Some(item) = snapshot.item(r) {
+                            if self.sent_nodes.get(&r) == Some(&item.node.generation)
+                                && !self.roots.contains(&r)
+                            {
+                                moved.push(r);
+                            }
+                        }
+                    }
+                    for n in &rev.nodes {
+                        let Some(item) = snapshot.item(n.node) else {
+                            continue;
+                        };
+                        let prev = self.sent_children.get(&n.node).map(Vec::as_slice);
+                        if prev == Some(item.children.as_slice()) {
+                            continue;
+                        }
+                        for &c in &item.children {
+                            if prev.is_some_and(|p| p.contains(&c)) {
+                                continue;
+                            }
+                            if let Some(c_item) = snapshot.item(c) {
+                                if self.sent_nodes.get(&c) == Some(&c_item.node.generation) {
+                                    moved.push(c);
+                                }
+                            }
+                        }
+                    }
+                }
+                moved
+            };
+            #[cfg(all(exact_dynamic_colours, exact_native, exact_scene_admission))]
+            let mut scope_changed: Vec<u32> = Vec::new();
+            #[cfg(all(exact_native, exact_scene_admission))]
+            {
+                let inv = material::collect_scope_invalidations(
+                    snapshot,
+                    rev,
+                    &reparented_roots,
+                    &mut self.sent_scopes,
+                );
+                #[cfg(exact_dynamic_colours)]
+                let track_scope = !self.dynamic_colours.accent_text_nodes.is_empty();
+                for id in inv.scheme {
+                    add_mask(id, MASK_PAINT | MASK_TEXT_STYLE | MASK_META_STR);
+                    #[cfg(exact_dynamic_colours)]
+                    if track_scope {
+                        scope_changed.push(id);
+                    }
+                }
+                #[cfg(exact_dynamic_colours)]
+                for id in inv.accent {
+                    add_mask(id, MASK_PAINT | MASK_TEXT_STYLE);
+                    if track_scope {
+                        scope_changed.push(id);
+                    }
+                }
+            }
+            #[cfg(all(exact_dynamic_colours, exact_native, exact_scene_admission))]
+            for id in dynamic_colours::collect_role_invalidations(
+                snapshot,
+                rev,
+                &scope_changed,
+                &reparented_roots,
+                &mut self.dynamic_colours.accent_text_nodes,
+            ) {
+                add_mask(id, MASK_PAINT | MASK_TEXT_STYLE);
+            }
+            #[cfg(all(exact_dynamic_colours, not(all(exact_native, exact_scene_admission))))]
+            for id in dynamic_colours::collect_role_invalidations(rev) {
+                add_mask(id, MASK_PAINT | MASK_TEXT_STYLE);
             }
             #[cfg(exact_canvas_images)]
             for row in &rev.images {
-                add_mask(row.node, MASK_META_STR);
+                add_mask(row.node, MASK_META_STR | MASK_TEXT_STYLE);
             }
             for row in &rev.clips {
                 add_mask(row.node, MASK_CLIP);
@@ -393,6 +502,8 @@ impl Session {
                     t if t == Table::Effect as u32 => MASK_TEXT_STYLE,
                     #[cfg(exact_native)]
                     t if t == Table::Material as u32 => MASK_PAINT,
+                    #[cfg(exact_dynamic_colours)]
+                    t if t == Table::ColourRoles as u32 => MASK_PAINT | MASK_TEXT_STYLE,
                     #[cfg(exact_canvas_images)]
                     t if t == Table::ImageStyle as u32 => MASK_TEXT_STYLE,
                     t if t == Table::ClipRect as u32 => MASK_CLIP,
@@ -401,7 +512,7 @@ impl Session {
                     #[cfg(exact_native)]
                     t if t == Table::FieldHints as u32 => MASK_META_STR,
                     #[cfg(exact_canvas_images)]
-                    t if t == Table::ImageSource as u32 => MASK_META_STR,
+                    t if t == Table::ImageSource as u32 => MASK_META_STR | MASK_TEXT_STYLE,
                     _ => 0,
                 };
                 if bit != 0 {
@@ -707,6 +818,23 @@ impl Session {
                 } else {
                     (0, 0.0, 0.0, 0.0, 0.0, 0, 0, 0, 0, 0.0, 0.0, 0.0, 0.0)
                 };
+                #[cfg(exact_dynamic_colours)]
+                {
+                    let mut channels = dynamic_colours::PaintChannels {
+                        bg,
+                        borders: [bt, br, bb, bl],
+                    };
+                    dynamic_colours::apply_paint_roles(
+                        &self.snapshot,
+                        id,
+                        dark,
+                        host_dark,
+                        self.dynamic_colours.palette.as_ref(),
+                        &mut channels,
+                    );
+                    bg = channels.bg;
+                    [bt, br, bb, bl] = channels.borders;
+                }
                 #[cfg(exact_native)]
                 if let Some((mat, _)) = self.snapshot.row::<Material>(id) {
                     material::apply_material_fallback(
@@ -724,7 +852,15 @@ impl Session {
                     );
                 }
                 if bg == 0 && n.kind == Kind::Field as u32 {
-                    bg = if dark { 0x1E29_3BFF } else { 0xF1F5_F9FF };
+                    #[cfg(exact_dynamic_colours)]
+                    let fallback = self.dynamic_colours.palette.map(|p| {
+                        dynamic_colours::argb_to_rgba(
+                            p.role(dynamic_colours::MaterialRole::SurfaceContainerHighest, dark),
+                        )
+                    });
+                    #[cfg(not(exact_dynamic_colours))]
+                    let fallback: Option<u32> = None;
+                    bg = fallback.unwrap_or(if dark { 0x1E29_3BFF } else { 0xF1F5_F9FF });
                 }
                 push_u32(&mut buf, rgba_to_argb(bg));
                 push_f32(&mut buf, top);
@@ -742,9 +878,27 @@ impl Session {
             }
 
             if mask & MASK_TEXT_STYLE != 0 {
-                let mut text_color = self.snapshot.row::<TextColour>(id).map_or(0u32, |(c, _)| {
-                    rgba_to_argb(if dark { c.dark } else { c.light })
-                });
+                #[cfg(exact_canvas_images)]
+                let (is_symbol, is_raster_image) = if n.kind == Kind::Image as u32 {
+                    let sym = self
+                        .snapshot
+                        .row::<ImageSource>(id)
+                        .is_some_and(|(src, _)| src.kind == 2);
+                    (sym, !sym)
+                } else {
+                    (false, false)
+                };
+                #[cfg(not(exact_canvas_images))]
+                let (_is_symbol, is_raster_image) = (false, false);
+                #[cfg(all(not(exact_canvas_images), exact_dynamic_colours))]
+                let is_symbol = _is_symbol;
+                let mut text_color_opt = if !is_raster_image {
+                    self.snapshot
+                        .row::<TextColour>(id)
+                        .map(|(c, _)| rgba_to_argb(if dark { c.dark } else { c.light }))
+                } else {
+                    None
+                };
                 let font_size = self
                     .snapshot
                     .row::<Font>(id)
@@ -767,19 +921,23 @@ impl Session {
                 #[cfg(exact_canvas_images)]
                 let object_fit = self.snapshot.row::<ImageStyle>(id).map_or(0u8, |(s, _)| {
                     if s.tint != 0 {
-                        text_color = rgba_to_argb(if dark { s.dark } else { s.light });
+                        text_color_opt = Some(rgba_to_argb(if dark { s.dark } else { s.light }));
                     }
                     s.fit.saturating_sub(1) as u8
                 });
+                #[cfg(exact_dynamic_colours)]
+                dynamic_colours::apply_text_roles(
+                    &self.snapshot,
+                    id,
+                    dark,
+                    host_dark,
+                    self.dynamic_colours.palette.as_ref(),
+                    is_symbol,
+                    &mut text_color_opt,
+                );
                 #[cfg(exact_canvas_images)]
-                if text_color == 0
-                    && n.kind == Kind::Image as u32
-                    && self
-                        .snapshot
-                        .row::<ImageSource>(id)
-                        .is_some_and(|(src, _)| src.kind == 2)
-                {
-                    text_color = if dark { 0xFFF8FAFC } else { 0xFF0F172A };
+                if text_color_opt.is_none() && is_symbol {
+                    text_color_opt = Some(self.default_on_surface_argb(dark));
                 }
                 #[cfg(not(exact_canvas_images))]
                 let object_fit = 0u8;
@@ -809,17 +967,21 @@ impl Session {
                 if let Some((ef, _)) = self.snapshot.row::<Effect>(id) {
                     opacity = ef.opacity;
                 }
-                if text_color == 0 && (n.kind == Kind::Text as u32 || n.kind == Kind::Field as u32)
+                if text_color_opt.is_none()
+                    && (n.kind == Kind::Text as u32 || n.kind == Kind::Field as u32)
                 {
-                    text_color = if dark { 0xFFF8FAFC } else { 0xFF0F172A };
+                    text_color_opt = Some(self.default_on_surface_argb(dark));
                 }
+                let has_text_color = u8::from(text_color_opt.is_some());
+                let text_color = text_color_opt.unwrap_or(0);
 
                 push_u32(&mut buf, text_color);
                 push_f32(&mut buf, font_size);
                 push_u16(&mut buf, font_weight);
                 push_f32(&mut buf, line_height);
                 buf.push(text_align);
-                buf.push(text_flags);
+                // Bits 2 and 3 already encode inline text decoration.
+                buf.push(text_flags | (has_text_color << 4));
                 push_f32(&mut buf, opacity);
                 buf.push(object_fit);
                 push_u16(&mut buf, font_family);
@@ -907,7 +1069,14 @@ impl Session {
                 push_str(&mut buf, test_id);
                 push_str(&mut buf, image_url);
                 push_str(&mut buf, placeholder);
-                crate::fields::encode_field_hints(&mut buf, &self.snapshot, id, dark, false);
+                crate::fields::encode_field_hints(
+                    &mut buf,
+                    &self.snapshot,
+                    id,
+                    dark,
+                    false,
+                    self.placeholder_role_argb(dark),
+                );
             }
         }
 
