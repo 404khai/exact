@@ -1107,6 +1107,8 @@ pub(super) fn inspect_selected<const DATA: bool, const SELECT: u32>(
             if const { SELECT & support::PLAIN_TEXT_NONE != 0 }
                 && bindings[id.0 as usize].rule.is_some()
                 && plain_text_style(p, &n, &b) == Some(false)
+                && !(native_tables::uikit_scene(host, links.style_column)
+                    && selectable_group(p, exact_plan::NodesId(i as u32), &b))
                 && !(host == AdmissionHost::AppKit && style_selection::outline_none(p, &b))
                 && !((host == AdmissionHost::AppKit
                     || native_tables::uikit_scene(host, links.style_column))

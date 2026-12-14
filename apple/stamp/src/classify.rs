@@ -845,6 +845,7 @@ pub fn uikit_node_style(
         || exact_scene::uikit_style(id).is_some_and(|r| r.1)
         || native_row_default(plan, &node, binding, glyph_conflict)
         || exact_core_plan::plain_text_style(plan, &node, binding) == Some(true)
+        || exact_core_plan::selectable_group(plan, site, binding)
         || (exact_core_plan::selection_binding(plan, binding)
             && exact_core_plan::selectable_text::<{ u32::MAX }>(plan, site))
         || exact_core_plan::visibility::carried(plan, &node, binding)

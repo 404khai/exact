@@ -55,6 +55,7 @@ extension SessionView {
           domain: "entry rows need the router adapter; select navigation at build", code: 1)
       }
     #endif
+    defer { refreshTextSelection(self) }
     let whole = revision.header.whole != 0
     #if ACCESSIBILITY_HIDDEN
       let (projectHidden, projectUnmountedHidden) = hiddenProjection(snapshot, revision)
@@ -595,6 +596,7 @@ extension SessionView {
         }
       #endif
       applyTextAreaGate(self, view, enabled: enabled, node: n)
+      applyTextSelection(self, id, view, enabled)
       let inertValue = effectiveInert(id)
       #if ACCESSIBILITY_HIDDEN
         projectHidden(id, effectiveInert)
@@ -741,6 +743,7 @@ extension SessionView {
       bindDragLink(self, view, nil)
       bindLinkMenu(self, view, nil)
       detachGestureBridge(id)
+      retireTextSelection(self, view)
       retireVideo(self, view)
       retireNativeView(self, view)
       retireMaterial(self, id, view, keepingDisplay: departing)
@@ -826,7 +829,7 @@ extension SessionView {
     #else
       let tier = n.tier
     #endif
-    let shownTier = tier
+    let shownTier = textSelectionTier(self, id, tier)
     switch shownTier {
     case .nothing:
       remove(id)
@@ -1297,3 +1300,9 @@ private func retireMaterial<T: UIView>(_: T, _: UInt32, _: UIView, keepingDispla
 {
   size == Float(body.pointSize) ? body : body.withSize(CGFloat(size))
 }
+@inline(__always) private func textSelectionTier<T: UIView, U>(_: T, _: UInt32, _ tier: U) -> U {
+  tier
+}
+@inline(__always) private func applyTextSelection<T: UIView>(_: T, _: UInt32, _: UIView, _: Bool) {}
+@inline(__always) private func retireTextSelection<T: UIView>(_: T, _: UIView) {}
+@inline(__always) private func refreshTextSelection<T: UIView>(_: T) {}

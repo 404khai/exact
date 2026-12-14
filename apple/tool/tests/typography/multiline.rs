@@ -630,7 +630,6 @@ fn multiline_line_height_measurement_matches_rendered_label() {
         .to_string();
     assert!(failure.contains("FAIL: explicit line"), "{failure}");
     fs::write(&typo_path, &typo_src).unwrap();
-  }
 
     let folded = tm_src.replace("offer == 0 && offer.sign == .plus", "offer == 0");
     assert_ne!(folded, tm_src);
@@ -712,4 +711,146 @@ fn multiline_line_height_measurement_matches_rendered_label() {
         failure.contains("exit status: 2") && failure.contains("FAIL: height mismatch"),
         "unexpected failure with the old measurement: {failure}"
     );
+}
+
+#[test]
+#[ignore = "measures native text selection rectangles on a dedicated iOS simulator"]
+fn selection_tracks_characters_and_excludes_newline_and_leading() {
+    let tmp = tempfile::tempdir().unwrap();
+    let source = repo_root().join("apple/swift/TextSelectionLayout.swift");
+    let harness = tmp.path().join("SelectionCheck.swift");
+    let bin = tmp.path().join("selection");
+    fs::write(&harness, r#"
+import UIKit
+
+@MainActor protocol ProjectedTextLabel: UILabel {
+  var textContentBounds: CGRect { get }
+  func layoutText(_ source: NSAttributedString, insertedAt: (Int) -> Void) -> NSAttributedString
+}
+
+final class HintLabel: UILabel, ProjectedTextLabel {
+  var textContentBounds: CGRect { bounds.insetBy(dx: 6, dy: 3) }
+  func layoutText(_ source: NSAttributedString, insertedAt: (Int) -> Void) -> NSAttributedString {
+    let projected = NSMutableAttributedString(attributedString: source)
+    for (n, offset) in [4, 9].enumerated() {
+      insertedAt(offset)
+      projected.insert(NSAttributedString(string: "\u{200B}",
+        attributes: source.attributes(at: offset - 1, effectiveRange: nil)), at: offset + n)
+    }
+    return projected
+  }
+}
+
+final class PathLabel: UILabel, NSLayoutManagerDelegate {
+  func layoutManager(
+    _ layoutManager: NSLayoutManager, shouldBreakLineByWordBeforeCharacterAt i: Int
+  ) -> Bool {
+    guard let raw = layoutManager.textStorage?.mutableString, i > 0, i < raw.length else { return true }
+    return raw.character(at: i - 1) != 0x2F
+  }
+}
+
+@main
+@MainActor
+struct SelectionCheck {
+  static func main() {
+    let font = UIFont.monospacedSystemFont(ofSize: 15, weight: .regular)
+    let paragraph = NSMutableParagraphStyle()
+    paragraph.minimumLineHeight = 24
+    paragraph.maximumLineHeight = 24
+    let text = NSAttributedString(string: "Hi\nBuilding the project\nReady", attributes: [
+      .font: font, .paragraphStyle: paragraph, .baselineOffset: 24 + font.descender - 17,
+    ])
+    let label = UILabel(frame: CGRect(x: 0, y: 0, width: 310, height: 72))
+    label.numberOfLines = 0
+    label.attributedText = text
+    let layout = SelectionLayout(label, text)
+    let all = NSRange(location: 0, length: text.length)
+    let rows = layout.rectangles(all)
+    let word = layout.rectangles(NSRange(location: 0, length: 2))
+    guard rows.count == 3, word.count == 1, rows[0] == word[0], rows[0].width < 40,
+      rows.allSatisfy({ abs($0.height - (font.ascender - font.descender)) < 0.1 }),
+      abs(rows[0].minY + font.ascender - 17) < 0.35
+    else { print("bad selection bounds \(rows)"); exit(2) }
+    let visible = CGRect(x: 0, y: 48, width: 310, height: 24)
+    guard layout.rectangles(all, firstIn: visible) == [rows[2]] else { exit(3) }
+    let emoji = NSAttributedString(string: "👩‍💻", attributes: [.font: font])
+    label.attributedText = emoji
+    let other = SelectionLayout(label, emoji)
+    guard let box = other.rectangles(NSRange(location: 0, length: emoji.length)).first else { exit(4) }
+    for x in stride(from: box.minX, through: box.maxX, by: 0.5) {
+      let offset = other.index(CGPoint(x: x, y: box.midY))
+      guard offset == 0 || offset == emoji.length else { exit(5) }
+    }
+    let path = NSAttributedString(string: "Output abc/def/ghi", attributes: [.font: font])
+    let custom = PathLabel(frame: CGRect(x: 0, y: 0, width: 125, height: 120))
+    custom.numberOfLines = 0
+    custom.lineBreakMode = .byWordWrapping
+    custom.attributedText = path
+    let wrapped = SelectionLayout(custom, path)
+    let lines = wrapped.rectangles(NSRange(location: 0, length: path.length))
+    guard lines.count == 2, lines[0].width < lines[1].width,
+      wrapped.index(CGPoint(x: lines[1].minX + 0.1, y: lines[1].midY)) == 7,
+      wrapped.storage.string == path.string
+    else { print("bad custom break"); exit(6) }
+    let code = NSAttributedString(string: "abc-1234-5678👩‍💻", attributes: [.font: font])
+    let hinted = HintLabel(frame: CGRect(x: 0, y: 0, width: 99, height: 78))
+    hinted.numberOfLines = 0
+    hinted.attributedText = code
+    let trace = SelectionLayout(hinted, code)
+    let number = NSRange(location: 9, length: 4)
+    let digits = trace.rectangles(number)
+    guard let box = digits.first, digits.count == 1, abs(box.minX - 6) < 1,
+      abs(trace.caret(9).minX - box.minX) < 1,
+      trace.index(CGPoint(x: box.minX + 0.2, y: box.midY)) == 9,
+      trace.index(CGPoint(x: box.maxX - 0.2, y: box.midY)) == 13,
+      trace.direction(9) == .leftToRight,
+      trace.caret(code.length).minX > box.maxX,
+      hinted.attributedText?.string == code.string
+    else { print("bad projected selection \(digits)"); exit(7) }
+    print("SELECTION_BOUNDS_PASSED")
+  }
+}
+"#).unwrap();
+    compile_swift(&[&source, &harness], &bin);
+    let sim = Simulator::fresh_named("selection-bounds").expect("owned simulator");
+    let run = || simctl(&["spawn", &sim.id, bin.to_str().unwrap()]);
+    assert!(run().unwrap().contains("SELECTION_BOUNDS_PASSED"));
+
+    let layout = fs::read_to_string(&source).unwrap();
+    let unclipped = layout.replace("rect.intersection(used)", "rect");
+    assert_ne!(layout, unclipped);
+    let seeded = tmp.path().join("Unclipped.swift");
+    fs::write(&seeded, unclipped).unwrap();
+    compile_swift(&[&seeded, &harness], &bin);
+    let error = run()
+        .expect_err("the newline extends beyond the ink")
+        .to_string();
+    assert!(error.contains("bad selection bounds"), "{error}");
+
+    let native = layout.replace("layout.delegate = label as? NSLayoutManagerDelegate", "");
+    assert_ne!(layout, native);
+    fs::write(&seeded, native).unwrap();
+    compile_swift(&[&seeded, &harness], &bin);
+    let error = run()
+        .expect_err("a slash produces a premature word break")
+        .to_string();
+    assert!(error.contains("bad custom break"), "{error}");
+
+    for (correct, wrong) in [
+        ("forCharacterRange: mapped", "forCharacterRange: range"),
+        (
+            "return source(fraction > 0.5 ? NSMaxRange(cluster) : cluster.location)",
+            "return fraction > 0.5 ? NSMaxRange(cluster) : cluster.location",
+        ),
+    ] {
+        let shifted = layout.replace(correct, wrong);
+        assert_ne!(layout, shifted);
+        fs::write(&seeded, shifted).unwrap();
+        compile_swift(&[&seeded, &harness], &bin);
+        let error = run()
+            .expect_err("a hint displaced the selection")
+            .to_string();
+        assert!(error.contains("bad projected selection"), "{error}");
+    }
 }
