@@ -786,6 +786,7 @@ grow = [
   [43, "Share touched-list arbitration and select incremental UIKit input only for a layout pan (LLP 1215.003)."],
   [821, "Keep retiring sheets and dialogs attached until UIKit finishes their transition and reconcile late requests (LLP 1172.007 E6)."],
   [2679, "Play press feedback and keyframes in UIKit and keep outgoing views with their current transition (LLP 1172.012 E1 and E4)."],
+  [2, "Carry the first insertion position through the existing snapshot visitor (LLP 1215.004)."],
 ]
 
 [[piece]]
@@ -1182,6 +1183,7 @@ grow = [
   [146, "Select standalone translations and resolve external links against the current window (LLP 1215.005)."],
   [314, "Select platform colour roles from the values a plan can produce and preserve scoped paint (LLP 1095)."],
   [737, "Resolve declared press styles and keyframes and project them onto the native scene (LLP 1172.012 E1)."],
+  [7, "Publish the settled first slot of an empty reorder list (LLP 1215.004)."],
 ]
 
 [[piece]]
@@ -2291,6 +2293,7 @@ grow = [
   [346, "Load precompiled app bytecode and drive calls from the Android session (LLP 1208)."],
   [853, "Resolve Android colour roles from the current system palette and update any affected nodes (LLP 1095)."],
   [203, "Apply the selected translations and dispatch links through the Android session (LLP 1215.005)."],
+  [1, "Keep the existing origin for Android reorder lists (LLP 1215.004)."],
 ]
 
 [[piece]]

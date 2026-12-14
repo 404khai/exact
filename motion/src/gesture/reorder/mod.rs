@@ -99,6 +99,8 @@ pub struct ReorderListDesc {
     pub content_extent: f64,
     /// Total logical row count in the list (including off-screen virtual rows).
     pub total_count: usize,
+    /// Top of the first insertion slot in document coordinates when the list is empty.
+    pub first_y: f64,
     /// Mounted unique string-keyed rows in ascending logical order.
     pub slots: Vec<ReorderSlot>,
 }
