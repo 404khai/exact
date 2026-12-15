@@ -792,6 +792,14 @@ extension SessionView {
     let base = bodyTextFont(self, body, size)
     return resolveFontFamilyHook(self, id, styledFont(id, base))
   }
+  // UILabel derives its own name only from directly rendered text. A text
+  // container can instead take its name from descendants in the scene.
+  private func namesItself(_ node: ExactSceneNode, _ snapshot: Snapshot) -> Bool {
+    guard node.children_count == 0 else { return false }
+    var count = 0
+    _ = exact_snapshot_text(snapshot.raw, node.node, &count)
+    return count > 0
+  }
   private func syncAccess(
     _ view: UIView, _ id: UInt32, _ n: ExactSceneNode, _ s: Snapshot, inert: Bool? = nil
   ) {
@@ -799,7 +807,7 @@ extension SessionView {
     let hasLabel = exact_snapshot_row(s.raw, SceneTable.label.rawValue, UInt64(id)) != nil
     if !accessCustom.contains(id) && !disabled && !(inert ?? s.inert(id)) && !hasLabel
       && exact_snapshot_row(s.raw, SceneTable.authored.rawValue, UInt64(id)) == nil
-      && ((role == .text && view is UILabel)
+      && ((role == .text && view is UILabel && namesItself(n, s))
         || (role == .none && !(view is UILabel) && !(view is UIImageView)
           && !(view is UIProgressView) && !(view is UIActivityIndicatorView)))
     {
