@@ -1045,6 +1045,7 @@ grow = [
   [17, "Use the first nonempty UIKit button caption for its title font and trim caption fragments as core layout does (LLP 1258.003 D1)."],
   [16, "Let UIKit adjust nested strips under the route policy and preserve the reader at the right edge. LLP 1245.000 S3."],
   [17, "Report SVG compiler refusals and their source nodes during UIKit target admission (LLP 1258.003 D4)."],
+  [16, "Keep UIKit paragraph ink at the content start in tall text boxes (LLP 1172.004 E8)."],
 ]
 
 [[piece]]

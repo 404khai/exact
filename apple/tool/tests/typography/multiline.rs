@@ -426,6 +426,50 @@ struct MultilineLineHeightMain {
     }
   }
 
+  // Extra block height belongs below the paragraph. It must not center the ink.
+  static func tallerBoxes() {
+    let scale = UIScreen.main.scale
+    for label in [PlainTypographyLabel(), TypographyLabel()] as [UILabel] {
+      let view = SessionView()
+      label.font = .systemFont(ofSize: 17, weight: .medium)
+      label.textColor = .black
+      for explicit in [false, true] {
+        for wrapped in [false, true] {
+          for padded in [false, true] where !padded || label is TypographyLabel {
+            let width: CGFloat = wrapped ? 34 : 130
+            view.snapshot?.insets = padded ? ExactSceneFieldInsets() : nil
+            view.snapshot?.style.line_height_set = explicit ? 1 : 0
+            view.snapshot?.style.line_height = 25.5
+            view.applyTypography(label, 1, text: "H H H H")
+            let fit = label.sizeThatFits(CGSize(width: width, height: .greatestFiniteMagnitude))
+            let h = ceil(fit.height * scale) / scale + (padded ? 16 : 0)
+            label.bounds = CGRect(x: 0, y: 0, width: width, height: h)
+            let expected = inkBottom(label, scale)
+            label.bounds.size.height += 18
+            let actual = inkBottom(label, scale)
+            check(expected > 0 && actual == expected,
+              "extra height moved ink \(expected) to \(actual), explicit \(explicit), wrap \(wrapped), padded \(padded)")
+          }
+        }
+      }
+    }
+    // Pre-wrapped identifiers and tracking draw a projected label.
+    let label = TypographyLabel()
+    let view = SessionView()
+    label.font = .systemFont(ofSize: 17)
+    label.textColor = .black
+    view.snapshot?.style.whitespace = SceneKernelWhiteSpace.prewrap.rawValue
+    for spacing: Float in [0, 1, 0] {
+      view.snapshot?.style.spacing = spacing
+      view.applyTypography(label, 1, text: "abc/def/ghi")
+      let height = label.sizeThatFits(CGSize(width: 54, height: CGFloat.greatestFiniteMagnitude)).height
+      label.bounds = CGRect(x: 0, y: 0, width: 54, height: height)
+      let expected = inkBottom(label, scale)
+      label.bounds.size.height += 18
+      check(expected > 0 && inkBottom(label, scale) == expected, "extra height moved projected ink")
+    }
+  }
+
   static func naturalHeights() {
     let heading = "Landmarks"
     for size: Float in [17, 33] {
@@ -700,6 +744,7 @@ struct MultilineLineHeightMain {
     fractionalAdvances()
     explicitBaselines()
     paintedBaselines()
+    tallerBoxes()
     naturalHeights()
     preformattedPath()
     textBoxes()
@@ -826,6 +871,11 @@ fn multiline_line_height_measurement_matches_rendered_label() {
     );
 
     for (find, replace, failure_text) in [
+        (
+            "if fit > 0, content.height - fit > tolerance {",
+            "if fit > 0, false {",
+            "FAIL: extra height moved ink",
+        ),
         (
             "over = font.capHeight",
             "over = font.ascender",
