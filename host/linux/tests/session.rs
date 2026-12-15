@@ -400,3 +400,67 @@ fn a_settings_row_changes_its_value_with_left_and_right() {
     key(&mut host, Key::Ok);
     assert_eq!(text(&host, "state"), "< ON >");
 }
+
+#[test]
+fn seeded_plain_box_gains_and_loses_opacity_without_a_geometry_change() {
+    let source = r##"component App:
+  state dim = false
+  task timer mount:
+    every(100, step)
+  action step():
+    dim = !dim
+  view:
+    column:
+      box(width=30, height=20, background-color="#ff0000", opacity=(dim ? 0.5 : 1))
+      box(width=30, height=20, testId="tagged")
+"##;
+    let mut host = boot(source);
+    let node = host
+        .snapshot()
+        .paint_order()
+        .into_iter()
+        .find(|&id| host.snapshot().row::<exact_scene::Paint>(id).is_some())
+        .unwrap();
+    let clock = Rc::new(Cell::new(0.));
+    let read = clock.clone();
+    host.lend_clock(Box::new(move || read.get())).unwrap();
+    let red = host.frame().unwrap().pixel(5, 5).unwrap();
+    assert_eq!(red, 0xffff0000);
+    for tick in 0..=2 {
+        let now = f64::from(tick) * 100.;
+        clock.set(now);
+        if tick != 0 {
+            host.wake(now).unwrap();
+        }
+        let pixel = host.frame().unwrap().pixel(5, 5).unwrap();
+        let meta = host.companion();
+        assert!(meta
+            .nodes
+            .values()
+            .any(|m| m.test_id.as_deref() == Some("tagged")));
+        assert_eq!(meta.revision, host.snapshot().header.revision);
+        assert_eq!(meta.nodes.contains_key(&node), tick == 1);
+        assert_eq!(pixel == red, tick != 1);
+    }
+}
+
+#[test]
+fn seeded_windowed_rows_fill_the_first_and_resized_viewport() {
+    let source = r##"component App
+  view
+    list virtualized=true listStyle="none" estimated-item-height=24 width="100%" height="100%"
+      for n in [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30] key=n
+        view height=24 width="100%" background-color="#123456" testId=`ticket-${n}`
+"##;
+    let mut host = support::boot(source, (180, 480));
+    let check = |host: &Host, height: i32| {
+        let frame = &host.presented().unwrap().frame;
+        for y in 0..height {
+            assert_eq!(frame.pixel(80, y), Some(0xff123456), "empty line {y}");
+        }
+    };
+    check(&host, 480);
+    host.resize((180, 648)).unwrap();
+    host.frame().unwrap();
+    check(&host, 648);
+}

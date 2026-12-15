@@ -559,7 +559,7 @@ fn lines(
         .row::<TextStyle>(id)
         .map_or(0, |(style, _)| style.alignment);
     let limit = rect.w.max(0) as u32 / scale;
-    for (index, line) in font::wrap(text, Some(limit), white_space)
+    for (index, line) in wrapped_for_paint(text, limit, white_space, scale, rect.y, clip.rect.y)
         .iter()
         .enumerate()
     {
@@ -572,4 +572,43 @@ fn lines(
         let top = rect.y + (index as u32 * font::LINE * scale) as i32;
         frame.text(line, left, top, scale, clip, ink);
     }
+}
+
+fn wrapped_for_paint(
+    text: &str,
+    limit: u32,
+    space: WhiteSpace,
+    scale: u32,
+    top: i32,
+    clip_top: i32,
+) -> Vec<String> {
+    if top < clip_top {
+        // Each additional line consumes at least one byte, even a blank
+        // paragraph. The layout box alone cannot rule out visible overflow.
+        let line = u64::from(font::LINE) * u64::from(scale);
+        let bound = line.saturating_mul(text.len() as u64 + 1);
+        if bound <= u64::from(clip_top.abs_diff(top)) {
+            return Vec::new();
+        }
+    }
+    font::wrap(text, Some(limit), space)
+}
+
+#[test]
+fn seeded_distant_text_skips_wrap_but_keeps_visible_overflow() {
+    use WhiteSpace::*;
+    let height = font::LINE as i32 * 2;
+    for space in [Normal, Nowrap, Pre, PreLine, PreWrap] {
+        for text in ["a b c", "\n\nA", " \n\n x  ", "ä 文 x", ""] {
+            let lines = font::wrap(text, Some(1), space);
+            let last = lines.len() as i32 * height;
+            assert_eq!(wrapped_for_paint(text, 1, space, 2, -last, -1), lines);
+            assert!(wrapped_for_paint(text, 1, space, 2, -400_000, 0).is_empty());
+        }
+    }
+    assert_eq!(
+        wrapped_for_paint("\n\nA", 1, Pre, 2, -3 * height + 1, 0).len(),
+        3
+    );
+    assert!(!wrapped_for_paint("x", 1, Pre, u32::MAX, i32::MIN, i32::MAX).is_empty());
 }

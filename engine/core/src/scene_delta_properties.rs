@@ -263,6 +263,14 @@ impl PropertyStorage {
         if unchanged {
             return Ok(current.clone());
         }
+        if matches!(
+            write,
+            PropertyWrite::String(_, None)
+                | PropertyWrite::Role(None)
+                | PropertyWrite::Heading(None)
+        ) {
+            fields.compact();
+        }
         if fields == Retained::default() {
             return Ok(Properties::default());
         }
@@ -658,6 +666,39 @@ pub struct Typography {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn seeded_optional_sections_do_not_duplicate_empty_fields() {
+        use PropertyWrite::*;
+        let mut storage = PropertyStorage::default();
+        let initial = Properties::default();
+        let mut styled = storage.update(&initial, &Choice(7, 4)).unwrap();
+        styled = storage.update(&styled, &ChoicePair(3, [2, 5])).unwrap();
+        let both = storage.update(&styled, &Role(Some(9))).unwrap();
+        assert_eq!(both.role(), Some(9));
+        assert_eq!(both.style_choice(7), Some(4));
+        let ordinary = storage.update(&both, &ClearChoice(7)).unwrap();
+        let ordinary = storage.update(&ordinary, &ClearChoicePair(3)).unwrap();
+        assert_eq!(ordinary, storage.update(&initial, &Role(Some(9))).unwrap());
+        let reversed = storage.update(&ordinary, &ChoicePair(3, [2, 5])).unwrap();
+        let reversed = storage.update(&reversed, &Choice(7, 4)).unwrap();
+        assert_eq!(reversed, both);
+        let mut bytes = Vec::new();
+        both.encode(&mut bytes);
+        assert_eq!(&bytes[..6], &[1, 128, 9, 0, 0, 0]);
+        let cleared = storage.update(&both, &Role(None)).unwrap();
+        assert_eq!(cleared, styled);
+        for record in [&styled, &cleared] {
+            let mut bytes = Vec::new();
+            record.encode(&mut bytes);
+            assert_eq!(bytes.len(), record.bytes());
+            assert_eq!(&bytes[..2], &[0, 128]);
+            assert_eq!(record.style_choice_pair(3), Some([2, 5]));
+            assert!(record.0.as_ref().unwrap().read(|r| r.own().is_none()));
+        }
+        let cleared = storage.update(&cleared, &ClearChoicePair(3)).unwrap();
+        assert_eq!(storage.update(&cleared, &ClearChoice(7)).unwrap(), initial);
+    }
 
     /// A node that sets only a property with a field of its own holds no word for carried
     /// columns: its record is its role, its level and its strings, and what the node

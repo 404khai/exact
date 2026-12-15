@@ -234,6 +234,7 @@ where
         &self.snapshot
     }
 
+    /// Plain passive boxes have no entry. Use the snapshot for node membership.
     pub fn companion(&self) -> &TerminalCompanion {
         &self.companion
     }
@@ -369,13 +370,16 @@ where
         if self.unshown.is_some() {
             return Ok(());
         }
+        self.engine
+            .prepare_list_viewports()
+            .map_err(|v| format!("list viewport measurement failed: {v:?}"))?;
         // A projection admits only passive views with fixed membership
         // and metadata. A fallback takes a fresh companion in the same turn.
         let taken = if self.engine.presentation_offsets().is_some() {
             self.engine.take_revision()?.map(|rev| (rev, None))
         } else {
             self.engine
-                .take_revision_with_terminal(Some(&self.companion))?
+                .take_revision_with_display(Some(&self.companion))?
                 .map(|(rev, meta)| (rev, Some(meta)))
         };
         if let Some((revision, companion)) = taken {

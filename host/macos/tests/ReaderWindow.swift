@@ -62,6 +62,8 @@ extension ExactMacAppDelegate {
     let inlineID = host.testIds.first(where: { $0.value == "inline" })!.key
     let inline = host.views[inlineID] as! ExactWebViewReader
     waitFor("first inline body") { host.snapshot?.node(inlineID)?.height == 90 }
+    let loads = host.testIds.first(where: { $0.value == "loads" })!.key
+    waitFor("first document delivered one load") { host.snapshot?.text(loads) == "1" }
     let first = inline.subviews.first as! WKWebView
     let before = host.snapshot!.header
     var oldBody = ExactSceneTarget(
@@ -83,6 +85,7 @@ extension ExactMacAppDelegate {
     waitFor("new body at the same node") {
       host.snapshot?.node(inlineID)?.height == 218 && inline.subviews.first !== first
     }
+    waitFor("replacement delivered one load") { host.snapshot?.text(loads) == "2" }
     precondition(host.views[inlineID] === inline && first.superview == nil)
     if macCoreOffMain {
       precondition(
@@ -110,6 +113,7 @@ extension ExactMacAppDelegate {
     window.setContentSize(NSSize(width: 800, height: 640))
     window.layoutIfNeeded()
     waitFor("refusal did not shrink") { host.snapshot?.node(inlineID)?.height == wide }
+    precondition(host.snapshot?.text(loads) == "2", "a resize or refusal emitted load")
     press("reset")
     press("next")
     press("reset")
@@ -128,6 +132,7 @@ extension ExactMacAppDelegate {
     let replacement = host.views.values.first { $0 is ExactWebViewReader && $0 !== inline }!
     precondition(replacement !== reader)
     // Simulate a full queue. A newer body must cancel retries for the first one.
+    waitFor("only the final document finished") { host.snapshot?.text(loads) == "3" }
     let probe = ExactWebViewReader(frame: NSRect(x: 0, y: 0, width: 200, height: 40))
     func busy(_ body: String, _ receive: @escaping @MainActor (Float, Float) -> Bool) {
       probe.present(

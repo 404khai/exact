@@ -12,6 +12,22 @@ pub(crate) fn selected(plan: &Plan) -> bool {
         .any(|n| n.node_type == NodeType::WebView as u8)
 }
 
+/// Only declarations with a load listener post an event after measurement.
+pub(crate) fn load_listeners(plan: &Plan) -> Vec<usize> {
+    plan.nodes
+        .iter()
+        .enumerate()
+        .filter(|(_, node)| {
+            node.node_type == NodeType::WebView as u8
+                && node
+                    .handlers
+                    .iter()
+                    .any(|id| plan.handler(id).event == exact_plan::EventKind::Load)
+        })
+        .map(|(index, _)| index + 1)
+        .collect()
+}
+
 pub(crate) fn documents(
     plan: &Plan,
     app: &Path,
@@ -39,7 +55,11 @@ pub(crate) fn documents(
         if node.node_type != NodeType::WebView as u8 {
             continue;
         }
-        if node.handlers.iter().next().is_some() {
+        if node
+            .handlers
+            .iter()
+            .any(|id| plan.handler(id).event != exact_plan::EventKind::Load)
+        {
             return Err(refuse("cannot host guest event handlers"));
         }
         let mut src = None;
@@ -197,6 +217,24 @@ pub(crate) fn emit(selected: &crate::build::SelectedPlan, header: &mut String, s
     },
 "#,
     );
+    if !selected.reader_loads.is_empty() {
+        swift.push_str(&format!(
+            "    loaded: {{ [weak host, weak reader] in\n      guard {:?}.contains(doc) else {{ return true }}\n",
+            selected.reader_loads
+        ));
+        swift.push_str(r#"      guard let host, !host.retired, let reader, host.views[id] === reader,
+        let current = host.session, let shown = host.snapshot,
+        shown.header.session == sessionID, shown.node(id)?.generation == target.generation,
+        macReaderPolicy(current, sessionID, &target) == doc else { return true }
+      let event = ExactSceneTarget(revision: shown.header.revision, node: id, generation: target.generation)
+      guard postAppNativeEvent(current, event, SceneNativeEvent.load.rawValue, "", shown) else {
+        return !macCoreOffMain
+      }
+      host.take()
+      return true
+    },
+"#);
+    }
     let csp = ARTIFACT_SANDBOX_CSP.replace("script-src 'unsafe-inline'", "script-src 'none'");
     swift.push_str(&format!(
         "    csp: {csp:?}, rules: {IOS_WK_BLOCK_ALL_RULE_LIST_JSON:?})\n  return true\n}}\n"
