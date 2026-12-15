@@ -552,3 +552,73 @@ fn grouped_symbols_track_the_session_body_and_row_font() {
         }
     }
 }
+
+#[test]
+fn rem_corners_follow_the_body_below_a_fixed_font() {
+    let plan = contract::compile(
+        r#"component App:
+  state wide = false
+  action resize:
+    setRootFontSize("150%")
+  action toggle:
+    wide = !wide
+  view:
+    column font-size=10:
+      view width=160 height=60 border-radius="1rem"
+      view width=160 height=60 border-top-left-radius=(wide ? "1.5rem" : "0.5rem") border-top-right-radius="1em" border-bottom-right-radius="10%" border-bottom-left-radius=6
+      button "Resize" press=resize
+      button "Toggle" press=toggle
+      for i in [1, 2] key=i:
+        if wide || i == 1:
+          view width=160 height=60 border-radius="0.25rem"
+"#,
+    )
+    .unwrap();
+    let mut engine = exact_core_engine::CoreEngine::new(&plan, 1, host(VIEWPORT)).unwrap();
+    engine.open("/").unwrap();
+    let mut scene = Snapshot::default();
+    let mut check = |engine: &mut exact_core_engine::CoreEngine, body, multiple| {
+        let ack = received(engine, &mut scene);
+        assert_eq!(engine.acknowledge(ack), Verdict::Accepted);
+        let nodes = &scene.item(scene.tables().roots[0]).unwrap().children;
+        let corners = |node| {
+            let p = scene.row::<exact_scene::Paint>(node).unwrap().0;
+            [
+                [p.top_left_x, p.top_left_y],
+                [p.top_right_x, p.top_right_y],
+                [p.bottom_right_x, p.bottom_right_y],
+                [p.bottom_left_x, p.bottom_left_y],
+            ]
+        };
+        assert_eq!(corners(nodes[0]), [[body; 2]; 4]);
+        assert_eq!(
+            corners(nodes[1]),
+            [[body * multiple; 2], [10.; 2], [16., 6.], [6.; 2]]
+        );
+        assert_eq!(nodes.len(), if multiple == 0.5 { 5 } else { 6 });
+        for &node in &nodes[4..] {
+            assert_eq!(corners(node), [[body / 4.; 2]; 4]);
+        }
+        [nodes[2], nodes[3]]
+    };
+    let [resize, toggle] = check(&mut engine, 16., 0.5);
+    assert_eq!(engine.post(Event::Press { node: resize }), Verdict::Queued);
+    assert_eq!(engine.run(), Verdict::Accepted);
+    check(&mut engine, 24., 0.5);
+    assert_eq!(engine.post(Event::Press { node: toggle }), Verdict::Queued);
+    assert_eq!(engine.run(), Verdict::Accepted);
+    check(&mut engine, 24., 1.5);
+    assert_eq!(
+        engine.resize(super::Viewport {
+            font: 20.,
+            ..VIEWPORT
+        }),
+        Verdict::Accepted
+    );
+    check(&mut engine, 30., 1.5);
+    assert_eq!(engine.post(Event::Press { node: toggle }), Verdict::Queued);
+    assert_eq!(engine.run(), Verdict::Accepted);
+    check(&mut engine, 30., 0.5);
+    assert_eq!(engine.resize(VIEWPORT), Verdict::Accepted);
+    check(&mut engine, 24., 0.5);
+}

@@ -1004,7 +1004,7 @@ impl<const SELECT: u32> Sites<SELECT> {
             && row.layout.is_some_and(|l| {
                 l.text.directed() && l.direction == exact_core_plan::Direction::Rtl
             });
-        let indicators = match extended.map(|e| e.scrollbar_width) {
+        let indicators = match extended.map(|e| e.scrollbar_width()) {
             Some(1) => exact_scene::flag::SCROLLBARTHIN,
             Some(2) => exact_scene::flag::SCROLLBARHIDDEN,
             _ => 0,

@@ -4,6 +4,13 @@ use exact_engine_api::{Engine, Event, Reply, Verdict, Viewport};
 use exact_scene::{Acknowledgement, Revision, Snapshot};
 use std::path::Path;
 
+// Keep the byte limits independent of the generated row sizes under test.
+pub const HELLO_BYTES: usize = match (cfg!(exact_native), cfg!(exact_typography)) {
+    (true, true) => 195,
+    (true, false) => 119,
+    (false, _) => 115,
+};
+
 pub struct Harness {
     pub engine: CoreEngine,
     pub scene: Snapshot,

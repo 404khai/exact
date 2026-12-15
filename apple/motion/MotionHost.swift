@@ -11,6 +11,11 @@ private let maxGhostPixels: CGFloat = 2048.0
 @inline(__always)
 private func pressShadowLayers<T: UIView>(_: T, _: UInt32) -> [CALayer] { [] }
 
+@inline(__always)
+private func drawExitShadows<T: UIView>(
+  _: T, over _: CALayer?, from _: CALayer?, bounds _: CGRect, in _: CGContext
+) -> Bool { false }
+
 /// Opt-in native iOS tactile press feedback (`Table::PressFeedback`, `LLP 1061` D1/D7) and
 /// Core Animation CSS keyframe / exit animation presenter (`Table::KeyframeAnim`, `LLP 1055` D5,
 /// `LLP 1063`). Session-scoped via associated object on `SessionView` (`P12`), `0 B` on apps
@@ -256,8 +261,9 @@ final class MotionHost: NSObject {
     if maxEnd <= 0 { return }
 
     let bounds = sourceLayer.bounds
-    let liveTransform = sourceLayer.presentation()?.transform ?? sourceLayer.transform
-    let liveOpacity = sourceLayer.presentation()?.opacity ?? sourceLayer.opacity
+    let presented = sourceLayer.presentation()
+    let liveTransform = presented?.transform ?? sourceLayer.transform
+    let liveOpacity = presented?.opacity ?? sourceLayer.opacity
     let exitHasBg = state.exitSpecs.contains { spec in
       spec.stops.contains { $0.background != nil }
     }
@@ -298,12 +304,14 @@ final class MotionHost: NSObject {
       format.opaque = false
       let renderer = UIGraphicsImageRenderer(size: bounds.size, format: format)
       let image = renderer.image { ctx in
-        if let paintLayer {
-          paintLayer.render(in: ctx.cgContext)
+        if let view, liveOpacity == 1, savedViewOp == 1, !exitHasBg,
+          drawExitShadows(
+            view, over: paintLayer, from: presented, bounds: bounds, in: ctx.cgContext)
+        {
+          return
         }
-        if let view {
-          view.layer.render(in: ctx.cgContext)
-        }
+        paintLayer?.render(in: ctx.cgContext)
+        view?.layer.render(in: ctx.cgContext)
       }
       ghost.contents = image.cgImage
 
@@ -567,8 +575,7 @@ final class MotionHost: NSObject {
       }
       state.isPressed = false
     }
-    let interactive = control.map { $0.isEnabled && $0.isUserInteractionEnabled } ?? false
-    if !interactive {
+    guard let control, control.isEnabled, control.isUserInteractionEnabled else {
       let wasPressed = state.isPressed
       state.isPressed = false
       pressStates[id] = state
@@ -590,8 +597,11 @@ final class MotionHost: NSObject {
         }
       }
       applyPressVisual(id, row: row, pressed: true, animated: false, on: session)
-    } else if let source = control?.layer, let paint = paintLayerFor(id, on: session) {
-      inheritPressRelease(from: source, to: paint)
+    } else {
+      inheritPressRelease(
+        from: control.layer, to: paintLayerFor(id, on: session),
+        shadows: pressShadowLayers(session, id)
+      )
     }
   }
 
@@ -1449,19 +1459,13 @@ final class MotionHost: NSObject {
 
 extension SessionView {
   func syncMotionApply(_ touched: Set<UInt32>) {
-    guard let snapshot else { return }
-    var needsHost = MotionHost.attached(to: self) != nil
-    if !needsHost {
-      for id in touched {
-        if snapshot.row(id, .pressfeedback) as ExactScenePressFeedback? != nil
-          || snapshot.row(id, .keyframeanim) as ExactSceneKeyframeAnim? != nil
-        {
-          needsHost = true
-          break
-        }
-      }
-    }
-    guard needsHost else { return }
+    guard let snapshot,
+      MotionHost.attached(to: self) != nil
+        || touched.contains(where: { id in
+          snapshot.row(id, .pressfeedback) as ExactScenePressFeedback? != nil
+            || snapshot.row(id, .keyframeanim) as ExactSceneKeyframeAnim? != nil
+        })
+    else { return }
     MotionHost.ensure(on: self).syncTouched(touched, on: self)
   }
 

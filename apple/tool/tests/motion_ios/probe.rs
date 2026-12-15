@@ -498,6 +498,7 @@ pub(crate) fn run_ios_simulator_motion_host_probe() {
     let mut bad_trailing = valid_raw.clone();
     bad_trailing.push(0x99);
     let round3_checks = round3::swift_checks();
+    let exit_checks = include_str!("ExitSnapshots.swift");
 
     let harness = format!(
         r#"import Foundation
@@ -729,6 +730,7 @@ func triggerEvent(_ control: UIControl, _ event: UIControl.Event) {{
   check(fired > 0, "expected at least one registered target-action for event \(event.rawValue)")
 }}
 
+{exit_checks}
 @MainActor
 func runProbe() {{
   let enterWire = {enter_wire:?}
@@ -1392,6 +1394,8 @@ func runProbe() {{
   let pausedAlpha2 = ptView.alpha
   check(pausedAlpha2 > pausedAlpha1 + 0.08, "second pause after resume must advance monotonically: \(pausedAlpha1) -> \(pausedAlpha2)")
 {round3_checks}
+  checkExitSnapshots(session, snap, exitWire, exitBgWire)
+
   // Clean detach releases host and removes all active ghosts.
   session.detachMotionHost()
   check(MotionHost.attached(to: session) == nil, "detachMotionHost must release MotionHost")
@@ -1411,6 +1415,7 @@ MainActor.assumeIsolated {{ runProbe() }}
     fs::write(&wire_swift, exact_scene::MOTION_SWIFT).expect("write MotionWire.swift");
 
     let motion_host = repo_root().join("apple/motion/MotionHost.swift");
+    let shadow_exit = repo_root().join("apple/motion/ShadowExit.swift");
     let motion_keyframes = repo_root().join("apple/motion/MotionKeyframes.swift");
     let sdk = sim_sdk();
     let target = sim_target();
@@ -1443,6 +1448,7 @@ MainActor.assumeIsolated {{ runProbe() }}
                 .to_str()
                 .unwrap(),
             motion_host.to_str().unwrap(),
+            shadow_exit.to_str().unwrap(),
             motion_keyframes.to_str().unwrap(),
         ])
         .output()

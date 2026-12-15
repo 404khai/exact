@@ -145,6 +145,9 @@ impl Turn<'_> {
         let Some(Scalar::Bool(shown)) = fields.get(4) else {
             return Err(CoreFault::TypeMismatch);
         };
+        if let Some(Scalar::U32(declaration)) = fields.get(5) {
+            self.body_paint(id, Some(*declaration))?;
+        }
         self.text_present(id, *shown)?;
         match fields {
             [_, _, Scalar::Bool(true), Scalar::Utf8(name), _, ..] => {

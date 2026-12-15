@@ -302,13 +302,18 @@ extension MotionHost: AppleKeyframeTracks {
     layer.add(anim, forKey: key)
   }
 
-  // A border can add a sibling after touch-up. Both layers share a clock.
-  func inheritPressRelease(from source: CALayer, to paint: CALayer) {
-    for key in ["exact.press.transform", "exact.press.opacity"] {
-      if let curve = source.animation(forKey: key), paint.animation(forKey: key) == nil {
-        paint.add(curve, forKey: key)
+  // Siblings added after touch-up share the control's animation clock.
+  func inheritPressRelease(from source: CALayer, to paint: CALayer?, shadows: [CALayer]) {
+    func copy(_ key: String, to layer: CALayer) {
+      if let curve = source.animation(forKey: key), layer.animation(forKey: key) == nil {
+        layer.add(curve, forKey: key)
       }
     }
+    if let paint {
+      copy("exact.press.transform", to: paint)
+      copy("exact.press.opacity", to: paint)
+    }
+    for shadow in shadows { copy("exact.press.transform", to: shadow) }
   }
 
   // The box presenter may already have written the new model transform. The

@@ -13,7 +13,6 @@ pub(super) fn checks() -> String {
     format!(
         r#"
   let gesture = GestureProbe(session, btnId)
-  session.pressShadows[btnId] = gesture.hostSession.shadow
   let motion = MotionHost.attached(to: session)!
   motion.reduceMotionOverride = false
   func checkPressCurve(_ expected: Bool) {{
@@ -29,26 +28,34 @@ pub(super) fn checks() -> String {
     }}
   }}
 
-  // A border can add the first paint layer while the button releases.
+  // The first shadow and border can appear separately during release.
   session.layers.removeValue(forKey: btnId)
   triggerEvent(control, .touchDown)
   triggerEvent(control, .touchUpOutside)
   CATransaction.flush()
+  func checkRelease(_ layer: CALayer, _ key: String) {{
+    let live = control.layer.animation(forKey: key) as? CABasicAnimation
+    let joined = layer.animation(forKey: key) as? CABasicAnimation
+    check(live != nil && joined?.beginTime == live?.beginTime &&
+      joined?.duration == live?.duration &&
+      (joined?.fromValue as? NSValue) == (live?.fromValue as? NSValue) &&
+      (joined?.toValue as? NSValue) == (live?.toValue as? NSValue),
+      "the new sibling missed the release curve for \(key)")
+  }}
+  let newShadow = gesture.hostSession.shadow
+  session.pressShadows[btnId] = newShadow
+  session.syncMotionApply([btnId])
+  checkRelease(newShadow, "exact.press.transform")
+  check(newShadow.animation(forKey: "exact.press.opacity") == nil,
+    "the shadow inherited the button's opacity")
   let border = CALayer()
   session.layer.addSublayer(border)
   session.layers[btnId] = border
   border.transform = control.layer.transform
   border.opacity = control.layer.opacity
   session.syncMotionApply([btnId])
-  for key in ["exact.press.transform", "exact.press.opacity"] {{
-    let live = control.layer.animation(forKey: key) as? CABasicAnimation
-    let joined = border.animation(forKey: key) as? CABasicAnimation
-    check(live != nil && joined?.beginTime == live?.beginTime &&
-      joined?.duration == live?.duration &&
-      (joined?.fromValue as? NSValue) == (live?.fromValue as? NSValue) &&
-      (joined?.toValue as? NSValue) == (live?.toValue as? NSValue),
-      "the new border missed the release curve for \(key)")
-  }}
+  checkRelease(border, "exact.press.transform")
+  checkRelease(border, "exact.press.opacity")
   border.removeFromSuperlayer()
   session.layers[btnId] = paintLayer
 

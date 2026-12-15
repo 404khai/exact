@@ -676,18 +676,24 @@ fn motion_tables_append_after_glyph_lines_preserving_base_discriminants_across_c
     assert_eq!(pos("TextSelection"), 60);
     assert_eq!(pos("KeyboardHints"), 61);
     assert_eq!(pos("ScrollPlacement"), 62);
-    assert_eq!(pos("ColourRoles"), 63);
+    assert_eq!(pos("BorderPattern"), 63);
+    assert_eq!(pos("ColourRoles"), 64);
     assert_eq!(tables[pos("KeyframeAnim")]["text_codec"].as_str(), Some("exka"));
 
     // The runtime catalogue includes the selected tables. The vectors header always
     // includes VectorPaint and omits GlyphLines.
+    let core = include_str!(concat!(env!("OUT_DIR"), "/Scene-images-vectors.swift"));
+    assert!(!core.contains("BorderPattern"));
+    assert!(!core.contains("KernelBorderStyle"));
     let admission = include_str!(concat!(env!("OUT_DIR"), "/Scene-images-admission.swift"));
     let vectors = include_str!(concat!(env!("OUT_DIR"), "/Scene-images-vectors-admission.swift"));
     for (swift, paint, glyphs) in
         [(admission, cfg!(exact_vectors), cfg!(exact_tier2_text)), (vectors, true, false)]
     {
+        assert!(swift.contains("border_patterns.map { $0.node }"));
+        assert!(swift.contains("enum SceneKernelBorderStyle"));
         let mut number = 42;
-        for row in &tables[42..=pos("ScrollPlacement")] {
+        for row in &tables[42..=pos("BorderPattern")] {
             let name = row["name"].as_str().unwrap().to_ascii_lowercase();
             let prefix = format!("case `{name}` = ");
             if (name == "vectorpaint" && !paint) || (name == "glyphlines" && !glyphs) {
