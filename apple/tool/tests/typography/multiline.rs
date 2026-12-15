@@ -483,6 +483,49 @@ struct MultilineLineHeightMain {
     return 0
   }
 
+  // Compare every line of a label with Core Text drawn on the nearest
+  // physical pixel. Vary the number of visible lines to sample every phase
+  // of a fractional line height, including a half-pixel tie.
+  static func paintedBaselines() {
+    let scale = UIScreen.main.scale
+    for (size, height): (CGFloat, CGFloat) in [(12.75, 21.25), (13.8125, 19.125), (17, 25.5), (21.25, 29.75)] {
+      let font = UIFont.systemFont(ofSize: size)
+      let ascent = CTFontGetAscent(font as CTFont).rounded()
+      let descent = CTFontGetDescent(font as CTFont).rounded()
+      let first = ascent + floor((height - ascent - descent) / 2)
+      let attrs = lineAttributes(font, height, .left)
+      for label in [PlainTypographyLabel(), TypographyLabel()] as [UILabel] {
+        label.font = font
+        label.textColor = .black
+        for lines in 1...8 {
+          let baseline = ((first + CGFloat(lines - 1) * height) * scale).rounded() / scale
+          for wrap in [false, true] {
+            let text = Array(repeating: "H", count: lines).joined(separator: wrap ? " " : "\n")
+            let backing = ceil(height * CGFloat(lines) * scale) / scale
+            label.bounds = CGRect(x: 0, y: 0, width: wrap ? size * 1.35 : 100, height: backing)
+            label.numberOfLines = 0
+            label.lineBreakMode = .byWordWrapping
+            label.attributedText = NSAttributedString(string: text, attributes: attrs)
+            let drawn = inkBottom(label, scale)
+            let expected = inkBottom(label, scale, baseline: baseline)
+            check(expected > 0 && drawn == expected,
+              "painted line \(lines) at \(size)/\(height) wrap \(wrap): \(drawn), expected \(expected)")
+          }
+          label.bounds.size.width = size * 4
+          label.numberOfLines = lines
+          label.lineBreakMode = .byTruncatingTail
+          let prefix = String(repeating: "H\n", count: lines - 1)
+          label.attributedText = NSAttributedString(string: prefix + String(repeating: "H", count: 18),
+            attributes: attrs)
+          let drawn = inkBottom(label, scale)
+          let expected = inkBottom(label, scale, baseline: baseline)
+          check(expected > 0 && drawn == expected,
+            "truncated line \(lines) at \(size)/\(height): \(drawn), expected \(expected)")
+        }
+      }
+    }
+  }
+
   // CSS computes an explicit line's baseline in logical pixels. The display
   // scale affects rasterization, but not the layout of the next line.
   static func explicitBaselines() {
@@ -515,10 +558,10 @@ struct MultilineLineHeightMain {
             if label === native { continue }
             let bottom = inkBottom(label, scale)
             let reference = inkBottom(label, scale, baseline: above)
-            // UIKit snaps the text rect to the display grid. Require exact
-            // agreement with UIKit and at most one raster row from Core Text.
-            check(bottom == inkBottom(native, scale) && reference > 0
-              && abs(bottom - reference) * scale <= 1.001,
+            // The painted baseline follows the layout. An unadjusted
+            // UILabel may differ by one physical pixel.
+            check(bottom == reference && reference > 0
+              && abs(bottom - inkBottom(native, scale)) * scale <= 1.001,
               "baseline ink height \(height) size \(size) scale \(scale) got \(bottom), expected \(reference)")
           }
           let offset = (attributes[.baselineOffset] as? NSNumber)?.doubleValue ?? .nan
@@ -591,6 +634,7 @@ struct MultilineLineHeightMain {
       }
     }
     explicitBaselines()
+    paintedBaselines()
     naturalHeights()
     preformattedPath()
     textBoxes()
@@ -736,6 +780,17 @@ fn multiline_line_height_measurement_matches_rendered_label() {
         let failure = run(&changed).expect_err("text box regression").to_string();
         assert!(failure.contains(failure_text), "{failure}");
     }
+    let shifted = typo_src.replace("context.translateBy(x: 0, y: offset / scale)", "_ = offset");
+    assert_ne!(shifted, typo_src);
+    fs::write(&typo_path, shifted).unwrap();
+    let unaligned = tmp.path().join("unaligned");
+    compile_swift(
+        &[&tm_path, &tmt_path, &typo_path, &ts_path, &harness_path],
+        &unaligned,
+    );
+    let failure = run(&unaligned).expect_err("unadjusted descent").to_string();
+    assert!(failure.contains("FAIL: baseline ink"), "{failure}");
+
     let split_leading = typo_src.replace(
         "floor((height + font.ascender.rounded() + font.descender.rounded()) / 2)",
         "(height + font.ascender + font.descender) / 2",
