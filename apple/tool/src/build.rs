@@ -476,18 +476,11 @@ fn build_at(
     );
     let (mut test_identifiers, mut accessibility_hidden, mut prompt_fields) = (false, false, false);
     let (mut vectors, mut delivery_json, mut sdui, mut auth) = (false, None, false, None);
-    let mut video = false;
-    let mut image_load = false;
-    let mut native_views = false;
-    let mut select_control = false;
-    let mut material = false;
-    let mut box_shadow = false;
-    let mut transform = false;
-    let mut scroll_edge = false;
-    let mut refresh = false;
-    let mut motion = false;
-    let mut native_tab_bar = false;
-    let mut custom_fonts = false;
+    let (mut video, mut image_load, mut native_views) = (false, false, false);
+    let (mut select_control, mut slider) = (false, false);
+    let (mut material, mut box_shadow, mut transform) = (false, false, false);
+    let (mut scroll_edge, mut refresh, mut motion) = (false, false, false);
+    let (mut native_tab_bar, mut custom_fonts) = (false, false);
     let mut app_fonts: Vec<String> = Vec::new();
     let (mut field_policy, mut field_input, mut field_keys, mut hover) =
         (false, false, false, false);
@@ -588,6 +581,7 @@ fn build_at(
         video = hosts.video;
         native_views = hosts.native_views;
         select_control = hosts.select_control;
+        slider = hosts.slider;
         material = hosts.material;
         box_shadow = hosts.box_shadow;
         let uses_transform = hosts.uses_transform;
@@ -729,7 +723,7 @@ fn build_at(
             &plan,
             field && origin.is_none(),
             reloadable || canvas_field_events,
-            native_interactions || canvas_field_events || native_views || image_load,
+            native_interactions || canvas_field_events || native_views || image_load || slider,
         );
         native_hints |= crate::selection::native_hints(&plan)
             || padded_fields
@@ -746,6 +740,7 @@ fn build_at(
             || video
             || native_views
             || select_control
+            || slider
             || material
             || box_shadow
             || transform
@@ -867,6 +862,7 @@ fn build_at(
             && !native_views
             && !image_load
             && !select_control
+            && !slider
             && !share
             && !material
             && !box_shadow
@@ -1140,6 +1136,7 @@ fn build_at(
             video,
             native_views,
             select_control,
+            slider,
             material,
             box_shadow,
             transform,
@@ -1416,6 +1413,7 @@ fn build_at(
             video,
             native_views,
             select_control,
+            slider,
             material,
             box_shadow,
             transform,

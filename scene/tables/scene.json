@@ -620,7 +620,8 @@
     },
     {
       "name": "slider",
-      "uikit": null,
+      "uikit": "",
+      "uikit_catalogue": "native",
       "appkit": "adjustable",
       "name_from": "author",
       "control": true
@@ -1229,13 +1230,9 @@
         "android": "Nothing"
       },
       "presented": [
-        "appkit"
+        "uikit"
       ],
-      "uikit_refusal": {
-        "key": "host.ios.unpresented-control.range",
-        "description": "Range (`input type=\"range\"`)",
-        "guidance": "Add UIKit UISlider presentation or remove the range control."
-      }
+      "uikit_catalogue": "native"
     },
     {
       "name": "File",

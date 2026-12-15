@@ -446,3 +446,62 @@ component App:
         );
     }
 }
+
+#[test]
+fn range_requires_the_native_slider_and_its_own_role() {
+    let (dir, plan) = compile_ios_plan(
+        r#"component App:
+  state level = 4
+  view:
+    input type="range" min=2 max=9 step=2 bind=level aria-label="Level"
+"#,
+    );
+    admit_ios_plan(&plan, dir.path(), false).unwrap();
+    check_ios_plan(&plan, dir.path(), false, false).unwrap();
+    assert!(product_refusals(&plan, false, false).is_empty());
+
+    let (_, canvas) = compile_ios_plan(
+        r##"component App:
+  view:
+    main:
+      input type="range" aria-label="Level"
+      canvas surface=rectangle(20,"#14954a") width=40 height=32
+"##,
+    );
+    assert!(product_refusals(&canvas, true, false)
+        .iter()
+        .any(|r| r.contains("range")));
+    let drawers = crate::root().join("apple/tool/tests/canvas/resident");
+    let refused = admit_ios_plan(&canvas, &drawers, false).unwrap_err();
+    assert_eq!(refused.len(), 1);
+    assert_eq!(
+        refused[0].key.as_deref(),
+        Some("host.ios.unpresented-control.range")
+    );
+    assert_eq!(refused[0].nodes, [NodesId(1)]);
+
+    let (dir, mixed) = compile_ios_plan(
+        r#"component App:
+  view:
+    main:
+      input type="range" aria-label="Level"
+      row role="slider" aria-label="Other":
+        text "Other"
+"#,
+    );
+    let refused = admit_ios_plan(&mixed, dir.path(), false).unwrap_err();
+    assert_eq!(refused.len(), 1);
+    assert_eq!(
+        refused[0].key.as_deref(),
+        Some("host.ios.unpresented-role.slider")
+    );
+    assert_eq!(refused[0].nodes, [NodesId(2)]);
+}
+
+#[test]
+fn range_with_default_bounds_still_selects_the_form_control_row() {
+    let (_, plan) = compile_ios_plan(
+        "component App:\n  view:\n    input type=\"range\" value=33 aria-label=\"Level\"\n",
+    );
+    assert!(exact_core_plan::needs_columns(&plan));
+}

@@ -885,6 +885,7 @@ extension SessionView {
       #if BUTTON
         if n.kind == SceneKind.button.rawValue { type = SceneButton.self }
       #endif
+      type = sliderViewType(self, n.kind) ?? type
       if n.kind == SceneKind.select.rawValue, let selectType = selectViewType(self) {
         type = selectType
       }
@@ -966,6 +967,7 @@ extension SessionView {
     prepareButtonMaterialHook(self, id)
     controlFace(id)
     selectFaceHook(self, id)
+    sliderFaceHook(self, id)
     bindPressFeedback(self, id)
     vectorFace(id)
     hrefFace(id)
@@ -1252,6 +1254,8 @@ private func retireMaterial<T: UIView>(_: T, _: UInt32, _: UIView, keepingDispla
 @inline(__always) private func paragraphOwner<T: UIView>(_: T, _: UInt32) -> Bool { false }
 @inline(__always) private func retireBoxShadowHook<T: UIView>(_: T, _: UInt32) {}
 @inline(__always) private func mountBoxShadowHook<T: UIView>(_: T, _: UInt32) {}
+@inline(__always) private func sliderViewType<T>(_: T, _: UInt32) -> UIView.Type? { nil }
+@inline(__always) private func sliderFaceHook<T: UIView>(_: T, _: UInt32) {}
 @inline(__always) private func selectViewType<T: UIView>(_: T) -> UIView.Type? { nil }
 @inline(__always) private func makeSelectViewHook<T: UIView>(_: T, _: UIView.Type) -> UIView? {
   nil

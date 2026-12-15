@@ -995,6 +995,7 @@ grow = [
   [-8, "Share caption sizing across Apple session constructors. LLP 1258.003 D1."],
   [29, "Select controller reporting and clear the primary scroll under transparent bars. LLP 1245.000 S3."],
   [4, "Keep Mac draft review pending while AppKit has unread window commands (LLP 1250.001 D3)."],
+  [138, "Present native range sliders and deliver stepped input and change events only in products that select them."],
 ]
 
 [[piece]]
@@ -1524,6 +1525,7 @@ grow = [
   [5, "Publish signed Tab ranks with the AppKit scene (LLP 1172.015 E11)."],
   [23, "Publish Return policy alongside the signed Tab rank in the AppKit scene (LLP 1172.015 E11)."],
   [2, "Mark explicit Tab ranks and retained focus in native keyboard hints (LLP 1172.015 E11)."],
+  [4, "Publish the range control row when the bounds and step are implicit."],
 ]
 
 [[piece]]
