@@ -1,12 +1,13 @@
 function windowReuse(node,row){
   node.dataset.k=row.key;
-  if(!node._door)node._door=e=>r.contains(node)&&node._press?node._press(e):'Dropped';
+  if(row.press&&!node._door)node._door=e=>r.contains(node)&&node._press?node._press(e):'Dropped';
   const attrs=row.attrs;
-  for(let a=node.attributes.length-1;a>=0;a--){
-    const name=node.attributes[a].name;
+  for(const name of node.getAttributeNames()){
     if(name!=='data-k'&&!Object.hasOwn(attrs,name))node.removeAttribute(name);
   }
-  for(const [name,value]of Object.entries(attrs)){
+  for(const name in attrs){
+    if(!Object.hasOwn(attrs,name))continue;
+    const value=attrs[name];
     if(value===null){node.removeAttribute(name);continue;}
     const s=String(value);
     if(node.getAttribute(name)!==s)node.setAttribute(name,s);
@@ -65,34 +66,32 @@ function windowDomSig(node){
 }
 function windowTakePool(pool,state,i){
   const stub=state.next[i],item=windowResolve(null,stub);
-  let pick=pool.length-1;
-  const wantSig=windowShapeSig(item);
-  for(let j=pool.length-1;j>=0;j--){
-    const child=pool[j].firstElementChild;
-    if(child&&child.localName===item.tag&&(!item.ns||child.namespaceURI===item.ns)){
-      pick=j;
-      if((pool[j]._shape??=windowDomSig(child))===wantSig)break;
+  let pick=pool.length-1,wantSig;
+  if(pick>0){
+    wantSig=windowShapeSig(item);
+    for(let j=pick;j>=0;j--){
+      const child=pool[j].firstElementChild;
+      if(child&&child.localName===item.tag&&(!item.ns||child.namespaceURI===item.ns)){
+        pick=j;
+        if((pool[j]._shape??=windowDomSig(child))===wantSig)break;
+      }
     }
   }
-  const slot=pool.splice(pick,1)[0];
-  if(slot.firstElementChild&&slot.firstElementChild.localName===item.tag&&(!item.ns||slot.firstElementChild.namespaceURI===item.ns)){
-    windowResolve(slot,stub);
-    slot.dataset.k='w:'+item.key;
-    slot.setAttribute('aria-posinset',i+1);
-    slot.setAttribute('aria-setsize',state.next.length);
-    slot.style.top=state.offsetAt(i)+'px';
-    windowReuse(slot.firstElementChild,item);
-    slot._shape=wantSig;
-    slot._windowItem=item;
-    slot._rows=[item];
-    return slot;
-  }
-  patch(slot,[]);
+  const slot=pick===pool.length-1?pool.pop():pool.splice(pick,1)[0];
+  const child=slot.firstElementChild;
+  const reuse=child&&child.localName===item.tag&&(!item.ns||child.namespaceURI===item.ns);
+  if(reuse)windowResolve(slot,stub);
+  else patch(slot,[]);
   slot.dataset.k='w:'+item.key;
   slot.setAttribute('aria-posinset',i+1);
-  slot.setAttribute('aria-setsize',state.next.length);
+  const size=String(state.next.length);
+  if(slot.getAttribute('aria-setsize')!==size)slot.setAttribute('aria-setsize',size);
   slot.style.top=state.offsetAt(i)+'px';
-  windowPatchItem(slot,stub);
+  if(reuse){
+    windowReuse(child,item);
+    slot._windowItem=item;
+    slot._rows=[item];
+  }else windowPatchItem(slot,stub);
   slot._shape=wantSig;
   return slot;
 }

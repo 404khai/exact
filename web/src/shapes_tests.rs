@@ -106,7 +106,13 @@ fn seeded_shared_inputs_repaint_when_the_site_and_key_stay_fixed() {
         .shapes
         .get_or_init(|| Shapes::select(&plan, &Census::default()));
     for scoped in [false, true] {
-        let bindings = kept(&plan, crate::bindings::runtime(scoped).unwrap(), scoped).unwrap();
+        let bindings = kept(
+            &plan,
+            crate::bindings::runtime(scoped).unwrap(),
+            scoped,
+            false,
+        )
+        .unwrap();
         let scopes = arguments(&plan, include_str!("binding-scopes.js").into(), SCOPE).unwrap();
         let leaf = arguments(&plan, include_str!("leaf-updates.js").into(), LEAF).unwrap();
         let program = r#"
@@ -316,10 +322,10 @@ fn seeded_shared_cache_requires_once_per_selected_signature() {
         .get_or_init(|| Shapes::select(&plan, &Census::default()));
     for (scoped, compute) in [(false, COMPUTE), (true, COMPUTE_SCOPED)] {
         let runtime = crate::bindings::runtime(scoped).unwrap();
-        assert!(kept(&plan, runtime.clone(), scoped).is_ok());
+        assert!(kept(&plan, runtime.clone(), scoped, false).is_ok());
         for (from, _) in [KEPT, SAME_INPUTS, compute, (REGION, "")] {
             for seed in [String::new(), from.repeat(2)] {
-                assert!(kept(&plan, runtime.replacen(from, &seed, 1), scoped).is_err());
+                assert!(kept(&plan, runtime.replacen(from, &seed, 1), scoped, false).is_err());
             }
         }
     }

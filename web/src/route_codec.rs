@@ -549,6 +549,16 @@ pub(crate) fn emit_for_plan(plan: &Plan) -> String {
 
 /// Compile a [`CodecSpec`] directly into a compact JavaScript route codec module.
 pub(crate) fn emit_codec(spec: &CodecSpec) -> String {
+    emit(spec, false)
+}
+
+// Only the opening address is observed. Live sessions also read the route
+// hierarchy and parameter names when the lists are empty.
+pub(crate) fn opening(plan: &Plan) -> String {
+    super::emit_url_prelude(plan, || emit(&CodecSpec::from_plan(plan), true))
+}
+
+fn emit(spec: &CodecSpec, opening: bool) -> String {
     let param_names = spec.param_names();
     let query_names = spec.all_query_names();
     let has_path_params = !param_names.is_empty();
@@ -570,7 +580,8 @@ pub(crate) fn emit_codec(spec: &CodecSpec) -> String {
         })
         .map(|r| r.name.as_str())
         .collect();
-    let has_tab_contexts = tab_contexts.len() >= 2;
+    let has_tab_contexts =
+        tab_contexts.len() >= 2 && spec.routes.iter().any(|r| !r.notfound && !r.tab);
     let ancestor_tab = |start: usize| -> Option<&str> {
         let mut current = spec.routes.get(start)?.parent;
         for _ in 0..spec.routes.len() {
@@ -610,9 +621,13 @@ pub(crate) fn emit_codec(spec: &CodecSpec) -> String {
             let mut row = json!({
                 "name": r.name,
                 "parts": parts,
-                "parent": r.parent,
-                "notfound": r.notfound,
             });
+            if !opening {
+                row["parent"] = json!(r.parent);
+            }
+            if !opening || r.notfound {
+                row["notfound"] = json!(r.notfound);
+            }
             if has_tab_contexts && !r.notfound && !r.tab {
                 row["contexts"] = json!(tab_contexts);
                 if let Some(def_ctx) = ancestor_tab(idx) {
@@ -699,11 +714,16 @@ pub(crate) fn emit_codec(spec: &CodecSpec) -> String {
     let has_spelling = rows.iter().any(|row| row.get("spell").is_some());
     let has_static_pages = spec.routes.iter().any(|r| r.static_pages.is_some());
 
-    let mut data = json!({
-        "routeRows": rows,
-        "paramNames": param_names,
-        "queryNames": query_names,
-    });
+    let mut data = json!({"routeRows": rows});
+    let mut keys = vec!["routeRows"];
+    if !opening || has_path_params {
+        keys.push("paramNames");
+        data["paramNames"] = json!(param_names);
+    }
+    if !opening || has_queries || has_scoped_queries {
+        keys.push("queryNames");
+        data["queryNames"] = json!(query_names);
+    }
     if has_redirects {
         let redirect_rows: Vec<Json> = spec
             .redirects
@@ -726,7 +746,6 @@ pub(crate) fn emit_codec(spec: &CodecSpec) -> String {
     }
 
     let mut js = String::new();
-    let mut keys = vec!["routeRows", "paramNames", "queryNames"];
     if has_redirects {
         keys.push("routeRedirects");
     }
@@ -795,7 +814,11 @@ pub(crate) fn emit_codec(spec: &CodecSpec) -> String {
         ("&&!numberedQuery(key)", "&&!numberedQuery(name)")
     };
     js.push_str("function routeURL(raw,external=false){");
-    js.push_str("const hash=raw.indexOf('#'),fragment=hash<0?'':new URL('http://x/'+raw.slice(hash)).hash.slice(1);if(hash>=0)raw=raw.slice(0,hash);");
+    if opening {
+        js.push_str("const hash=raw.indexOf('#');if(hash>=0)raw=raw.slice(0,hash);");
+    } else {
+        js.push_str("const hash=raw.indexOf('#'),fragment=hash<0?'':new URL('http://x/'+raw.slice(hash)).hash.slice(1);if(hash>=0)raw=raw.slice(0,hash);");
+    }
     js.push_str(
         "const q=raw.indexOf('?'),path=q<0?raw:raw.slice(0,q),query=q<0?'':raw.slice(q+1);",
     );
@@ -957,7 +980,9 @@ pub(crate) fn emit_codec(spec: &CodecSpec) -> String {
     } else {
         path_expr.to_owned()
     };
-    let extra = if has_redirects {
+    let extra = if opening {
+        ""
+    } else if has_redirects {
         ",fragment,redirected,status"
     } else {
         ",fragment"

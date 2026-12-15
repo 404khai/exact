@@ -21,7 +21,7 @@ pub(crate) fn pin(b: &BindingsRow) -> bool {
     b.kind == BindingKind::Style && b.id == StyleId::Mode as u16
 }
 
-fn literal(plan: &Plan, code: Code) -> Option<String> {
+pub(crate) fn literal(plan: &Plan, code: Code) -> Option<String> {
     let key = (code.offset, code.len);
     if let Some(value) = plan.facts.mode_literals.borrow().get(&key) {
         return value.clone();

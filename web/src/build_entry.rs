@@ -12,6 +12,15 @@ use crate::{
     ColdEntries, Compiled, Measure,
 };
 
+/// Run publication preparation, collecting its refusals without writing output.
+pub fn check(options: &Build) -> Vec<exact_diag::Diagnostic> {
+    crate::prepare(options).err().unwrap_or_default()
+}
+
+pub fn build(options: &Build) -> Envelope {
+    build_recorded(options, None)
+}
+
 /// Build without measuring Brotli-11 sizes (`Measure::RawOnly`), for `exact dev`
 /// and human-readable `--dev` CLI runs (`LLP 1243.001` D1).
 pub fn build_unmeasured(options: &Build) -> Envelope {

@@ -370,7 +370,7 @@ pub(crate) fn value(
     value: String,
     census: &mut crate::census::Census,
 ) -> Result<String, String> {
-    if !is_dynamic(plan, code) || scope.component_def.is_some() {
+    if scope.direct_rows || !is_dynamic(plan, code) || scope.component_def.is_some() {
         return Ok(value);
     }
     let value = if census.development {
@@ -568,7 +568,10 @@ fn visit_inputs(
     }
     Ok(deps)
 }
-fn node_inputs<'a>(plan: &'a Plan<'_>, site: NodesId) -> impl Iterator<Item = Code> + 'a {
+pub(crate) fn node_inputs<'a>(
+    plan: &'a Plan<'_>,
+    site: NodesId,
+) -> impl Iterator<Item = Code> + 'a {
     let bindings = plan.node(site).bindings;
     bindings
         .iter()
@@ -1094,196 +1097,8 @@ pub(crate) fn dom(
     Ok(source)
 }
 #[cfg(test)]
-mod tests {
-    use super::*;
-    #[test]
-    fn covered_token_edits_match_fresh_rows_and_refuse_stale_and_excess_work() {
-        let compiled = contract::compile(
-            "component App\n  state count = 0\n  view\n    column\n      text `${count}`\n",
-        )
-        .unwrap();
-        let mut plan = Plan::new(&compiled);
-        plan.facts.development = true;
-        plan.facts.binding_graph.set(true);
-        let view = hidden(
-            &plan,
-            0,
-            &Scope::default(),
-            ",inert:covered",
-            false,
-            "sample()".into(),
-            &mut Default::default(),
-        )
-        .unwrap();
-        for seed in ["", "stale", "excess", "cold-mount"] {
-            let view = if seed == "cold-mount" {
-                crate::events::replace_once(&view, "visible||", "visible||!regionCache.size||")
-                    .unwrap()
-            } else {
-                view.clone()
-            };
-            let runtime = if seed == "excess" {
-                assert_eq!(RUNTIME.matches("const value=compute();").count(), 2);
-                RUNTIME.replace(
-                    "const value=compute();",
-                    "const value=(compute(),compute());",
-                )
-            } else {
-                RUNTIME.into()
-            };
-            let edit = include_str!("host-edit.js");
-            let edit = if seed == "stale" {
-                crate::events::replace_once(
-                    edit,
-                    "node.setAttribute('style',value+node._hostStyleSuffix);",
-                    "",
-                )
-                .unwrap()
-            } else {
-                edit.into()
-            };
-            let script = format!(
-                r#"{EQUALITY}{runtime}
-const $work={{}},hostStyles={{0:'blue'}},hidden=false;let hostSites=[],covered=false,k='',n=0,s0=0,visits=0,writes=0;
-let nodes,hostApplied=0,hostStamp=1;
-const self={{}},r={{contains:node=>node.isConnected,querySelectorAll:()=>nodes}};
-{edit}
-function hostAdvance(){{hostApplied++;}}
-function sample(){{return Array.from({{length:n}},(_,id)=>{{visits++;return {{id,text:'row '+id,attrs:{{'data-site':0,style:'!'}}}};}});}}
-const view=()=>{{s0=n;return {view};}};
-for(const size of [8,64])for(const phase of ['warm','cold','delayed']){{bindingCache.clear();regionCache.clear();hostStyles[0]='blue';visits=0;covered=phase!=='warm';
- n=phase==='delayed'?0:size;if(view().length!==(covered?0:n))process.exit(3);
- n=size;if(covered&&view().length)process.exit(3);covered=false;
- if(view().length!==n)process.exit(3);covered=true;
- const rows=view();nodes=rows.map(row=>{{
-   const node={{isConnected:true,dataset:{{site:'0'}},style:'',getAttribute(){{return this.style}},setAttribute(_,value){{this.style=value;writes++}}}};
-   hostBindStyle(node,0,row.attrs.style);return node;
- }});
- const start=performance.now(),before=visits;writes=0;hostSetTokens({{0:'red'}},[]);
- if(nodes.some(node=>node.style!=='red!'))process.exit(1);
- for(let i=0;i<8;i++)view();
- if(before!==n||visits!==before||writes!==n)process.exit(2);
- console.log(JSON.stringify({{n,phase,visits:visits-before,writes,ms:performance.now()-start}}));
- for(const node of nodes)node.isConnected=false;}}
-"#
-            );
-            let output = std::process::Command::new("bun")
-                .args(["-e", &script])
-                .output()
-                .unwrap();
-            assert_eq!(
-                output.status.code(),
-                Some(match seed {
-                    "" => 0,
-                    "stale" => 1,
-                    "excess" => 2,
-                    _ => 3,
-                }),
-                "{seed}: {}",
-                String::from_utf8_lossy(&output.stderr)
-            );
-            eprintln!(
-                "covered token acceptance {seed:?}: {}{}",
-                output.status,
-                String::from_utf8_lossy(&output.stdout)
-            );
-        }
-    }
-    #[test]
-    fn covered_text_read_matches_fresh_with_one_changed_walk_and_no_repeat_work() {
-        let compiled = contract::compile(
-            "component App\n  state count = 0\n  view\n    column\n      text `${count}`\n",
-        )
-        .unwrap();
-        let mut plan = Plan::new(&compiled);
-        plan.facts.development = true;
-        plan.facts.binding_graph.set(true);
-        let view = hidden(
-            &plan,
-            0,
-            &Scope::default(),
-            ",inert:covered",
-            false,
-            "sample()".into(),
-            &mut Default::default(),
-        )
-        .unwrap();
-        for seed in ["", "stale-read", "excess"] {
-            let hook =
-                "||(typeof hostReading!=='undefined'&&hostReading&&regionCache.has(id+'|'+key))";
-            assert_eq!(view.matches(hook).count(), 1);
-            let view = if seed == "stale-read" {
-                view.replace(hook, "")
-            } else {
-                view.clone()
-            };
-            let runtime = if seed == "excess" {
-                RUNTIME.replace(
-                    "const value=compute();",
-                    "const value=(compute(),compute());",
-                )
-            } else {
-                RUNTIME.into()
-            };
-            let script = format!(
-                r#"{EQUALITY}{runtime}
-const $work={{}},hostStyles={{0:''}},k='';let covered=false,hostReading=false,s0=0,n=0,visits=0;
-function sample(){{return Array.from({{length:n}},(_,id)=>{{visits++;return {{text:String(s0),attrs:{{'data-site':0,style:''}}}};}});}}
-const view=()=>{view};
-for(n of [8,64]){{bindingCache.clear();regionCache.clear();covered=false;s0=0;view();covered=true;s0=1;
- const start=performance.now(),before=visits;view();if(visits!==before)process.exit(3);
- hostReading=true;const actual=view(),changed=visits-before;
- const fresh=sample();if(JSON.stringify(actual)!==JSON.stringify(fresh))process.exit(1);
- const after=visits;for(let i=0;i<8;i++)view();hostReading=false;
- if(changed>n||visits!==after)process.exit(2);
- console.log(JSON.stringify({{n,changed,repeat:visits-after,ms:performance.now()-start}}));}}
-"#
-            );
-            let output = std::process::Command::new("bun")
-                .args(["-e", &script])
-                .output()
-                .unwrap();
-            assert_eq!(
-                output.status.success(),
-                seed.is_empty(),
-                "{seed}: {}",
-                String::from_utf8_lossy(&output.stderr)
-            );
-            eprintln!(
-                "covered read law {seed:?}: {} {}",
-                output.status,
-                String::from_utf8_lossy(&output.stdout)
-            );
-        }
-    }
-    #[test]
-    fn cache_refusal_requires_one_rollback_anchor() {
-        assert!(rollback("function putBack(saved){", false).is_ok());
-        assert!(rollback("restore(saved);turn.error=error;", true).is_ok());
-        for source in ["", "function putBack(saved){function putBack(saved){"] {
-            assert!(rollback(source, false).is_err());
-            assert!(rollback(source, true).is_err());
-        }
-    }
-    #[test]
-    fn seeded_binding_hooks_require_each_anchor_once() {
-        let source = crate::control_emission::row_runtime();
-        let pins = "if(row.pins)pinChildren(node,row);";
-        let placement = crate::control_emission::ROW_PLACEMENT;
-        assert!(dom(&source, true, pins, true, placement).is_ok());
-        for from in [
-            "const old=new Map(Array.from(parent.children,n=>[n.dataset.k,n]));",
-            "function patch(parent,rows){",
-            "for(const row of rows){let node=",
-            "old.delete(row.key);if(!node)",
-            "node._press=row.press;",
-        ] {
-            for to in [String::new(), from.repeat(2)] {
-                assert!(dom(&source.replace(from, &to), true, pins, true, placement).is_err());
-            }
-        }
-    }
-}
+#[path = "binding_tests.rs"]
+mod tests;
 
 pub(crate) fn runtime(scoped: bool) -> Result<String, String> {
     if !scoped {
@@ -1357,10 +1172,11 @@ const SCOPE_INSTANCE_HOOKS: &[(&str, &str)] = &[
         "const local=routeLocal(slot,key);if(!cacheEqual(local.value,value)){local.value=value;bindingVersions[slot]++;}",
     ),
 ];
+const RETIRE: &str = "scopeRetire(acceptedScope,routeSeen);acceptedScope=routeSeen;";
 const SCOPE_COMMIT_HOOKS: &[(&str, &str)] = &[
     (
         "for(const key of routeLocals.keys())if(!routeSeen.has(key))routeLocals.delete(key);",
-        "scopeRetire(acceptedScope,routeSeen);acceptedScope=routeSeen;",
+        RETIRE,
     ),
     (
         "instances:structuredClone(routeLocals)",
@@ -1429,12 +1245,27 @@ fn membership_reader(source: &str, flat: bool, narrow: bool) -> Result<String, S
     }
 }
 
+// Only the fixed scope templates pass through these hooks. Cache entries
+// still need owners even when no instance can read or write local state.
+const ENTRY_SCOPES: &[(&str, &str)] = &[
+    ("locals:new Set(),", ""),
+    ("scopeRefs=new Map(),", ""),
+    ("locals=new Map(),", ""),
+    ("for(const [field,changes]of [['locals',locals],['entries',entries]]){",
+     "{const field='entries',changes=entries;"),
+    ("for(const [key,n]of locals){const count=(scopeRefs.get(key)||0)+n;if(count)scopeRefs.set(key,count);else{scopeRefs.delete(key);routeLocals.delete(key);}}", ""),
+];
+const ENTRY_MEMBERS: &[(&str, &str)] = &[
+    ("for(const key of old.locals)if(!locals.has(key)&&!within(owner(key),paths))next.locals.add(key);", ""),
+    ("next.locals.size!==old.locals.size||", ""),
+];
+
 pub(crate) fn scope_runtime(
     plan: &Plan,
     runtime: &str,
-    slots: usize,
-    covered: bool,
+    slots: Option<usize>,
 ) -> Result<String, String> {
+    let covered = plan.router.is_some();
     let mut membership = String::new();
     if covered {
         let narrow = plan.facts.member_version.get();
@@ -1453,15 +1284,29 @@ pub(crate) fn scope_runtime(
             membership = viewport_members(&membership)?;
         }
     }
-    Ok(format!(
-        "{}{}let bindingVersions=Array({slots}).fill(0);{}",
-        crate::shapes::arguments(plan, scope_header(plan)?, crate::shapes::SCOPE)?,
-        membership,
-        hooks(runtime, SCOPE_INSTANCE_HOOKS)?
-    ))
+    let scopes = scope_header(plan, slots.is_some())?;
+    let (scopes, state) = if let Some(slots) = slots {
+        let runtime = hooks(runtime, SCOPE_INSTANCE_HOOKS)?;
+        (
+            scopes,
+            format!("let bindingVersions=Array({slots}).fill(0);{runtime}"),
+        )
+    } else {
+        if covered {
+            membership = hooks(&membership, ENTRY_MEMBERS)?;
+        }
+        (
+            hooks(&scopes, ENTRY_SCOPES)?,
+            "let routeSeen=scopeNew(),acceptedScope=null;".into(),
+        )
+    };
+    let scopes = crate::shapes::scopes(plan, scopes)?;
+    Ok(format!("{scopes}{membership}{state}"))
 }
-fn scope_header(plan: &Plan) -> Result<String, String> {
-    let fast = !plan.facts.development
+
+fn scope_header(plan: &Plan, locals: bool) -> Result<String, String> {
+    let fast = locals
+        && !plan.facts.development
         && (plan.facts.tx_split || !crate::routes::visit_state(plan) && plan.nodes.len() >= 48);
     let (retire, key) = if fast {
         (include_str!("scope-retire-fast.js"), "k")
@@ -1476,8 +1321,12 @@ fn scope_header(plan: &Plan) -> Result<String, String> {
     let retire = crate::active::events::replace_once(retire, "/*scope.entry.retired*/", &forget)?;
     Ok(format!("{}{retire}", include_str!("binding-scopes.js")))
 }
-pub(crate) fn scope_wire(script: &str) -> Result<String, String> {
-    hooks(script, SCOPE_COMMIT_HOOKS)
+pub(crate) fn scope_wire(script: &str, commit: &str, snapshot: bool) -> Result<String, String> {
+    if snapshot {
+        hooks(script, SCOPE_COMMIT_HOOKS)
+    } else {
+        crate::active::events::replace_once(script, commit, &format!("{commit}{RETIRE}"))
+    }
 }
 
 const PRUNED_CHILD: &str = "if(id.startsWith('n'))next.entries.delete('b|'+id);else{const entry=regionCache.get(id);if(entry)regionCache.set(id,{...entry,scope:kept,invalid:true});}";

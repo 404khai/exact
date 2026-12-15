@@ -186,3 +186,88 @@ fn guard_scopes_reuse_match_classification_only_within_the_probe() {
     }
     assert!(failures.contains(&Some(true)));
 }
+
+impl Scope {
+    pub fn at_arm(plan: &Plan, arm: exact_plan::ArmsId) -> Self {
+        Self::with_arm_cache(plan, arm, &mut [])
+    }
+    fn with_arm_cache(plan: &Plan, arm: exact_plan::ArmsId, failures: &mut [Option<bool>]) -> Self {
+        let mut arms = vec![];
+        let mut enclosing = Some(arm);
+        while let Some(arm) = enclosing {
+            let id = plan.arm(arm).region;
+            arms.push((arm, id));
+            enclosing = crate::projection::enclosing_region_arm(plan, &plan.region(id));
+        }
+        let mut scope = Self::default();
+        for (arm, id) in arms.into_iter().rev() {
+            let region = plan.region(id);
+            // Only the first match arm can bind a failure record, as in resource::nested.
+            let (value, index, failure) = match region.kind {
+                exact_plan::RegionKind::Each => {
+                    let v = scope.next(scope.uses_route_frames(plan));
+                    let x = indexed(plan).then(|| format!("x{}", v.trim_start_matches('v')));
+                    (Some(v), x, false)
+                }
+                exact_plan::RegionKind::Match if region.arms.iter().next() == Some(arm) => {
+                    let v = scope.next(scope.uses_route_frames(plan));
+                    let classify = || {
+                        super::lower(plan, region.subject, &scope)
+                            .is_ok_and(|v| v.ends_with(".failure"))
+                    };
+                    let failure = match failures.get_mut(id.0 as usize) {
+                        Some(entry) => *entry.get_or_insert_with(classify),
+                        None => classify(),
+                    };
+                    (Some(v), None, failure)
+                }
+                _ => (None, None, false),
+            };
+            scope.frames.push((value, index, failure, Some(id.0)));
+        }
+        scope
+    }
+    pub(crate) fn frame_region(&self, depth: u64) -> Option<exact_plan::RegionsId> {
+        self.frame(depth)?.3.map(exact_plan::RegionsId)
+    }
+    pub(crate) fn only_item_frame(&self, region: exact_plan::RegionsId) -> bool {
+        self.shift == 0
+            && self
+                .frames
+                .iter()
+                .filter(|frame| frame.0.is_some())
+                .map(|frame| frame.3)
+                .eq([Some(region.0)])
+    }
+    pub(crate) fn in_region_scope(&self, region: exact_plan::RegionsId) -> bool {
+        self.visible_frames()
+            .iter()
+            .any(|frame| frame.3 == Some(region.0))
+    }
+    pub(super) fn record_outer_item_read(&self, plan: &Plan, depth: u64) {
+        if !plan.facts.flat_view.get() {
+            return;
+        }
+        let Some(frame) = self.frame_region(depth) else {
+            return;
+        };
+        plan.facts.outer_item_reads.borrow_mut().extend(
+            self.frames
+                .iter()
+                .rev()
+                .take(depth as usize + self.shift as usize)
+                .filter_map(|child| Some((frame, exact_plan::RegionsId(child.3?)))),
+        );
+    }
+    pub(crate) fn row_item(&self, plan: &Plan, depth: u64) -> Option<String> {
+        self.record_outer_item_read(plan, depth);
+        self.item(depth, self.uses_route_frames(plan))
+    }
+    pub(crate) fn item(&self, depth: u64, joined: bool) -> Option<String> {
+        if joined && !self.fixed_fields {
+            Some(format!("items[{}]", depth + u64::from(self.shift)))
+        } else {
+            self.frame(depth)?.0.clone()
+        }
+    }
+}

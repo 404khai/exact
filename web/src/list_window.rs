@@ -168,13 +168,18 @@ fn admit(plan: &Plan, id: NodesId, node: &NodesRow) -> Option<Window> {
     let arm = arms.next()?;
     let mut rows = plan.nodes_at(None, Some(arm));
     let (root, row) = rows.next()?;
+    // The platform button bezel can impose its own minimum height.
+    let button = row.node_type == NodeType::Pressable as u8
+        && style(&row, Appearance).as_ref().and_then(Value::as_str) == Some("none")
+        && style(&row, Display).as_ref().and_then(Value::as_str) == Some("block");
     if rows.next().is_some()
         || arms.next().is_some()
         || plan.regions_at(None, Some(arm)).next().is_some()
-        || !matches!(
-            NodeType::from_wire(row.node_type),
-            Some(NodeType::View | NodeType::Text)
-        )
+        || !button
+            && !matches!(
+                NodeType::from_wire(row.node_type),
+                Some(NodeType::View | NodeType::Text)
+            )
         || !in_flow(&row)
         || [MarginTop, MarginBottom, MinHeight, MaxHeight]
             .into_iter()
@@ -193,6 +198,9 @@ fn admit(plan: &Plan, id: NodesId, node: &NodesRow) -> Option<Window> {
             .into_iter()
             .any(|s| has_style(&row, s))
     });
+    if button && fixed.is_none() {
+        return None;
+    }
     if has_style(node, OverflowY)
         && !matches!(
             style(node, OverflowY).as_ref().and_then(Value::as_str),
@@ -744,7 +752,7 @@ pub(crate) fn runtime(
     let fresh_only = |body| if fresh { body } else { "" };
     let approach = |body| if selection.measured_end { body } else { "" };
     let cold = |body| if baked { body } else { "" };
-    let reached = |body| if selection.reach { body } else { "" };
+    let save_height = selection.reach || selection.measured_element;
     let fragments = |body| if selection.fragments { body } else { "" };
     let fragment_count = if selection.fragment_children {
         "node.windowRowWork.fragmentNodes=0;"
@@ -997,9 +1005,9 @@ pub(crate) fn runtime(
             (
                 "scroll-queue",
                 &if scroll.is_empty() && scroll_report.is_empty() {
-                    "queue".to_owned()
+                    "onScroll".to_owned()
                 } else {
-                    format!("()=>{{{scroll}{scroll_report}queue();}}")
+                    format!("event=>{{{scroll}{scroll_report}onScroll(event);}}")
                 },
             ),
             ("report-scroll", if selection.scroll {
@@ -1023,7 +1031,7 @@ pub(crate) fn runtime(
                 let count = counter("windowWork.endObservations=(windowWork.endObservations??0)+1;");
                 format!("if({frame}&&state.a){{{count}if(state.a.h!==height)state.a=null;}}")
             } else { String::new() }),
-            ("edge-height", reached("state.height=")),
+            ("edge-height", if save_height { "state.height=" } else { "" }),
             ("read-offset", port_part("port.scrollTop", "-rect.top", "rect?-rect.top:port.scrollTop")),
             ("read-clamped", read_offset),
             // CSS Scroll Anchoring suppresses adjustments at a scroller's zero offset.
@@ -1260,8 +1268,13 @@ pub(crate) fn runtime(
     }
     if selection.estimated {
         let work = counter("node.windowRowWork.prefix++;");
-        let extent = crate::control_emission::parts(
+        let template = crate::routes::select_template(
             include_str!("list-window-measured.js"),
+            "window-element",
+            selection.measured_element,
+        );
+        let extent = crate::control_emission::parts(
+            &template,
             &[
                 ("pitch-binding", if selection.resize_pitch {"let"}else{"const"}),
                 ("apply-pitch",if selection.resize_pitch {"if(state.nextPitch&&pitch!==state.nextPitch){pitch=state.pitch=state.nextPitch;invalid=true;}"}else{""}),
@@ -1384,115 +1397,4 @@ pub(crate) fn runtime(
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    const HOLDER: &str = "const windowHeights=new Map();";
-
-    fn release(routed: bool, selection: Selection) -> String {
-        runtime(
-            false,
-            (routed, routed),
-            routed,
-            selection,
-            false,
-            false,
-            false,
-            (false, false, false),
-        )
-        .unwrap()
-    }
-
-    fn selection(measured: bool) -> Selection {
-        Selection {
-            element: true,
-            estimated: measured,
-            proven: !measured,
-            ..Selection::default()
-        }
-    }
-
-    fn has_holder(source: &str, selected: bool) -> bool {
-        source.contains(HOLDER) == selected
-    }
-
-    #[test]
-    fn kept_ports_follows_the_published_measured_lists() {
-        let fixture = include_str!("../../apps/web-fixture/list-window/app.contract");
-        let measured = fixture.replace("row height=96", "row height=(position == 0 ? 100 : 96)");
-        let element = measured.replace("max-height=\"none\"", "height=480 overflow-y=\"auto\"");
-        let list = element.find("          list virtualized=").unwrap();
-        let pruned = format!(
-            "{}          if false\n{}          else\n            view\n",
-            &element[..list],
-            element[list..]
-                .lines()
-                .map(|line| format!("  {line}\n"))
-                .collect::<String>()
-        );
-        for (name, source, ports) in [
-            ("fixed", fixture, (false, false)),
-            ("pruned", &pruned, (false, false)),
-            ("element", &element, (true, false)),
-            ("document", &measured, (true, true)),
-        ] {
-            let compiled = contract::compile(source).unwrap();
-            let mut plan = Plan::new(&compiled);
-            if name == "pruned" {
-                let (&site, _) = windows(&plan).first_key_value().unwrap();
-                let arm = plan.node(NodesId(site as u32)).arm.unwrap();
-                let region = plan.arm(arm).region;
-                let other = plan
-                    .region(region)
-                    .arms
-                    .iter()
-                    .position(|id| id != arm)
-                    .unwrap();
-                plan.facts.route_arms = Some(BTreeMap::from([(region.0, other)]));
-            }
-            assert_eq!(kept_ports(&plan, false), Some(ports), "{name}");
-        }
-    }
-
-    #[test]
-    fn seeded_short_enclosing_repeat_excludes_measured_window() {
-        let compiled = contract::compile(include_str!(
-            "../tests/fixtures/list-window/nested.contract"
-        ))
-        .unwrap();
-        let plan = Plan::new(&compiled);
-        assert_eq!(windows(&plan).len(), 1);
-        let qualified = |instances| crate::resource::repeat_keys_qualified(&plan, instances, false);
-        assert!(qualified(true));
-        assert!(!qualified(false));
-        assert_eq!(kept_ports(&plan, qualified(true)), Some((true, false)));
-        assert_eq!(
-            kept_ports(&plan, qualified(false)),
-            None,
-            "a measured window under a short repeat cannot use the holder"
-        );
-    }
-
-    #[test]
-    fn kept_height_selection_follows_routing_and_estimates() {
-        for (routed, list, expected) in [
-            (true, selection(true), true),
-            (true, selection(false), false),
-            (true, Selection::default(), false),
-            (false, selection(true), false),
-        ] {
-            assert!(
-                has_holder(&release(routed, list), expected),
-                "routed={routed}, measured={}: expected holder={expected}",
-                list.estimated
-            );
-        }
-    }
-
-    #[test]
-    fn seeded_kept_height_selection_refuses_missing_and_extra_holders() {
-        let measured = selection(true);
-        assert!(!has_holder(&release(false, measured), true));
-        assert!(!has_holder(&release(true, measured), false));
-    }
-}
+mod tests;

@@ -357,6 +357,10 @@ grow = [
   [15, "Track bundled app modules as publication inputs, require a router for the client shell and update fragments on reused visits (LLP 1172.011)."],
   [33, "Refuse reserved paths in the browser codec and check synchronous app methods before resolving page and mutation replies (LLP 1172.011)."],
   [-2, "Preserve literal plus signs without form-decoding incoming route URLs (LLP 1172.011)."],
+  [10, "Keep focused button rows and measured scroll destinations, update long preview ranges and move list tests to a test module (LLP 1172.011 E4, LLP 1250.003 D3)."],
+  [1935, "Map numeric ranges into their results, update selected rows by key and share fixed text across accepted turns (LLP 1172.011 E4, E10)."],
+  [1, "Keep the projection API for HTML escaping after moving it to the web sanitizer (LLP 1191 D2.4)."],
+  [165, "Publish independent viewport size choices as media rules and keep mixed reads in one turn (LLP 1172.011 E3)."],
 ]
 
 [[piece]]
@@ -2660,6 +2664,7 @@ grow = [
   [1, "Keep intrinsic sizing keywords with their consuming flex parent (LLP 1186 section 3.4)."],
   [7, "Revalidate the caller that places an absolute or fixed descendant across static parents (LLP 1186.001 W8D)."],
   [19, "Check that a fixed button supplies the width and local origin of a Tier 2 text caption (LLP 1186)."],
+  [111, "Reuse independent block rows on height-only scrollport changes. LLP 1245.000."],
 ]
 
 [[piece]]

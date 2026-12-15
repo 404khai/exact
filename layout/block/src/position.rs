@@ -108,6 +108,16 @@ impl MeasuredBlockFrame {
                 ),
             ));
         }
+        // Insertion retains the shared list a chunk at a time. Account for
+        // those references even when this turn skipped all child questions.
+        if let Some(ex) = self.extras.as_deref_mut().filter(|e| e.shared_chunks != 0) {
+            let paid = budget.remaining.min(ex.shared_chunks);
+            budget.charge(paid);
+            ex.shared_chunks -= paid;
+            if budget.remaining == 0 {
+                return FrameStep::Continue;
+            }
+        }
         let style = ctx.tree.style(ctx.node);
         let size = logical::final_physical_size(
             style.writing,
