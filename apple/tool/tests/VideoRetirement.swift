@@ -4,6 +4,7 @@ extension SceneVideoView {
     while !ready() {
       guard Date() < deadline else { fatalError(message) }
       // AVFoundation can update layer readiness without waking the main loop.
+      CATransaction.flush()
       RunLoop.main.run(mode: .default, before: Date(timeIntervalSinceNow: 0.02))
     }
   }
@@ -67,6 +68,16 @@ struct VideoRetirement {
     weak var retired: SceneVideoView?
     let queue = autoreleasepool {
       let view = SceneVideoView(frame: CGRect(x: 0, y: 0, width: 64, height: 48))
+      // AVPlayerLayer needs a display target before it can present a frame.
+      let window = UIWindow(frame: view.bounds)
+      let root = UIViewController()
+      window.rootViewController = root
+      root.view.addSubview(view)
+      window.isHidden = false
+      defer {
+        view.removeFromSuperview()
+        window.isHidden = true
+      }
       retired = view
       return view.checkRetirement(clip)
     }
