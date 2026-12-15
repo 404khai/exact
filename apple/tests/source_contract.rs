@@ -511,7 +511,11 @@ fn chat_list_recycling_ime_keyboard_and_live_region_guards_hold() {
         ("Host.swift", vectors, "func resetRecycledVector("),
         ("Field.swift", field, "func resetRecycledInput("),
         ("Field.swift", field, "markedTextRange != nil"),
-        ("Viewport.swift", viewport, "isNestedHorizontalScroll("),
+        (
+            "Viewport.swift",
+            viewport,
+            "let never = cover && !hasScrollInsetBar(route)",
+        ),
         ("App.swift", app, "keyboardLayoutGuide"),
         ("Accessibility.swift", access, "shouldAnnounceLiveText("),
     ] {

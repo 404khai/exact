@@ -32,7 +32,8 @@ fn scroll_inset_writes_follow_fit_and_route_bar_presence() -> Result<()> {
                 &path,
             )?;
             device.install(&product)?;
-            for (url, n) in [("/", 2), ("/many", 16)] {
+            for (url, n) in [("/", 2), ("/many", 16), ("/strips", 2)] {
+                let strips = url == "/strips";
                 let cases = if development {
                     &[("", false), ("scroll-inset-extra-write", false), ("", true)][..]
                 } else {
@@ -52,9 +53,10 @@ fn scroll_inset_writes_follow_fit_and_route_bar_presence() -> Result<()> {
                     }
                     let row = read_navigation(&mut device, &product, &arguments)?;
                     let context = format!(
-                        "scrolls={n} development={development} seed={seed:?} abort={abort}"
+                        "url={url} scrolls={n} development={development} seed={seed:?} abort={abort}"
                     );
-                    if let Err(error) = check(&row, n, development, !seed.is_empty(), abort) {
+                    if let Err(error) = check(&row, n, strips, development, !seed.is_empty(), abort)
+                    {
                         findings.push(format!("{context}: {error}"));
                     }
                     let rows = row["geometry"].as_array().unwrap();
@@ -91,9 +93,32 @@ fn deltas(rows: &[Value], name: &str) -> Option<Vec<u64>> {
         .collect()
 }
 
-fn check(row: &Value, n: u64, development: bool, seeded: bool, abort: bool) -> Result<()> {
+fn check(
+    row: &Value,
+    n: u64,
+    strips: bool,
+    development: bool,
+    seeded: bool,
+    abort: bool,
+) -> Result<()> {
     let rows = row["geometry"].as_array().ok_or("missing checkpoints")?;
-    let expected = [n + 1, 0, n + 1, n, 1, 0, 1, 1, n + 1, 1, n + 3, 1, 1, 0];
+    let windows = if strips { 3 } else { 1 };
+    let expected = [
+        n + windows,
+        0,
+        n + windows,
+        n,
+        windows,
+        0,
+        windows,
+        1,
+        n + 1,
+        1,
+        n + windows + 2,
+        windows,
+        windows,
+        0,
+    ];
     if row["failures"].as_array().is_none_or(|f| !f.is_empty()) || rows.len() != expected.len() {
         return Err(format!("incomplete work sequence: {row}").into());
     }
@@ -121,7 +146,22 @@ fn check(row: &Value, n: u64, development: bool, seeded: bool, abort: bool) -> R
         }
         let writes = deltas(rows, "writes").ok_or("missing or decreasing write counter")?;
         let origins = deltas(rows, "originWrites").ok_or("missing or decreasing origin counter")?;
-        let max_origins = [0, 0, 0, n, 1, 0, 0, 0, 0, 0, n + 3, 0, 1, 0];
+        let max_origins = [
+            0,
+            0,
+            0,
+            n,
+            windows,
+            0,
+            0,
+            0,
+            0,
+            0,
+            n + windows + 2,
+            0,
+            windows,
+            0,
+        ];
         if origins[3] == 0
             || origins
                 .iter()
@@ -149,12 +189,14 @@ fn check(row: &Value, n: u64, development: bool, seeded: bool, abort: bool) -> R
     let window_policies = [0, 0, 2, 2, 0, 0, 2, 2, 2, 2, 0, 2, 0];
     let route_policies = [0, 0, 2, 0, 0, 0, 0, 0, 2, 2, 0, 0, 0];
     let mut previous = Vec::new();
+    let mut mounted = [None, None];
     for (stage, state) in confirmed.iter().enumerate() {
         let scrolls = state["scrolls"]
             .as_array()
             .ok_or("missing mounted scrolls")?;
         let mut route = Vec::new();
         let mut window = 0;
+        let mut seen = [false; 2];
         for scroll in scrolls {
             let (policy, expected) = (
                 scroll["policy"].as_u64(),
@@ -167,6 +209,25 @@ fn check(row: &Value, n: u64, development: bool, seeded: bool, abort: bool) -> R
                         window += 1;
                         window_policies[stage]
                     }
+                    Some(name @ ("Contents change" | "Port changes")) if strips => {
+                        let index = usize::from(name == "Port changes");
+                        let id = scroll["node"].as_u64().ok_or("missing strip id")?;
+                        if seen[index] || *mounted[index].get_or_insert(id) != id {
+                            findings.push(format!("stage {stage}: replaced or repeated {name}"));
+                        }
+                        seen[index] = true;
+                        let wide = matches!(stage, 0 | 3..=7 | 11);
+                        let overflow = wide == (index == 0);
+                        let width = scroll["width"].as_f64().ok_or("missing port width")?;
+                        let content = scroll["contentWidth"]
+                            .as_f64()
+                            .ok_or("missing strip width")?;
+                        if (content > width) != overflow || scroll["verticalOverflow"] != false {
+                            findings
+                                .push(format!("stage {stage}: unexpected strip extent {scroll}"));
+                        }
+                        window_policies[stage]
+                    }
                     _ => return Err(format!("unnamed scroll: {scroll}").into()),
                 },
             );
@@ -175,6 +236,9 @@ fn check(row: &Value, n: u64, development: bool, seeded: bool, abort: bool) -> R
                     "stage {stage}: {scroll}, expected policy {expected}"
                 ));
             }
+        }
+        if strips && seen != [true, true] {
+            findings.push(format!("stage {stage}: missing retained strip"));
         }
         let count = n as usize + usize::from(stage >= 7) + usize::from(stage >= 9);
         if window != 1 || route.len() != count || !previous.iter().all(|id| route.contains(id)) {
