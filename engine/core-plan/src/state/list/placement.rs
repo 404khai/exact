@@ -15,7 +15,7 @@ pub const PIXEL: f64 = 0.5;
 
 #[derive(Clone)]
 pub(super) struct Placement {
-    planner: Planner,
+    pub(super) planner: Planner,
     /// The request the last projection carried.
     published: Option<Request>,
     /// A reveal ran since the planner's last turn.
