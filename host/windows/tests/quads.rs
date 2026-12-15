@@ -378,3 +378,92 @@ fn seeded_contract_motion_requires_immutable_members_and_simple_geometry() {
         );
     }
 }
+
+#[test]
+fn seeded_hardware_batch_uses_no_cpu_surface_and_falls_back_completely() {
+    for source in [
+        BOXES.to_string(),
+        format!("{BOXES}      text \"finish\"\n"),
+        "component App:\n  view:\n    box(width=8, height=8)\n".to_owned(),
+    ] {
+        let mut host = boot(&source);
+        let expected = host.stage().frame;
+        let mut batch = Vec::new();
+        let mut spare = vec![0x12345678; 64 * 64];
+        let mut shown = 0;
+        for _ in 0..2 {
+            exact_windows::dispatch_composed(
+                &mut host,
+                Input::Expose,
+                &mut spare,
+                &mut batch,
+                None,
+                |base, commands| {
+                    assert_eq!((base.width, base.height), (64, 64));
+                    if source == BOXES {
+                        assert_eq!(base.pixels.capacity(), 0);
+                        assert_eq!(commands.len(), 3);
+                        let white = Frame::new(base.width, base.height, display::paint::GROUND);
+                        assert_eq!(base.pixel(1, 1), white.pixel(1, 1));
+                        assert_eq!(base.pixel(-1, 1), None);
+                        assert_eq!(base.ppm(), white.ppm());
+                        assert_eq!(base.scaled(2), white.scaled(2));
+                        assert_eq!(replay(base.clone(), &commands), expected);
+                    } else {
+                        assert!(commands.is_empty());
+                        assert_eq!(base, expected);
+                    }
+                    shown += 1;
+                    Ok((base, commands))
+                },
+            )
+            .unwrap();
+        }
+        assert_eq!(shown, 2);
+    }
+}
+
+#[test]
+fn seeded_hardware_retries_a_mixed_frame_without_losing_the_old_batch() {
+    let mut host = boot(BOXES);
+    let mut animation = Animation::new(|host, at, effects| {
+        if !at.is_zero() {
+            let root = host.snapshot().roots()[0];
+            effects.insert(
+                root,
+                Effect {
+                    background: Some(0x10558880),
+                    ..Effect::default()
+                },
+            );
+        }
+        Ok(Some(at + Duration::from_millis(1)))
+    });
+    let (mut batch, mut spare) = (Vec::new(), Vec::new());
+    for attempt in 0..=2 {
+        let result = exact_windows::dispatch_composed(
+            &mut host,
+            Input::Tick,
+            &mut spare,
+            &mut batch,
+            Some((&mut animation, Duration::from_millis(attempt))),
+            |base, commands| {
+                if attempt == 0 {
+                    assert!(base.pixels.is_empty());
+                    assert_eq!(commands.len(), 3);
+                } else {
+                    assert!(commands.is_empty());
+                    assert_eq!(base.pixels.len(), 64 * 64);
+                    if attempt == 1 {
+                        return Err("failed upload".to_string());
+                    }
+                }
+                Ok((base, commands))
+            },
+        );
+        assert_eq!(result.is_err(), attempt == 1);
+        assert_eq!(batch.len(), if attempt == 2 { 0 } else { 3 });
+        let shown = host.presented().unwrap();
+        assert_eq!(shown.frame.pixels.is_empty(), attempt != 2);
+    }
+}
