@@ -278,7 +278,7 @@ impl Lowerer<'_> {
                     && !matches!(args.get(1), Some(Expr::Str(target, _)) if self.canvas_targets.contains(target));
                 let args = expr::command_args(name, args);
                 if name == "scrollIntoView" {
-                    crate::collection::check_reveal(&self.root.view, &args)?;
+                    crate::collection::check_reveal(self.reveal_view, &args)?;
                 }
                 for arg in &args {
                     expr::compile_or_none(self, asm, *arg, scope, locals)?;

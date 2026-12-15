@@ -335,7 +335,7 @@ pub enum StyleValueError {
     BadAnimationTimeline {
         style: StyleId,
     },
-    /// Not `normal` or two distinct lengths.
+    /// Invalid `animation-range` endpoint or endpoint count.
     BadAnimationRange {
         style: StyleId,
     },
