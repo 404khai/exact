@@ -3106,6 +3106,7 @@ grow = [
   [63, "Defer the uniform ground until the first CPU draw and preserve frame reads and replay (LLP 1231 D3)."],
   [22, "Borrow ordered siblings and check the fill order of tied and reordered ranks (LLP 1231 D3)."],
   [44, "Check plain box opacity changes and retain tagged boxes through display companion revisions (LLP 1231 D3)."],
+  [39, "Skip line breaking far above the clip while preserving visible wrapped overflow (LLP 1231 D3)."],
 ]
 
 [[piece]]
