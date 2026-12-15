@@ -1398,6 +1398,7 @@ dependencies = [
  "exact-core-plan",
  "exact-delivery",
  "exact-diag",
+ "exact-filesystem",
  "exact-governs",
  "exact-location",
  "exact-macos",
