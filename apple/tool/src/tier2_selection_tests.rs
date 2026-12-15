@@ -333,6 +333,22 @@ fn select_is_admitted_and_unpresented_form_controls_are_refused_at_build_time() 
 }
 
 #[test]
+fn only_a_plan_with_a_switch_links_the_native_switch() {
+    use crate::selection::{kind_refusals, native, switch_control};
+    let plan = contract::compile(
+        "component App:\n  state on = false\n  action toggle(v: bool):\n    on = v\n  view:\n    input type=\"checkbox\" switch checked=on change=toggle aria-label=\"Wi-Fi\"\n",
+    )
+    .unwrap();
+    assert!(native(&plan, "Switch") && !native(&plan, "Checkbox"));
+    assert!(kind_refusals(&plan, false).is_empty());
+    assert!(switch_control(&plan, false, false));
+    assert!(!switch_control(&plan, true, false));
+    let hello = contract::compile_path(&crate::root().join("apps/hello/app.contract")).unwrap();
+    assert!(!switch_control(&hello, false, false));
+    assert!(switch_control(&hello, false, true));
+}
+
+#[test]
 fn written_break_word_uses_the_same_native_wrap_as_a_standard_row() {
     for (body, supported) in [
         (r#"text "Long word" overflow-wrap="break-word""#, true),

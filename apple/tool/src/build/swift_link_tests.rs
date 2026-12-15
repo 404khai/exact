@@ -94,3 +94,40 @@ fn blur_links_only_the_text_renderers_the_product_can_use() {
         );
     }
 }
+
+#[test]
+fn only_a_product_with_a_switch_reaches_scene_switch() {
+    use super::super::swift_hooks::SwiftHooks;
+    let links = |hooks: SwiftHooks| {
+        let mut out = String::new();
+        hooks.emit(&mut out);
+        out
+    };
+    assert!(!links(SwiftHooks::default()).contains("SceneSwitch"));
+    let switch = links(SwiftHooks {
+        switch_control: true,
+        ..SwiftHooks::default()
+    });
+    assert!(switch.contains("func makeSwitchViewHook") && switch.contains("syncSwitchFace(id)"));
+    assert!(!switch.contains(".colourscope"));
+    let accented = links(SwiftHooks {
+        switch_control: true,
+        colour_scopes: true,
+        ..SwiftHooks::default()
+    });
+    assert!(accented.contains("snapshot.row(UInt32(at), .colourscope)"));
+}
+
+#[test]
+fn a_switch_without_handlers_posts_through_the_shown_native_entry() {
+    use super::super::captured_inputs::CapturedInputs;
+    let plan = contract::compile(
+        "component App:\n  view:\n    input type=\"checkbox\" switch checked=true disabled=true aria-label=\"Locked\"\n",
+    )
+    .unwrap();
+    let scrolled = CapturedInputs::for_plan(&plan, false, true, false, false).unwrap();
+    assert!(
+        scrolled.shown,
+        "Switch.swift posts native input with the shown authority"
+    );
+}

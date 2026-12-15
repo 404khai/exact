@@ -889,6 +889,9 @@ extension SessionView {
       if n.kind == SceneKind.select.rawValue, let selectType = selectViewType(self) {
         type = selectType
       }
+      if n.kind == SceneKind.switch.rawValue, let switchType = switchViewType(self) {
+        type = switchType
+      }
       #if ACCESSIBILITY
         type = separatorViewType(self, id, type)
         if let progress = progressType(n) { type = progress }
@@ -920,8 +923,8 @@ extension SessionView {
         worked("created", id)
         if let identifier = testIdentifier(id) { view.accessibilityIdentifier = identifier }
       } else {
-        if let customSelect = makeSelectViewHook(self, type) {
-          view = customSelect
+        if let custom = makeSelectViewHook(self, type) ?? makeSwitchViewHook(self, type) {
+          view = custom
         } else {
           #if BUTTON
             view = type == SceneButton.self ? SceneButton(type: .system) : type.init()
@@ -968,6 +971,7 @@ extension SessionView {
     controlFace(id)
     selectFaceHook(self, id)
     sliderFaceHook(self, id)
+    switchFaceHook(self, id)
     bindPressFeedback(self, id)
     vectorFace(id)
     hrefFace(id)
@@ -1262,6 +1266,11 @@ private func retireMaterial<T: UIView>(_: T, _: UInt32, _: UIView, keepingDispla
 }
 @inline(__always) private func bindPressFeedback<T: UIView>(_: T, _: UInt32) {}
 @inline(__always) private func selectFaceHook<T: UIView>(_: T, _: UInt32) {}
+@inline(__always) private func switchViewType<T: UIView>(_: T) -> UIView.Type? { nil }
+@inline(__always) private func makeSwitchViewHook<T: UIView>(_: T, _: UIView.Type) -> UIView? {
+  nil
+}
+@inline(__always) private func switchFaceHook<T: UIView>(_: T, _: UInt32) {}
 @inline(__always) func syncBoxShadowTransformHook<T: UIView>(
   _: T, _: UInt32, _: CATransform3D
 ) {}

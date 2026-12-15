@@ -175,6 +175,9 @@ pub(crate) fn product_refusals(plan: &Plan, has_canvas: bool, has_world: bool) -
     if has_canvas && crate::selection::native(plan, "Range") {
         refusals.push("a range control alongside a Canvas 2D drawer".into());
     }
+    if has_canvas && crate::selection::native(plan, "Switch") {
+        refusals.push("a switch control alongside a Canvas 2D drawer".into());
+    }
     if has_canvas && exact_core_link::plan_uses_video(plan) {
         refusals.push("plans combining Canvas and <video> are not yet supported on Apple".into());
     }
@@ -270,7 +273,8 @@ pub fn check_ios_plan(
 
     let select_control = crate::selection::select_control(plan, canvas, false);
     let slider = crate::selection::slider(plan, canvas, false);
-    check_uikit_nodes(plan, select_control, slider, &mut refusals);
+    let switch_control = crate::selection::switch_control(plan, canvas, false);
+    check_uikit_nodes(plan, select_control, slider, switch_control, &mut refusals);
     if !check_links {
         return refusals.is_empty().then_some(()).ok_or(refusals);
     }
@@ -283,6 +287,7 @@ pub fn check_ios_plan(
     let native_hints = crate::selection::native_hints(plan)
         || select_control
         || slider
+        || switch_control
         || plan
             .bindings
             .iter()
@@ -687,6 +692,7 @@ fn check_uikit_nodes(
     plan: &Plan,
     select_control: bool,
     slider: bool,
+    switch_control: bool,
     refusals: &mut Vec<IosAdmissionRefusal>,
 ) {
     // UIKit (`Host::Uikit`) does not present certain form controls, ARIA roles (`scene/tables/scene.json`),
@@ -742,6 +748,7 @@ fn check_uikit_nodes(
                         let linked = match k {
                             exact_scene::Kind::Select => select_control,
                             exact_scene::Kind::Range => slider,
+                            exact_scene::Kind::Switch => switch_control,
                             _ => return k.presented(exact_scene::Host::Uikit),
                         };
                         native_role = Some(k.role());
@@ -776,7 +783,9 @@ fn check_uikit_nodes(
                 let presented = |role: exact_scene::Role| {
                     if matches!(
                         role,
-                        exact_scene::Role::Combobox | exact_scene::Role::Slider
+                        exact_scene::Role::Combobox
+                            | exact_scene::Role::Slider
+                            | exact_scene::Role::Switch
                     ) {
                         native_role == Some(role)
                     } else {
