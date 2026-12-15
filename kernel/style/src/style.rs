@@ -366,7 +366,12 @@ impl StyleValue<'_> {
     /// [`Self::unsets`] for borrowed text; dynamic bindings ask it of every changed row.
     pub fn text_unsets(t: &str, style: StyleId) -> bool {
         // A metric with no row on this platform (LLP 1115.002 D6).
-        let t = metrics::text(t).unwrap_or(t).trim();
+        let text = metrics::text(t).unwrap_or(t);
+        let t = if style == StyleId::ZIndex {
+            text.trim_ascii()
+        } else {
+            text.trim()
+        };
         t.is_empty()
             || t.eq_ignore_ascii_case("unset")
             || (t.eq_ignore_ascii_case("inherit") && StyleMask::INHERITED.has(style))
@@ -458,9 +463,9 @@ impl StyleValue<'_> {
     pub(crate) fn auto_i32(&self, style: StyleId) -> Result<Option<i32>, StyleValueError> {
         match self {
             StyleValue::Auto => Ok(None),
-            StyleValue::Text(t) if t.trim().eq_ignore_ascii_case("auto") => Ok(None),
+            StyleValue::Text(t) if t.trim_ascii().eq_ignore_ascii_case("auto") => Ok(None),
             StyleValue::Text(t) => {
-                t.trim()
+                t.trim_ascii()
                     .parse()
                     .map(Some)
                     .map_err(|_| StyleValueError::WrongKind {
@@ -1085,3 +1090,20 @@ pub mod snap;
 // A `touch-action` value's pinch and pan parts.
 #[cfg(test)]
 mod touch_action_tests;
+
+#[test]
+fn z_index_trims_only_css_whitespace() {
+    let row = StyleId::ZIndex;
+    for extra in ['\u{85}', '\u{a0}', '\u{b}'] {
+        for text in [format!("10{extra}"), format!("{extra}auto")] {
+            assert!(StyleValue::Text(text.into()).auto_i32(row).is_err());
+        }
+        assert!(!StyleValue::text_unsets(&format!("unset{extra}"), row));
+    }
+    assert_eq!(
+        StyleValue::Text("\r\n -2\t\x0c".into()).auto_i32(row),
+        Ok(Some(-2))
+    );
+    assert_eq!(StyleValue::Text(" Auto ".into()).auto_i32(row), Ok(None));
+    assert!(StyleValue::text_unsets(" unset\t", row));
+}

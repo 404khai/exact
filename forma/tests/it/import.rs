@@ -105,13 +105,14 @@ fn shadcn_default_theme_imports_counted_and_again_proposes_nothing() {
             "AccentColor"
         ]
     );
-    // The accent is the theme's tint, a role override like the others,
-    // accepted in the same transaction as the tokens it names.
-    assert_eq!(token_value(&text, "AccentColor"), "shadcn.primary");
-    // Unchanged source, accepted design: nothing to propose, no offer left.
+    let accent = first.offers.last().unwrap();
+    assert!(accent.ops.is_empty());
+    assert!(accent.note.as_deref().unwrap().contains("forma-contrast"));
+    assert!(!text.contains("AccentColor ="));
+    // The same contrast note remains on re-import, with no edits.
     let again = shadcn::import(&css, "shadcn", &parse(&text).unwrap(), &vocab()).unwrap();
     assert_eq!(again.ops, []);
-    assert_eq!(again.offers, []);
+    assert_eq!(again.offers.as_slice(), std::slice::from_ref(accent));
 }
 
 #[test]
@@ -1477,3 +1478,7 @@ fn two_themes_or_resolver_documents_are_refused_named() {
         "{refused:?}"
     );
 }
+
+mod shadcn_cases;
+
+mod tailwind_cases;

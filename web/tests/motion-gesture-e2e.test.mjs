@@ -193,3 +193,58 @@ test('percentage translate springs settle in the untransformed border box', asyn
     else globalThis.__files = previous;
   }
 });
+
+async function translationFrames(cases) {
+  const previous = globalThis.__files;
+  const bytes = loadRealMotionWasm();
+  globalThis.__files = () => bytes;
+  const views = new Map();
+  const samples = [];
+  let motion;
+  try {
+    motion = await engine({ views, clock: { agent: true, now: 0 } });
+    for (const [i, [from, to, velocity, fn = '-exact-spring']] of cases.entries()) {
+      const id = i + 1;
+      views.set(id, {
+        offsetWidth: 200, offsetHeight: 40,
+        animate(frames, { duration }) {
+          samples[i] = { frames: frames.map(frame => frame.translate), duration };
+          return { cancel() {} };
+        },
+      });
+      const transition = `translate ${fn}(300, 20, 1)`;
+      motion.observe(id, [from, 1, 0, 1, transition]);
+      motion.observe(id, [to, 1, 0, 1, transition, velocity]);
+    }
+    motion.flush();
+    return samples;
+  } finally {
+    motion?.close?.();
+    if (previous === undefined) delete globalThis.__files;
+    else globalThis.__files = previous;
+  }
+}
+
+test('the default player preserves percentages on both axes and on mixed frames', async () => {
+  const [relative, mixed] = await translationFrames([['10% 50%', '0px'], ['20px', '-15%']]);
+  expect(relative.frames[0]).toBe('10% 50%');
+  expect(relative.frames.at(-1)).toBe('0px 0px');
+  expect(mixed.frames[0]).toBe('20px 0px');
+  expect(mixed.frames[1]).toMatch(/^calc\([\d.]+px - [\d.]+%\) 0px$/);
+  expect(mixed.frames.at(-1)).toBe('-15% 0px');
+});
+
+test('spring velocity requires two CSS numbers', async () => {
+  const [rest, dot, exp, fraction, whole] = await translationFrames(
+    [null, '5. 0', '5.e1 0', '+.5e1 0', '5 0'].map(v => ['20px', '0px', v])
+  );
+  expect(dot).toEqual(rest);
+  expect(exp).toEqual(rest);
+  expect(fraction).toEqual(whole);
+  expect(fraction.frames[1]).not.toEqual(rest.frames[1]);
+});
+
+test('the spring function is case insensitive when measuring a percentage', async () => {
+  const [lower, upper] = await translationFrames([['10%', '0px'], ['10%', '0px', null, '-EXACT-SPRING']]);
+  expect(upper.duration).toBe(lower.duration);
+});

@@ -633,28 +633,41 @@ component Label
   view
     text \"edit\"
 ";
-    let file = crate::parse(src).unwrap();
-    let plain = super::expand(&file).unwrap();
-    let (typed, errors) = super::expand_typed(&file);
-    assert!(errors.is_empty(), "{errors:?}");
-    let (app, bodies, errors) = super::expand_selective(&file, &["Editor".into()].into(), false);
-    assert!(errors.is_empty(), "{errors:?}");
-    assert_eq!(app.root.name, "App");
-    assert_eq!(app.root.states[0].name, "nav");
-    assert!(matches!(&bodies[2].view[1], Node::Element { tag, instance: 1, .. } if tag == "text"));
+    for role in [
+        r#""tabpanel""#,
+        r#"`tab${"panel"}`"#,
+        r#"`${"tab"}pa${"nel"}`"#,
+    ] {
+        let source = src.replace(r#""tabpanel""#, role);
+        let file = crate::parse(&source).unwrap();
+        let plain = super::expand(&file).unwrap();
+        let (typed, errors) = super::expand_typed(&file);
+        assert!(errors.is_empty(), "{errors:?}");
+        let (app, bodies, errors) =
+            super::expand_selective(&file, &["Editor".into()].into(), false);
+        assert!(errors.is_empty(), "{errors:?}");
+        assert_eq!(app.root.name, "App");
+        assert_eq!(app.root.states[0].name, "nav");
+        assert!(
+            matches!(&bodies[2].view[1], Node::Element { tag, instance: 1, .. } if tag == "text")
+        );
 
-    fn whens(nodes: &[Node]) -> usize {
-        Node::walk(nodes)
-            .filter(|n| matches!(n, Node::When { .. }))
-            .count()
+        fn whens(nodes: &[Node]) -> usize {
+            Node::walk(nodes)
+                .filter(|n| matches!(n, Node::When { .. }))
+                .count()
+        }
+        assert_eq!(whens(&plain.root.view), 1);
+        assert_eq!(whens(&typed.root.view), 1);
+        assert_eq!(plain.owners, typed.owners);
+        assert!(matches!(
+            plain.owners.last(),
+            Some(super::Owner::Arm { arm: 0, .. })
+        ));
     }
-    assert_eq!(whens(&plain.root.view), 1);
-    assert_eq!(whens(&typed.root.view), 1);
-    assert_eq!(plain.owners, typed.owners);
-    assert!(matches!(
-        plain.owners.last(),
-        Some(super::Owner::Arm { arm: 0, .. })
-    ));
+    let dynamic = src.replace(r#""tabpanel""#, "`tab${t.name}`");
+    let expanded = super::expand(&crate::parse(&dynamic).unwrap()).unwrap();
+    assert!(!Node::walk(&expanded.root.view).any(|n| matches!(n, Node::When { .. })));
 }
 
 #[test]

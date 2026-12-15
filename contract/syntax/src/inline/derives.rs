@@ -343,17 +343,18 @@ impl<'a> Cx<'a> {
         // native stack frames. The `let`s go where they would if each alias
         // were placed in turn: at the first part placed whole.
         let mut site = whole.then(|| e.span());
-        while self.resolve {
-            let Expr::Ident(name, _) = e else { break };
-            let Some(&d) = self.indices.get(name.as_str()) else {
-                break;
-            };
-            if bound.contains(&d) {
-                return self.counted(e, nodes);
+        if self.resolve {
+            while let Expr::Ident(name, _) = e {
+                let Some(&d) = self.indices.get(name.as_str()) else {
+                    break;
+                };
+                if bound.contains(&d) {
+                    return self.counted(e, nodes);
+                }
+                e = &self.bodies[d];
+                whole = true;
+                site.get_or_insert(e.span());
             }
-            e = &self.bodies[d];
-            whole = true;
-            site.get_or_insert(e.span());
         }
         if depth > MAX_DERIVE_DEPTH {
             return Err(self.too_deep(e.span()));

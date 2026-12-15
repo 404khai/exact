@@ -32,6 +32,7 @@ use exact_engine_api::{
     CallFailure, CallFailureKind, Calls, Engine, Measurement, Metrics, Reply as EngineReply,
     StyledPlatform, Ticket, Verdict, Viewport as EngineViewport,
 };
+use exact_kernel_style::style::roles;
 use exact_kernel_style::{Env, PropId};
 use exact_plan::{EventKind, Plan};
 use exact_route::Router;
@@ -431,6 +432,7 @@ pub struct Carried {
 pub struct Runner<D: DataSource = ()> {
     pub engine: CoreEngine,
     pub data: D,
+    roles: roles::Installed,
     snapshot: DevStyleSnapshot,
     kernel: TestKernel,
     store: Store,
@@ -502,6 +504,10 @@ impl<D: DataSource> Runner<D> {
             height: viewport.height as f32,
             font: 16.0,
         };
+        // Bind the candidate during boot. Install it only after the engine
+        // accepts it, so a refused candidate leaves the live session intact.
+        let roles = roles::Installed::new(roles::Roles::new(bridge::role_overrides(&plan)));
+        let _scope = roles::bind(roles.roles());
         let mut engine = from_plan_viewport(plan, 1, vp)?;
         engine.open(url).map_err(|e| format!("{e:?}"))?;
         if let Some(router) = carried_router {
@@ -519,6 +525,7 @@ impl<D: DataSource> Runner<D> {
             .and_then(|r| exact_route::top(&r).map(|e| e.id))
             .unwrap_or(0);
         let mut runner = Self {
+            roles,
             engine,
             data,
             snapshot,
@@ -540,10 +547,12 @@ impl<D: DataSource> Runner<D> {
         };
         runner.pump_data();
         runner.refresh();
+        runner.roles.install();
         Ok(runner)
     }
 
     fn refresh(&mut self) {
+        let _scope = self.bind_roles();
         self.pump_data();
         // Flush any pending CoreEngine delta so `numbers` / `sites` reflect newly mounted nodes.
         while let Ok(Some(rev)) = self.engine.take_revision() {
@@ -698,7 +707,9 @@ impl<D: DataSource> Runner<D> {
         map
     }
 
-    pub fn bind_roles(&self) {}
+    pub fn bind_roles(&self) -> roles::RolesScope {
+        roles::bind(self.roles.roles())
+    }
 
     pub fn set_full_evaluation(&mut self, _full: bool) {}
 

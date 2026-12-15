@@ -95,14 +95,32 @@ pub(super) fn inline_element(
         }
         e
     }
+    // Substituting a prop can leave typed strings inside a constant template.
+    // Consume the expected role directly so a dynamic expression never matches.
+    fn strip_literal<'s>(e: &Expr, mut rest: &'s str) -> Option<&'s str> {
+        use crate::TemplatePart;
+        match literal(e) {
+            Expr::Str(s, _) => rest.strip_prefix(s),
+            Expr::Template(parts, _) => {
+                for part in parts {
+                    rest = match part {
+                        TemplatePart::Text(text) => rest.strip_prefix(text)?,
+                        TemplatePart::Expr(inner) => strip_literal(inner, rest)?,
+                    };
+                }
+                Some(rest)
+            }
+            _ => None,
+        }
+    }
     // A virtualized list that is a panel waits whole
     // (`exact_runner::instance::panel_sites`); its one `for`
     // already owns its rows' state, and must stay its one child.
     let panel = ctx.tabs
         && !children.is_empty()
-        && attrs.iter().any(|a| {
-            a.name == "role" && matches!(literal(&a.value), Expr::Str(r, _) if r == "tabpanel")
-        })
+        && attrs
+            .iter()
+            .any(|a| a.name == "role" && strip_literal(&a.value, "tabpanel") == Some(""))
         && attrs
             .iter()
             .all(|a| a.name != "virtualized" || matches!(literal(&a.value), Expr::Bool(false, _)));

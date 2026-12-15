@@ -26,7 +26,7 @@
 //! - Tailwind's own blocks (`@theme`, `@theme inline`), which map these
 //!   variables to utilities, are not the source and are not read.
 
-use super::engine::{self, Decl, Fate, Target};
+use super::engine::{self, specificity, Decl, Fate, Specificity, Target};
 use super::{counted, css_read, forma_name, reconcile, Import, Mapped, Offer, Unmapped};
 use crate::edit::Op;
 use crate::{Design, Diagnostic, Vocab};
@@ -34,11 +34,14 @@ use std::collections::{HashMap, HashSet};
 
 /// Where a block's declarations go: each target its selector list names,
 /// or why none. `dark` is an enclosing `prefers-color-scheme: dark`.
-fn targets(selectors: &[String], dark: bool) -> Result<Vec<Target>, String> {
+fn targets(selectors: &[String], dark: bool) -> Result<Vec<(Target, Specificity)>, String> {
     let (mut out, mut refused) = (Vec::new(), None);
     for selector in selectors {
         match target(selector.trim(), dark) {
-            Ok(Some(t)) if !out.contains(&t) => out.push(t),
+            Ok(Some(t)) => {
+                let rank = specificity(selector);
+                out.push((t, rank));
+            }
             Ok(_) => {}
             Err(why) => refused = refused.or(Some(why)),
         }
@@ -154,6 +157,8 @@ fn import_unbounded(
     };
     // Each declaration once, with the targets it sets.
     let mut decls: Vec<Decl> = Vec::new();
+    let mut winners = HashMap::new();
+    let mut outweighed = Vec::new();
     let squash = |p: &str| {
         p.split_whitespace()
             .collect::<String>()
@@ -192,6 +197,7 @@ fn import_unbounded(
             .iter()
             .find(|p| !p.starts_with("@layer") && !dark(p));
         let label = block.context.join(" ");
+        let matched = targets(&selectors, dark_media);
         for (name, value) in block.decls {
             source += 1;
             if let Some(cond) = other {
@@ -199,11 +205,36 @@ fn import_unbounded(
                 report(&mut unmapped, &label, &name, &value, why, None);
                 continue;
             }
-            match targets(&selectors, dark_media) {
-                Ok(t) => decls.push((label.clone(), name, value, t)),
-                Err(why) => report(&mut unmapped, &label, &name, &value, why, None),
+            match &matched {
+                Ok(matches) => {
+                    let index = decls.len();
+                    outweighed.push(false);
+                    for (target, rank) in matches.iter().cloned() {
+                        let entry = winners
+                            .entry((name.clone(), target))
+                            .or_insert((rank, index));
+                        if rank < entry.0 {
+                            outweighed[index] = true;
+                        } else {
+                            if rank > entry.0 {
+                                outweighed[entry.1] = true;
+                            }
+                            *entry = (rank, index);
+                        }
+                    }
+                    decls.push((label.clone(), name, value, Vec::new()));
+                }
+                Err(why) => report(&mut unmapped, &label, &name, &value, why.clone(), None),
             }
         }
+    }
+    // Only winning targets reach the shared readers. A selector list can win
+    // one scheme and lose another. Keep source order for ties and reporting.
+    for ((_, target), (_, index)) in winners {
+        decls[index].3.push(target);
+    }
+    for (_, _, _, paths) in &mut decls {
+        paths.sort();
     }
     // The themes the source names, whether or not their values map; one
     // whose axis would take the design past its tuples is reported.
@@ -324,7 +355,11 @@ fn import_unbounded(
             ),
             Fate::Collided(first) => (format!("its name is `{first}`'s ({})", names[first]), None),
             Fate::Superseded => (
-                "declared again later for the same theme block, which wins".to_string(),
+                if outweighed[i] {
+                    "a more specific selector sets this variable for the same theme".to_string()
+                } else {
+                    "declared again later for the same theme block, which wins".to_string()
+                },
                 None,
             ),
             Fate::Deep => ("an alias chain longer than 256".to_string(), None),
@@ -437,6 +472,7 @@ impl<'a> Kinds<'a> {
         let last = decls
             .iter()
             .enumerate()
+            .filter(|(_, (_, _, _, targets))| !targets.is_empty())
             .map(|(k, (_, v, _, _))| (v.as_str(), k))
             .collect();
         Kinds { decls, last }
@@ -709,7 +745,9 @@ fn looks_like_length(v: &str) -> bool {
     ["px", "rem", "em", "%"].iter().any(|u| {
         v.strip_suffix(u)
             .is_some_and(|n| n.trim().parse::<f64>().is_ok())
-    }) || v.starts_with("calc(")
+    }) || v
+        .split_once('(')
+        .is_some_and(|(name, _)| name.eq_ignore_ascii_case("calc"))
 }
 
 /// The role overrides the mapped tokens mean, each offered alone; none
@@ -734,6 +772,7 @@ fn offers(
         .collect();
     let varying = super::reach::names_reaching(design, &roles, tokens, &varies_here);
     let varies = |name: &str| varying.contains(name);
+    let folded = std::cell::OnceCell::new();
     let mut out = Vec::new();
     for (var, role) in [
         ("background", "-exact-background"),
@@ -767,8 +806,72 @@ fn offers(
             });
             continue;
         }
+        if existing.is_some_and(|t| t.value.value.trim() == token && t.whens.is_empty()) {
+            continue;
+        }
+        let fixed =
+            existing.is_some_and(|t| t.meta.iter().any(|(k, v)| k == "scheme" && v == "fixed"));
+        let checked = if role == "AccentColor" || fixed {
+            folded
+                .get_or_init(|| {
+                    let proposal = super::landing::laid(
+                        design,
+                        tokens,
+                        &vec![false; tokens.len()],
+                        axes,
+                        OWNED,
+                    );
+                    crate::check_design(proposal, vocab).ok()
+                })
+                .as_ref()
+                .and_then(|f| f.tokens.iter().find(|t| t.name == token))
+        } else {
+            None
+        };
+        if role == "AccentColor" {
+            if let Some((ratio, dark)) = checked
+                .and_then(crate::white_over_token)
+                .filter(|(n, _)| *n < crate::LABEL_CONTRAST)
+            {
+                let side = if dark { "dark" } else { "light" };
+                out.push(Offer {
+                    role: role.into(),
+                    note: Some(format!("White labels on `{token}` have {ratio:.2}:1 contrast in {side} mode, below the {}:1 minimum (`forma-contrast`).", crate::LABEL_CONTRAST)),
+                    token,
+                    ops: Vec::new(),
+                });
+                continue;
+            }
+        }
         let ops = match existing {
-            Some(t) if t.value.value.trim() == token && t.whens.is_empty() => continue,
+            Some(t)
+                if fixed && checked.is_some_and(|c| crate::check::scheme_differs(&c.values)) =>
+            {
+                let name = t.name.value.clone();
+                let before = design
+                    .tokens
+                    .iter()
+                    .skip_while(|item| item.name.value != name)
+                    .nth(1)
+                    .map(|item| item.name.value.clone());
+                vec![
+                    Op::RemoveToken { name: name.clone() },
+                    Op::AddToken {
+                        name,
+                        kind: t.kind.clone(),
+                        value: token.clone(),
+                        meta: t
+                            .meta
+                            .iter()
+                            .filter(|(k, _)| k != "scheme")
+                            .map(|(k, v)| crate::edit::meta_word(k, v))
+                            .collect(),
+                        whens: Vec::new(),
+                        comment: design.comments.get(&t.name.line).cloned(),
+                        before,
+                    },
+                ]
+            }
             // The role is the token in every mode: its `when` lines go.
             Some(t) => std::iter::once(Op::SetToken {
                 name: t.name.value.clone(),

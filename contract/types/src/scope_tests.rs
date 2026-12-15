@@ -774,3 +774,50 @@ fn provider_error_survives_the_held_action_limit() {
         assert!(errors[1..].iter().all(|e| e.id == "type-action-held"));
     }
 }
+
+fn expression_errors(body: &str, before: &str) -> Vec<crate::TypeError> {
+    let source = format!("component App\n{before}  state count = 0\n  action save\n    count = count + 2\n  derive out = {body}\n  view\n    text \"ready\"\n");
+    let file = contract_syntax::parse(&source).unwrap();
+    crate::check_all(&file, false, |_| false, None)
+        .err()
+        .unwrap_or_default()
+}
+
+#[test]
+fn mapped_actions_cannot_be_stored_or_counted() {
+    for body in ["[12].map(row => save)", "[12].map(row => save()).length"] {
+        let errors = expression_errors(body, "");
+        assert!(
+            errors
+                .iter()
+                .any(|e| e.id == "type-action-held" && e.span.line == 5),
+            "{body}: {errors:?}"
+        );
+    }
+    assert!(expression_errors("[12].map(row => row + 2)", "").is_empty());
+}
+
+#[test]
+fn equality_with_an_unresolved_payload_still_checks_the_action() {
+    for comparison in ["save == maybe", "maybe != save()"] {
+        let body = format!("match none {{ case some(maybe) => {comparison}, case none => true }}");
+        for before in ["", "  state broken: number = \"not a number\"\n"] {
+            let errors = expression_errors(&body, before);
+            assert!(
+                errors
+                    .iter()
+                    .any(|e| e.id == "type-operand" && e.message.contains("has no equality")),
+                "{comparison}: {errors:?}"
+            );
+            assert_eq!(
+                errors.iter().any(|e| e.id == "type-state-initializer"),
+                !before.is_empty()
+            );
+        }
+    }
+    assert!(expression_errors(
+        "match none { case some(v) => v == 1, case none => false }",
+        ""
+    )
+    .is_empty());
+}

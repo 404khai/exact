@@ -53,6 +53,12 @@ On the iOS 27.1 Duo simulator, a controller reserved 84 points on the right. Its
 
 After a switch from cover to automatic fit, a strip with 256 points of overflow could keep an offset of 256 even though the last card now needed 340. Restore the right edge only for a reader who was there already. When both the controller and the host report the same 84 points, writing the offset before crediting UIKit can move the reader from 340 to 424 and back. The probe in `s1_fold_host` records each write during the transfer. It also checks an interior reader and a drag. LLP 1245.000 S3 governs the policy.
 
+### R6. Launch the folded app from its icon
+
+An explicit URL can hide a missing default. On a fresh folded simulator the migrated app opened Home. Opening `/landmarks` explicitly showed the gallery. The app already declares that path in `start_url`. Use the declared path on a fresh window, keeping the choice with the router (LLP 1212.003, LLP 1242 D3).
+
+Check the gallery with no launch argument, then Home with an explicit root and Collections with its own link. A window with saved navigation must follow its restoration path. Opening the gallery before restoring a different stack would give the gallery an opportunity to start work before it disappears.
+
 ## Confidence and exit criteria
 
 Confidence is high for the reported diagnostics and the measured frames. Other applications and host versions need independent checks. Track each original scenario as unchanged, migrated with a stated equivalence test, or pending. A native screen can serve as an oracle while a declaration is being implemented. Remove that screen only after the same inputs drive the same observable results through Contract. Keep compiler acceptance, emitted host behavior and device evidence separate.

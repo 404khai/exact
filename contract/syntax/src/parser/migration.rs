@@ -60,7 +60,7 @@ impl<'src> Parser<'src> {
         }
     }
 
-    /// Read the original digits only in a type suffix or a wire JSON assertion.
+    /// Read the authored digits for type suffixes, wire assertions and name diagnostics.
     pub(super) fn number_spelling(&mut self, span: Span) -> &'src str {
         if self.lines.is_empty() {
             self.lines = self.source.lines().collect();

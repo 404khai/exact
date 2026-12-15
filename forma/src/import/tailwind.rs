@@ -266,6 +266,7 @@ fn cleared_by(reset: &str, by_name: &std::collections::BTreeMap<String, usize>) 
 struct Entry {
     /// Its block's place in the stylesheet.
     seq: usize,
+    rank: engine::Specificity,
     block: String,
     name: String,
     value: String,
@@ -359,6 +360,7 @@ fn import_with_unbounded(
                 // An enclosing media query does not condition a theme value.
                 theme.push(Entry {
                     seq,
+                    rank: (1, 0),
                     block: label.clone(),
                     name,
                     value,
@@ -399,6 +401,11 @@ fn import_with_unbounded(
                     false => Err("a selector list of both the root and its dark side".to_string()),
                 })
         };
+        let rank = selectors
+            .iter()
+            .map(|s| engine::specificity(s))
+            .max()
+            .unwrap_or((1, 0));
         // `@variant dark` as the project defines it: one Forma cannot follow
         // is no theme block.
         let variant = ats.iter().any(|p| variant_dark(p));
@@ -425,6 +432,7 @@ fn import_with_unbounded(
             match &side {
                 Ok(dark) => own.push(Entry {
                     seq,
+                    rank,
                     block: label.clone(),
                     name,
                     value,
@@ -560,7 +568,7 @@ fn import_with_unbounded(
         (false, true) => vec![(None, false)],
         (false, false) => vec![(None, false), (None, true)],
     };
-    let mut decls: Vec<(usize, Decl)> = Vec::new();
+    let mut decls = Vec::new();
     let mut others: Vec<Other> = Vec::new();
     let mut redefined: Vec<(String, String)> = Vec::new();
     let at_theme = first_theme.unwrap_or(0);
@@ -576,7 +584,7 @@ fn import_with_unbounded(
             // resolve where each side reads them, and a dark redefinition
             // later takes the dark side.
             Kind::Colour(_) => decls.push((
-                at_theme,
+                (e.rank, at_theme),
                 (
                     e.block.clone(),
                     e.name.clone(),
@@ -586,7 +594,7 @@ fn import_with_unbounded(
             )),
             // A variable in no namespace backs keys that name it.
             Kind::Reported(why) if why == UNNAMED => decls.push((
-                at_theme,
+                (e.rank, at_theme),
                 (
                     e.block.clone(),
                     e.name.clone(),
@@ -652,12 +660,12 @@ fn import_with_unbounded(
         // descendants of `.dark`, whatever a later root rule says).
         let targets = both(&e.name, e.dark);
         decls.push((
-            e.seq,
+            (e.rank, e.seq),
             (e.block.clone(), e.name.clone(), e.value.clone(), targets),
         ));
     }
-    // In the stylesheet's order, the theme where Tailwind writes it.
-    decls.sort_by_key(|(seq, _)| *seq);
+    // Tailwind emits its theme on :root. Later declarations win only among equal selectors.
+    decls.sort_by_key(|(priority, _)| *priority);
     let decls: Vec<Decl> = decls.into_iter().map(|(_, d)| d).collect();
     let keyset: HashSet<String> = keys.iter().map(|(n, _)| n.clone()).collect();
     let named = engine::name(&decls, |var| match kind(var) {
@@ -694,7 +702,7 @@ fn import_with_unbounded(
                 None,
             ),
             Fate::Superseded => (
-                "declared again later for the same block, which wins".to_string(),
+                "another declaration wins by selector specificity or source order".to_string(),
                 None,
             ),
             Fate::Deep => ("an alias chain longer than 256".to_string(), None),

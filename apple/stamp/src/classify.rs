@@ -184,7 +184,13 @@ pub(crate) fn classify_and_compile(
         let template = dev.manifest.select_template(req.sdk)?;
         let unused = plan.package_extensions().is_empty()
             && unused_local_packages(req.app_dir, &manifest.json["packages"]);
-        classify_manifest(&manifest, template, unused, &mut reasons);
+        classify_manifest(
+            &manifest,
+            template,
+            unused,
+            plan.router.is_some(),
+            &mut reasons,
+        );
         if req.app_dir.join("delivery.json").is_file() {
             push(
                 &mut reasons,
@@ -320,6 +326,7 @@ fn classify_manifest(
     manifest: &contract::Manifest,
     template: &HostTemplate,
     unused_local_packages: bool,
+    routed: bool,
     reasons: &mut Vec<NativeReason>,
 ) {
     let Some(root) = manifest.json.as_object() else {
@@ -383,6 +390,8 @@ fn classify_manifest(
                 }
                 _ => {}
             },
+            Some(ManifestImpact::NativeBinary)
+                if key == "start_url" && (!routed || matches!(value.as_str(), Some("" | "/"))) => {}
             Some(ManifestImpact::NativeBinary) if key == "packages" && unused_local_packages => {}
             Some(ManifestImpact::NativeBinary) => {
                 classify_native_key(manifest, key, value, reasons)
