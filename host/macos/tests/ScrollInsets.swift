@@ -613,6 +613,32 @@ class RecordingScrollView: NSScrollView {
       list.mainAxis().offset == y + 20, "horizontal inset changed vertical placement at \(y)")
     padding(24, height: height)
   }
+
+  // AppKit can extend the range without changing the document height.
+  enum EndChange { case inset, padding, reverse, append, replacement }
+  for change in [EndChange.inset, .padding, .reverse, .append, .replacement] {
+    padding(24, height: height)
+    let oldEnd = list.mainAxis().maximum
+    list.contentView.scrollToPosition(CGPoint(x: 0, y: oldEnd))
+    NotificationCenter.default.post(
+      name: NSScrollView.willStartLiveScrollNotification, object: list)
+    if change == .append { host.rowCount += 1 }
+    if change == .replacement { host.snapshot?.generation += 1 }
+    padding(change == .padding ? 24 : 24 + bar - 16, credit: 16, height: height)
+    precondition(list.mainAxis().maximum == oldEnd + bar - 16)
+    precondition(list.mainAxis().offset == oldEnd, "inset moved a live clip")
+    if change == .reverse {
+      list.contentView.scrollToPosition(CGPoint(x: 0, y: oldEnd - 40))
+    }
+    NotificationCenter.default.post(name: NSScrollView.didEndLiveScrollNotification, object: list)
+    let expected: Double
+    switch change {
+    case .inset, .padding: expected = list.mainAxis().maximum
+    case .reverse: expected = oldEnd - 40
+    case .append, .replacement: expected = oldEnd
+    }
+    precondition(list.mainAxis().offset == expected, "wrong end after inset change with \(change)")
+  }
 }
 
 @MainActor func checkMeasuredListEnd() {
