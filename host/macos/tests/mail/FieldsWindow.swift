@@ -101,6 +101,9 @@ extension ExactMacAppDelegate {
     else { fatalError("message placeholder missed its content box") }
     guard area.font == noteFace, prompt.font == noteFace, secure.font == passwordFace
     else { fatalError("wrong message or password font") }
+    guard field.alignment == .right, area.alignment == .center, prompt.alignment == .center,
+      secure.alignment == .right
+    else { fatalError("wrong alignment on the initial controls or message placeholder") }
     precondition(window.makeFirstResponder(host))
     window.becomeKey()
     window.resignKey()
@@ -155,6 +158,7 @@ extension ExactMacAppDelegate {
       fatalError(
         "focused field switched to \(String(describing: editor.font)), expected \(subjectFace)")
     }
+    precondition(editor.alignment == .right, "subject editor lost its alignment")
     checkEditor(field, editor, inset: 0)
     checkCaret(editor, 0xed18_18ff)
     guard field.focusRingType == .none, field.cell?.focusRingType == NSFocusRingType.none,
@@ -209,6 +213,7 @@ extension ExactMacAppDelegate {
       fatalError("preview read \(text("preview") ?? "-") with \(text("events") ?? "-")")
     }
     expect("CP")
+    precondition(editor.alignment == .center, "focused subject ignored alignment change")
     clickPreview()
     expect("P")
     editor.insertText("block", replacementRange: editor.selectedRange())
@@ -223,6 +228,7 @@ extension ExactMacAppDelegate {
     precondition(text("saved-subject") == "x" && text("preview") == "x|")
     guard window.makeFirstResponder(area) else { fatalError("focus note") }
     expect("F")
+    precondition(field.alignment == .center, "blur lost the new subject alignment")
     guard area.focusRingType == .none,
       area.enclosingScrollView?.focusRingType == NSFocusRingType.none,
       field.focusRingType == .none
@@ -257,6 +263,7 @@ extension ExactMacAppDelegate {
     else {
       fatalError("shortcut lost the multiline draft or selection")
     }
+    precondition(area.alignment == .right, "focused message ignored alignment change")
     guard window.makeFirstResponder(secure) else { fatalError("focus secure field") }
     expect("BF")
     precondition(text("saved-note") == "海🌊")
@@ -264,6 +271,7 @@ extension ExactMacAppDelegate {
     guard let cell = secure.cell as? NSSecureTextFieldCell, cell.echosBullets,
       !secure.isBezeled
     else { fatalError("bare password field lost its secure cell") }
+    precondition(hidden.alignment == .right, "password editor lost its alignment")
     checkEditor(secure, hidden, inset: 7)
     checkCaret(hidden, 0xfb71_25ff)
     hidden.insertText("7", replacementRange: NSRange(location: 0, length: 0))
@@ -350,7 +358,11 @@ extension ExactMacAppDelegate {
       fatalError("plain field lost its native rounded bezel")
     }
     func order(_ phase: Int) {
-      if phase < 3 { contentBox(phase) }
+      if phase < 3 {
+        contentBox(phase)
+        precondition(
+          secure.alignment == (phase == 1 ? .center : .right), "stale password alignment")
+      }
       host.rebuildKeyViewLoopIfNeeded()
       var expected = [step]
       if phase != 1 { expected.append(option) }
@@ -378,9 +390,16 @@ extension ExactMacAppDelegate {
     precondition(host.keyLoopRebuildCount == rebuilds, "typing invalidated Tab order")
     for phase in [1, 2, 3, 4, 5, 6, 7, 8, 9, 0] {
       let before = host.keyLoopRebuildCount
+      if phase == 1 { precondition(window.makeFirstResponder(secure)) }
+      let selected = secure.currentEditor()?.selectedRange
       press("step")
       until("step \(phase)") { text("current") == "Step \(phase)" }
       precondition(host.keyLoopRebuildCount == before, "eager Tab work")
+      if phase == 1 {
+        guard let editing = secure.currentEditor(), editing.alignment == .center,
+          editing.selectedRange == selected, editing.string == "7"
+        else { fatalError("alignment lost the secure draft or selection") }
+      }
       if phase == 5 {
         window.selectKeyView(preceding: field)
         guard let findEditor = query.currentEditor() as? NSTextView else {
@@ -405,6 +424,9 @@ extension ExactMacAppDelegate {
       } else {
         window.selectKeyView(following: field)
         guard window.firstResponder === area else { fatalError("Tab missed note") }
+        if phase == 1 && secure.alignment != .center {
+          fatalError("alignment was deferred past the end of editing")
+        }
       }
       precondition(window.makeFirstResponder(host))
       precondition(host.keyLoopRebuildCount == before + 1)
@@ -538,6 +560,12 @@ extension ExactMacAppDelegate {
       fatalError("refocus filter")
     }
     mark(input, "語")
+    let marked = input.markedRange()
+    filter.applyMacAlignment(.right)
+    host.refreshAllAppearances()
+    guard filter.activeEditor === input, input.markedRange() == marked else {
+      fatalError("alignment interrupted composition")
+    }
     guard
       !filter.control(
         filter, textView: input, doCommandBy: #selector(NSResponder.insertNewline(_:))),
@@ -729,9 +757,11 @@ extension ExactMacAppDelegate {
         == packedNSColor(0x365a_b7ff)
     else { fatalError("recipient field ignored its border, colors or placeholder") }
     precondition(cell.drawingRect(forBounds: to.bounds).minX == 10)
+    precondition(to.alignment == .right && addressEditor.alignment == .right, "address alignment")
     checkEditor(to, addressEditor, inset: 10)
     addressEditor.insertText(red, replacementRange: addressEditor.selectedRange())
     until("draft address") { text("addresses") == red }
+    precondition(addressEditor.alignment == .center, "address editor ignored alignment change")
     checkEditor(to, addressEditor, inset: 14)
     guard to.currentEditor() === addressEditor, addressEditor.string == red,
       addressEditor.selectedRange() == NSRange(location: red.utf16.count, length: 0)
@@ -774,6 +804,7 @@ extension ExactMacAppDelegate {
     else { fatalError("expected a reused token field with no prior draft") }
     let standard = NSTokenField(frame: to.bounds)
     guard to.isBezeled, to.bezelStyle == standard.bezelStyle,
+      to.alignment == .natural, entered.alignment == .natural,
       to.drawsBackground == standard.drawsBackground,
       to.layer?.borderWidth == 0, to.layer?.cornerRadius == 0,
       to.layer?.backgroundColor == nil, to.textColor == .labelColor,
