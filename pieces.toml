@@ -1109,6 +1109,7 @@ grow = [
   [-20, "Choose the Apple session archive once and prepare the default catalogue only when linking against it (LLP 1172.008.002 D1)."],
   [492, "Read committed wake requests in standalone UIKit apps and restore the idle timer after the last foreground holder leaves (LLP 1172.008.001 D2)."],
   [-42, "Retain the last accepted UIKit viewport sample and place fallback split columns in one pass (LLP 1245.000 S1 and LLP 1212.003 D2)."],
+  [28, "Compile authored iOS call providers and stage their bytecode with the delivery digest."],
   [768, "Prepare UIKit button configurations and pass their immutable metrics to the session or worker (LLP 1258.004)."],
 ]
 
@@ -2773,6 +2774,7 @@ grow = [
   [5, "Refuse oversized clipboard writes before allocating a pending pasteboard operation (LLP 1172.008.000)."],
   [32, "Keep module replies queued until granted and validate clipboard wakes before writing."],
   [16, "Measure the full height of local HTML in the AppKit reader. LLP 1253.002 D3."],
+  [14, "Fence wake expiration and completion in the same store section as an outbox claim."],
 ]
 
 [[piece]]

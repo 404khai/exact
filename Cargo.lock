@@ -1237,6 +1237,7 @@ dependencies = [
  "exact-engine-origin",
  "exact-engine-slice",
  "exact-image-api",
+ "exact-js-ibex",
  "exact-js-ts-build",
  "exact-kernel-style",
  "exact-loader",
