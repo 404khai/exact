@@ -45,6 +45,7 @@ struct Probe {
   }
 
   static func main() async {
+    checkButtonStartup()
     let scale = UIScreen.main.scale
     let faces = Set(
       [UInt32(1), 6, 8, 9].flatMap { style in
