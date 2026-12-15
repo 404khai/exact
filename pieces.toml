@@ -3227,6 +3227,7 @@ grow = [
   [21, "Report native Contract inputs through macOS presentation checks and development stamps (LLP 1258.002 D1)."],
   [103, "Share box border rendering with Mac fields and retain separate edges through editing and resize (LLP 1252 D3)."],
   [-24, "Share the Mac field and box border renderer with labels, images and video (LLP 1252 D3)."],
+  [56, "Keep measured document sizes and report inset-only horizontal travel without changing a virtual list’s axis. LLP 1252 D3."],
 ]
 
 [[piece]]

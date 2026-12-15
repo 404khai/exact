@@ -556,6 +556,29 @@ The list navigation exercises press a row with different document and sheet heig
 
 #### Revealing a selection
 
+Give AppKit the measured size of the scroll document on each axis.
+`NSClipView.documentRect` fills spare space inside the insets. A 300-point
+document in a 400-point clip with a 66-point toolbar has no travel.
+Compare both limits against a native clip in
+`appkit_navigation_scroll_keeps_native_range_and_indicator_clearance`.
+Keep a virtual list on its vertical axis. For other documents report
+horizontal travel when only the inset-adjusted width overflows. When
+both axes can move, keep the horizontal axis for a strip wider than
+the pane whose height fits the pane. When the axis changes or
+a regular document gains or loses travel after a report,
+refresh the position and maximum together even when the
+clip stays still. Read the final range when several resizes precede
+one delivery. A layout change alone cannot finish a gesture.
+Record the axis and maximum the worker accepted. Resample a range
+change after a new revision only for the same session, publication,
+view and node generation. A stale or refused completion cannot
+cancel the new range. Retry the geometry alone. Keep a pending
+drag live across resizes even if the axis switches back before
+delivery. Compare the pending position and maximum with the
+clip even while its origin is negative inside the leading inset.
+Settle the drag when the gesture ends. Growing the document below
+a stationary row preserves its hover target.
+
 Apply `scrollIntoView` after the scene that contains the target. Walk the
 scene from the target out through each enclosing scroll view, including
 layout-only rows. Translate the rectangle by the inner scroll movement
