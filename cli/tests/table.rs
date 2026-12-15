@@ -971,6 +971,8 @@ fn list_admission_locates_only_refused_styles_and_lists() {
                 .iter()
                 .find(|d| d.actual.as_deref() == Some(key))
                 .unwrap();
+            let repair = finding.expected.as_deref().unwrap_or_default();
+            assert!(!repair.is_empty(), "{host} {key}");
             finding
                 .range
                 .iter()
