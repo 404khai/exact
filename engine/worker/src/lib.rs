@@ -79,19 +79,19 @@ enum Admission {
 }
 
 impl<C> Call<C> {
-    fn replaces_scroll(&self, tail: &Self) -> bool {
-        let (
-            Self::Post(Event::Observed { record: next, .. }, _),
-            Self::Post(Event::Observed { record: held, .. }, _),
-        ) = (self, tail)
-        else {
+    fn changed_scroll(&self) -> Option<&Observation> {
+        let Self::Post(Event::Observed { record, .. }, _) = self else {
+            return None;
+        };
+        (record.kind == Observed::Scroll as u32 && record.phase == Phase::Changed as u32)
+            .then_some(record)
+    }
+
+    fn follows_scroll(&self, previous: Option<&Observation>) -> bool {
+        let (Some(next), Some(held)) = (self.changed_scroll(), previous) else {
             return false;
         };
-        next.kind == Observed::Scroll as u32
-            && next.phase == Phase::Changed as u32
-            && held.kind == next.kind
-            && held.phase == next.phase
-            && held.session == next.session
+        held.session == next.session
             && held.generation == next.generation
             && held.node == next.node
             && held.node_generation == next.node_generation
@@ -333,9 +333,10 @@ where
                     let mut e = construct(Mailbox {
                         shared: thread.clone(),
                     });
-                    let publish =
-                        |e: &mut E, notification| publish(&thread, e, notification, &wake, &output);
-                    publish(&mut e, None);
+                    let publish = |e: &mut E, notification, motion: Option<&Observation>| {
+                        publish(&thread, e, notification, motion, &wake, &output)
+                    };
+                    publish(&mut e, None, None);
                     loop {
                         let next = {
                             let mut s = thread.state.lock().unwrap();
@@ -362,8 +363,13 @@ where
                             }
                         };
                         let Some((sequence, call)) = next else {
-                            publish(&mut e, None);
+                            publish(&mut e, None, None);
                             continue;
+                        };
+                        let motion = if cfg!(exact_host_appkit) {
+                            call.changed_scroll().copied()
+                        } else {
+                            None
                         };
                         let verdict = match call {
                             Call::Post(event, arrival)
@@ -394,23 +400,27 @@ where
                             Call::Open(url) => {
                                 let result = e.open(&url);
                                 let opened = Notification::Opened { sequence, result };
-                                publish(&mut e, Some(opened));
+                                publish(&mut e, Some(opened), None);
                                 continue;
                             }
                             Call::Sync(q, answer) => {
                                 let result = e.sync(q);
-                                publish(&mut e, None);
+                                publish(&mut e, None, None);
                                 let _ = answer.send(result);
                                 continue;
                             }
                             Call::Turns(from, answer) => {
                                 let result = e.turns(from);
-                                publish(&mut e, None);
+                                publish(&mut e, None, None);
                                 let _ = answer.send(result);
                                 continue;
                             }
                         };
-                        publish(&mut e, Some(Notification::Verdict { sequence, verdict }));
+                        publish(
+                            &mut e,
+                            Some(Notification::Verdict { sequence, verdict }),
+                            motion.as_ref(),
+                        );
                     }
                     while !e.retire_step() {
                         std::thread::yield_now();
@@ -466,7 +476,7 @@ where
         let replace = coalescible
             && s.queue
                 .back()
-                .is_some_and(|(_, tail)| call.replaces_scroll(tail));
+                .is_some_and(|(_, tail)| call.follows_scroll(tail.changed_scroll()));
         if !synchronous && !replace && s.full(reserve) {
             // A resting offset cannot be superseded. Keep its sequence here so
             // later presses and acknowledgements cannot pass it during a drain.
@@ -659,6 +669,7 @@ fn publish<E: Engine>(
     shared: &Shared<E::Capability>,
     e: &mut E,
     notification: Option<Notification>,
+    motion: Option<&Observation>,
     wake: &impl Fn(),
     output: &impl Fn(&mut E) -> bool,
 ) {
@@ -666,10 +677,20 @@ fn publish<E: Engine>(
     // marks pending_revision so draining the occupied slot wakes a deferred take.
     let take = {
         let mut s = shared.state.lock().unwrap();
-        if s.queue.is_empty() {
+        // Live AppKit motion can keep the queue nonempty indefinitely.
+        // Only the active sample belongs to this frame. The queued sample
+        // keeps its sequence and can still coalesce before its turn.
+        let through = if s.queue.is_empty() {
+            Some(s.next)
+        } else if motion.is_some() && s.queue.len() == 1 && s.queue[0].1.follows_scroll(motion) {
+            s.active
+        } else {
+            None
+        };
+        if through.is_some() {
             if matches!(s.published.revision, Ok(None)) {
                 s.pending_revision = false;
-                Some(s.next)
+                through
             } else {
                 s.pending_revision = true;
                 None

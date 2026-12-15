@@ -50,8 +50,12 @@ cancellations, navigation results, terminal reports and actionable verdicts wake
 their own. Rearming and publication share the same short lock, so neither can clear
 the other's wake. The callback runs outside the lock; a drain can precede its invocation.
 
-Queued calls coalesce in the engine before the worker takes a revision at an empty
-queue. An unread revision keeps its mailbox slot even if a settlement runs before
+The worker normally takes a revision when the queue empties. On AppKit,
+a continuous scroll can keep one more movement queued for the same view.
+The worker can take a revision through the movement it just finished when
+the only queued call could replace that movement under the scroll coalescing
+rule. The queued movement keeps its own sequence (LLP 1250.001 D2).
+An unread revision keeps its mailbox slot even if a settlement runs before
 the host drains it. One revision handed over by the engine is in flight even while
 it is still in the mailbox. Present the revision, keep its immutable data for
 platform callbacks, then post its acknowledgement. Until that acknowledgement runs, further changes coalesce
