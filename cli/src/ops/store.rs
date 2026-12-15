@@ -4,8 +4,10 @@
 use super::{usage, Diagnostic, DistributionProfile, Outcome, ReleasePlatform, Request};
 use exact_diag::ids;
 use serde_json::{json, Value};
+use std::path::Path;
 use std::process::Command;
 
+const HANDOFF: &str = include_str!("../../../toolchain/expo_handoff.py");
 const PUBLISHER: &str = include_str!("../../../toolchain/mobile_release.py");
 
 pub fn publish(request: &Request) -> Outcome {
@@ -59,9 +61,23 @@ pub(super) fn export(
             "Use --release with --store-input and --expect. Omit development and stamp options.",
         );
     }
-    let (root, approval) = match (request.string("store-input"), request.string("expect")) {
+    let (eas, existing) = if build {
+        (None, None)
+    } else {
+        (request.string("eas"), request.string("from-export"))
+    };
+    let worker = request.string("store-input");
+    let replay = existing.is_some();
+    if replay && (worker.is_some() || eas.is_none()) {
+        return usage("Use --from-export with --eas and omit --store-input.");
+    }
+    if eas.is_some_and(|path| path.trim().is_empty()) {
+        return usage("Supply a destination file with --eas.");
+    }
+    let (root, approval) = match (worker.or(existing), request.string("expect")) {
         (None, None)
             if inspect
+                && eas.is_none()
                 && request.string("version").is_none()
                 && request.string("build-number").is_none() =>
         {
@@ -73,6 +89,11 @@ pub(super) fn export(
                 && digest.bytes().all(|b| b.is_ascii_hexdigit()) =>
         {
             (request.cwd.join(root), digest.to_ascii_lowercase())
+        }
+        _ if eas.is_some() => {
+            return usage(
+                "Supply --store-input or --from-export and its approved --expect SHA-256.",
+            )
         }
         _ => return usage("Supply both --store-input <directory> and --expect <SHA-256>."),
     };
@@ -90,24 +111,39 @@ pub(super) fn export(
         )
         .lost("No store package was published.")])
     };
-    let output = Command::new("python3")
-        .current_dir(&request.cwd)
-        .args(["-I", "-c", PUBLISHER, host])
-        .arg(root)
-        .arg(&approval)
-        .args([
+    let output = (|| -> std::io::Result<_> {
+        let mut cmd = Command::new("python3");
+        cmd.current_dir(&request.cwd).args(["-I", "-B", "-c"]);
+        // Load only the two shipped modules, even when the app has files of the same name.
+        let scripts;
+        if eas.is_some() {
+            scripts = tempfile::tempdir()?;
+            std::fs::write(scripts.path().join("mobile_release.py"), PUBLISHER)?;
+            std::fs::write(scripts.path().join("expo_handoff.py"), HANDOFF)?;
+            cmd.arg("import sys; sys.path.insert(0, sys.argv.pop(1)); import expo_handoff; expo_handoff.cli()")
+                .arg(scripts.path());
+        } else {
+            cmd.arg(PUBLISHER);
+        }
+        cmd.arg(host).arg(root).arg(&approval).args([
             out,
             request.string("version").unwrap_or(""),
             request.string("build-number").unwrap_or(""),
-            if inspect {
+        ]);
+        if let Some(policy) = eas {
+            cmd.arg(policy)
+                .arg(if replay { "handoff" } else { "worker" });
+        } else {
+            cmd.arg(if inspect {
                 "inspect"
             } else if plan {
                 "plan"
             } else {
                 "export"
-            },
-        ])
-        .output();
+            });
+        }
+        cmd.output()
+    })();
     let output = match output {
         Ok(out) if out.status.success() => out,
         Ok(out) => return refuse(String::from_utf8_lossy(&out.stderr).trim().to_string()),
@@ -126,11 +162,32 @@ pub(super) fn export(
     let Ok(store) = serde_json::from_slice::<Value>(&output.stdout) else {
         return refuse("Invalid publisher response.".to_owned());
     };
+    if replay {
+        let (state, text) = if inspect {
+            (
+                "inspection",
+                "Approved export verified. Use --out to prepare EAS Submit files.",
+            )
+        } else {
+            ("handoff", "Approved export verified.")
+        };
+        let mut outcome = Outcome::new(
+            json!({"target":host, "profile":profile.as_str(), "state":state, "signed":false, "store":store}),
+            text,
+        );
+        if !inspect {
+            handoff(&mut outcome, &request.cwd.join(out), &store);
+        }
+        return outcome;
+    }
     if inspect {
         return inspection(host, profile.as_str(), store);
     }
     let state = if plan { "prepared" } else { "exported" };
-    let dir = request.cwd.join(out);
+    let mut dir = request.cwd.join(out);
+    if eas.is_some() {
+        dir.push("export");
+    }
     let mut outcome = Outcome::new(
         json!({
             "target":host, "profile":profile.as_str(), "release":true, "format":format,
@@ -154,6 +211,28 @@ pub(super) fn export(
             )
         },
     );
+    artifacts(&mut outcome, &dir, &store);
+    if let Some(recipe) = store.get("submission") {
+        handoff(&mut outcome, &request.cwd.join(out).join("submit"), recipe);
+    }
+    outcome
+}
+
+fn handoff(outcome: &mut Outcome, dir: &Path, recipe: &Value) {
+    artifacts(outcome, dir, recipe);
+    let argv = recipe["argv"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_str)
+        .collect::<Vec<_>>();
+    outcome.text.push_str(&format!(
+        "\nEAS Submit files in {}. Nothing uploaded.\nInventory SHA-256 {}\nReview the destination and distribution settings before running from that directory\n  {}",
+        dir.display(), recipe["expect"].as_str().unwrap_or_default(), argv.join(" ")
+    ));
+}
+
+fn artifacts(outcome: &mut Outcome, dir: &Path, store: &Value) {
     if let Some(files) = store["files"].as_object() {
         for (name, blob) in files {
             outcome.artifacts.push(exact_op::Artifact {
@@ -162,12 +241,13 @@ pub(super) fn export(
                 revision: blob["sha256"].as_str().unwrap_or_default().into(),
             });
         }
+    }
+    if let Some(digest) = store["receipt_sha256"].as_str() {
         let receipt = dir.join("receipt.json");
         outcome.artifacts.push(exact_op::Artifact {
             bytes: receipt.metadata().map(|m| m.len()).unwrap_or_default(),
             path: receipt.display().to_string(),
-            revision: store["receipt_sha256"].as_str().unwrap_or_default().into(),
+            revision: digest.into(),
         });
     }
-    outcome
 }

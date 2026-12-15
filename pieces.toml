@@ -362,6 +362,7 @@ grow = [
   [1, "Keep the projection API for HTML escaping after moving it to the web sanitizer (LLP 1191 D2.4)."],
   [165, "Publish independent viewport size choices as media rules and keep mixed reads in one turn (LLP 1172.011 E3)."],
   [42, "Select the app-owned file picker independently of resources and deliver file changes to the surviving input after the module loads."],
+  [7, "Pass the measured DOM box to the spring rest calculation for percentage translations (LLP 1172.012)."],
 ]
 
 [[piece]]
@@ -451,6 +452,7 @@ grow = [
   [1, "Explain UIKit button size and style refusals (LLP 1258.004)."],
   [57, "Attach the selected command receipt and redacted reproducer to a diary entry (LLP 1266)."],
   [61, "Share the offline publisher with read-only release inspection and explicit export (LLP 1265.000 D2)."],
+  [65, "Stage a verified EAS Submit directory from an approved worker input or signed export (LLP 1265.002 D1)."],
 ]
 
 [[piece]]

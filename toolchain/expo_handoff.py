@@ -3,13 +3,16 @@ import argparse
 import gzip
 import io
 import json
+import os
 from pathlib import Path
 import plistlib
 import re
 import shutil
+import subprocess
 import sys
 import tarfile
 import tempfile
+from types import SimpleNamespace
 from uuid import UUID
 from zipfile import BadZipFile, ZipFile
 
@@ -59,9 +62,13 @@ def receipt(root, approval):
     return meta, name
 
 
-def project(dest, project_id, slug, meta=None):
+def validate_project(project_id, slug):
     check(str(UUID(project_id)) == project_id and re.fullmatch(r"[a-zA-Z0-9_-]+", slug),
           "supply the exact Expo project UUID and slug")
+
+
+def project(dest, project_id, slug, meta=None):
+    validate_project(project_id, slug)
     config = {"name": slug, "slug": slug, "extra": {"eas": {"projectId": project_id}}}
     if meta:
         config["version"] = meta["version"]
@@ -91,6 +98,102 @@ def submit(args, dest):
     shutil.copyfile(args.input / name, dest / name)
     check(sha(dest / name) == meta["files"][name]["sha256"], "package changed during copy")
     return submit_command(platform, name)
+
+
+def destination(path, platform, app_id):
+    settings = json.loads(path.read_bytes())
+    fields = {"projectId", "slug", "appId", "certificateSHA256"}
+    if platform == "ios":
+        fields.update(("appleTeamId", "ascAppId", "profileUUID"))
+    check(isinstance(settings, dict) and set(settings) == fields and
+          all(isinstance(v, str) for v in settings.values()),
+          "use only the documented EAS destination fields")
+    check(settings["appId"] == app_id, "destination does not match the app")
+    validate_project(settings["projectId"], settings["slug"])
+    check(re.fullmatch("[a-f0-9]{64}", settings["certificateSHA256"]),
+          "use the lowercase distribution certificate SHA-256")
+    if platform == "ios":
+        check(re.fullmatch(r"[1-9][0-9]*", settings["ascAppId"]), "invalid App Store Connect ID")
+        check(re.fullmatch("[A-Z0-9]{10}", settings["appleTeamId"]) and
+              str(UUID(settings["profileUUID"])) == settings["profileUUID"].lower(),
+              "invalid Apple team or profile UUID")
+    return settings
+
+
+def match_export(meta, platform, binding, version, build):
+    release.version_check(meta["version"], meta["build"])
+    check(meta["platform"] == platform and meta["id"] == binding["appId"],
+          "wrong export platform or app")
+    check(meta["rehearsal"] is False, "cannot submit a rehearsal")
+    check(not version or meta["version"] == version, "wrong export version")
+    check(not build or meta["build"] == build, "wrong export build number")
+    check(meta["certificate"] == binding["certificateSHA256"], "wrong export certificate")
+    if platform == "ios":
+        check(meta["team"] == binding["appleTeamId"], "wrong export team")
+
+
+def publisher(app, platform, root, approval, out, version, build, binding):
+    pins = {"EXACT_STORE_CERT_SHA256": binding["certificateSHA256"]}
+    if platform == "ios":
+        pins.update(EXACT_APPLE_TEAM=binding["appleTeamId"], EXACT_APPLE_PROFILE=binding["profileUUID"])
+    for name, expected in pins.items():
+        actual = os.environ.get(name, expected)
+        matches = actual == expected if name == "EXACT_APPLE_TEAM" else actual.lower() == expected.lower()
+        check(matches, f"{name} conflicts with the EAS destination")
+    # Set public pins only for this invocation. The publisher owns all key access.
+    cmd = [sys.executable, "-I", release.__file__, platform, root, approval, out, version, build,
+           "export" if out else "inspect"]
+    proc = subprocess.run(cmd, cwd=app, env={**os.environ, **pins}, capture_output=True,
+                          stdin=subprocess.DEVNULL)
+    check(proc.returncode == 0, proc.stderr.decode(errors="replace").strip() or "publisher failed")
+    return json.loads(proc.stdout)
+
+
+def for_cli(app, platform, root, approval, output, version, build, policy, from_export):
+    binding = destination(policy, platform, release.identity(app)[0])
+    if output:
+        out = Path(output)
+        check(not any(out.resolve().is_relative_to(p.resolve()) for p in (app, root)),
+              "choose a fresh output outside the app and input")
+        release.fresh_output(out)
+    if from_export:
+        meta, _ = receipt(root, approval)
+        match_export(meta, platform, binding, version, build)
+        if not output:
+            return {"ready": True, "destination": binding, "store_qualified": False,
+                    "build": meta["build"], "version": meta["version"]}
+    else:
+        meta = release.approve(app, root, approval, platform, version, build)
+        check(meta["rehearsal"] is False, "cannot submit a rehearsal")
+        if not output:
+            report = publisher(app, platform, root, approval, "", version, build, binding)
+            return dict(report, destination=binding)
+    with publish(out) as dest:
+        if not from_export:
+            result = publisher(app, platform, root, approval, dest / "export", version, build, binding)
+            match_export(result, platform, binding, version, build)
+            root, approval = dest / "export", result["receipt_sha256"]
+        submit_dir = dest if from_export else dest / "submit"
+        submit_dir.mkdir(exist_ok=True)
+        args = SimpleNamespace(input=root, expect=approval, project_id=binding["projectId"],
+                               slug=binding["slug"], app_id=binding["appId"],
+                               asc_id=binding.get("ascAppId"))
+        argv = submit(args, submit_dir)
+        files = inventory(submit_dir)
+        recipe = {"argv": argv, "directory": str(out if from_export else out / "submit"),
+                  "files": files, "expect": release.digest(encode(files)),
+                  "version": meta["version"], "build": meta["build"], "store_qualified": False}
+        return recipe if from_export else dict(result, submission=recipe)
+
+
+def cli():
+    platform, root, approval, output, version, build, policy, mode = sys.argv[1:]
+    try:
+        result = for_cli(Path.cwd(), platform, Path(root), approval, output, version, build,
+                         Path(policy), mode == "handoff")
+        print(json.dumps(result, sort_keys=True))
+    except (ValueError, OSError, KeyError, AttributeError, TypeError, BadZipFile) as error:
+        sys.exit(f"EAS preparation stopped: {error}")
 
 
 def observe(root, approval):
