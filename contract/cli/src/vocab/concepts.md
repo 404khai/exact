@@ -121,10 +121,12 @@ data module.
 ## choice: one value from two to five (a preset, units, a period)
 names: segment, segments, radiogroup, radio, segmented, segmented-control, segmentedcontrol, UISegmentedControl, checklist, multi-select, multiselect
 
-A `row role="radiogroup"` of `button role="radio" aria-checked=…`, each pressing its value, is
-the platform's segmented control: UIKit's `UISegmentedControl`, AppKit's segmented control,
-and on the web a segmented radio group (one Tab stop, the arrow keys move the choice). A
-`tablist` switches panels; a value is a `radiogroup`.
+Use a `radiogroup` to choose a value and a `tablist` to switch panels. Put one
+`button role="radio"` per value in the row. Each press chooses its value and
+`aria-checked` marks the current choice. On iOS each button keeps its own action
+and test identifier. UIKit shows selection using the button’s style. On macOS,
+a plain row of adjacent text choices with one selection can become a segmented
+control. On the web the radio group has one Tab stop and arrow keys move the choice.
 
 ```contract
 component App

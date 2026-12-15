@@ -1006,6 +1006,7 @@ grow = [
   [3, "Publish native controls once when two columns share a split view. LLP 1263.002."],
   [15, "Use the mounted detail page to size search results across split changes. LLP 1263.002."],
   [8, "Keep positioned scroll content below UIKit edge effects in sibling paint order (LLP 1172.002 E7)."],
+  [4, "Apply the committed selection to UIKit buttons. LLP 1172.015 E3."],
 ]
 
 [[piece]]

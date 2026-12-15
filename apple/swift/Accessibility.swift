@@ -166,6 +166,10 @@ import UIKit
       } else if previous & SceneState.valued != 0 {
         view.accessibilityValue = nil
       }
+      if n.kind == SceneKind.button.rawValue, let button = view as? UIButton {
+        let selected = traits.contains(.selected)
+        if button.isSelected != selected { button.isSelected = selected }
+      }
       view.accessibilityTraits = traits
       view.semanticContentAttribute =
         n.flags & SceneFlag.layoutRtl != 0 ? .forceRightToLeft : .unspecified

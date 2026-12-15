@@ -67,6 +67,9 @@ final class MixedChecks {
     let photo = elements.first { $0.accessibilityLabel == "Favourite" }
     let selected = tab?.accessibilityTraits.contains(.selected) ?? false
     if tab == nil || selected != (step == 0) { failures.append("tab selected at step \(step)") }
+    if (tab as? UIButton)?.isSelected != (step == 0) {
+      failures.append("tab button selection at step \(step)")
+    }
     if photo?.accessibilityTraits.contains(.image) != true {
       failures.append("image accessibility at step \(step)")
     }
