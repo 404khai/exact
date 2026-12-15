@@ -30,6 +30,9 @@ component App:
     nav = push(back(nav), "/sent")
   action previous:
     nav = back(nav)
+  state inlineHeader = false
+  action moveHeader:
+    inlineHeader = !inlineHeader
   state covered = false
   state fixed = false
   state minimum = false
@@ -47,10 +50,14 @@ component App:
       for e in stack(nav) key=e.id:
         if e.name == "home":
           column navigationKey=`${e.id}` position="absolute" inset=0 navigationBar="auto" navigationScroll="messages" testId="inbox":
-            header:
+            if inlineHeader:
+              column height=10
+            header background-color="white":
               h1 "Inbox"
               button press=cover testId="inbox-layout":
                 text "Layout"
+            button press=moveHeader testId="move-header":
+              text "Move header"
             button press=cover testId="cover":
               text (covered ? "Inset" : "Cover")
             list id="messages" virtualized=true listStyle="none" width=320 height=200 estimated-item-height=40 testId="rows":

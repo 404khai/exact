@@ -26,6 +26,28 @@ extension ExactMacAppDelegate {
       var value = ExactScrollClearance()
       return exact_session_scroll_clearance(session, rev, id, &value) ? value : nil
     }
+    func checkProjection(_ name: String) {
+      guard let id = find(name), let view = host.views[id],
+        let header = UInt32(exactly: host.snapshot!.parent(id)),
+        let root = host.views[header], root.window != nil, root.isHidden,
+        view.isDescendant(of: root), view.isHiddenOrHasHiddenAncestor,
+        !view.isAccessibilityElement()
+      else { fatalError("Toolbar control still paints in content: \(name)") }
+    }
+    checkProjection("inbox-layout")
+    let layout = host.views[find("inbox-layout")!]!
+    precondition(host.performAccessiblePress(find("move-header")!))
+    until("inline header") {
+      !layout.isHiddenOrHasHiddenAncestor && layout.window === window
+        && layout.isAccessibilityElement()
+    }
+    for fullSize in [true, false] {
+      precondition(layout.accessibilityPerformPress())
+      until("inline button action") { window.styleMask.contains(.fullSizeContentView) == fullSize }
+    }
+    precondition(host.performAccessiblePress(find("move-header")!))
+    until("projected header") { layout.isHiddenOrHasHiddenAncestor }
+    checkProjection("inbox-layout")
     let first = host.snapshot!.header.revision
     guard clearance(first, rows) != nil else { fatalError("missing primary list clearance") }
     guard host.performAccessiblePress(find("cover")!) else { fatalError("cover refused") }
@@ -119,6 +141,7 @@ extension ExactMacAppDelegate {
           $0.itemIdentifier.rawValue == "exact.nav.back"
         }), item.isEnabled
       else { fatalError("missing native Back") }
+      checkProjection("previous")
       let origin = pane.flippedDoc.convert(NSPoint.zero, to: nil).y
       guard let pause = find("pause"), let header = find("detail-header")
       else { fatalError("missing header") }
@@ -161,6 +184,7 @@ extension ExactMacAppDelegate {
         guard window.makeFirstResponder(host), !host.performNavigationBack()
         else { fatalError("Back overtook the edit after blur") }
         until("commit blocked Back") { find("done") != nil && !item.isEnabled }
+        checkProjection("done")
         guard host.performAccessiblePress(edit)
         else { fatalError("finish editing") }
         until("enable Back after editing") { find("done") == nil && item.isEnabled }
@@ -382,6 +406,7 @@ extension ExactMacAppDelegate {
     checkEdges(pane.safeAreaInsets.top, allocation.size)
     precondition(editor.superview === pane)
     func labels() -> [String] { paneWindow.toolbar?.items.map(\.label) ?? [] }
+    checkProjection("save")
     precondition(labels().contains("Save"), "missing sheet action \(labels())")
     func button(_ owner: NSWindow, _ label: String) -> NSButton {
       owner.layoutIfNeeded()
@@ -470,6 +495,7 @@ extension ExactMacAppDelegate {
     else { fatalError("Missing nested sheet") }
     precondition(macInputWindow(host) === inner && inner.title == "Confirm address")
     precondition(inner.toolbar?.items.map(\.label) == ["Close"])
+    checkProjection("close-confirmation")
     inner.setContentSize(NSSize(width: 272, height: 172))
     inner.layoutIfNeeded()
     until("nested allocation") { confirmation.bounds.size == NSSize(width: 272, height: 172) }
