@@ -127,3 +127,31 @@ fn a_serialized_check_report_uses_the_fixes_from_its_source_revision() {
     app.write("app.contract", &text.replace("bobcat", "hstack"));
     assert_eq!(report.to_json_value(), json);
 }
+
+#[test]
+fn list_bounds_point_to_each_render_after_top_level_declarations() {
+    let app = App::new("render-list-bounds");
+    let path = app.write(
+        "app.contract",
+        r#"source entries() -> number[]:
+  url "https://bounds.example/entries"
+
+component Bounds:
+  resource items = entries() as shape number[] else empty()
+  view:
+    column:
+      text `${items.map(n => n).length}`
+      text `${items.map(n => n).length}`
+"#,
+    );
+    let report = contract::check_path(&path);
+    assert!(report.ok, "{:?}", report.diagnostics);
+    let mut lines: Vec<_> = report
+        .diagnostics
+        .iter()
+        .filter(|d| d.error.id == "lower-termination-bound")
+        .map(|d| d.error.span.line)
+        .collect();
+    lines.sort_unstable();
+    assert_eq!(lines, [8, 9]);
+}

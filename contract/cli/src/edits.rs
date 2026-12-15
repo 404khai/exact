@@ -707,10 +707,11 @@ pub(crate) fn check_path_source_in(
         contract_lower::Profile::Web,
         Some(&mut warnings),
     );
+    // Unmapped render warnings use the root declaration, which can follow imports and types.
     if compiled.is_ok()
         && warnings
             .iter()
-            .any(|w| w.id == "lower-termination-bound" && w.span.line <= 1)
+            .any(|w| w.id == "lower-termination-bound" && Some(w.span) == checked.root)
     {
         let mut mapped_warnings = Vec::new();
         let (mapped_res, _) = crate::lowered::compile_path_warned_with_holes_in(
