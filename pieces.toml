@@ -1571,6 +1571,7 @@ grow = [
   [4, "Publish the range control row when the bounds and step are implicit."],
   [117, "Measure the widest option in the native pop-up font and invalidate its flex width when labels change."],
   [49, "Resolve internal named links and the Settings shortcut on AppKit and publish the page name. LLP 1212.002 D3."],
+  [11, "Keep the mounted AppKit list edge ready for a second turn within the previous row span (LLP 1190 C10)."],
 ]
 
 [[piece]]
@@ -3178,6 +3179,8 @@ grow = [
   [66, "Keep full-screen route groups in the presenting AppKit pane and restore their invoking control. LLP 1252 D3."],
   [42, "Use the document Tab rules inside each active AppKit sheet. LLP 1252 D3."],
   [51, "Move pointer tracking, hit testing and gesture delivery with the active AppKit route sheet. LLP 1252 D3."],
+  [38, "Keep the captured AppKit row live only through its own presentation and final pointer callbacks. LLP 1252 D3."],
+  [2, "Release the captured cursor before publishing the final mouse events. LLP 1252 D3."],
 ]
 
 [[piece]]

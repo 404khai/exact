@@ -1045,8 +1045,9 @@ extension ExactWindow {
   var listens: Bool { false }
 }
 struct MacPointerInput {
-  @inline(__always) func route(_ host: SessionView, _ event: NSEvent) -> Bool { false }
+  @inline(__always) func route(_ host: SessionView, _ event: NSEvent, from sender: NSWindow? = nil) -> Bool { false }
   @inline(__always) func end(_ host: SessionView) {}
+  @inline(__always) func revalidate(_ host: SessionView) {}
   @inline(__always) func cancel() {}
   @inline(__always) func moved(_ host: SessionView, _ event: NSEvent, _ hit: NSView?) {}
   @inline(__always) func cursor(_ hit: NSView?) -> NSCursor? { nil }
