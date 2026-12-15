@@ -27,6 +27,7 @@ pub use build_entry::{
     build_dev, build_in_session, build_recorded, build_recorded_with_measure, build_unmeasured,
     build_with_cold_entries, build_with_page_drawer_for_lab, DevSession,
 };
+use build_entry::{compile_publication, compile_publication_warned};
 pub mod build_record;
 pub(crate) mod census;
 pub mod chunk_api;
@@ -119,7 +120,7 @@ use exact_op::Envelope;
 use serde_json::json;
 use sha2::{Digest, Sha256};
 
-pub use admission::check_source;
+pub use admission::{check_session, check_source};
 pub use diagnostic::usage;
 pub use provenance::why;
 pub use tokens::{Design, SourceEdit, TokenEdit};
@@ -183,6 +184,7 @@ pub(crate) fn prepare_recorded(
     prepare_checked(options, census, None)
 }
 
+type ResolveInput<'a> = dyn FnMut(&Path) -> std::io::Result<PathBuf> + 'a;
 type Compiled = (exact_plan::Plan, contract::SourceMap);
 
 pub(crate) fn prepare_checked(
@@ -197,6 +199,7 @@ pub(crate) fn prepare_checked(
         ColdEntries::Automatic,
         drawing::Transport::Worker,
         checked,
+        &mut Path::canonicalize,
     )
 }
 
@@ -207,6 +210,7 @@ fn prepare_for(
     cold_entries: ColdEntries,
     drawing_transport: drawing::Transport,
     checked: Option<&Compiled>,
+    resolve: &mut ResolveInput,
 ) -> Result<Prepared, Vec<Diagnostic>> {
     let mut router_cache = plan::RouterCache::default();
     let mut result = prepare_inner(
@@ -217,6 +221,7 @@ fn prepare_for(
         cold_entries,
         drawing_transport,
         checked,
+        resolve,
     );
     if census.literal_regions
         && (result.is_err() || census.regions.is_none() || !census.refusals.is_empty())
@@ -250,6 +255,7 @@ fn prepare_for(
             ColdEntries::Full,
             drawing_transport,
             checked,
+            resolve,
         );
         if let Ok(prepared) = &mut result {
             prepared.warnings.push(Diagnostic::new(
@@ -292,57 +298,6 @@ fn prepare_for(
     }
 }
 
-fn compile_publication(
-    entry: &Path,
-    census: &mut census::Census,
-) -> Result<(exact_plan::Plan, contract::SourceMap), Vec<contract::CompileError>> {
-    compile_publication_warned(entry, census).map(|(plan, map, _)| (plan, map))
-}
-
-fn compile_publication_warned(
-    entry: &Path,
-    census: &mut census::Census,
-) -> Result<(exact_plan::Plan, contract::SourceMap, Vec<String>), Vec<contract::CompileError>> {
-    let development = census.development;
-    #[cfg(test)]
-    let development = development || census.seed_release_omissions;
-    let mut lowered_warnings = Vec::new();
-    let (plan, map) = match census.compile_session.as_mut() {
-        Some(session) => session.compile_path_mapped_with_omissions_and_warnings(
-            entry,
-            development,
-            &mut lowered_warnings,
-        )?,
-        None => contract::compile_path_mapped_with_omissions_and_warnings(
-            entry,
-            development,
-            &mut lowered_warnings,
-        )?,
-    };
-    let layout_warnings = lowered_warnings
-        .into_iter()
-        .filter(|w| w.id == "lower-width-padding")
-        .map(|w| {
-            format!(
-                "{}:{}:{}: [{}] {}",
-                entry
-                    .file_name()
-                    .and_then(|n| n.to_str())
-                    .unwrap_or("app.contract"),
-                w.span.line,
-                w.span.col,
-                w.id,
-                w.message
-            )
-        })
-        .collect();
-    #[cfg(test)]
-    {
-        census.omitted_records += map.omitted_style_record_count();
-    }
-    Ok((plan, map, layout_warnings))
-}
-
 fn prepare_inner(
     options: &Build,
     census: &mut census::Census,
@@ -351,6 +306,7 @@ fn prepare_inner(
     cold_entries: ColdEntries,
     drawing_transport: drawing::Transport,
     checked: Option<&Compiled>,
+    resolve: &mut ResolveInput,
 ) -> Result<Prepared, Box<Diagnostic>> {
     census.development = options.development;
     census.fragment.clone_from(&options.fragment);
@@ -467,7 +423,7 @@ fn prepare_inner(
     let compiled_text = map.compiled_sources().collect::<BTreeMap<_, _>>();
     // Reuse the SourceMap's already-loaded sources and design directly instead of
     // re-lexing and re-parsing all `.contract` files via `source_graph_base` (`LLP 1243.001` D3).
-    let graph = map.source_graph();
+    let graph = map.publication_graph();
     if !graph.errors.is_empty() {
         return Err(refusal(
             INPUT,
@@ -557,7 +513,7 @@ fn prepare_inner(
     let mut app_module = app_data::esm::AppModule::default();
     let app_data_wasm_sha256 =
         match resource::sources::preserve_viewport_rows(&mut compiled, |plan| {
-            app_data::specialize(plan, map, &app, manifest)
+            app_data::specialize(plan, map, &app, manifest, resolve)
         })? {
             Some(app_data::Input::TypeScript(bytes)) => {
                 inputs.insert(app_data::MODULE.into(), bytes);
@@ -620,6 +576,7 @@ fn prepare_inner(
         &app,
         census.asset_cache.as_deref(),
         !census.edit_only,
+        resolve,
     )
     .map_err(|why| {
         refusal(
@@ -638,7 +595,8 @@ fn prepare_inner(
         .map_err(|why| refusal(INPUT, why, "Use a local font file in the assets directory"))?;
     let mut assets = collected.files;
     let mut external_inputs = BTreeMap::new();
-    let snapshot = snapshot::Snapshot::read(manifest.get("web"), &app, &mut external_inputs)?;
+    let snapshot =
+        snapshot::Snapshot::read(manifest.get("web"), &app, &mut external_inputs, resolve)?;
     if plan.facts.replies.enabled()
         && (snapshot.is_some()
             || options.fragment.is_some()
@@ -660,6 +618,7 @@ fn prepare_inner(
         &mut external_inputs,
         &mut assets,
         drawing_transport,
+        resolve,
     )
     .map_err(|why| {
         refusal(

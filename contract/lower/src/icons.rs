@@ -183,7 +183,11 @@ impl<'a> Home<'a> {
 /// read as one, a template is over its size (its path travels in the plan
 /// and in every literal source), or a package's is no template (stage 13,
 /// Q2: non-template files are loaded from the app's `assets/` only).
-fn svg_of(icon: &forma::Icon, home: Home) -> Result<Option<crate::icon_svg::Svg>, String> {
+fn svg_of(
+    icon: &forma::Icon,
+    home: Home,
+    paths: Option<&mut Vec<std::path::PathBuf>>,
+) -> Result<Option<crate::icon_svg::Svg>, String> {
     let file = match (&icon.svg, home.root) {
         (None, _) => return Ok(None),
         (Some(_), None) => return Err(format!("`{}`: an icon's SVG is under the app's `assets/`; compile this source with `compile_path`", icon.name)),
@@ -192,6 +196,9 @@ fn svg_of(icon: &forma::Icon, home: Home) -> Result<Option<crate::icon_svg::Svg>
         }
         (Some(file), Some(_)) => file,
     };
+    if let Some(paths) = paths {
+        paths.extend(home.svg(file));
+    }
     let bytes = home
         .read(file)
         .map_err(|why| format!("`{}`: {why}", icon.name))?;
@@ -213,7 +220,7 @@ fn svg_of(icon: &forma::Icon, home: Home) -> Result<Option<crate::icon_svg::Svg>
 /// (`describe`'s icon entry, LLP 1121 stage 9 C), its SVG read as the build
 /// reads it ([`svg_of`], under `home`); one the build refuses draws as none.
 pub fn draws(icon: &forma::Icon, root: &Path, home: Home) -> Vec<(String, Option<&'static str>)> {
-    let svg = svg_of(icon, home).ok().flatten();
+    let svg = svg_of(icon, home, None).ok().flatten();
     targets(Some(root), None)
         .into_iter()
         .map(|t| {
@@ -316,7 +323,7 @@ pub(crate) fn declare<'a>(
             span: at,
         };
         let home = home(icon);
-        let svg = match svg_of(icon, home) {
+        let svg = match svg_of(icon, home, cx.icon_paths.as_mut()) {
             Ok(svg) => svg,
             Err(why) => {
                 errors.push(refuse("forma-icon-svg", why));

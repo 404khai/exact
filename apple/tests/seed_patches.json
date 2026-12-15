@@ -2349,8 +2349,8 @@
       "file": "Typography.swift",
       "seeds": [],
       "infrastructure": true,
-      "find": "    let (next, cached, typo) = (\n      (ObjectIdentifier(cache), text, key, white),\n      label as? TypographyApplied, label as? TypographyLabel\n",
-      "replace": "    let (next, cached, typo) = (\n      (ObjectIdentifier(cache), text, key, collapse ? white : UInt32.max),\n      label as? TypographyApplied, label as? TypographyLabel\n"
+      "find": "    let (next, cached, typo) = (\n      (ObjectIdentifier(cache), text, key, white),\n      label as? PlainTypographyLabel, label as? TypographyLabel\n",
+      "replace": "    let (next, cached, typo) = (\n      (ObjectIdentifier(cache), text, key, collapse ? white : UInt32.max),\n      label as? PlainTypographyLabel, label as? TypographyLabel\n"
     },
     {
       "file": "Typography.swift",

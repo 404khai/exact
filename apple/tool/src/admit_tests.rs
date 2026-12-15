@@ -598,3 +598,35 @@ fn range_with_default_bounds_still_selects_the_form_control_row() {
     );
     assert!(exact_core_plan::needs_columns(&plan));
 }
+
+#[test]
+fn check_ios_refuses_url_opens_the_build_cannot_run() {
+    let source = |call: &str| {
+        format!(
+            "component App:\n  action go:\n    {call}\n  view:\n    column:\n      text \"Status\" id=\"status\"\n      button press=go:\n        text \"Open\"\n"
+        )
+    };
+    let keys = |refusals: Vec<IosAdmissionRefusal>| {
+        refusals
+            .into_iter()
+            .filter_map(|r| r.key)
+            .collect::<Vec<_>>()
+    };
+    let (dir, open) = compile_ios_plan(&source("openURL(\"https://example.com/\")"));
+    check_ios_plan(&open, dir.path(), false, false).unwrap();
+    let origin = keys(check_ios_plan(&open, dir.path(), true, false).unwrap_err());
+    assert!(origin.iter().any(|k| k == "command.openURL"), "{origin:?}");
+    let (_, canvas) = compile_ios_plan(&format!(
+        "{}      canvas surface=rectangle(20,\"#14954a\") width=40 height=32\n",
+        source("openURL(\"https://example.com/\")")
+    ));
+    let drawers = crate::root().join("apple/tool/tests/canvas/resident");
+    let canvas = keys(check_ios_plan(&canvas, &drawers, false, false).unwrap_err());
+    assert!(canvas.iter().any(|k| k == "command.openURL"), "{canvas:?}");
+    let (dir, reply) = compile_ios_plan(&source("openURL(\"https://example.com/\", \"status\")"));
+    let reply = keys(check_ios_plan(&reply, dir.path(), false, false).unwrap_err());
+    assert!(
+        reply.iter().any(|k| k == "command.openURL.reply"),
+        "{reply:?}"
+    );
+}

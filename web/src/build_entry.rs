@@ -1,6 +1,7 @@
 //! Public build entrypoints and publication wrappers for `exact-static-web`.
 
 use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
 use std::time::Instant;
 
 use exact_op::{Envelope, Outcome, Receipt};
@@ -22,6 +23,15 @@ pub fn build_unmeasured(options: &Build) -> Envelope {
 pub struct DevSession {
     compiler: contract::CompileSession,
     assets: std::sync::Arc<crate::assets::Cache>,
+}
+
+impl DevSession {
+    /// Report the actual lookups of this generation even when publication fails.
+    pub fn build_observed(&mut self, options: &Build) -> (Envelope, Vec<PathBuf>) {
+        self.compiler.observe_source_paths(|session| {
+            build_cached(options, session, Measure::RawOnly, &mut self.assets)
+        })
+    }
 }
 
 pub fn build_dev(options: &Build, dev: &mut DevSession) -> Envelope {
@@ -51,11 +61,28 @@ fn build_cached(
 ) -> Envelope {
     let mut census = census::Census::default();
     census.asset_cache = Some(std::mem::take(assets));
-    let compiled = options.app.canonicalize().ok().and_then(|app| {
-        session
-            .compile_path_mapped_with_omissions(&app.join("app.contract"), options.development)
-            .ok()
-    });
+    let compiled;
+    let checked = match options.app.canonicalize() {
+        Ok(app)
+            if options
+                .fragment
+                .as_ref()
+                .is_none_or(|id| crate::static_pages::valid_root(id)) =>
+        {
+            let entry = app.join("app.contract");
+            match session.compile_path_mapped_with_omissions(&entry, options.development) {
+                Ok(pair) => {
+                    compiled = pair;
+                    Ok(Some(&compiled))
+                }
+                Err(errors) => Err(errors
+                    .into_iter()
+                    .map(|error| crate::admission::compile_refusal(error, &entry, &app))
+                    .collect()),
+            }
+        }
+        _ => Ok(None),
+    };
     let result = build_for_checked(
         options,
         None,
@@ -63,7 +90,11 @@ fn build_cached(
         drawing::Transport::Worker,
         measure,
         &mut census,
-        compiled.as_ref(),
+        checked,
+        &mut |path| {
+            session.record_input_lookup(path);
+            path.canonicalize()
+        },
     );
     if result.exit_code == 0 {
         *assets = census.asset_cache.unwrap_or_default();
@@ -133,7 +164,8 @@ pub(crate) fn build_for(
         drawing_transport,
         measure,
         census,
-        None,
+        Ok(None),
+        &mut Path::canonicalize,
     )
 }
 
@@ -144,17 +176,21 @@ fn build_for_checked(
     drawing_transport: drawing::Transport,
     measure: Measure,
     census: &mut census::Census,
-    checked: Option<&Compiled>,
+    checked: Result<Option<&Compiled>, Vec<exact_diag::Diagnostic>>,
+    resolve: &mut crate::ResolveInput,
 ) -> Envelope {
     let start = Instant::now();
-    let prepared = prepare_for(
-        options,
-        census,
-        recording,
-        cold_entries,
-        drawing_transport,
-        checked,
-    );
+    let prepared = checked.and_then(|checked| {
+        prepare_for(
+            options,
+            census,
+            recording,
+            cold_entries,
+            drawing_transport,
+            checked,
+            resolve,
+        )
+    });
     let (outcome, hash, wasm) = match prepared {
         Ok(mut prepared) => {
             match output::publish_recorded(
@@ -260,4 +296,100 @@ fn build_for_checked(
         },
         false,
     )
+}
+
+pub(super) fn compile_publication(
+    entry: &Path,
+    census: &mut census::Census,
+) -> Result<(exact_plan::Plan, contract::SourceMap), Vec<contract::CompileError>> {
+    compile_publication_warned(entry, census).map(|(plan, map, _)| (plan, map))
+}
+
+pub(super) fn compile_publication_warned(
+    entry: &Path,
+    census: &mut census::Census,
+) -> Result<(exact_plan::Plan, contract::SourceMap, Vec<String>), Vec<contract::CompileError>> {
+    let development = census.development;
+    #[cfg(test)]
+    let development = development || census.seed_release_omissions;
+    let mut lowered_warnings = Vec::new();
+    let (plan, map) = match census.compile_session.as_mut() {
+        Some(session) => session.compile_path_mapped_with_omissions_and_warnings(
+            entry,
+            development,
+            &mut lowered_warnings,
+        )?,
+        None => contract::compile_path_mapped_with_omissions_and_warnings(
+            entry,
+            development,
+            &mut lowered_warnings,
+        )?,
+    };
+    let layout_warnings = lowered_warnings
+        .into_iter()
+        .filter(|w| w.id == "lower-width-padding")
+        .map(|w| {
+            format!(
+                "{}:{}:{}: [{}] {}",
+                entry
+                    .file_name()
+                    .and_then(|n| n.to_str())
+                    .unwrap_or("app.contract"),
+                w.span.line,
+                w.span.col,
+                w.id,
+                w.message
+            )
+        })
+        .collect();
+    #[cfg(test)]
+    {
+        census.omitted_records += map.omitted_style_record_count();
+    }
+    Ok((plan, map, layout_warnings))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::fs;
+
+    #[test]
+    fn a_refused_session_overlay_never_publishes_the_valid_disk_source() {
+        let temp = tempfile::tempdir().unwrap();
+        let app = temp.path().join("app");
+        fs::create_dir(&app).unwrap();
+        fs::write(
+            app.join("app.json"),
+            r#"{"name":"Preview","app":{"id":"test.preview","name":"Preview"}}"#,
+        )
+        .unwrap();
+        let entry = app.join("app.contract");
+        let good = "component App\n  view\n    text \"Ready\"\n";
+        let bad = "component App\n  view\n    text missing\n";
+        fs::write(&entry, good).unwrap();
+        let options = Build {
+            app,
+            out: temp.path().join("site"),
+            development: true,
+            fragment: None,
+        };
+        let mut session = contract::CompileSession::new();
+        session.set_contract_overlay(&entry, bad);
+        let refused = build_in_session(&options, &mut session, Measure::RawOnly);
+        assert_ne!(refused.exit_code, 0);
+        assert!(!options.out.exists());
+        fs::write(&entry, bad).unwrap();
+        let fresh = build_unmeasured(&options);
+        assert_eq!(
+            serde_json::to_value(refused.findings).unwrap(),
+            serde_json::to_value(fresh.findings).unwrap()
+        );
+        session.set_contract_overlay(&entry, good);
+        let repaired = build_in_session(&options, &mut session, Measure::RawOnly);
+        assert_eq!(repaired.exit_code, 0, "{:?}", repaired.findings);
+        assert!(fs::read_to_string(options.out.join("index.html"))
+            .unwrap()
+            .contains("Ready"));
+    }
 }

@@ -598,6 +598,7 @@ pub struct LayoutSeam {
     /// The session's column of the kernel's text-style table, by its index.
     column: u8,
     pub(crate) body: BodyFont,
+    border_grid: Option<BorderGrid>,
     /// The named styles' link and the mounted boxes whose size starts from a named style,
     /// behind one pointer that a session whose links select no named style leaves empty.
     /// The marked boxes are the body's dependents wherever they are mounted, since a
@@ -916,6 +917,7 @@ impl LayoutSeam {
                 self.body,
                 &self.token_work,
                 self.insets.as_deref(),
+                self.border_grid,
             )?;
             let cacheable = mount_key.filter(|_| {
                 !style.has_tokens() && parent_style.as_deref().is_none_or(|p| !p.has_tokens())
@@ -1342,6 +1344,7 @@ impl LayoutSeam {
                     self.body,
                     &self.token_work,
                     self.insets.as_deref(),
+                    self.border_grid,
                 )?),
             };
             let (changes, was, relayout) = {

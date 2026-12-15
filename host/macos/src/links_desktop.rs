@@ -705,7 +705,10 @@ func appLiveWindowCount(_ app: ExactMacAppDelegate?) -> Int {
 
     if selected.multi_window && !selected.origin {
         swift.push_str(
-            r#"func createMacExactApp(_ planData: Data) -> UnsafeMutableRawPointer? {
+            r#"func closeAuxiliarySessions(_ app: ExactMacAppDelegate) {
+  (app.windowRegistryStorage as? MacWindowRegistry)?.teardownAuxiliarySessions()
+}
+func createMacExactApp(_ planData: Data) -> UnsafeMutableRawPointer? {
   planData.withUnsafeBytes { buf in
     exact_app_create(buf.bindMemory(to: UInt8.self).baseAddress, buf.count)
   }
@@ -839,6 +842,7 @@ func findAppWindowByTarget(_ app: UnsafeMutableRawPointer?, _ targetId: String) 
     } else {
         swift.push_str(
             r#"@inline(__always) func createMacExactApp(_ planData: Data) -> UnsafeMutableRawPointer? { nil }
+@inline(__always) func closeAuxiliarySessions(_: ExactMacAppDelegate) {}
 @inline(__always) func destroyMacExactApp(_ app: UnsafeMutableRawPointer) {}
 @inline(__always) func findAppWindowByTarget(_ app: UnsafeMutableRawPointer?, _ targetId: String) -> UInt64 { 0 }
 @inline(__always) func createAppSessionInApp(_ host: SessionView, _ app: UnsafeMutableRawPointer, _ id: UInt64, _ primary: Bool, _ rooted: Bool, _ w: Float, _ h: Float, _ font: Float, _ url: String) -> UnsafeMutableRawPointer? { nil }

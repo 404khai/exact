@@ -1,5 +1,18 @@
 use super::*;
 
+impl StyleValue {
+    /// The scene identity of a closed border width or style, preserved at equal geometry.
+    pub fn edge_scalar(self) -> Option<u32> {
+        match self {
+            Self::Factor(bits) => Some(bits),
+            Self::Keyword(k) => Some(k.into()),
+            // Negative widths are invalid and u32::MAX denotes a cleared declaration.
+            Self::Hairline => Some((-1f32).to_bits()),
+            _ => None,
+        }
+    }
+}
+
 // SIR1, rule count, body length; each declaration has a u16 byte length.
 // All operands are packed little-endian values and are read without casts.
 fn take<'a>(input: &mut &'a [u8], len: usize) -> Result<&'a [u8], CoreFault> {
@@ -57,6 +70,7 @@ fn read_value(tag: u8, input: &mut &[u8]) -> Result<StyleValue, CoreFault> {
         29 => V::LengthRamp(byte(input)?),
         28 => V::CappedFont(short(input)?, u32::from_le_bytes(bytes(input)?)),
         15 => V::HeadingWeight,
+        32 => V::Hairline,
         18 => V::ColorRole(byte(input)?),
         19 => V::ColorPair([
             u32::from_le_bytes(bytes(input)?),
@@ -176,6 +190,7 @@ fn write_value(out: &mut Vec<u8>, value: StyleValue) {
             out.extend_from_slice(&bits.to_le_bytes());
         }
         V::HeadingWeight => out.push(15),
+        V::Hairline => out.push(32),
         V::ColorRole(id) => out.extend_from_slice(&[18, id]),
         V::ColorPair([light, dark]) => {
             out.push(19);

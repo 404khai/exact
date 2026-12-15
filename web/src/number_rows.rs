@@ -6,8 +6,8 @@ pub(crate) fn wire(plan: &Plan, source: String, transaction: bool) -> Result<Str
     }
     let (from, to) = if transaction {
         (
-            "return {value:row.decode(parsed)};",
-            "return {value:$retain(row.value,row.decode(parsed))};",
+            "row.decode(parsed)",
+            "$retain(row.value,row.decode(parsed))",
         )
     } else {
         (

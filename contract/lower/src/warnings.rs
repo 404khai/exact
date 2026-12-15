@@ -703,6 +703,20 @@ fn performance_now(root: &Component, file: &contract_syntax::File, out: &mut Vec
     if root.persist.is_empty() && root.mutations.is_empty() {
         return;
     }
+    const ID: &str = "type-performance-now-persisted";
+    // Stable ranking keeps earlier findings at the same priority. Later passes
+    // can only reduce the room available for a clock warning.
+    if out.len() >= MAX_WARNINGS {
+        let rank = crate::warning_rank::rank(ID, "");
+        if out
+            .iter()
+            .filter(|w| crate::warning_rank::rank(w.id, &w.message) <= rank)
+            .nth(MAX_WARNINGS - 1)
+            .is_some()
+        {
+            return;
+        }
+    }
     // Every state and derive starts unresolved (no kinds), so what reads one
     // waits for it: a derive of the origin read before it resolves gives
     // nothing, not a guess it keeps.
@@ -801,7 +815,7 @@ fn performance_now(root: &Component, file: &contract_syntax::File, out: &mut Vec
     for s in root.states.iter().filter(|s| root.persists(&s.name)) {
         if clock.names.get(&s.name).is_some_and(|k| k & TIME != 0) {
             out.push(LowerError {
-                id: "type-performance-now-persisted",
+                id: ID,
                 message: format!(
                     "the persisted state `{}` holds a time computed from `performanceNow()`, the milliseconds since this launch, which start again at 0 on every launch, so the kept value is wrong after a relaunch. Keep the wall-clock time, `time.epochAtZero + performanceNow()` (with `resource time = exactTime() as shape T` and `epochAtZero: number` in `T`), or a duration, `performanceNow() - start` (docs/recipes/timer-that-survives-relaunch.md)",
                     s.name
@@ -817,7 +831,7 @@ fn performance_now(root: &Component, file: &contract_syntax::File, out: &mut Vec
             continue;
         }
         out.push(LowerError {
-            id: "type-performance-now-persisted",
+            id: ID,
             message: format!(
                 "this argument to `{source}` is computed from `performanceNow()`, the milliseconds since this launch, which start again at 0 on every launch, so a time the source keeps is wrong after a relaunch. Send the wall-clock time, `time.epochAtZero + performanceNow()` (with `resource time = exactTime() as shape T` and `epochAtZero: number` in `T`), or a duration, `performanceNow() - start` (docs/contract-grammar.md, `performanceNow()`)"
             ),
@@ -1357,5 +1371,39 @@ fn one_scheme(
             ),
             span: first.span,
         });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn clock_warnings_need_room_at_their_own_priority() {
+        let file = contract_syntax::parse(
+            "type Ack = {\n  ok: bool,\n}\ncomponent App\n  mutation wrote as shape Ack\n  action save\n    send wrote = keep(performanceNow())\n  view\n    button \"Save\" press=save\n",
+        ).unwrap();
+        for (prior, count, expected) in [
+            ("lower-count-plural", MAX_WARNINGS - 1, true),
+            ("lower-count-plural", MAX_WARNINGS, false),
+            ("lower-symbol-alias", MAX_WARNINGS, true),
+        ] {
+            let mut warnings = vec![
+                LowerError {
+                    id: prior,
+                    message: String::new(),
+                    span: Span::default()
+                };
+                count
+            ];
+            performance_now(&file.components[0], &file, &mut warnings);
+            assert_eq!(
+                warnings
+                    .iter()
+                    .any(|w| w.id == "type-performance-now-persisted"),
+                expected,
+                "{prior} x {count}"
+            );
+        }
     }
 }

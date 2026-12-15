@@ -426,6 +426,57 @@ struct MultilineLineHeightMain {
     }
   }
 
+  // Extra block height belongs below the paragraph. It must not center the ink.
+  static func tallerBoxes() {
+    let scale = UIScreen.main.scale
+    func checkHeight(_ label: UILabel, _ description: String) {
+      let text = label.attributedText ?? NSAttributedString(
+        string: label.text ?? "", attributes: [.font: label.font as Any])
+      let expected = inkBottom(label, scale)
+      let selection = SelectionLayout(label, text).caret(0)
+      label.bounds.size.height += 18
+      let actual = inkBottom(label, scale)
+      check(expected > 0 && actual == expected,
+        "extra height moved ink \(expected) to \(actual), \(description)")
+      let caret = SelectionLayout(label, text).caret(0)
+      check(!caret.isEmpty && !selection.isEmpty && abs(caret.minY - selection.minY) <= 1 / scale,
+        "extra height moved caret \(selection) to \(caret), \(description)")
+    }
+    for label in [PlainTypographyLabel(), TypographyLabel()] as [UILabel] {
+      let view = SessionView()
+      label.font = .systemFont(ofSize: 17, weight: .medium)
+      label.textColor = .black
+      for explicit in [false, true] {
+        for wrapped in [false, true] {
+          for padded in [false, true] where !padded || label is TypographyLabel {
+            let width: CGFloat = wrapped ? 34 : 130
+            view.snapshot?.insets = padded ? ExactSceneFieldInsets() : nil
+            view.snapshot?.style.line_height_set = explicit ? 1 : 0
+            view.snapshot?.style.line_height = 25.5
+            view.applyTypography(label, 1, text: "H H H H")
+            let fit = label.sizeThatFits(CGSize(width: width, height: .greatestFiniteMagnitude))
+            let h = ceil(fit.height * scale) / scale + (padded ? 16 : 0)
+            label.bounds = CGRect(x: 0, y: 0, width: width, height: h)
+            checkHeight(label, "explicit \(explicit), wrap \(wrapped), padded \(padded)")
+          }
+        }
+      }
+    }
+    // Pre-wrapped identifiers and tracking draw a projected label.
+    let label = TypographyLabel()
+    let view = SessionView()
+    label.font = .systemFont(ofSize: 17)
+    label.textColor = .black
+    view.snapshot?.style.whitespace = SceneKernelWhiteSpace.prewrap.rawValue
+    for spacing: Float in [0, 1, 0] {
+      view.snapshot?.style.spacing = spacing
+      view.applyTypography(label, 1, text: "abc/def/ghi")
+      let height = label.sizeThatFits(CGSize(width: 54, height: CGFloat.greatestFiniteMagnitude)).height
+      label.bounds = CGRect(x: 0, y: 0, width: 54, height: height)
+      checkHeight(label, "projected, tracking \(spacing)")
+    }
+  }
+
   static func naturalHeights() {
     let heading = "Landmarks"
     for size: Float in [17, 33] {
@@ -700,6 +751,7 @@ struct MultilineLineHeightMain {
     fractionalAdvances()
     explicitBaselines()
     paintedBaselines()
+    tallerBoxes()
     naturalHeights()
     preformattedPath()
     textBoxes()
@@ -808,7 +860,9 @@ fn multiline_line_height_measurement_matches_rendered_label() {
     fs::write(&tm_path, &tm_src).unwrap();
     fs::write(&tmt_path, &tmt_src).unwrap();
     let box_src = fs::read_to_string(repo_root().join("apple/swift/TextBox.swift")).unwrap();
-    let typo_src = format!("{typo_src}\n{box_src}");
+    let selection =
+        fs::read_to_string(repo_root().join("apple/swift/TextSelectionLayout.swift")).unwrap();
+    let typo_src = format!("{typo_src}\n{box_src}\n{selection}");
     fs::write(&typo_path, &typo_src).unwrap();
     fs::write(&ts_path, &ts_src).unwrap();
     fs::write(&harness_path, HARNESS).unwrap();
@@ -826,6 +880,16 @@ fn multiline_line_height_measurement_matches_rendered_label() {
     );
 
     for (find, replace, failure_text) in [
+        (
+            "if fit > 0, content.height - fit > tolerance {",
+            "if fit > 0, false {",
+            "FAIL: extra height moved ink",
+        ),
+        (
+            "bounds = styled.selectionBounds(for: display)",
+            "bounds = styled.textContentBounds",
+            "FAIL: extra height moved caret",
+        ),
         (
             "over = font.capHeight",
             "over = font.ascender",
@@ -848,7 +912,7 @@ fn multiline_line_height_measurement_matches_rendered_label() {
         let failure = run(&changed).expect_err("text box regression").to_string();
         assert!(failure.contains(failure_text), "{failure}");
     }
-    let shifted = typo_src.replace("context.translateBy(x: 0, y: offset / scale)", "_ = offset");
+    let shifted = typo_src.replace("context.translateBy(x: 0, y: offset)", "_ = offset");
     assert_ne!(shifted, typo_src);
     fs::write(&typo_path, shifted).unwrap();
     let unaligned = tmp.path().join("unaligned");
@@ -968,13 +1032,12 @@ fn selection_tracks_characters_and_excludes_newline_and_leading() {
     fs::write(&harness, r#"
 import UIKit
 
-@MainActor protocol ProjectedTextLabel: UILabel {
-  var textContentBounds: CGRect { get }
-  func layoutText(_ source: NSAttributedString, insertedAt: (Int) -> Void) -> NSAttributedString
+class PlainTypographyLabel: UILabel {
+  func selectionBounds(for display: UILabel) -> CGRect { bounds.insetBy(dx: 6, dy: 3) }
 }
 
-final class HintLabel: UILabel, ProjectedTextLabel {
-  var textContentBounds: CGRect { bounds.insetBy(dx: 6, dy: 3) }
+final class TypographyLabel: PlainTypographyLabel {
+  var projectsText: Bool { true }
   func layoutText(_ source: NSAttributedString, insertedAt: (Int) -> Void) -> NSAttributedString {
     let projected = NSMutableAttributedString(attributedString: source)
     for (n, offset) in [4, 9].enumerated() {
@@ -1039,7 +1102,7 @@ struct SelectionCheck {
       wrapped.storage.string == path.string
     else { print("bad custom break"); exit(6) }
     let code = NSAttributedString(string: "abc-1234-5678👩‍💻", attributes: [.font: font])
-    let hinted = HintLabel(frame: CGRect(x: 0, y: 0, width: 99, height: 78))
+    let hinted = TypographyLabel(frame: CGRect(x: 0, y: 0, width: 99, height: 78))
     hinted.numberOfLines = 0
     hinted.attributedText = code
     let trace = SelectionLayout(hinted, code)

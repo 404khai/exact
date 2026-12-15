@@ -9,13 +9,6 @@ func typographyBaseline(_ font: UIFont, _ height: CGFloat?) -> CGFloat {
   return floor((height + font.ascender.rounded() + font.descender.rounded()) / 2)
 }
 
-// A label may lay out a copy with extra break hints. Each insertion is one
-// UTF-16 unit at the reported boundary in the original string.
-@MainActor protocol ProjectedTextLabel: UILabel {
-  var textContentBounds: CGRect { get }
-  func layoutText(_ source: NSAttributedString, insertedAt: (Int) -> Void) -> NSAttributedString
-}
-
 func lineAttributes(
   _ font: UIFont, _ height: CGFloat?, _ alignment: NSTextAlignment,
   _ mode: NSLineBreakMode = .byWordWrapping, _ spacing: CGFloat = 0,
@@ -118,40 +111,66 @@ private struct TextInsets: Equatable {
   #endif
 }
 
-private protocol TypographyApplied: UILabel {
-  var applied: (ObjectIdentifier, String, TypographyAttrKey, UInt32)? { get set }
-}
-// UIKit rounds the last line's descent on the display grid, then rounds
-// each baseline up. Undo the first rounding and move the second threshold
-// from the next pixel to the nearest one. Keep ties on the next pixel by
-// stopping half a layout unit short of the halfway point.
-@MainActor private func alignBaselines(_ label: UILabel, _ content: CGRect) -> CGContext? {
-  guard let text = label.attributedText, text.length > 0,
-    let p = text.attribute(.paragraphStyle, at: 0, effectiveRange: nil) as? NSParagraphStyle,
-    p.maximumLineHeight > 0, p.minimumLineHeight == p.maximumLineHeight,
-    let context = UIGraphicsGetCurrentContext()
-  else { return nil }
+// UIKit centers a label's text in extra block height. Keep the original
+// hit area but draw from the top of the content box, like a CSS paragraph.
+// A fitted single line does not need another text layout.
+@MainActor private func fitParagraph(
+  _ label: UILabel, _ content: inout CGRect
+) -> CGFloat? {
   let scale = label.traitCollection.displayScale
-  guard scale > 0 else { return nil }
-  let line = p.maximumLineHeight
+  guard scale > 0, content.width > 0 else { return nil }
+  let paragraph = label.attributedText.flatMap { text in
+    text.length > 0
+      ? text.attribute(.paragraphStyle, at: 0, effectiveRange: nil) as? NSParagraphStyle : nil
+  }
+  let line = paragraph?.maximumLineHeight ?? 0
+  let tolerance = 1 / scale + 1.0 / 64
+  if content.height > (line > 0 ? line : label.font.lineHeight) + tolerance {
+    let fit = label.textRect(forBounds: content, limitedToNumberOfLines: label.numberOfLines).height
+    if fit > 0, content.height - fit > tolerance {
+      let height = line > 0 ? max(1, (fit / line).rounded()) * line : fit
+      content.size.height = min(content.height, ceil(height * scale) / scale)
+    }
+  }
+  // UIKit rounds the last line's descent on the display grid, then rounds
+  // each baseline up. Undo the first rounding and move the second threshold
+  // from the next pixel to the nearest one. Keep ties on the next pixel by
+  // stopping half a layout unit short of the halfway point.
+  guard line > 0, paragraph?.minimumLineHeight == line else { return nil }
   let height = (content.height / line).rounded() * line
-  guard height > 0, abs(content.height - height) <= 1 / scale + 1.0 / 64 else { return nil }
+  guard height > 0, abs(content.height - height) <= tolerance else { return nil }
   let bottom = (height + label.font.descender) * scale
-  let offset = bottom - bottom.rounded() - (0.5 - 1.0 / 128)
-  context.saveGState()
-  context.translateBy(x: 0, y: offset / scale)
-  return context
+  return (bottom - bottom.rounded() - (0.5 - 1.0 / 128)) / scale
 }
 
-final class PlainTypographyLabel: UILabel, TypographyApplied {
+class PlainTypographyLabel: UILabel {
   fileprivate var applied: (ObjectIdentifier, String, TypographyAttrKey, UInt32)?
+  var textContentBounds: CGRect { bounds }
+  func selectionBounds(for display: UILabel) -> CGRect {
+    var content = textContentBounds
+    _ = fitParagraph(display, &content)
+    return content
+  }
   override func drawText(in rect: CGRect) {
-    let context = alignBaselines(self, rect)
+    drawParagraph(nil, in: rect)
+  }
+  fileprivate func drawParagraph(_ projected: UILabel?, in rect: CGRect) {
+    var content = rect
+    let offset = fitParagraph(projected ?? self, &content)
+    let context = offset == nil ? nil : UIGraphicsGetCurrentContext()
+    if let offset, let context {
+      context.saveGState()
+      context.translateBy(x: 0, y: offset)
+    }
     defer { context?.restoreGState() }
-    super.drawText(in: rect)
+    if let projected {
+      projected.drawText(in: content)
+    } else {
+      super.drawText(in: content)
+    }
   }
 }
-class TypographyLabel: UILabel, TypographyApplied, ProjectedTextLabel {
+class TypographyLabel: PlainTypographyLabel {
   fileprivate var hadTracking = false, suppressedDraw = false, skipKernScan = false
   fileprivate var wrapHints = false {
     didSet { if wrapHints != oldValue { setNeedsDisplay() } }
@@ -159,14 +178,14 @@ class TypographyLabel: UILabel, TypographyApplied, ProjectedTextLabel {
   func layoutText(_ source: NSAttributedString, insertedAt: (Int) -> Void) -> NSAttributedString {
     wrapHints ? prewrappedLayout(source, insertedAt: insertedAt) : source
   }
-  var textContentBounds: CGRect { contentInsets.inset(bounds) }
+  override var textContentBounds: CGRect { contentInsets.inset(bounds) }
+  var projectsText: Bool { hadTracking || wrapHints }
   fileprivate var contentInsets = TextInsets() {
     didSet {
       if oldValue != contentInsets { setNeedsDisplay() }
     }
   }
   private var inSelfDrawingControl = false
-  fileprivate var applied: (ObjectIdentifier, String, TypographyAttrKey, UInt32)?
   override var attributedText: NSAttributedString? {
     didSet {
       guard !hadTracking && !skipKernScan, let t = attributedText, t.length > 0 else { return }
@@ -229,14 +248,9 @@ class TypographyLabel: UILabel, TypographyApplied, ProjectedTextLabel {
       suppressedDraw = true
       return
     }
-    let projected = hadTracking || wrapHints
-    let content = contentInsets.inset(projected ? bounds : rect)
+    let content = projectsText ? textContentBounds : contentInsets.inset(rect)
     guard !content.isEmpty else { return }
-    let context = alignBaselines(self, content)
-    defer { context?.restoreGState() }
-    projected
-      ? projection(UILabel(frame: bounds), paint: true).drawText(in: content)
-      : super.drawText(in: content)
+    drawParagraph(projectsText ? projection(UILabel(frame: bounds), paint: true) : nil, in: content)
   }
   var lineHeight: CGFloat? {
     guard let t = attributedText, t.length > 0,
@@ -317,7 +331,7 @@ extension SessionView {
     } else if label.attributedText != nil {
       label.attributedText = nil
     }
-    if let cached = label as? TypographyApplied { cached.applied = nil }
+    if let cached = label as? PlainTypographyLabel { cached.applied = nil }
   }
   func applyTypography(_ label: UILabel, _ id: UInt32, text rawText: String? = nil) {
     // Insets can change while the attributes and outer frame stay the same.
@@ -338,7 +352,7 @@ extension SessionView {
     let prewrap = white == SceneKernelWhiteSpace.prewrap.rawValue
     if let paragraph = inlineParagraph(self, id, label, height, dir, hyphenate, white) {
       (label as? TypographyLabel)?.wrapHints = prewrap && needsPrewrapHints(paragraph.string)
-      (label as? TypographyApplied)?.applied = nil
+      (label as? PlainTypographyLabel)?.applied = nil
       if label.attributedText?.isEqual(to: paragraph) != true { label.attributedText = paragraph }
       return
     }
@@ -353,7 +367,7 @@ extension SessionView {
     )
     let (next, cached, typo) = (
       (ObjectIdentifier(cache), text, key, white),
-      label as? TypographyApplied, label as? TypographyLabel
+      label as? PlainTypographyLabel, label as? TypographyLabel
     )
     if let prev = cached?.applied, prev == next { return }
     typo?.wrapHints = prewrap && needsPrewrapHints(text)
@@ -396,7 +410,7 @@ extension SessionView {
     } else if let label = view as? UILabel {
       label.attributedText = nil
       label.text = nil
-      if let cached = label as? TypographyApplied { cached.applied = nil }
+      if let cached = label as? PlainTypographyLabel { cached.applied = nil }
     }
   }
 }

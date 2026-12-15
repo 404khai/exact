@@ -119,3 +119,21 @@ if(feed.count||feed.active||feed.enabled||feed.current||feed.hasMore||feed.curso
         String::from_utf8_lossy(&output.stderr)
     );
 }
+
+#[test]
+fn the_raw_reply_field_has_one_template_location() {
+    let manifest = serde_json::from_str(MANIFEST).unwrap();
+    let (_temp, mut compiled) = compiled(MANIFEST);
+    let template = include_str!("mutation.js");
+    let plan = super::Plan::new(&compiled);
+    let plain = super::reply_fields(&plan, template).unwrap();
+    assert!(!plain.contains("raw:parsed"));
+
+    super::lower(&mut compiled, &manifest);
+    let plan = super::Plan::new(&compiled);
+    let account = super::reply_fields(&plan, template).unwrap();
+    assert_eq!(account.matches("raw:parsed").count(), 1);
+    for invalid in [String::new(), super::RAW_REPLY.repeat(2)] {
+        assert!(super::reply_fields(&plan, &template.replace(super::RAW_REPLY, &invalid)).is_err());
+    }
+}

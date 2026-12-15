@@ -594,6 +594,7 @@ fn use_contexts<'a>(
 }
 
 pub(crate) struct Prepared {
+    pub(crate) types: Option<contract_types::Types>,
     pub(crate) expanded: contract_syntax::Expanded,
     pub(crate) called: Vec<Component>,
     pub(crate) defs: BTreeMap<(String, ContextKey), ()>,
@@ -892,7 +893,9 @@ pub(crate) fn prepare_with_expanded_tier(
             if !same || defs.is_empty() {
                 return None;
             }
+            let types = crate::components_frames::project_types(expanded, types, &ex).ok()?;
             return Some(Prepared {
+                types,
                 expanded: ex,
                 called,
                 defs,
@@ -1207,17 +1210,7 @@ impl<'a> Lowerer<'a> {
                     ));
                 }
                 inner.push(params);
-                let mut asm = exact_plan::asm::Asm::new();
-                let mut locals = 0u16;
-                self.block(
-                    def.local_actions[ai],
-                    &mut asm,
-                    &a.body,
-                    &inner,
-                    &mut locals,
-                )?;
-                let code = self.b.code(asm);
-                self.b.set_action_body(def.local_actions[ai], code);
+                self.action_body(def.local_actions[ai], &a.body, &inner)?;
             }
             // Lower view body (handling `a11y-merge` inside framed components too).
             let mut body_view = if def.context.a11y_merged {
