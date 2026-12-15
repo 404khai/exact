@@ -336,11 +336,11 @@ pub(crate) fn owner_policy(plan: &exact_plan::Plan) -> OwnerPolicy {
     let region = exact_kernel_style::style::env::reads_local_region;
     let regions = crate::selection::style_reads(plan, |_, _, s| region(s));
     let reads_local = |s: &str| {
-        s.contains("--exact-safe-area-inset-")
+        crate::selection::reads_local_safe_area(s)
             || s.contains("--exact-keyboard-inset-bottom")
             || region(s)
     };
-    let reads_window = |s: &str| s.contains("env(safe-area-inset-");
+    let reads_window = crate::selection::reads_window_safe_area;
     let local = crate::selection::style_reads(plan, |_, _, s| reads_local(s));
     let inset_padding = local || crate::selection::style_reads(plan, |_, _, s| reads_window(s));
     let reads_padding = |id: u16, s: &str| {

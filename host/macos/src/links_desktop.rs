@@ -89,7 +89,7 @@ struct MacFades {
         swift.push_str(
             r#"
 @MainActor @inline(__always) func restoreMacScaleVisibility(_ host: SessionView, _ snapshot: Snapshot, _ revision: Revision) {}
-@inline(__always) func macRouteTransform(_ snapshot: Snapshot, _ id: UInt32, _ size: CGSize) -> (hidden: Bool, x: CGFloat) { (false, 0) }
+@inline(__always) func macRouteCollapsed(_ snapshot: Snapshot, _ id: UInt32) -> Bool { false }
 @MainActor @inline(__always) func placeMacView(_ view: NSView, _ frame: CGRect, _ id: UInt32, _ snapshot: Snapshot) -> Bool {
   guard view.frame != frame else { return false }
   view.frame = frame
@@ -854,7 +854,7 @@ func findAppWindowByTarget(_ app: UnsafeMutableRawPointer?, _ targetId: String) 
     if selected.select_text {
         swift.push_str(
             r#"@MainActor func selectMacFieldText(_ host: SessionView, _ id: UInt32) {
-  guard let field = host.views[id], macFieldNodeId(field) == id,
+  guard let field = appSearchField(host, id) ?? host.views[id], macFieldNodeId(field) == id,
     let owner = macInputWindow(host),
     (owner.firstResponder as? NSTextView)?.hasMarkedText() != true,
     host.focusMacNodeById(id, notifyEngine: true),

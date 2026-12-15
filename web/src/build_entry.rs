@@ -248,7 +248,10 @@ fn build_for_checked(
                     if let Some(regions) = prepared.regions {
                         outcome.result["regions"] = regions;
                     }
-                    if let Some(policies) = prepared.reader_policies {
+                    if let Some((policies, worker)) = prepared.reader_policies {
+                        if let Some(name) = worker {
+                            outcome.result["reader_worker"] = name.into();
+                        }
                         outcome.result["reader_policies"] = policies;
                     }
                     if !prepared.statuses.is_empty() {

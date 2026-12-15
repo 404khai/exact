@@ -130,3 +130,28 @@ fn a_read_in_another_file_names_its_write_and_call_in_the_root_file() {
     assert!(error.message.contains("action `show`"));
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+#[test]
+fn a_named_prior_value_survives_a_write_and_an_action_call() {
+    let source = r#"component App:
+  state n = 0
+  state m = 0
+  derive doubled = n * 2
+  action show(value: number):
+    m = value
+  action increment:
+    let prior = doubled
+    n = n + 1
+    show(prior)
+  view:
+    button "go" press=increment
+"#;
+    contract::compile(source).unwrap();
+    let reread = source.replace("show(prior)", "show(doubled)");
+    assert_eq!(
+        contract::compile(&reread).unwrap_err().id,
+        "analyze-read-after-assign"
+    );
+    let unchecked = reread.replace("action increment:", "action increment snapshot:");
+    assert!(contract::compile(&unchecked).is_err());
+}

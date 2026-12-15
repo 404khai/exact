@@ -113,7 +113,9 @@ pub(super) fn split_drafts(
             return Err(format!("Route {name} region: {:?}", local.refusals));
         }
         let view = &page.activation[page.activation_view.ok_or("selected route view")?];
-        let helpers = page.view_helpers.definitions(false, false)?;
+        // The continuation's transaction already defines equal. The chunk
+        // context binds it only for templates that compare structured values.
+        let helpers = page.view_helpers.definitions(false, true)?;
         let row_tables = crate::markup::row::tables(&mut local);
         let tables = local.member_tables.as_deref().unwrap_or_default();
         let code = &local.region_view_code;
@@ -278,18 +280,27 @@ pub(super) fn split_drafts(
                 .get_or_insert_with(|| press_rows(plan, &templates, redirects))
                 .sources[&name]
         });
-        let emit_dynamic = |dynamic_url| {
-            cold::dynamic(
-                &selected_plan,
-                runner.as_ref(),
-                dynamic_url,
-                timers,
-                census,
-                press,
-                document,
-                &prelude,
-                shared_url.map(|_| index),
-            )
+        let emit_dynamic = |dynamic_url| -> Result<_, String> {
+            let emit = |local| {
+                cold::dynamic(
+                    &selected_plan,
+                    runner.as_ref(),
+                    dynamic_url,
+                    timers,
+                    census,
+                    press,
+                    document,
+                    &prelude,
+                    shared_url.map(|_| index),
+                    local,
+                )
+            };
+            // A local opening holds its own route's row. An href resolved at
+            // run time needs every row, so emit it again with the whole table.
+            match emit(true)? {
+                (_, true) => Ok(emit(false)?.0),
+                (script, false) => Ok(script),
+            }
         };
         let cold = if dynamic_url {
             None

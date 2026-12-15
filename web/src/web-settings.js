@@ -9,7 +9,7 @@ function persistHydrate(index, initial) {
   const stable = key.startsWith('exact:settings:');
   let value = initial;
   try {
-    const storage = globalThis.localStorage;
+    const storage = /*window{*/row[4] ? globalThis.sessionStorage : /*}else{*//*}window*/globalThis.localStorage;
     function decoded(raw, path, legacy = false) {
       if (raw === null || (stable && !legacy && !fitsSetting(raw))) return undefined;
       try {
@@ -48,14 +48,14 @@ function persistHydrate(index, initial) {
 }
 function persistSave() {
   const values = read();
-  for (const [index, key] of PERSIST_SLOTS) {
+  for (const [index, key/*window{*/, , , perWindow/*}else{*//*}window*/] of PERSIST_SLOTS) {
     try {
       const json = JSON.stringify(values[index]);
       if (json === undefined) continue;
       if (key.startsWith('exact:settings:')) {
         if (!fitsSetting(json) || persistedValues.get(index) === json) continue;
       } else if (json.length > 65536) continue;
-      globalThis.localStorage.setItem(key, json);
+      /*window{*/(perWindow ? globalThis.sessionStorage : globalThis.localStorage)/*}else{*/globalThis.localStorage/*}window*/.setItem(key, json);
       persistedValues.set(index, json);
     } catch {}
   }

@@ -1032,31 +1032,69 @@ fn fieldbook_workspace_waits_for_engine_and_store_before_discard() {
 }
 
 #[test]
+fn inset_reads_select_appkit_samples_without_changing_window_style() {
+    let source = include_str!("mail/spring.contract")
+        .replace(r#"viewport-fit="cover""#, "")
+        .replace(r#"h1 "Places""#, r#"h1 "env(safe-area-inset-top)""#)
+        .replace(
+            r#"padding-top="var(--exact-safe-area-inset-top, 0px)""#,
+            "STYLE",
+        );
+    assert_eq!(source.matches("STYLE").count(), 2);
+    for (style, reads) in [
+        (
+            r#"padding-right="var(--exact-safe-area-inset-right)""#,
+            true,
+        ),
+        (r#"height="env(safe-area-inset-top)""#, true),
+        (
+            r#"height=(opened == 0 ? "10px" : "env( safe-area-inset-bottom )")"#,
+            true,
+        ),
+        (
+            r#"padding-bottom="var(--exact-keyboard-inset-bottom, 0px)""#,
+            false,
+        ),
+        ("padding-top=12", false),
+    ] {
+        let plan = contract::compile(&source.replace("STYLE", style)).unwrap();
+        for worker_engine in [false, true] {
+            let mut config = MacosAppConfig::defaults_for("Collections");
+            config.worker_engine = worker_engine;
+            let selected = select_for_plan(&plan, &config, true);
+            assert_eq!(selected.worker_engine, worker_engine);
+            assert_eq!(selected.viewport, reads, "{style}");
+            assert!(!selected.opening_cover);
+            let (header, swift) = emit_links(&selected);
+            assert_eq!(swift.contains("class AppViewport"), reads, "{style}");
+            assert_eq!(
+                header.contains("exact_worker_resize_with_insets"),
+                worker_engine && reads
+            );
+        }
+    }
+}
+
+#[test]
 fn worker_opens_only_a_literal_cover_root_before_the_first_frame() {
     let source = include_str!("mail/spring.contract");
     let root = r#"viewport-fit="cover""#;
     let mut config = MacosAppConfig::defaults_for("Collections");
     let entry = "func openingViewportCover(_ session: UnsafeMutableRawPointer) -> Bool";
-    for (value, expected) in [
-        (root, Some(true)),
-        (r#"viewport-fit="auto""#, Some(false)),
-        (r#"viewport-fit="contain""#, Some(false)),
-        (
-            r#"viewport-fit=(opened == 0 ? "auto" : "cover")"#,
-            Some(false),
-        ),
-        ("", None),
+    for (value, cover) in [
+        (root, true),
+        (r#"viewport-fit="auto""#, false),
+        (r#"viewport-fit="contain""#, false),
+        (r#"viewport-fit=(opened == 0 ? "auto" : "cover")"#, false),
+        // The two local inset reads still need samples in the default window.
+        ("", false),
     ] {
         let plan = contract::compile(&source.replace(root, value)).unwrap();
         let selected = select_for_plan(&plan, &config, true);
         assert!(selected.worker_engine);
         let (_, swift) = emit_links(&selected);
-        if let Some(cover) = expected {
-            assert!(swift.contains(&format!("{entry} {{ {cover} }}")), "{value}");
-            assert!(swift.contains("exact_session_viewport_cover(session)"));
-        } else {
-            assert!(!swift.contains(entry));
-        }
+        assert!(swift.contains(&format!("{entry} {{ {cover} }}")), "{value}");
+        assert!(swift.contains("exact_session_viewport_cover(session)"));
     }
     let plain = source.replace(root, "");
     for other in [
@@ -1167,5 +1205,35 @@ fn mac_editor_refuses_uncontrolled_sizing_and_drag_handles() {
             missing.contains_key(&format!("value.style.{reason}")),
             "{field}: {missing:?}"
         );
+    }
+}
+
+#[test]
+fn only_routed_header_search_links_the_toolbar_editor() {
+    let source = include_str!("mail/search.contract");
+    for worker in [true, false] {
+        let mut config = MacosAppConfig::defaults_for("Mail");
+        config.worker_engine = worker;
+        for (source, expected) in [
+            (source.to_owned(), true),
+            (
+                source
+                    .replace(
+                        "            header inert=blocked:",
+                        "            column inert=blocked:",
+                    )
+                    .replace("            header:", "            column:")
+                    .replace(" searchResultsPlacement=\"detail\"", ""),
+                false,
+            ),
+        ] {
+            let plan = contract::compile(&source).unwrap();
+            let selected = select_for_plan(&plan, &config, true);
+            assert_eq!(selected.worker_engine, worker);
+            assert_eq!(
+                emit_links(&selected).1.contains("NSSearchToolbarItem"),
+                expected
+            );
+        }
     }
 }

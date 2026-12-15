@@ -888,12 +888,24 @@ pub(crate) fn access(
     code: exact_plan::Code,
     wanted: exact_plan::Opcode,
 ) -> BTreeSet<u32> {
+    let key = (code.offset, code.len);
+    let cache = &plan.facts.slot_reads;
+    if wanted == Opcode::LoadSlot {
+        if let Some(slots) = cache.borrow().get(&key) {
+            return slots.clone();
+        }
+    }
     let mut ids = BTreeSet::new();
-    visit(plan, vec![code], |i, _| {
+    let mut indirect = false;
+    visit(plan, vec![code], |i, work| {
+        indirect |= !work.is_empty();
         if i.op == wanted {
             ids.insert(i.args[0] as u32);
         }
     });
+    if wanted == Opcode::LoadSlot && indirect {
+        cache.borrow_mut().insert(key, ids.clone());
+    }
     ids
 }
 pub(crate) fn handler_codes<'a>(
@@ -991,19 +1003,22 @@ pub(crate) fn writable<'a>(plan: &'a Plan) -> &'a BTreeSet<u32> {
     plan.facts.writable.get_or_init(|| written(plan))
 }
 fn written(plan: &Plan) -> BTreeSet<u32> {
-    plan.view_handlers()
+    let mut slots = BTreeSet::new();
+    let bodies = plan
+        .view_handlers()
         .map(|h| h.action)
         .chain(plan.component_use_actions.iter().map(|ua| ua.target))
         .chain(plan.facts.replies.actions())
-        .flat_map(|action| {
-            access(
-                plan,
-                plan.action(action).body,
-                exact_plan::Opcode::StoreSlot,
-            )
-        })
-        .collect()
+        .map(|action| plan.action(action).body)
+        .collect();
+    visit(plan, bodies, |i, _| {
+        if i.op == exact_plan::Opcode::StoreSlot {
+            slots.insert(i.args[0] as u32);
+        }
+    });
+    slots
 }
+
 pub(crate) fn depends(plan: &Plan, code: exact_plan::Code) -> bool {
     !access(plan, code, exact_plan::Opcode::LoadSlot).is_disjoint(writable(plan))
 }

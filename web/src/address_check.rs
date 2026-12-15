@@ -15,6 +15,11 @@ pub(crate) enum Sink {
         action: usize,
         pc: usize,
     },
+    Command {
+        action: usize,
+        pc: usize,
+        name: StrId,
+    },
     Resource(usize),
     Mutation {
         action: usize,
@@ -141,6 +146,10 @@ impl Sink {
                     provenance::write(map, action, pc, app).or_else(|| declared(name)),
                 )
             }
+            Self::Command { action, pc, name } => (
+                format!("the URL passed to `{}`", plan.str(name)),
+                provenance::command(map, exact_plan::ActionsId(action as u32), pc, app),
+            ),
             Self::Resource(id) => {
                 let row = &plan.resources[id];
                 let name = plan.str(row.name);

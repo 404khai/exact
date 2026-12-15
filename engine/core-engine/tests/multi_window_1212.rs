@@ -874,7 +874,7 @@ fn per_column_layout_foldable_hinge_native_placeholder_and_rooted_launch_1212_00
         col0_box.width, 240.0,
         "col 0 constrained to authored 240px pre-flush"
     );
-    assert_eq!(ph_box.x, 0.0, "placeholder column-local origin x=0");
+    assert_eq!(ph_box.x, if cfg!(exact_host_appkit) { 240. } else { 0. });
     assert_eq!(
         ph_box.width, 784.0,
         "placeholder constrained to remaining 1024-240=784px"
@@ -925,7 +925,9 @@ fn per_column_layout_foldable_hinge_native_placeholder_and_rooted_launch_1212_00
         .find(|e| e.column == 1)
         .expect("fold placeholder");
     assert_eq!(live.item(fold_col0.node).unwrap().node.width, 400.0);
-    assert_eq!(live.item(fold_ph.node).unwrap().node.width, 400.0);
+    let folded = live.item(fold_ph.node).unwrap().node;
+    assert_eq!(folded.width, 400.0);
+    assert_eq!(folded.x, if cfg!(exact_host_appkit) { 432. } else { 0. });
 
     // Degenerate (true, 0, 0) normalizes to hinge=None (authored width 240px, never width 0).
     engine.set_fold_geometry(true, 0, 0);
@@ -1107,9 +1109,10 @@ component NotFound
         .find(|e| e.visit & exact_route::PLACEHOLDER_VISIT_BIT != 0)
         .expect("placeholder entry");
     assert_eq!(nodes[&sidebar.node], (0.0, 0.0, 320.0, 800.0));
-    assert_eq!(nodes[&placeholder.node], (0.0, 0.0, 712.0, 800.0));
+    let detail_x = if cfg!(exact_host_appkit) { 320.0 } else { 0.0 };
+    assert_eq!(nodes[&placeholder.node], (detail_x, 0.0, 712.0, 800.0));
 
-    // Push Thread #1 into column 1: exact 712pt width at (0, 0), no vertical stacking.
+    // The detail replaces its placeholder in the same column.
     let open1 = find_node(&mut eng, "open-1");
     assert_eq!(eng.post(Event::Press { node: open1 }), Verdict::Queued);
     assert_eq!(eng.run(), Verdict::Accepted);
@@ -1122,7 +1125,7 @@ component NotFound
         .iter()
         .find(|e| e.column == 1 && e.visit & exact_route::PLACEHOLDER_VISIT_BIT == 0)
         .expect("thread entry");
-    assert_eq!(nodes[&detail.node], (0.0, 0.0, 712.0, 800.0));
+    assert_eq!(nodes[&detail.node], (detail_x, 0.0, 712.0, 800.0));
 
     // Pop two queued window intents in FIFO order.
     let open_both = find_node(&mut eng, "open-both");

@@ -1207,6 +1207,24 @@ for (const s of ["峰&😀!", "'''", '&&<']) {
 }
 
 #[test]
+fn short_circuit_reads_do_not_own_their_arguments_initializer() {
+    let plan = contract::compile(
+        r#"fn visible(a: bool, b: bool) -> bool = a || !(a || b)
+component App:
+  state count = 1
+  state blocked = false
+  derive shown = visible(count > 0, blocked)
+  view:
+    text (shown ? "Yes" : "No")
+"#,
+    )
+    .unwrap();
+    let js = super::expr::expr(&crate::plan::Plan::new(&plan), plan.derives[0].body).unwrap();
+    assert_eq!(js.matches("l0)=>").count(), 1, "{js}");
+    assert!(!js.contains("const l0"), "{js}");
+}
+
+#[test]
 fn seeded_mapped_range_builds_only_the_result() {
     let source = include_str!("../tests/workloads/sheet.contract");
     let page = build(source).unwrap();

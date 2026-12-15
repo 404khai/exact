@@ -409,6 +409,7 @@ export async function engine({
     now,
     observe,
     gestureProgram,
+    /*order{*/order(root) { return bindReorder(w, root); },/*}else{*//*}order*/
     setVisible(id, visible) { w.m_set_visible?.(id, visible ? 1 : 0); },
     setStill(still) { w.m_set_still?.(still ? 1 : 0); },
     flush() { applyBatch(lower()); },
@@ -584,10 +585,11 @@ function bindPhotoHandle(motion, node, handle, target, clip, owners, isCurrent) 
 
 /** Keep gesture programs attached to their mounted DOM elements. */
 export async function mountMotion(root, options = {}) {
-  const selector = '[data-exact-gesture]' /*photo{*/ + ',[data-transformdragfor]' /*}else{*//*}photo*/;
+  const selector = '[data-exact-gesture]' /*order{*/ + ',[data-reorderfor]' /*}else{*//*}order*/ /*photo{*/ + ',[data-transformdragfor]' /*}else{*//*}photo*/;
   const views = new Map(), records = new Map();
   const mo = await engine({views, viewId: el => records.get(el)?.id, ...options});
   /*photo{*/const owners = new WeakMap();/*}else{*//*}photo*/
+  /*order{*/const order = root?.nodeType ? mo.order(root) : null;/*}else{*//*}order*/
   let nextId = 1, closed = false;
   function retire(el) {
     const record = records.get(el);
@@ -620,6 +622,10 @@ export async function mountMotion(root, options = {}) {
       target.contains(el) && target.getAttribute('data-k') === targetKey && clip.getAttribute('data-k') === clipKey);
   }/*}else{*//*}photo*/
   function update(el) {
+    /*order{*/if (el.getAttribute('data-reorderfor')) {
+      if (!el.hasAttribute('role')) el.setAttribute('role','button');
+      if (!el.hasAttribute('tabindex')) el.tabIndex = 0;
+    }/*}else{*//*}order*/
     const dsl = el.getAttribute('data-exact-gesture'), key = el.getAttribute('data-k');
     let record = records.get(el);
     /*photo{*/const name = el.getAttribute('data-transformdragfor');
@@ -667,13 +673,207 @@ export async function mountMotion(root, options = {}) {
     if (touched.size) mo.flush();
   }
   const observer = typeof MutationObserver === 'function' && root?.nodeType ? new MutationObserver(changed) : null;
-  observer?.observe(root, {subtree:true, childList:true, attributes:true, attributeFilter:['data-exact-gesture','data-k' /*photo{*/, 'data-transformdragfor', 'id' /*}else{*//*}photo*/]});
+  observer?.observe(root, {subtree:true, childList:true, attributes:true, attributeFilter:[/*order{*/'data-reorderfor',/*}else{*//*}order*/'data-exact-gesture','data-k' /*photo{*/, 'data-transformdragfor', 'id' /*}else{*//*}photo*/]});
   sync();
   return {engine:mo, sync, close() {
     if (closed) return;
     closed = true;
     observer?.disconnect();
+    /*order{*/order?.();/*}else{*//*}order*/
     for (const el of records.keys()) retire(el);
     mo.close();
   }};
 }
+
+/*order{*/
+// The window slot owns the row's identity and position. ReorderSession owns
+// activation, insertion gaps, keyboard stepping, displacement and edge scrolling.
+function bindReorder(w, root) {
+  const abort = new AbortController();
+  const on = (target, name, fn) => target.addEventListener(name, fn, {capture:true, signal:abort.signal});
+  const ids = new Map(), values = [null], preview = new Map();
+  const steps = ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'];
+  let drag, frame = 0, dirty, last;
+
+  function intern(value) {
+    if (!ids.has(value)) ids.set(value, values.push(value)-1);
+    return ids.get(value);
+  }
+  function key(row) {
+    const path = row.dataset.k;
+    if (!path?.startsWith('w:') && !/^n[0-9]+\[\[/.test(path)) return;
+    try {
+      const raw = JSON.parse(path.slice(path.indexOf('['))).at(-1)?.[1];
+      if (!raw?.endsWith(':0')) return;
+      const value = JSON.parse(raw.slice(0,-2));
+      if (typeof value === 'string') return value;
+    } catch { /* A foreign or malformed key cannot participate in reorder. */ }
+  }
+  function clear() {
+    for (const a of preview.values()) a.cancel();
+    preview.clear();
+  }
+  function stop() {
+    if (!drag) return;
+    cancelAnimationFrame(frame);
+    frame = 0;
+    clear();
+    if (drag.pressed !== undefined) {
+      if (drag.pressed === null) drag.grip.removeAttribute('aria-pressed');
+      else drag.grip.setAttribute('aria-pressed',drag.pressed);
+    }
+    if (drag.pointer != null && root.hasPointerCapture(drag.pointer)) root.releasePointerCapture(drag.pointer);
+    drag = null;
+    ids.clear();
+    values.length = 1;
+    w.m_order_reset(0);
+  }
+  function measure() {
+    clear();
+    dirty = false;
+    const {from, group, row:origin} = drag;
+    const lists = group ? root.querySelectorAll('[data-reordergroup]') : [from];
+    for (const n of lists) {
+      if (!n.$reorderdrop || (n.dataset.reordergroup || '') !== group || !n.id || n.closest('[inert]')) continue;
+      const rail = [...n.children].find(el=>el._windowRail);
+      if (!n.getClientRects().length) continue;
+      const box = n.getBoundingClientRect(), rows = [...(rail || n).children];
+      const top = box.y + n.clientTop;
+      w.m_order_list(intern(n), group ? 1 : 0, rail ? rows[0]?.getAttribute('aria-setsize') ?? 0 : rows.length,
+        box.x+n.clientLeft, top, n.clientWidth, n.clientHeight, n.scrollTop, n.scrollHeight);
+      for (const [index, row] of rows.entries()) {
+        const item = key(row);
+        if (item === undefined) return false;
+        const rect = row.getBoundingClientRect();
+        w.m_order_row(intern(row), rail ? row.getAttribute('aria-posinset')-1 : index, intern(item),
+          rect.top-top+n.scrollTop, rect.height, row===origin);
+      }
+    }
+    return true;
+  }
+  function paint(el, style) {
+    if (preview.has(el)) preview.get(el).effect.setKeyframes([style,style]);
+    else {
+      const animation = el.animate([style,style],{duration:1,fill:'both'});
+      animation.pause();
+      preview.set(el,animation);
+    }
+  }
+  // Scroll the innermost viewport with room in each direction. Moving
+  // away from an edge stops it, even if the pointer stays in its band.
+  function edgeScroll(to, dt) {
+    let movedX=false, movedY=false;
+    const limit=root===document.body ? document.scrollingElement : root;
+    for (let el=to; el; el=el===limit ? null : el.parentElement) {
+      const width=el.clientWidth, height=el.clientHeight;
+      const scrollX=!movedX && width<el.scrollWidth, scrollY=!movedY && height<el.scrollHeight;
+      if (!scrollX && !scrollY) continue;
+      const page=el===document.scrollingElement, box=el.getBoundingClientRect();
+      const x=drag.x-(page ? 0 : box.left+el.clientLeft);
+      const y=drag.y-(page ? 0 : box.top+el.clientTop);
+      if (x<0 || x>width || y<0 || y>height) continue;
+      const style=getComputedStyle(el);
+      const allowed=overflow=>overflow==='auto' || overflow==='scroll' || page && overflow==='visible';
+      let dx=scrollX && allowed(style.overflowX) ? w.m_order_scroll(x,width,dt) : 0;
+      let dy=scrollY && allowed(style.overflowY) ? w.m_order_scroll(y,height,dt) : 0;
+      if (dx*drag.directionX<0) dx=0;
+      if (dy*drag.directionY<0) dy=0;
+      if (!dx && !dy) continue;
+      const {scrollLeft,scrollTop}=el;
+      el.scrollBy({left:dx,top:dy,behavior:'instant'});
+      movedX ||= scrollLeft!==el.scrollLeft;
+      movedY ||= scrollTop!==el.scrollTop;
+      if (movedX && movedY) break;
+    }
+    if (movedX || movedY) dirty=true;
+  }
+  function sample(kind, e) {
+    const {row,grip,from,group,item} = drag;
+    if (kind===1 || kind===2) {
+      drag.directionX=Math.sign(e.clientX-drag.x)||drag.directionX||0;
+      drag.directionY=Math.sign(e.clientY-drag.y)||drag.directionY||0;
+      drag.x=e.clientX;
+      drag.y=e.clientY;
+    }
+    if (!root.contains(grip) || key(row)!==item || grip.dataset.reorderfor!==from.id ||
+        (from.dataset.reordergroup||'')!==group || grip.closest('[inert],:disabled,[aria-disabled="true"]')) return stop();
+    if ((dirty || kind===3 || kind===9) && !measure()) return stop();
+    const now = performance.now()/1000;
+    const count = w.m_order_sample(kind,intern(row),e?.clientX??0,e?.clientY??0,now);
+    if (count===0) return stop();
+    if (count===1) return; // Armed, below slop.
+    const data = new Float64Array(w.memory.buffer,w.m_out(),Math.abs(count));
+    const [target,before,x,y,scale] = data;
+    const to = values[target];
+    if (count<0) {
+      const neighbor = values[before];
+      stop();
+      if (root.contains(to)) to.$reorderdrop(item,neighbor,{from:from.id,to:to.id});
+      return;
+    }
+    if (drag.pressed === undefined) {
+      drag.pressed = grip.getAttribute('aria-pressed');
+      grip.setAttribute('aria-pressed','true');
+    }
+    paint(row,{position:'fixed',left:x+'px',right:'auto',top:y+'px',width:drag.width+'px',
+      scale:String(scale),zIndex:'2147483647',boxShadow:'0 4px 20px #0003',pointerEvents:'none'});
+    for (let i=6;i<count;i+=2) {
+      const sibling=values[data[i]];
+      if (sibling!==row) paint(sibling,{translate:'0 '+data[i+1]+'px'});
+    }
+    if (kind===0 && drag.pointer!=null) {
+      edgeScroll(to,now-last);
+      last=now;
+    }
+    if (!frame) frame=requestAnimationFrame(()=>{frame=0;if (drag) sample(0);});
+  }
+  function begin(e, kind) {
+    const grip=e.target.closest('[data-reorderfor]');
+    if (drag || !grip?.dataset.reorderfor || grip.closest('[inert],:disabled,[aria-disabled="true"]')) return;
+    let row=grip, from;
+    while (row.parentElement && row!==root) {
+      from=row.parentElement._windowRail ? row.parentElement.parentElement : row.parentElement;
+      if (from.id===grip.dataset.reorderfor) break;
+      row=from;
+    }
+    if (row===root) return;
+    if (!from?.$reorderdrop || grip.dataset.reorderfor!==from.id || key(row)===undefined) return;
+    e.stopPropagation();
+    e.preventDefault();
+    w.m_order_reset(matchMedia('(prefers-reduced-motion:reduce)').matches);
+    drag={grip,row,from,item:key(row),group:from.dataset.reordergroup||'',width:row.getBoundingClientRect().width,pointer:e.pointerId};
+    last=performance.now()/1000;
+    dirty=true;
+    if (kind===1) root.setPointerCapture(e.pointerId);
+    sample(kind,e);
+  }
+  on(root,'pointerdown',e=>{if (e.isPrimary && e.button===0) begin(e,1);});
+  for (const [name,kind] of [['pointermove',2],['pointerup',3],['pointercancel',0],['lostpointercapture',0]]) {
+    on(root,name,e=>{
+      if (drag?.pointer!==e.pointerId) return;
+      e.stopPropagation();
+      if (kind) sample(kind,e);
+      else stop();
+    });
+  }
+  on(root,'keydown',e=>{
+    if (e.defaultPrevented || e.isComposing || e.metaKey || e.ctrlKey || e.altKey || e.shiftKey) return;
+    if (!drag) {
+      if (!e.repeat && (e.key===' ' || e.key==='Enter')) begin(e,4);
+      return;
+    }
+    if (e.key==='Tab') return stop();
+    if (drag.pointer!=null && e.key!=='Escape') return;
+    e.stopPropagation();
+    e.preventDefault();
+    if (e.key==='Escape') stop();
+    else if (steps.includes(e.key)) sample(5+steps.indexOf(e.key));
+    else if (!e.repeat && (e.key===' ' || e.key==='Enter')) sample(9);
+  });
+  on(root,'focusout',e=>{if (e.target===drag?.grip && drag.pointer==null) stop();});
+  on(root,'scroll',()=>{dirty=true;});
+  on(window,'resize',stop);
+  on(window,'blur',e=>{if (e.target===window) stop();});
+  return ()=>{stop();abort.abort();};
+}
+/*}else{*//*}order*/

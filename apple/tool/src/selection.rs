@@ -1206,7 +1206,7 @@ pub fn pinned_headers(plan: &exact_plan::Plan) -> bool {
     })
 }
 
-pub(crate) fn header_search(plan: &exact_plan::Plan) -> bool {
+pub fn header_search(plan: &exact_plan::Plan) -> bool {
     plan.router.is_some()
         && plan.nodes.iter().any(|node| {
             node.node_type == NodeType::TextInput as u8
@@ -1265,6 +1265,24 @@ pub fn hrefs(plan: &exact_plan::Plan) -> bool {
 }
 pub fn viewport(plan: &exact_plan::Plan) -> bool {
     native_property(plan, &[PropId::ViewportFit])
+}
+
+pub(crate) fn reads_local_safe_area(text: &str) -> bool {
+    text.contains(exact_kernel_style::style::env::LOCAL_PREFIX)
+}
+
+pub(crate) fn reads_window_safe_area(text: &str) -> bool {
+    text.split("env(")
+        .skip(1)
+        .any(|body| body.trim_start().starts_with("safe-area-inset-"))
+}
+
+/// A window can receive additional insets even with its normal title bar.
+pub fn appkit_viewport(plan: &exact_plan::Plan) -> bool {
+    viewport(plan)
+        || style_reads(plan, |_, _, text| {
+            reads_local_safe_area(text) || reads_window_safe_area(text)
+        })
 }
 
 pub fn keyboard_geometry(plan: &exact_plan::Plan) -> bool {

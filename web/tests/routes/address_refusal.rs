@@ -155,6 +155,8 @@ fn refuses(name: &str, source: &str, sinks: &[&str], label: &str) {
                 };
                 assert_eq!(text, declaration);
                 assert!(source[at.start..].starts_with(&format!("{declaration} {sink} ")));
+            } else if matches!(*sink, "openURL" | "share") {
+                assert!(text.starts_with(*sink), "{name}: {text:?}");
             } else if *sink == "href" {
                 assert!(text.starts_with("link href="), "{name}: {text:?}");
             } else {
@@ -1117,4 +1119,32 @@ fn a_key_payload_does_not_read_the_control_value() {
             "  action editAlternate(value: string):\n    nav = push(nav, path(\"item\", \"b\") + `?q=${value}`)",
         );
     publishes(&source);
+}
+
+#[test]
+fn input_and_selection_records_cannot_carry_credentials_into_a_url() {
+    for event in ["input", "select", "selectionchange"] {
+        let params = if event == "input" {
+            "value: string, detail: InputEvent"
+        } else {
+            "detail: InputEvent"
+        };
+        let source = field(PATH, r#"type="password""#)
+            .replace("input=edit", &format!("{event}=edit"))
+            .replace(
+                "action edit(value: string)",
+                &format!("action edit({params})"),
+            )
+            .replace("draft = value", "draft = detail.value");
+        refuses(event, &source, &["next"], "Credential");
+    }
+}
+
+#[test]
+fn commands_cannot_open_or_share_a_credential_url() {
+    let source = field(
+        "    openURL(draft)\n    share(url=draft)",
+        r#"type="password""#,
+    );
+    refuses("outbound", &source, &["openURL", "share"], "Credential");
 }

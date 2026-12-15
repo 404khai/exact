@@ -19,6 +19,16 @@ pub(crate) struct Settings {
 pub(super) struct Slot {
     #[serde(default)]
     from: Vec<Legacy>,
+    #[serde(default)]
+    scope: Scope,
+}
+
+#[derive(Default, Deserialize)]
+#[serde(rename_all = "lowercase")]
+enum Scope {
+    #[default]
+    Origin,
+    Window,
 }
 
 #[derive(Deserialize)]
@@ -37,14 +47,20 @@ impl Settings {
     ) -> Result<String, String> {
         let private = std::cell::OnceCell::new();
         let mut has_imports = false;
+        let mut has_window = false;
         let mut rows = Vec::new();
         for &(index, id) in persisted {
             let slot = &plan.slots[id as usize];
             let name = plan.str(slot.name);
             let decode = slot_decoder(plan, slot.ty)
                 .ok_or_else(|| format!("unsupported persisted setting {name}"))?;
+            let mut window = "";
             let (key, imports) = match self.slots.get(name) {
                 Some(setting) => {
+                    if matches!(setting.scope, Scope::Window) {
+                        has_window = true;
+                        window = ",1";
+                    }
                     has_imports |= !setting.from.is_empty();
                     let imports = setting
                         .from
@@ -70,12 +86,17 @@ impl Settings {
                     (format!("exact:persist:v1:{digest}:{name}"), String::new())
                 }
             };
-            rows.push(format!("[{index},{},{decode},[{imports}]]", quote(&key)));
+            rows.push(format!(
+                "[{index},{},{decode},[{imports}]{window}]",
+                quote(&key)
+            ));
         }
+        let runtime =
+            crate::routes::select_template(include_str!("web-settings.js"), "legacy", has_imports);
         Ok(format!(
             "const PERSIST_SLOTS=[{}];\n{}",
             rows.join(","),
-            crate::routes::select_template(include_str!("web-settings.js"), "legacy", has_imports)
+            crate::routes::select_template(&runtime, "window", has_window)
         ))
     }
 

@@ -343,3 +343,94 @@ component App
         assert_eq!(node_frame(&mut engine, &scene, "hero").3, 369.);
     }
 }
+
+#[test]
+fn split_readers_and_scroll_ports_use_the_displayed_column() {
+    let source = SPLIT.replace("main navigationKey", r#"main viewport-fit="cover" navigationKey"#)
+        .replace(r#"column width="50cqw" height=10 testId="detail-photo""#,r#"scroll testId="port" position="absolute" inset=0:
+              column height=1200
+            column testId="overlay" position="absolute" inset=0 padding-left="var(--exact-safe-area-inset-left)" padding-right="var(--exact-safe-area-inset-right)":
+              column height=10 testId="inside""#);
+    for rtl in [false, true] {
+        let source = if rtl {
+            source.replace("main viewport-fit", r#"main direction="rtl" viewport-fit"#)
+        } else {
+            source.clone()
+        };
+        let plan = compile(&source);
+        let mut wide = sample_at(990., 688.);
+        wide.safe_area.left = 31.;
+        wide.safe_area.right = 68.;
+        let mut compact = sample_at(390., 844.);
+        compact.safe_area = wide.safe_area;
+        let mut engine = CoreEngine::new(&plan, 1, host(wide.viewport())).unwrap();
+        engine.open("/item").unwrap();
+        let mut scene = Snapshot::default();
+        sync_snapshot(&mut engine, &mut scene);
+        let pane = mounted(&mut engine, &scene, "detail");
+        let port = node_id(&mut engine, "port");
+        let check = |engine: &mut CoreEngine, scene: &mut Snapshot, x, width, left, right| {
+            sync_snapshot(engine, scene);
+            let r = node_frame(engine, scene, "detail");
+            assert_eq!((r.0, r.2), (x, width), "pane, rtl={rtl}");
+            let inside = node_frame(engine, scene, "inside");
+            assert_eq!(
+                (inside.0, inside.2),
+                (left, width - left - right),
+                "overlay, rtl={rtl}"
+            );
+            let band = engine
+                .scroll_terms(scene.header.revision, port)
+                .unwrap()
+                .overlap;
+            assert_eq!((band.left, band.right), (left, right), "scroll, rtl={rtl}");
+        };
+        for sample in [wide, compact, wide] {
+            engine.resize_with_sample(sample);
+            let (x, w, l, r) = if sample.width == 390. {
+                (0., 390., 31., 68.)
+            } else if !cfg!(exact_host_appkit) || rtl {
+                (0., 670., 31., 0.)
+            } else {
+                (320., 670., 0., 68.)
+            };
+            check(&mut engine, &mut scene, x, w, l, r);
+        }
+        engine.update_owner(
+            pane,
+            Some(OwnerSample {
+                width: 488.,
+                height: 412.,
+                cover: 1,
+                safe_area: SafeAreaInsets {
+                    left: 17.,
+                    right: 19.,
+                    ..Default::default()
+                },
+            }),
+        );
+        check(&mut engine, &mut scene, 0., 488., 17., 19.);
+        engine.update_owner(pane, None);
+        if cfg!(exact_host_appkit) && !rtl {
+            check(&mut engine, &mut scene, 320., 670., 0., 68.);
+        } else {
+            check(&mut engine, &mut scene, 0., 670., 31., 0.);
+        }
+
+        let constrained = source.replace(
+            r#"width="100%" height="100%""#,
+            r#"position="absolute" left=40 width=928 height=600"#,
+        );
+        let plan = compile(&constrained);
+        let mut engine = CoreEngine::new(&plan, 1, host(wide.viewport())).unwrap();
+        engine.open("/item").unwrap();
+        engine.resize_with_sample(wide);
+        let mut scene = Snapshot::default();
+        // The outlet already clears the left band and 22 points of the right one.
+        if cfg!(exact_host_appkit) && !rtl {
+            check(&mut engine, &mut scene, 320., 608., 0., 46.);
+        } else {
+            check(&mut engine, &mut scene, 0., 608., 0., 0.);
+        }
+    }
+}

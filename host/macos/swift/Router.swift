@@ -149,37 +149,10 @@ extension SessionView {
     let entries = snapshot.entries
     guard !entries.isEmpty else { return }
     let active = routeRoots.visible
-    // Compute per-column horizontal offsets when an outlet has multiple active split columns
-    // (`column=0` at x=0, `column=1` at x=col0.width, `column=2` at x=col0.width+col1.width)
-    // because `splits.rs` sets each pane to `left: 0` with its column width (`Wave 6f P0-1`).
-    var colOffsets: [UInt32: CGFloat] = [:]
-    var activeByOutlet: [UInt32: [ExactSceneEntry]] = [:]
-    for e in entries where e.modal_group == 0 && e.node != 0 && active.contains(e.node) {
-      activeByOutlet[e.outlet, default: []].append(e)
-    }
-    for (_, group) in activeByOutlet where group.count > 1 {
-      let sorted = group.sorted { $0.column < $1.column }
-      var x: CGFloat = 0
-      for e in sorted {
-        colOffsets[e.node] = x
-        if let n = snapshot.node(e.node) {
-          x += CGFloat(n.width)
-        }
-      }
-    }
     for e in entries where e.node != 0 {
       guard let view = views[e.node] else { continue }
-      let transform = macRouteTransform(snapshot, e.node, view.bounds.size)
-      let hide = !active.contains(e.node) || transform.hidden
-      if view.isHidden != hide {
-        view.isHidden = hide
-      }
-      if !hide, let colX = colOffsets[e.node] {
-        let x = colX + transform.x
-        if abs(view.frame.origin.x - x) > 0.5 {
-          view.setFrameOrigin(NSPoint(x: x, y: view.frame.origin.y))
-        }
-      }
+      let hide = !active.contains(e.node) || macRouteCollapsed(snapshot, e.node)
+      if view.isHidden != hide { view.isHidden = hide }
     }
   }
 

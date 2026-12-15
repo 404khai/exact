@@ -28,12 +28,23 @@ fn publish(out: &Path, development: bool) -> serde_json::Value {
 }
 
 #[test]
-fn continuation_omits_request_delivery() {
+fn continuation_shares_equality_and_omits_unneeded_requests() {
     let temporary = tempfile::tempdir().unwrap();
     let site = temporary.path().join("site");
     let result = publish(&site, false);
     let path = result["regions"]["continuation"].as_str().unwrap();
     let script = std::fs::read_to_string(site.join(path.trim_start_matches('/'))).unwrap();
+    let docs = result["regions"]["templates"]["docs"].as_str().unwrap();
+    let template = std::fs::read_to_string(site.join(docs.trim_start_matches('/'))).unwrap();
+    let (bound, _) = exact_static_web::chunk_api::session_names(&script).unwrap();
+    assert!(bound.contains("equal"));
+    assert!(template.contains("equal("));
+    assert!(!template.contains("const equal="));
+    assert!(
+        exact_static_web::chunk_api::missing_session_helpers(&template, &["equal"])
+            .unwrap()
+            .is_empty()
+    );
     for helper in ["routeGates", "deliver", "release", "schedule"] {
         let definition = format!("function {helper}(");
         let shipped = |source: &str| source.contains(&definition);
@@ -41,15 +52,7 @@ fn continuation_omits_request_delivery() {
         let seed = format!("{script}\n{definition}){{}}");
         assert!(shipped(&seed), "{helper} seed escaped the script check");
     }
-}
 
-#[test]
-fn forwarding_the_carried_address_needs_no_extra_template() {
-    let temporary = tempfile::tempdir().unwrap();
-    let site = temporary.path().join("site");
-    let result = publish(&site, false);
-    let path = result["regions"]["continuation"].as_str().unwrap();
-    let script = std::fs::read_to_string(site.join(path.trim_start_matches('/'))).unwrap();
     assert!(
         !script.contains("regionInitial[2]"),
         "the fixture's navigate handler forwards the carried address through a local"

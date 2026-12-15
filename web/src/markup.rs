@@ -177,6 +177,9 @@ fn text_binding(plan: &Plan, site: NodesId) -> Result<Option<exact_plan::Binding
     {
         return Err("markup needs the constant markdown reader".into());
     }
+    if crate::projection::nodes::textarea(plan, &plan.node(site)) {
+        return Ok(None);
+    }
     binding(PropId::Text)
         .map(Some)
         .ok_or_else(|| "markup needs text".into())

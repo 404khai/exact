@@ -73,6 +73,7 @@ pub struct SelectedPlan {
     pub reveal: bool,
     pub window_commands: bool,
     pub nav_chrome: bool,
+    pub header_search: bool,
     pub hrefs: bool,
     pub drag_links: bool,
     pub local_drops: bool,
@@ -379,7 +380,7 @@ pub(crate) fn select_with_modules(
     let native_views = local_views || exact_core_link::plan_uses_native_views(plan);
     let webview = crate::reader::selected(plan);
     let video = exact_core_link::plan_uses_video(plan);
-    let viewport = selection::viewport(plan);
+    let viewport = selection::appkit_viewport(plan);
     let pointer = plan.handlers.iter().any(|h| {
         use exact_plan::EventKind::{Pan, Pointerdown, Pointermove, Pointerup};
         matches!(h.event, Pan | Pointerdown | Pointermove | Pointerup)
@@ -691,6 +692,7 @@ pub(crate) fn select_with_modules(
         reveal,
         window_commands: exact_core_link::plan_uses_window_commands(plan),
         nav_chrome,
+        header_search: nav_chrome && field && selection::header_search(plan),
         hrefs,
         drag_links: selection::drag_links(plan),
         local_drops: selection::local_drops(plan),
@@ -821,6 +823,7 @@ pub(crate) fn dynamic_dev_selection(minimum_os: &str) -> SelectedPlan {
         reveal: true,
         window_commands: true,
         nav_chrome: true,
+        header_search: true,
         hrefs: true,
         drag_links: true,
         local_drops: true,

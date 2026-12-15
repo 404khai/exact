@@ -498,6 +498,8 @@ fn rich_codec_spec() -> CodecSpec {
             },
         ],
         shared_queries: vec![],
+        numbered_queries: vec![],
+        preserve_query_order: false,
         identity_queries: vec![],
         redirects: vec![StaticRedirect {
             from_pattern: "/legacy/:oldId".into(),
@@ -526,9 +528,20 @@ fn rich_codec_spec() -> CodecSpec {
             redirect_to: "/login".into(),
             status: 302,
         }],
+        reserve_literals: false,
         has_splits: false,
         has_open_window: false,
     }
+}
+
+#[test]
+fn browser_urls_keep_pluses_distinct_from_encoded_spaces() {
+    let mut spec = rich_codec_spec();
+    spec.routes[0].query_params[0].ty = ParamType::Text;
+    let raw = "/?tab=a+b%2Bc%20d";
+    let result = eval_js_codec(&emit_codec(&spec), &[(raw, true), (raw, false)]);
+    assert_eq!(result[0]["url"], "/?tab=a%2Bb%2Bc%20d");
+    assert_eq!(result[1]["url"], result[0]["url"]);
 }
 
 fn eval_js_codec(codec_js: &str, cases: &[(&str, bool)]) -> Vec<serde_json::Value> {
@@ -1061,4 +1074,59 @@ console.log(JSON.stringify({{
     assert_eq!(res["savedAuthGen"], "0");
     assert_eq!(res["adoptedStaleVisit"], false);
     assert_eq!(res["globalNavUntouched"], true);
+}
+
+#[test]
+fn numbered_queries_preserve_values_and_keep_other_names_closed() {
+    let mut spec = rich_codec_spec();
+    spec.shared_queries.push("tag".into());
+    spec.numbered_queries.push("tag".into());
+    let js = emit_codec(&spec);
+    let cases = [
+        ("/?tag-327=%26&tag-1=one", true),
+        ("/?tag-1=one", false),
+        ("/?tag-01=bad&tag-0=bad&other-1=bad", true),
+        ("/?tag-any=bad", false),
+        ("/?tag-2=a&tag-2=b", false),
+    ];
+    let result = eval_js_codec(&js, &cases);
+    assert_eq!(result[0]["url"], "/?tag-1=one&tag-327=%26");
+    assert_eq!(result[1]["url"], "/?tag-1=one");
+    assert_eq!(result[2]["url"], "/");
+    assert_eq!(result[3]["ok"], false);
+    assert_eq!(result[4]["ok"], false);
+}
+
+#[test]
+fn reserved_literal_refuses_a_captured_destination_with_the_same_path() {
+    let compiled = contract::compile(
+        r#"routes nav:
+  home "/"
+    create "/items/new"
+    item "/items/:id"
+component App:
+  view:
+    text top(nav).name
+"#,
+    )
+    .unwrap();
+    let mut plan = Plan::new(&compiled);
+    read_options(&mut plan, &json!({"web_routes":{"reserved_literals":true}})).unwrap();
+    let mut js = emit_for_plan(&plan);
+    js.push_str(
+        r#"
+const item=routeRows.find(row=>row.name==='item');
+if(routeURL('/items/%6Eew').row.name!=='create')throw Error('lost literal');
+if(routeURL(routePathname(item,{id:'newer'})).row!==item)throw Error('lost capture');
+let refused;
+try{routePathname(item,{id:'new'});}catch(error){refused=error;}
+if(refused?.reason!=='UnknownRoute'||refused.detail!=='item')throw Error('shadowed destination');
+"#,
+    );
+    let output = crate::tests::bun::run(&js);
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
 }
