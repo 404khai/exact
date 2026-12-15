@@ -2723,7 +2723,7 @@ path = "contract/certify-validator"
 check = "cargo test -p exact-session-verify --test footprints_and_certify"
 seeded = "cargo test -p exact-session-verify --test footprints_and_certify binary64_certifier_step_counter_and_negative_controls"
 interface = "contract/certify-validator/src/lib.rs"
-ceiling = 300
+ceiling = 320
 
 [[piece]]
 path = "contract/validate"
@@ -3327,3 +3327,10 @@ check = "cargo test --manifest-path game/Cargo.toml -p chronobounce"
 seeded = "cargo test --manifest-path game/Cargo.toml -p chronobounce seeded_"
 interface = "game/fixtures/chronobounce/src/lib.rs"
 ceiling = 2000
+
+[[piece]]
+path = "engine/scroll-placement"
+check = "cargo test -p exact-scroll-placement"
+seeded = "cargo test -p exact-scroll-placement seeded_"
+interface = "engine/scroll-placement/src/lib.rs"
+ceiling = 320
