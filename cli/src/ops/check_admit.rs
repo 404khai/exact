@@ -20,7 +20,6 @@ pub(super) type Sites = BTreeMap<String, BTreeSet<AdmissionSite>>;
 /// A target may supply a more specific repair for the same binding.
 fn binding_repair(key: &str) -> Option<&'static str> {
     Some(match key {
-        "value.style.field_sizing" => "Use literal `field-sizing=\"content\"` on a textarea with both `value` and `input`, or omit `field-sizing`.",
         "style.field_sizing" => "Omit `field-sizing`. For a fixed-height textarea set `rows` to the desired line count.",
         "style.control_size" => "Omit `-exact-control-size` to use the default size for this control.",
         "prop.wakelock" => "Omit `wakelock`. This target cannot keep the screen awake on request.",

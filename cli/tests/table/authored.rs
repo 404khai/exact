@@ -150,7 +150,7 @@ fn check_pairs_unsupported_bindings_with_their_own_repairs() {
                 (
                     "value.style.field_sizing",
                     "field-sizing",
-                    "`value` and `input`",
+                    "`input` handler",
                 )
             } else {
                 ("style.field_sizing", "field-sizing", "rows")
