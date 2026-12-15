@@ -41,7 +41,18 @@ pub(super) fn push_admission_missing(
     let sources: BTreeMap<&Path, &str> = ctx.map.compiled_sources().collect();
     for (key, &count) in missing {
         *error_count += 1;
-        let hint = guidance_for(key).or_else(|| binding_repair(key).map(String::from));
+        let ranges = match admission_sites.get(key) {
+            Some(ids) => mapped_ranges(ctx, &sources, ids),
+            None => ranges_for_key(ctx, &sources, key),
+        };
+        let hint = if key == "regions.container"
+            && !ranges.is_empty()
+            && !admission_sites.contains_key(key)
+        {
+            Some("Wrap the root `svg` in a `column`. The conditional selects whole drawings and needs a stable parent.".into())
+        } else {
+            guidance_for(key).or_else(|| binding_repair(key).map(String::from))
+        };
         let msg = match &hint {
             Some(h) => format!(
                 "{} host does not admit `{key}` ({count} occurrence{}); fix: {h}",
@@ -53,10 +64,6 @@ pub(super) fn push_admission_missing(
                 ctx.host,
                 if count == 1 { "" } else { "s" }
             ),
-        };
-        let ranges = match admission_sites.get(key) {
-            Some(ids) => mapped_ranges(ctx, &sources, ids),
-            None => ranges_for_key(ctx, &sources, key),
         };
         findings.push(host_finding(
             ctx,
@@ -248,6 +255,14 @@ fn ranges_for_key(
         .enumerate()
         .filter_map(|(idx, node)| {
             let start = || ctx.map.node(idx).map(|(file, (span, _))| (file, span));
+            // A direct conditional can lift the root SVG into one drawing per arm.
+            if key == "regions.container" {
+                return (node.parent.is_none()
+                    && node.arm.is_some()
+                    && node.node_type == exact_schema::NodeType::Svg as u8)
+                    .then(start)
+                    .flatten();
+            }
             if let Some(name) = event_name {
                 let event = node
                     .handlers

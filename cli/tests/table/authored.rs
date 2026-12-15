@@ -213,3 +213,30 @@ fn ios_vector_refusals_locate_each_dynamic_operand() {
         "{report:?}"
     );
 }
+
+#[test]
+fn conditional_root_drawing_names_a_parent_that_admits_the_same_shapes() {
+    let source = r#"component App:
+  state on = true
+  view:
+    svg width=40 height=40 viewBox="0 0 100 100":
+      if on:
+        circle cx=50 cy=50 r=8 fill="gray"
+"#;
+    let check = |src: &str| run("exact check ios", &[("app.contract", src.as_bytes())]).0;
+    let refused = check(source);
+    let issue = refused
+        .findings
+        .iter()
+        .find(|f| f.actual.as_deref() == Some("regions.container"))
+        .unwrap();
+    let span = issue.range.as_ref().unwrap();
+    assert_eq!(&source[span.start..span.end], "svg");
+    assert!(issue.message.contains("column"), "{issue:?}");
+    let fixed = source
+        .replace("    svg", "    column:\n      svg")
+        .replace("      if", "        if")
+        .replace("        circle", "          circle");
+    let accepted = check(&fixed);
+    assert_eq!(accepted.exit_code, 0, "{accepted:?}");
+}
