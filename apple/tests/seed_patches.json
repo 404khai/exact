@@ -2262,15 +2262,21 @@
     },
     {
       "file": "Style.swift",
-      "seeds": [],
-      "infrastructure": true,
+      "seeds": [
+        "cuts-curved-border",
+        "overlaps-opposite-border"
+      ],
+      "infrastructure": false,
       "find": "    #endif\n    let (across, down, rectangle) = (\n",
       "replace": "    #endif\n    let oldQuads = [\n      [pt(0, 0), pt(w, 0), pt(w - r, t), pt(l, t)],\n      [pt(w, 0), pt(w, h), pt(w - r, h - b), pt(w - r, t)],\n      [pt(w, h), pt(0, h), pt(l, h - b), pt(w - r, h - b)],\n      [pt(0, h), pt(0, 0), pt(l, t), pt(l, h - b)],\n    ]\n    let (across, down, rectangle) = (\n"
     },
     {
       "file": "Style.swift",
-      "seeds": [],
-      "infrastructure": true,
+      "seeds": [
+        "cuts-curved-border",
+        "overlaps-opposite-border"
+      ],
+      "infrastructure": false,
       "find": "    )\n    let quads = [\n      l + r == 0 ? rectangle : [pt(0, 0), pt(w, 0), pt(l * w / across, t * w / across)],\n",
       "replace": "    )\n    let wedges = [\n      l + r == 0 ? rectangle : [pt(0, 0), pt(w, 0), pt(l * w / across, t * w / across)],\n"
     },

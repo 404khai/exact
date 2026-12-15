@@ -969,6 +969,11 @@ fn applier_schema_refuses_zero_border_rounded_corner_mutations() -> Result<()> {
 typealias SceneScrollBase = UIScrollView
 
 func isSceneScrollSurface(_ view: UIView) -> Bool { false }
+func hasGestureBridge(_ view: UIView) -> Bool { false }
+
+extension SceneBox {
+    func refreshScopedPaint(after _: UITraitCollection?) {}
+}
 
 func exact_snapshot_observe(
     _ raw: UnsafeMutableRawPointer?,
@@ -993,9 +998,9 @@ final class Snapshot {
         table == .paint ? (paints[id] as? T) : nil
     }
     func node(_ id: UInt32) -> ExactSceneNode? { nil }
-    func node(_ id: Int32) -> ExactSceneNode? { nil }
-    func parent(_ id: UInt32) -> Int32 { -1 }
-    func parent(_ id: Int32) -> Int32 { -1 }
+    func node(_ id: Int64) -> ExactSceneNode? { nil }
+    func parent(_ id: UInt32) -> Int64 { -1 }
+    func parent(_ id: Int64) -> Int64 { -1 }
     func children(_ id: UInt32) -> [UInt32] { [] }
     func text(_ id: UInt32) -> String { "" }
     func font(_ id: UInt32) -> Float? { nil }
@@ -1006,6 +1011,16 @@ final class SessionView: UIView {
     var snapshot: Snapshot?
     var views: [UInt32: UIView] = [:]
     var layers: [UInt32: CALayer] = [:]
+    var contentRect: CGRect { bounds }
+    var paintCache: [ObjectIdentifier: LayerPaint] = [:]
+    var inkCache: [UInt64: UIColor] = [:]
+    var paintOrderNodes = Set<UInt32>()
+    func takePooledLayer() -> CALayer? { nil }
+    func poolRemovedLayer(_ layer: CALayer) { layer.removeFromSuperlayer() }
+    func frameLayer(_ layer: CALayer, _ rect: CGRect) { layer.frame = rect }
+    func placeLayer(_ layer: CALayer, below: CALayer, in parent: CALayer) {
+        parent.insertSublayer(layer, below: below)
+    }
     var navigation: [UInt32: UINavigationController] = [:]
     var pressSink: ((ExactSceneTarget) -> Void)?
     var textSink: ((ExactSceneTarget) -> Void)?
