@@ -27,8 +27,7 @@ impl Motion {
         let has_prop = plan.bindings.iter().any(|b| {
             b.kind == BindingKind::Prop
                 && (matches!(b.id, x if x == PropId::ReorderFor as u16 || x == PropId::ReorderGroup as u16)
-                    || (b.id == PropId::Dataset as u16
-                        && crate::events::binding_declares_gesture(plan, b.expr)))
+                    || crate::events::dataset_mentions(plan, &b, "exact-gesture"))
         });
         Self {
             enabled: layout_pan || has_event || has_prop,
@@ -113,6 +112,7 @@ fn read_module(path: &Path, motion: &Motion) -> Result<Vec<u8>, String> {
             "m_order_list",
             "m_order_row",
             "m_order_sample",
+            "m_order_scroll",
         ] {
             required.insert(name, ExternalKind::Func);
         }

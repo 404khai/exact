@@ -337,7 +337,7 @@ grow = [
   [89, "Report the files read by web publication and return the edited preview’s diagnostics (LLP 1199 D4)."],
   [65, "Check session buffers, preserve pending reads and account replies, and parse large inspector tables as JSON"],
   [40, "Admit fixed preview origins and update the frame source after a scalar action (LLP 1241)."],
-  [2763, "Emit client-routed shells with mounted actions, checked live sources, list reorder and Markdown fields, without a second browser host."],
+  [2820, "Emit client-routed shells with mounted actions, checked live sources, list reorder and Markdown fields, without a second browser host."],
 ]
 
 [[piece]]

@@ -6,7 +6,7 @@ import { engine, mountMotion } from '../src/motion-runtime.js';
 import { webPublisher } from './support/browser.mjs';
 import { suiteBrowser } from '../../tools/browser/launch.mjs';
 
-const publisher = webPublisher();
+const publisher = webPublisher(process.env.EXACT_WEB_PUBLISHER);
 let html, wasmBytes, moduleText;
 
 beforeAll(() => {
@@ -53,7 +53,31 @@ test('mounted grips cancel, reorder by key, and drag across lists into an empty 
     await page.keyboard.press('ArrowUp');
     await page.keyboard.press('Enter');
     await id('single-summary').filter({hasText: 't2, t1'}).waitFor();
-    await id('board-grip-c2').dragTo(id('col-done'));
+    // Fit one lane and part of its height. The destination starts offscreen.
+    const board=await id('col-todo').evaluateHandle(el=>{
+      const board=el.parentElement.parentElement;
+      Object.assign(board.style,{width:'320px',height:'160px',overflow:'auto',flexShrink:'0'});
+      for(const lane of board.children)lane.style.flex='0 0 400px';
+      return board;
+    });
+    await id('board-grip-c2').hover();
+    const edge=await board.evaluate(el=>{
+      const rect=el.getBoundingClientRect();
+      return {x:rect.left+el.clientWidth-4,y:rect.top+el.clientHeight-4};
+    });
+    await page.mouse.down();
+    await page.mouse.move(edge.x,edge.y);
+    await page.waitForFunction(el=>el.scrollLeft>60&&el.scrollTop>0,board);
+    // Pull back within the hot zone. A stationary pointer must stay put.
+    await page.mouse.move(edge.x-8,edge.y-8);
+    expect(await board.evaluate(async el=>{
+      const x=el.scrollLeft;
+      for(let i=0;i<3;i++)await new Promise(requestAnimationFrame);
+      return el.scrollLeft===x;
+    })).toBe(true);
+    await page.mouse.move(edge.x,edge.y);
+    await page.waitForFunction(el=>el.scrollLeft>220,board);
+    await page.mouse.up();
     await id('board-summary').filter({hasText: 'Todo: c1,c3 | Done: c2'}).waitFor();
   } finally { await browser.close(); }
 }, 45_000);

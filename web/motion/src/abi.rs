@@ -609,6 +609,13 @@ pub extern "C" fn m_order_row(node: u32, index: u32, key: u32, y: f64, height: f
     }
 }
 
+/// Scroll one viewport edge by a bounded frame step.
+#[no_mangle]
+pub extern "C" fn m_order_scroll(position: f64, size: f64, dt: f64) -> f64 {
+    use exact_motion::gesture::reorder::{edge_velocity, REORDER_AUTOSCROLL_MAX_DT};
+    edge_velocity(position, 0., size) * dt.clamp(0., REORDER_AUTOSCROLL_MAX_DT)
+}
+
 /// Input and preview share one call. m_out carries the target, insertion key, overlay transform
 /// and edge scroll speed, followed by (row, displacement) pairs. A negative length commits.
 #[no_mangle]

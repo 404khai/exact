@@ -494,7 +494,7 @@ fn publisher_data_names_are_reserved() {
     let mut emitted = BTreeSet::new();
     data_words(&html, &mut emitted);
     assert!(emitted.contains(ACTIVE_SITE_WORD), "{html}");
-    // These are authored Markdown options. The publisher reads but never writes them.
+    words.remove("ui-focus-cycle"); // Like the Markdown options below, this belongs to the author.
     for option in crate::live_replies::AUTHOR_OPTIONS {
         words.remove(&format!("markdown-{option}"));
     }

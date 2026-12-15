@@ -328,20 +328,21 @@ pub(crate) fn node_has_gesture(plan: &exact_plan::Plan, site: usize) -> bool {
         .bindings
         .iter()
         .map(|id| plan.binding(id))
-        .any(|b| {
-            b.kind == exact_plan::BindingKind::Prop
-                && b.id == exact_kernel_style::PropId::Dataset as u16
-                && binding_declares_gesture(plan, b.expr)
-        })
+        .any(|b| dataset_mentions(plan, &b, "exact-gesture"))
 }
 
-pub(crate) fn binding_declares_gesture(plan: &exact_plan::Plan, code: exact_plan::Code) -> bool {
-    exact_plan::bytecode::instructions(plan.code(code)).any(|ins| {
-        ins.is_ok_and(|i| {
-            i.op == exact_plan::Opcode::Str
-                && plan.str(exact_plan::StrId(i.args[0] as u32)) == "exact-gesture"
+pub(crate) fn dataset_mentions(
+    plan: &exact_plan::Plan,
+    binding: &exact_plan::BindingsRow,
+    word: &str,
+) -> bool {
+    crate::projection::props::dataset(binding)
+        && exact_plan::bytecode::instructions(plan.code(binding.expr)).any(|ins| {
+            ins.is_ok_and(|i| {
+                i.op == exact_plan::Opcode::Str
+                    && plan.str(exact_plan::StrId(i.args[0] as u32)) == word
+            })
         })
-    })
 }
 
 pub(crate) fn layout_pan(plan: &Plan) -> bool {

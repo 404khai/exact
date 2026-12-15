@@ -757,8 +757,42 @@ function bindReorder(w, root) {
       preview.set(el,animation);
     }
   }
+  // Scroll the innermost viewport with room in each direction. Moving
+  // away from an edge stops it, even if the pointer stays in its band.
+  function edgeScroll(to, dt) {
+    let movedX=false, movedY=false;
+    const limit=root===document.body ? document.scrollingElement : root;
+    for (let el=to; el; el=el===limit ? null : el.parentElement) {
+      const width=el.clientWidth, height=el.clientHeight;
+      const scrollX=!movedX && width<el.scrollWidth, scrollY=!movedY && height<el.scrollHeight;
+      if (!scrollX && !scrollY) continue;
+      const page=el===document.scrollingElement, box=el.getBoundingClientRect();
+      const x=drag.x-(page ? 0 : box.left+el.clientLeft);
+      const y=drag.y-(page ? 0 : box.top+el.clientTop);
+      if (x<0 || x>width || y<0 || y>height) continue;
+      const style=getComputedStyle(el);
+      const allowed=overflow=>overflow==='auto' || overflow==='scroll' || page && overflow==='visible';
+      let dx=scrollX && allowed(style.overflowX) ? w.m_order_scroll(x,width,dt) : 0;
+      let dy=scrollY && allowed(style.overflowY) ? w.m_order_scroll(y,height,dt) : 0;
+      if (dx*drag.directionX<0) dx=0;
+      if (dy*drag.directionY<0) dy=0;
+      if (!dx && !dy) continue;
+      const {scrollLeft,scrollTop}=el;
+      el.scrollBy({left:dx,top:dy,behavior:'instant'});
+      movedX ||= scrollLeft!==el.scrollLeft;
+      movedY ||= scrollTop!==el.scrollTop;
+      if (movedX && movedY) break;
+    }
+    if (movedX || movedY) dirty=true;
+  }
   function sample(kind, e) {
     const {row,grip,from,group,item} = drag;
+    if (kind===1 || kind===2) {
+      drag.directionX=Math.sign(e.clientX-drag.x)||drag.directionX||0;
+      drag.directionY=Math.sign(e.clientY-drag.y)||drag.directionY||0;
+      drag.x=e.clientX;
+      drag.y=e.clientY;
+    }
     if (!root.contains(grip) || key(row)!==item || grip.dataset.reorderfor!==from.id ||
         (from.dataset.reordergroup||'')!==group || grip.closest('[inert],:disabled,[aria-disabled="true"]')) return stop();
     if ((dirty || kind===3 || kind===9) && !measure()) return stop();
@@ -767,7 +801,7 @@ function bindReorder(w, root) {
     if (count===0) return stop();
     if (count===1) return; // Armed, below slop.
     const data = new Float64Array(w.memory.buffer,w.m_out(),Math.abs(count));
-    const [target,before,x,y,scale,speed] = data;
+    const [target,before,x,y,scale] = data;
     const to = values[target];
     if (count<0) {
       const neighbor = values[before];
@@ -785,8 +819,10 @@ function bindReorder(w, root) {
       const sibling=values[data[i]];
       if (sibling!==row) paint(sibling,{translate:'0 '+data[i+1]+'px'});
     }
-    if (speed) to.scrollTop+=speed*Math.min(now-last,0.05);
-    last=now;
+    if (kind===0 && drag.pointer!=null) {
+      edgeScroll(to,now-last);
+      last=now;
+    }
     if (!frame) frame=requestAnimationFrame(()=>{frame=0;if (drag) sample(0);});
   }
   function begin(e, kind) {

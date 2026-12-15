@@ -712,6 +712,13 @@ pub(crate) fn wire(
             script.push_str("function elementCommand([method,id,...args],key){focusById(id,key,node=>{if(method==='showPicker'){if(node.type==='file')node.value='';node.showPicker?.()}else if(method==='scrollBy'||node.selectionStart!=null)node[method](...args)})}");
         }
     }
+    if popovers
+        && plan
+            .view_bindings()
+            .any(|b| crate::events::dataset_mentions(plan, &b, "ui-focus-cycle"))
+    {
+        script.push_str(include_str!("popover-tab.js"));
+    }
     if selection.outbound {
         script.push_str(include_str!("outbound.js"));
     }
