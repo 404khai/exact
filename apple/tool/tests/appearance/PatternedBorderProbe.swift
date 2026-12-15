@@ -88,17 +88,25 @@ struct PatternedBorderProbe {
     precondition(curved[0] == 0 && inner.contains(0), "keep the rounded outline and its gaps")
     precondition((55...73).contains(inner.max()!), "only the top side paints its inner edge")
 
-    func wideCapsule(_ radius: Float, scale: Int) -> [UInt8] {
-      (p.top, p.right, p.bottom, p.left) = (10, 2, 10, 2)
+    func corners(_ radius: Float) {
       (p.top_left_x, p.top_left_y, p.top_right_x, p.top_right_y) = (radius, radius, radius, radius)
       (p.bottom_left_x, p.bottom_left_y) = (radius, radius)
       (p.bottom_right_x, p.bottom_right_y) = (radius, radius)
-      return render(100, 40, scale: scale)
     }
     for scale in [2, 3] {
-      let reduced = wideCapsule(20, scale: scale)
+      (p.top, p.right, p.bottom, p.left) = (10, 2, 10, 2)
+      corners(20)
+      let reduced = render(100, 40, scale: scale)
+      corners(100)
       precondition(
-        wideCapsule(100, scale: scale) == reduced, "reduce overlapping radii before inset")
+        render(100, 40, scale: scale) == reduced, "reduce overlapping radii before inset")
+
+      (p.top, p.right, p.bottom, p.left) = (6, 1, 6, 1)
+      corners(5)
+      let tight = render(100, 10, scale: scale)
+      // Exact 2 covers 2706 samples at 2× and 6056 at 3× when the inner box collapses.
+      let ink = tight.filter { $0 > 127 }.count
+      precondition(abs(ink - (scale == 2 ? 2706 : 6056)) <= 20, "collapsed border dropped dashes")
     }
   }
 }

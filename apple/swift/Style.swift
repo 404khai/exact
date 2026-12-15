@@ -643,9 +643,9 @@ private func paintRadii(_ p: ExactScenePaint) -> Radii {
   ].map { (CGFloat(max(0, $0.0)), CGFloat(max(0, $0.1))) }
 }
 func radiusScale(_ r: Radii, _ w: CGFloat, _ h: CGFloat) -> CGFloat {
-  min(
-    1, w / max(0.001, r[0].0 + r[1].0, r[3].0 + r[2].0),
-    h / max(0.001, r[0].1 + r[3].1, r[1].1 + r[2].1))
+  let x = max(r[0].0 + r[1].0, r[3].0 + r[2].0)
+  let y = max(r[0].1 + r[3].1, r[1].1 + r[2].1)
+  return min(1, x > 0 ? w / x : 1, y > 0 ? h / y : 1)
 }
 func insetRadii(_ r: Radii, _ p: ExactScenePaint, _ scale: CGFloat) -> Radii {
   r.indices.map { i in

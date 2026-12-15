@@ -1151,7 +1151,7 @@ grow = [
   [1, "Point unsupported editor resize values to a handle-free textarea (LLP 1245.001 D1)."],
   [14, "Expose the navigation padding sources with their measured clearance. LLP 1245.000."],
   [2, "Keep unmatched select values visible and check action ownership when the menu changes (LLP 1258.003)."],
-  [158, "Cache and draw fitted dashes and dots on UIKit paint layers selected by the plan (LLP 1172.023.000)."],
+  [169, "Cache and draw fitted dashes and dots on UIKit paint layers selected by the plan (LLP 1172.023.000)."],
   [18, "Share safe-area style selection between UIKit and AppKit. LLP 1252 D3."],
 ]
 
