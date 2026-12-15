@@ -52,6 +52,8 @@ pub(super) struct Sites<const SELECT: u32> {
     #[cfg(all(exact_native, exact_host_appkit))]
     pub key_capture: bool,
     #[cfg(all(exact_native, exact_host_appkit))]
+    pub bubbling_keys: alloc::collections::BTreeSet<exact_plan::ActionsId>,
+    #[cfg(all(exact_native, exact_host_appkit))]
     pointer: bool,
     #[cfg(exact_native)]
     pub snap: bool,
@@ -188,6 +190,8 @@ impl<const SELECT: u32> Sites<SELECT> {
             hover: false,
             #[cfg(all(exact_native, exact_host_appkit))]
             key_capture: _uses.contains_key("handlers.event.keycapture"),
+            #[cfg(all(exact_native, exact_host_appkit))]
+            bubbling_keys: exact_core_plan::bubbling_keys(plan),
             #[cfg(all(exact_native, exact_host_appkit))]
             pointer: crate::carried::uses_pointer(_uses),
             #[cfg(exact_native)]

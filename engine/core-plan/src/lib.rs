@@ -26,6 +26,8 @@ pub use code::{
     derive_evaluation_order, native_action_entries, resource_evaluation_order, ClipboardSite,
 };
 mod code;
+#[cfg(exact_host_appkit)]
+pub use code::bubbling_keys;
 pub use code::{
     active_press_cue, binding_closed_values, binding_literal_value, closed_string_words,
     closed_values, closed_words, display_toggles, has_press_action, literal_numbers,
@@ -292,7 +294,8 @@ impl Links {
                 .or_else(|| (uikit && key == "handlers.event.error").then_some(Lower::Metadata))
                 .or_else(|| {
                     (appkit && matches!(key,
-                        "handlers.event.pointerdown" | "handlers.event.pointermove" | "handlers.event.pointerup"))
+                        "handlers.event.pointerdown" | "handlers.event.pointermove" | "handlers.event.pointerup"
+                        | "command.stopPropagation"))
                         .then_some(Lower::Metadata)
                 })
                 .or_else(|| {

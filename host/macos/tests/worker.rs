@@ -60,6 +60,23 @@ fn layout_pan_selects_captured_input_without_pointer_handlers() {
 }
 
 #[test]
+fn stopping_a_key_is_local_to_appkit_keyboard_dispatch() {
+    let config = MacosAppConfig::defaults_for("Keys");
+    for (event, allowed) in [("keydown", true), ("keycapture", true), ("press", false)] {
+        let arg = if allowed { "(k: string)" } else { "" };
+        let plan = contract::compile(&format!(
+            "component App:\n  action stop{arg}:\n    stopPropagation()\n  view:\n    button \"Run\" {event}=stop\n"
+        )).unwrap();
+        let selected = select_for_plan(&plan, &config, true);
+        let result =
+            exact_core_link::emit_appkit(&plan, false, false, true, selected.scene_admission);
+        assert_eq!(result.is_ok(), allowed, "{event}: {:?}", result.err());
+        assert!(exact_core_link::admit_ios(&plan, false).is_err());
+        assert!(!selected.host_commands);
+    }
+}
+
+#[test]
 fn mac_capture_links_for_a_panel_without_field_keydown() {
     let config = MacosAppConfig::defaults_for("Palette");
     for (tag, editor) in [
