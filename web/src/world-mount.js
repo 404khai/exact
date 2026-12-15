@@ -77,7 +77,10 @@ function gameOpen(id,name){
       gameStatus(name,false,error);
       wrapper.dispatchEvent(new ErrorEvent('error',{message:String(error),error}));
     };
-    /*send{*/state.refused=report;/*}else{*//*}send*/
+    /*send{*/state.refused=report;
+    state.input=status=>{
+      if(current())wrapper.dispatchEvent(new MessageEvent('message',{data:JSON.stringify(status)}));
+    };/*}else{*//*}send*/
     try{
       gameStatus(name,true,null);
       const {mount}=await /*late{*/gameModule(gameBundles.get(name),state)/*}else{*/import(gameBundles.get(name))/*}late*/;
