@@ -1143,8 +1143,8 @@ mod field_observation_selection {
             "bool {NATIVE}(void *, const ExactSceneTarget *, const ExactShownIdentity *"
         )));
         assert!(canvas_call.contains(&format!("{NATIVE}(")));
-        assert!(FIELD_SWIFT.contains("textInputFocus(field, SceneNativeEvent.focus)"));
-        assert!(FIELD_SWIFT.contains("textInputFocus(field, SceneNativeEvent.blur)"));
+        assert!(FIELD_SWIFT.contains("textInputFocus(input, focused: true)"));
+        assert!(FIELD_SWIFT.contains("textInputFocus(field, focused: false)"));
         let plan_source = r#"component App
   state text = ""
   action edit(value: string)

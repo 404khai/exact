@@ -28,11 +28,11 @@ Use `clip-path="inset(50%)"` to clip a whole box while preserving its layout siz
 | `head` | Document metadata |
 | `canvas` | Drawing only. Otherwise refused because a drawing surface needs its renderer and lifecycle. |
 | `article`, `aside`, `audio`, `button`, `caption`, `dialog`, `em`, `footer`, `h1`, `h2`, `h3`, `h4` | HTML element of the same name |
-| `h5`, `h6`, `header`, `hr`, `input`, `li`, `main`, `nav`, `ol`, `option`, `progress`, `section` | HTML element of the same name |
-| `select`, `strong`, `table`, `tbody`, `td`, `textarea`, `tfoot`, `th`, `thead`, `tr`, `ul`, `video` | HTML element of the same name |
+| `h5`, `h6`, `header`, `hr`, `iframe`, `input`, `li`, `main`, `nav`, `ol`, `option`, `progress` | HTML element of the same name |
+| `section`, `select`, `strong`, `table`, `tbody`, `td`, `textarea`, `tfoot`, `th`, `thead`, `tr`, `ul` | HTML element of the same name |
+| `video` | HTML element of the same name |
 | `feBlend`, `feColorMatrix`, `feComponentTransfer`, `feComposite`, `feConvolveMatrix`, `feDiffuseLighting`, `feDisplacementMap`, `feDistantLight`, `feDropShadow`, `feFlood`, `feFuncA`, `feFuncB` | Refused. SvgFe projection: filter primitives need their fe tag and lighting child cases. |
 | `feFuncG`, `feFuncR`, `feGaussianBlur`, `feMergeNode`, `feMerge`, `feMorphology`, `feOffset`, `fePointLight`, `feSpecularLighting`, `feSpotLight`, `feTile`, `feTurbulence` | Refused. SvgFe projection: filter primitives need their fe tag and lighting child cases. |
-| `iframe` | Refused. WebView projection: an embedded document needs its navigation and message policy. |
 | `input type="date"` | Refused. control Date projection: calendar inputs need their value and accessibility projection; use a text input. |
 | `input type="datetime-local"` | Refused. control DateTimeLocal projection: calendar inputs need their value and accessibility projection; use a text input. |
 | `input type="file"` | Refused. control File projection: file needs picker and file-record delivery; use a file-capable host. |
@@ -89,7 +89,7 @@ Use `clip-path="inset(50%)"` to clip a whole box while preserving its layout siz
 | `scroll-timeline` | Refused by the CSS projector (timeline values need an animated target and scroll-driven browser cases), `scroll-timeline-axis` |
 | `view-timeline` | Refused by the CSS projector (timeline values need an animated target and scroll-driven browser cases), `view-timeline-axis` |
 | `translate` | Refused by the CSS projector (translation needs its pixel and percentage rows combined) |
-| `zoom` | Refused by the CSS projector (zoom is admitted only on WebView, whose navigation and message policy is not projected) |
+| `zoom` | Refused by the CSS projector (zoom needs a web preview size and zoom projection) |
 | `-exact-press-haptic` | Requests vibration on primary pointer-down on an enabled control when the browser supports it |
 | `line-clamp` | `-webkit-line-clamp` |
 | `animation-delay`, `animation-direction`, `animation-duration`, `animation-fill-mode`, `animation-iteration-count`, `animation-name`, `animation-play-state`, `animation-timing-function` | `animation` |
@@ -97,5 +97,3 @@ Use `clip-path="inset(50%)"` to clip a whole box while preserving its layout siz
 | `outline` | `outline-style` |
 | `text-decoration` | `text-decoration-line` |
 | `text-wrap` | `text-wrap-style` |
-
-For a keyboard ring on a native select, checkbox or range, set `outline="2px solid #3377ff"` and `outline-offset=1` in a style’s `:focus-visible:` block. The browser decides when the ring appears.

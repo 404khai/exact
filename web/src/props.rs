@@ -4,6 +4,17 @@ use crate::expr::{lower, Scope};
 use crate::plan::Plan;
 use exact_kernel_style::{PropId, PropValue};
 
+type MountedView = (
+    exact_core_engine::SsrViewId,
+    Vec<exact_core_engine::SsrInstanceStep>,
+);
+
+#[derive(Default)]
+pub(crate) struct MountedIds {
+    pub(super) names: Vec<String>,
+    by_site: std::cell::OnceCell<std::collections::BTreeMap<usize, Vec<MountedView>>>,
+}
+
 #[path = "destructive.rs"]
 pub(crate) mod destructive;
 #[path = "idref.rs"]
@@ -1260,7 +1271,7 @@ pub(crate) fn attribute_at(
     id: PropId,
     value: &PropValue,
     (tag, ns): (&str, &str),
-    ids: &[String],
+    ids: &MountedIds,
 ) -> Result<String, String> {
     if id == PropId::Value && matches!(tag, "select" | "textarea") {
         return Ok(String::new());
@@ -1311,33 +1322,19 @@ pub(crate) fn attribute_at(
         if idref::repeated_id(plan, target).is_none() {
             return Ok(name.into());
         }
-        fn find(
-            runner: &exact_core_engine::DevStyleSnapshot,
-            node: exact_core_engine::SsrNode<'_>,
-            target: usize,
-            path: &[exact_core_engine::SsrInstanceStep],
-            found: &mut Vec<exact_core_engine::SsrViewId>,
-        ) {
-            if runner
-                .view_site_path(node.id)
-                .is_some_and(|(s, p)| s.0 as usize == target && path.starts_with(&p))
-            {
-                found.push(node.id);
+        let by_site = ids.by_site.get_or_init(|| {
+            let mut index = std::collections::BTreeMap::<_, Vec<_>>::new();
+            for (view, site, path) in runner.view_sites_all() {
+                index.entry(site.0 as usize).or_default().push((view, path));
             }
-            for child in node.child_nodes() {
-                find(runner, child, target, path, found);
-            }
-        }
-        let mut found = vec![];
-        for root in runner.roots() {
-            find(
-                runner,
-                runner.view_node(root).unwrap(),
-                target,
-                &path,
-                &mut found,
-            );
-        }
+            index
+        });
+        let found: Vec<_> = by_site
+            .get(&target)
+            .into_iter()
+            .flatten()
+            .filter_map(|(view, scope)| path.starts_with(scope).then_some(*view))
+            .collect();
         if found.len() != 1 {
             return Err(format!("id reference {name:?} from site {site} matches {} instances of target site {target}; keep exactly one in this row",found.len()));
         }
@@ -1384,7 +1381,7 @@ pub(crate) fn attribute_at(
     {
         return Ok(String::new());
     }
-    let mut out = attribute_with_plan(Some(plan), id, value, tag, ns, ids)?;
+    let mut out = attribute_with_plan(Some(plan), id, value, tag, ns, &ids.names)?;
     if id == PropId::AccessibilityRole && value.as_str() == Some("alertdialog") {
         for (attr, target) in alert_targets(plan, site)? {
             let name = idref::alert_id(plan, target)?;

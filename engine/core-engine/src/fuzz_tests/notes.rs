@@ -243,11 +243,7 @@ impl<'p> Notes<'p> {
             }),
             NotesStep::Fail(pick) => self.pick(*pick, None).map(|i| {
                 let w = &self.work[i];
-                let failed = Reply::Failed {
-                    kind: FailureKind::Network,
-                    message: "offline".into(),
-                };
-                Committed::Deliver(self.ordinals[i], w.method.clone(), w.url.clone(), failed)
+                Committed::Deliver(self.ordinals[i], w.method.clone(), w.url.clone(), offline())
             }),
             NotesStep::Again(pick) => (!self.spent.is_empty()).then(|| {
                 let cap = self.spent[pick % self.spent.len()].clone();
@@ -528,6 +524,13 @@ fn resource_named<'a>(e: &'a CoreEngine, name: &str) -> Option<&'a exact_plan::V
     e.session.as_ref()?.resource_value(i)
 }
 
+fn offline() -> Reply {
+    Reply::Failed {
+        kind: FailureKind::Network,
+        message: "offline".into(),
+    }
+}
+
 /// A note record's id and title, as a reply carries them.
 fn note_of(v: &exact_plan::Value) -> Option<(String, String)> {
     let exact_plan::Value::Record(fields) = v else {
@@ -548,7 +551,7 @@ fn json_body(id: &str, title: &str) -> String {
 
 /// A fresh session built from `state`'s committed values rather than its history: opened,
 /// its list delivered in one reply, its router set in one turn, the open note's reply
-/// delivered, the draft typed and a failed save failed again, then settled. Every kept
+/// delivered, failed reads restored, the draft typed and any failed save repeated. Every kept
 /// occurrence is then a first render. `None` for a state this cannot build: a draft
 /// belonging to a note that is not open or with no field to type it into, or a failed save
 /// this note cannot send again.
@@ -580,7 +583,8 @@ fn canonical(plan: &Plan, state: &mut Host) -> Result<Option<Host>, String> {
         .flatten()
         .unwrap_or_default();
     // Read without numbering a node of the live session.
-    let failed_save = (e.session.as_ref()).is_some_and(|s| s.target("error").is_some());
+    let shown = |id: &str| e.session.as_ref().is_some_and(|s| s.target(id).is_some());
+    let failed_save = shown("error");
     // A draft of another note, or of none under an open one, is typed nowhere here: its
     // record differs from a clean one in what the title reads.
     if (editing && draft_of != open) || (failed_save && open.is_empty()) {
@@ -648,6 +652,35 @@ fn canonical(plan: &Plan, state: &mut Host) -> Result<Option<Host>, String> {
             return Err(format!("the note reply: {v:?}"));
         }
     }
+    // Both reads keep the last value on failure. Refresh after restoring that value.
+    for (target, retry, request) in [
+        ("retry-list", "retryList", "list"),
+        ("retry-detail", "retryDetail", "note"),
+    ] {
+        if !shown(target) {
+            continue;
+        }
+        let action = e
+            .plan
+            .actions
+            .iter()
+            .position(|a| e.plan.str(a.name).ends_with(retry))
+            .ok_or_else(|| format!("no {retry} action"))?;
+        let session = h.engine.session.as_mut().unwrap();
+        session
+            .action(exact_plan::ActionsId(action as u32), &[])
+            .map_err(|error| format!("{retry}: {error:?}"))?;
+        let read = h
+            .engine
+            .take_work()
+            .into_iter()
+            .find(|w| kind(w) == request)
+            .ok_or_else(|| format!("no {request} retry"))?;
+        let verdict = h.engine.deliver(&read.capability, offline());
+        if verdict != Verdict::Accepted {
+            return Err(format!("{request} failure: {verdict:?}"));
+        }
+    }
     // A draft typed into a covered note column while no note is open belongs to no note
     // and is typed again into that column.
     if editing {
@@ -665,11 +698,7 @@ fn canonical(plan: &Plan, state: &mut Host) -> Result<Option<Host>, String> {
         let Some(save) = (h.engine.take_work().into_iter()).find(|w| kind(w) == "save") else {
             return Ok(None);
         };
-        let failed = Reply::Failed {
-            kind: FailureKind::Network,
-            message: "offline".into(),
-        };
-        h.engine.deliver(&save.capability, failed);
+        h.engine.deliver(&save.capability, offline());
     }
     settle(&mut h)?;
     Ok(Some(h))
@@ -847,6 +876,32 @@ pub(crate) fn campaign(
         report.push(line);
     }
     (report, stats, runs)
+}
+
+#[test]
+fn a_fresh_notes_session_keeps_failed_reads_and_their_retry_controls() {
+    use NotesStep::*;
+    let plan = plan();
+    let mut notes = Notes::new(&plan, &Config::default());
+    for step in [
+        Fail(0),
+        Settle,
+        Press("retry-list".into()),
+        Reply(0, "list", list_body(&[(1, "Hello".into())]), "fresh"),
+        Press("row-1".into()),
+        Fail(0),
+        Settle,
+        Press("retry-detail".into()),
+        Reply(0, "note", note_body("1", "Hello"), "fresh"),
+        Settle,
+    ] {
+        if let Press(id) = &step {
+            let session = notes.host.engine.session.as_ref().unwrap();
+            assert!(session.target(id).is_some(), "missing {id}");
+        }
+        assert!(notes.run(&step), "{step:?}: {:?}", notes.failures[0].detail);
+    }
+    assert_eq!(notes.stats.rebuilt, notes.stats.states);
 }
 
 #[test]
