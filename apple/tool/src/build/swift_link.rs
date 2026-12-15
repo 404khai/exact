@@ -186,6 +186,9 @@ pub(super) fn select_opt_in_hosts(
         sources,
     );
     let motion = super::motion::select(plan, canvas, resident, dynamic_core, sources)?;
+    if motion && box_shadow {
+        sources.push(root().join("apple/motion/ShadowExit.swift"));
+    }
     let uses_refresh = exact_core_link::plan_uses_refresh(plan);
     if canvas && uses_refresh {
         return Err(

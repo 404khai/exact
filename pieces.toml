@@ -1152,6 +1152,7 @@ grow = [
   [2, "Keep unmatched select values visible and check action ownership when the menu changes (LLP 1258.003)."],
   [10, "Keep displayed subtree shadows in the exit image and discard partial hierarchy captures."],
   [18, "Share safe-area style selection between UIKit and AppKit. LLP 1252 D3."],
+  [20, "Link displayed subtree capture only for UIKit products with motion and box shadows (LLP 1258.003 D2)."],
 ]
 
 [[piece]]

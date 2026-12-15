@@ -8,6 +8,11 @@ import UIKit
 private let pressDuration: CFTimeInterval = 0.12
 private let maxGhostPixels: CGFloat = 2048.0
 
+@inline(__always)
+private func drawExitShadows<T: UIView>(
+  _: T, over _: CALayer?, from _: CALayer?, bounds _: CGRect, in _: CGContext
+) -> Bool { false }
+
 /// Opt-in native iOS tactile press feedback (`Table::PressFeedback`, `LLP 1061` D1/D7) and
 /// Core Animation CSS keyframe / exit animation presenter (`Table::KeyframeAnim`, `LLP 1055` D5,
 /// `LLP 1063`). Session-scoped via associated object on `SessionView` (`P12`), `0 B` on apps
@@ -286,20 +291,13 @@ final class MotionHost: NSObject {
       format.opaque = false
       let renderer = UIGraphicsImageRenderer(size: bounds.size, format: format)
       let image = renderer.image { ctx in
-        // Layer rendering omits shadows. Use the displayed subtree only when
-        // its root alpha and fill will not be applied a second time on the ghost.
-        func hasShadow(_ layer: CALayer) -> Bool {
-          layer.shadowOpacity > 0 || layer.sublayers?.contains(where: hasShadow) == true
+        if let view, liveOpacity == 1, savedViewOp == 1, !exitHasBg,
+          drawExitShadows(
+            view, over: paintLayer, from: presented, bounds: bounds, in: ctx.cgContext)
+        {
+          return
         }
         paintLayer?.render(in: ctx.cgContext)
-        if let view, liveOpacity == 1, savedViewOp == 1, !exitHasBg,
-          presented?.bounds == bounds, hasShadow(view.layer)
-        {
-          let rect = CGRect(origin: .zero, size: bounds.size)
-          if view.drawHierarchy(in: rect, afterScreenUpdates: false) { return }
-          ctx.cgContext.clear(rect)
-          paintLayer?.render(in: ctx.cgContext)
-        }
         view?.layer.render(in: ctx.cgContext)
       }
       ghost.contents = image.cgImage

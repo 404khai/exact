@@ -1381,6 +1381,7 @@ MainActor.assumeIsolated {{ runProbe() }}
     fs::write(&wire_swift, exact_scene::MOTION_SWIFT).expect("write MotionWire.swift");
 
     let motion_host = repo_root().join("apple/motion/MotionHost.swift");
+    let shadow_exit = repo_root().join("apple/motion/ShadowExit.swift");
     let motion_keyframes = repo_root().join("apple/motion/MotionKeyframes.swift");
     let sdk = sim_sdk();
     let target = sim_target();
@@ -1413,6 +1414,7 @@ MainActor.assumeIsolated {{ runProbe() }}
                 .to_str()
                 .unwrap(),
             motion_host.to_str().unwrap(),
+            shadow_exit.to_str().unwrap(),
             motion_keyframes.to_str().unwrap(),
         ])
         .output()
