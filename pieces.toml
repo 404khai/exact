@@ -351,6 +351,10 @@ grow = [
   [88, "Check publication inputs against Contract declarations and report skipped checks (LLP 1172.011 E10)."],
   [30, "Reach stream commands and project opt-in hint tracking, keyboard rings and numeric appearance (LLP 1172.011, 1183.011)."],
   [5, "Project explicit browser font smoothing and limit thumb transitions to shadow changes with motion enabled (LLP 1172.011)."],
+  [10, "Keep focused button rows and measured scroll destinations, update long preview ranges and move list tests to a test module (LLP 1172.011 E4, LLP 1250.003 D3)."],
+  [1935, "Map numeric ranges into their results, update selected rows by key and share fixed text across accepted turns (LLP 1172.011 E4, E10)."],
+  [1, "Keep the projection API for HTML escaping after moving it to the web sanitizer (LLP 1191 D2.4)."],
+  [165, "Publish independent viewport size choices as media rules and keep mixed reads in one turn (LLP 1172.011 E3)."],
 ]
 
 [[piece]]

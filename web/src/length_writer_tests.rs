@@ -54,7 +54,7 @@ fn asynchronous_writers_keep_length_choices_live() {
                 "Dimension comparison",
                 "en",
                 &seeded,
-                ("", &census.layout_defaults.css()),
+                ("", &census.layout_defaults.css(), ""),
                 "",
                 false,
             ) + output::DOCUMENT_END;
