@@ -10,6 +10,7 @@ packed-toolchain = ["dep:exact-toolchain"]
 
 [dependencies]
 exact-toolchain = { path = "../toolchain", optional = true }
+exact-js-ts-build = { path = "../js/ts-build" }
 exact-filesystem = { path = "../filesystem" }
 exact-style = { path = "../engine/style" }
 exact-markdown = { path = "../markdown" }

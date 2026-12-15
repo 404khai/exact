@@ -27,6 +27,10 @@ pub(super) struct CheckerWork {
 }
 
 impl CheckerWork {
+    pub(super) fn account(&mut self, bytes: usize) {
+        self.bytes = self.bytes.saturating_add(bytes as u64);
+    }
+
     pub(super) fn small(&self, declarations: usize, harness: usize) -> bool {
         !self.expands_types
             && self
@@ -307,7 +311,7 @@ impl Stager<'_> {
             let text = fs::read_to_string(&canonical)?;
             let (cleaned, refs) = scan_module(text, source_type)?;
             fs::write(&dest, &cleaned)?;
-            self.work.bytes = self.work.bytes.saturating_add(cleaned.len() as u64);
+            self.work.account(cleaned.len());
             self.work.expands_types |= refs.expands_types;
             Ok(Some(refs))
         } else {

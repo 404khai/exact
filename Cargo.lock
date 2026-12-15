@@ -3172,6 +3172,7 @@ dependencies = [
  "exact-engine-slice",
  "exact-filesystem",
  "exact-forma",
+ "exact-js-ts-build",
  "exact-kernel-style",
  "exact-location",
  "exact-markdown",
