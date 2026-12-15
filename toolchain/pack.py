@@ -431,6 +431,13 @@ def pack_staged(origin, stage, commit, core_target, executable, built_bootstrap,
         prepared = Path(managed_rust)
         if not prepared.is_dir():
             raise SystemExit(f"toolchain.managed-rust-missing: stage the compiler pack at {prepared}")
+        if core_target == WINDOWS_X64 and web_bake is not None:
+            # Both standard libraries together exceed the archive limit. Keep the
+            # publisher's sysroot intact for subsequent builds.
+            prepared = shutil.copytree(prepared, stage / "managed-rust", symlinks=True)
+            target_lib = evaluator / "lib/rustlib" / WASM_TARGET
+            target_lib.parent.mkdir()
+            (prepared / "rust/lib/rustlib" / WASM_TARGET).rename(target_lib)
         inputs["managed-rust"] = prepared
     parts = {name: component(directory, name, {}) for name, directory in inputs.items()}
     pins = {name: {"sha256": p["hash"], "archive_bytes": p["archive_bytes"]} for name, p in parts.items()}
