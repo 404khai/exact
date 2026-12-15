@@ -94,8 +94,10 @@ final class AppRouteSheets {
           let sheet = MacRouteSheet(
             contentRect: CGRect(origin: .zero, size: size),
             styleMask: style, backing: .buffered, defer: true)
+          let previous = host.pointerRoot
           windows.append(sheet)
           sheet.start(host, root, parent)
+          host.movePointerTracking(from: previous)
         }
         windows[index].showPages(entries, snapshot)
       }
@@ -107,7 +109,9 @@ final class AppRouteSheets {
 
   @MainActor func ended(_ sheet: MacRouteSheet, _ host: SessionView) {
     guard ending === sheet, windows.last === sheet, !host.retired else { return }
+    let previous = host.pointerRoot
     windows.removeLast()
+    host.movePointerTracking(from: previous)
     ending = nil
     settle(host)
     if !transitioning, let presenter = sheet.presenter, macInputWindow(host) === presenter,
@@ -230,6 +234,18 @@ final class MacRouteSheet: NSWindow {
       return nil
     }
     return host
+  }
+
+  override func resignKey() {
+    super.resignKey()
+    guard let host = inputHost else { return }
+    host.pointerInput.end(host)
+    host.leavePointer()
+  }
+
+  override func sendEvent(_ event: NSEvent) {
+    if let host = inputHost, host.pointerInput.route(host, event) { return }
+    super.sendEvent(event)
   }
 
   // The document's SessionView is outside the sheet's responder chain.

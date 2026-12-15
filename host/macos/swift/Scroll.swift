@@ -1064,9 +1064,7 @@ extension SessionView {
       flushMacScrollReports(finishedOnly: true)
     }
     // Re-hit-test hover/cursor once scrolling rests under a stationary pointer (`Exact2 Trap 31`).
-    if let window, window.isKeyWindow {
-      updatePointerTarget(windowPoint: window.mouseLocationOutsideOfEventStream)
-    }
+    refreshPointerTarget()
   }
 
   func flushMacScrollReports(finishedOnly: Bool = false) {

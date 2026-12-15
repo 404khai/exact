@@ -140,7 +140,7 @@ func macHasPointerTarget(_ snapshot: Snapshot, _ id: UInt32) -> Bool {
     guard let box = contact.owner, host.views[contact.node] === box, box.nodeId == contact.node,
       let snapshot = host.snapshot, snapshot.node(contact.node)?.generation == contact.generation,
       !snapshot.inert(contact.node), !box.isDisabled, !box.pointerEventsNone,
-      !box.isHiddenOrHasHiddenAncestor, box.window === host.window
+      !box.isHiddenOrHasHiddenAncestor, box.window === host.pointerRoot.window
     else { return nil }
     return box
   }
@@ -149,7 +149,7 @@ func macHasPointerTarget(_ snapshot: Snapshot, _ id: UInt32) -> Bool {
     guard let box = live(c, host) else { return }
     let event = c.last
     let offset = box.convert(event.locationInWindow, from: nil)
-    let point = host.convert(event.locationInWindow, from: nil)
+    let point = host.pointerRoot.convert(event.locationInWindow, from: nil)
     let flags = event.modifierFlags
     var modifiers = 0
     if flags.contains(.shift) { modifiers |= 1 }
@@ -195,12 +195,13 @@ func macHasPointerTarget(_ snapshot: Snapshot, _ id: UInt32) -> Bool {
     pending = c
     guard !waiting else { return }
     self.host = host
-    if host.window?.occlusionState.contains(.visible) == true {
+    let root = host.pointerRoot
+    if root.window?.occlusionState.contains(.visible) == true {
       if let frame {
         frame.isPaused = false
         return
       }
-      let link = host.displayLink(target: self, selector: #selector(step))
+      let link = root.displayLink(target: self, selector: #selector(step))
       link.add(to: .main, forMode: .common)
       frame = link
     } else {
@@ -245,7 +246,7 @@ func macHasPointerTarget(_ snapshot: Snapshot, _ id: UInt32) -> Bool {
   }
 
   func route(_ host: SessionView, _ event: NSEvent) -> Bool {
-    guard event.window == nil || event.window === host.window else { return false }
+    guard event.window == nil || event.window === host.pointerRoot.window else { return false }
     switch event.type {
     case .leftMouseDown:
       if pending != nil || held != nil { end(host) }

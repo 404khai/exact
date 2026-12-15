@@ -140,9 +140,14 @@ Every structural bottleneck observed in exact2's AppKit host is prevented by des
 2. **Zero per-node `NSTrackingArea`s and zero per-node `resetCursorRects()` overrides:**
    - No child `NSView` in `host/macos/swift/` ever overrides `resetCursorRects()` or calls `addTrackingArea(_:)`.
    - `SessionView` installs **exactly one** viewport-level `NSTrackingArea` with `[.mouseMoved, .mouseEnteredAndExited, .cursorUpdate, .activeInKeyWindow, .inVisibleRect]`, and implements `cursorUpdate(with:)` so AppKit and native text fields never silently clobber cursors after menus/drags.
+   - Move that tracking area from the document to the foreground route
+     sheet and back as presentations change. Cancel a pending drag or
+     hover when the window changes. Use the current pane for hit tests,
+     cursor updates, client coordinates and the display link. Keep offsets
+     relative to the original target.
    - Pointer hover (`SceneNativeEvent.hoverenter`/`hoverleave`) and `NSCursor` (`.arrow`, `.pointingHand`, `.iBeam`) resolve from one hit-test against the published `Snapshot` (accumulating scroll offsets, ancestor clips, and paint order — exposing a clean FFI helper over `Snapshot::hit` / hover-target query in `apple/src/snapshot.rs` so geometry hit-testing stays single-source in Rust, `P11`!).
    - Re-evaluate the resting pointer target after (a) mouse move (throttled to display refresh), (b) revision apply under a stationary pointer, and (c) scroll end / 100 ms scroll rest.
-   - **Work law (`W10`):** Total live `NSTrackingArea`s owned by `SessionView`'s subtree stays constant (`1`) as mounted rows grow 8× (`100 -> 800` / `1,000` rows), verified by a runtime counter + W1 seed.
+   - **Work law (`W10`):** Total live `NSTrackingArea`s owned by the session in its active pane stays constant (`1`) as mounted rows grow 8× (`100 -> 800` / `1,000` rows), verified by a runtime counter + W1 seed.
 
 3. **Single-owner session serialization, synchronous `focusout` enqueue, and field-editor IME fencing:**
    - **One owner thread (main thread in Slice 1, matching iOS `SessionView`):** All `exact_session_*`, `exact_carrier_*`, `exact_session_font_ref`, scroll reports, and input posts run strictly on the main actor / main `DispatchQueue` (with `URLCarrier`'s `wire` queue performing network I/O asynchronously and posting completions back onto the main queue — never concurrently touching the session handle, `P2`/`P12`).
@@ -377,6 +382,11 @@ before and after Escape closes the nested sheet. Check that a handled
 Tab leaves focus in place. On the Recent page, exercise both directions
 and wraparound before and after reordering the same controls. Start
 from the window and from a button with a negative rank.
+
+Follow the original tracking area into the nested sheet and back to
+the document. On the resized address sheet, check the hover handler,
+resize cursor, pointer down and up, target offsets and client position.
+Moving off the target sends one leave.
 Switch the picker between all and recent addresses on the same visit.
 The page and actions change while the sheet retains its window and
 responds to local inset and size changes. Exercise a generation-only
