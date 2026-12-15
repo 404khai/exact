@@ -401,6 +401,7 @@ grow = [
   [1, "Report the rejected distribution profile on build and push."],
   [7, "Locate rejected Contract tools at their declared names."],
   [10, "Report each build target’s mode or missing prerequisite in terminal setup from the same host matrix as JSON (LLP 1209.002 D1)."],
+  [8, "Give ranged list and native binding refusals a concrete repair (LLP 1258.003)."],
 ]
 
 [[piece]]
