@@ -635,6 +635,11 @@ fn prepare_inner(
         options.fragment.is_some() || snapshot.is_some(),
     )?;
     modules::Modules::init(manifest, &mut plan, map, &app, census, &mut assets)?;
+    for (file, bytes) in &assets {
+        if let Some(path) = file.strip_prefix("exact-app-modules/") {
+            external_inputs.insert(format!("modules/web/{path}"), bytes.clone());
+        }
+    }
     app_module.attach(&mut plan, &mut assets);
     motion::Motion::init(&app, &mut plan, census, &mut assets, &mut external_inputs)
         .map_err(|why| refusal(INPUT, why, motion::WASM_FIX))?;

@@ -3,6 +3,19 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 export function registerPublications(build, visit, read) {
+  test('a client shell needs a router before startup can adopt form controls', () => {
+    const source = `component App:
+  state name = ""
+  action edit(value: string):
+    name = value
+  view:
+    input aria-label="Name" value=name input=edit
+`;
+    const config = {app:{id:'dev.exact.form',name:'Form'},web_routes:{client_shell:true}};
+    const {result} = build('shell-no-router', source, false, {'app.json':JSON.stringify(config)});
+    expect(result.exitCode).toBe(1);
+    expect(result.stdout.toString()).toContain('web_routes.client_shell');
+  });
   for (const dev of [false,true]) {
     test(`declared settings survive publication and import each typed value once (${dev ? 'development' : 'release'})`, async () => {
       const source = `component App:
@@ -90,6 +103,54 @@ export function registerPublications(build, visit, read) {
         await page.getByRole('button',{name:'Choose'}).click();
         expect(await read(page,'factor')).toBe('0.5');
       }, path => path==='/seed' ? new Response('<html></html>',{headers:{'content-type':'text/html'}}) : pages.has(path) ? new Response(pages.get(path),{headers:{'content-type':'text/html'}}) : undefined);
+    });
+    test(`a client shell keeps the visit through hash and query edits (dev=${dev})`, async () => {
+      const source = `routes nav:
+  home "/"
+    item "/items/:id"
+component App:
+  action follow(url: string):
+    nav = go(nav, url)
+  action change:
+    nav = open(nav, "/items/1?sort=a#second")
+  action clear:
+    nav = push(nav, "/items/1?sort=a")
+  action sort:
+    nav = replace(nav, "/items/1?sort=b")
+  view:
+    main navigationKey=top(nav).id.toString() navigate=follow:
+      text top(nav).id.toString() testId="visit"
+      text fragment(top(nav)) testId="hash"
+      text searchParam(top(nav), "sort") testId="sort"
+      button "Change" press=change
+      button "Clear" press=clear
+      button "Sort" press=sort
+      for entry in stack(nav) key=entry.id:
+        column navigationKey=entry.id.toString():
+          text entry.name
+      box height=3000 flex-shrink=0
+`;
+      const config = {app:{id:'dev.exact.visit',name:'Visit'},web_routes:{client_shell:true}};
+      const {result,out} = build(`shell-edit-${dev}`, source, dev, {'app.json':JSON.stringify(config)});
+      expect(result.exitCode,result.stdout.toString()).toBe(0);
+      await visit(readFileSync(join(out,'index.html'),'utf8'), async (page,url) => {
+        await page.goto(new URL('/items/1?sort=a#first',url).href);
+        const id = await read(page,'visit');
+        const state = async () => [await read(page,'visit'),await read(page,'hash'),new URL(page.url()).hash];
+        expect(await state()).toEqual([id,'first','#first']);
+        await page.getByRole('button',{name:'Change'}).click();
+        const changed = await state();
+        await page.getByRole('button',{name:'Clear'}).click();
+        const cleared = await state();
+        const offset = await page.getByRole('button',{name:'Sort'}).evaluate(button => {
+          scrollTo(0,400);
+          const before = scrollY;
+          button.click();
+          return [before,scrollY];
+        });
+        expect(await read(page,'sort')).toBe('b');
+        expect([changed,cleared,offset]).toEqual([[id,'second','#second'],[id,'',''],[400,400]]);
+      }, path => path.startsWith('/assets/session.') ? new Response(Bun.file(join(out,path))) : undefined);
     });
     test(`an unfocused client shell sends keys to its route host (dev=${dev})`, async () => {
       const source = `routes nav:
