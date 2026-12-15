@@ -81,6 +81,7 @@ impl Trace {
         self.host.content = self.geometry.extent;
         let before = self.host.writes;
         if let Some(ack) = self.host.layout(self.list, row) {
+            let ack = ack.restore_scene_total(self.core.pending());
             self.core.acknowledge(ack);
             if self.host.writes != before {
                 let echo = self.core.report(self.host.report(Origin::Placement));
@@ -965,6 +966,41 @@ fn a_following_list_follows_same_count_streaming_growth() {
 #[test]
 fn two_coalesced_prepends_move_the_viewport_once_by_their_total() {
     prepends(Mutant::None).unwrap();
+}
+
+#[test]
+fn a_fractional_scene_total_retires_its_run() {
+    let mut trace = Trace::reading(Mutant::None).unwrap();
+    let correction = f64::from(0.1_f32);
+    trace.edit(101, 4040., true, 40.);
+    trace.edit(101, 4040. + correction, true, correction);
+    assert_ne!(40. + correction, f64::from((40. + correction) as f32));
+    assert_eq!(trace.frame().unwrap(), 1);
+    assert_eq!(trace.core.unapplied(), 0.);
+    let next = trace.edit(102, 4060. + correction, true, 20.).unwrap();
+    assert_eq!(next.payload, Payload::Delta { run: 2, total: 20. });
+}
+
+#[test]
+fn only_an_exact_echo_of_the_current_scene_total_recovers_precision() {
+    let mut trace = Trace::reading(Mutant::None).unwrap();
+    let row = trace.edit(101, 4040.1, true, 40.1);
+    let ack = trace.host.layout(trace.list, row).unwrap();
+    assert_eq!(ack.restore_scene_total(row).applied, 40.1);
+    for other in [
+        Ack { sequence: 0, ..ack },
+        Ack { run: 2, ..ack },
+        Ack {
+            cancelled: true,
+            ..ack
+        },
+        Ack {
+            applied: f64::from_bits(ack.applied.to_bits() + 1),
+            ..ack
+        },
+    ] {
+        assert_eq!(other.restore_scene_total(row), other);
+    }
 }
 
 #[test]

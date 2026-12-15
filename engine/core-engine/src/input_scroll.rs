@@ -161,6 +161,7 @@ where
         else {
             return Verdict::Dropped;
         };
+        let ack = ack.restore_scene_total(session.list_request(id));
         if session.acknowledge_list(id, ack) {
             self.view.status.changed(false);
         }
