@@ -26,6 +26,8 @@ Use `openURL(url)` to open a new tab or `share(title=, text=, url=)` to ask the 
 
 If a source needs browser APIs, opt in with `"modules": ["app-sources"]` in `app.json`. In `modules/web/index.mjs`, export `implementation()` and return an object with a method for each app source. This replaces the pure `app.ts` path for this web build. The module has the page's full origin privileges. Publish only trusted code and keep secrets out of the module and its assets.
 
+Set `fn.pure = true` on a source method only if it computes its result from its arguments and has no side effects. Once the app module loads, the host can run such a source before commit and discard its result on rollback. Only a synchronous value that passes the Contract shape check can make the new key current. The host rejects streams and promises from marked methods. All other app sources still start after commit.
+
 Methods take positional arguments and may return promises. Contract checks the reply shape. An ordinary read may also return a `ReadableStream` of replies. Its reader stays live until the stream ends, the request changes, its gate closes or the page retires. Implement `cancel()` to release the underlying connection. `current(read)` stays true while refreshing the same arguments, including changes to trailing `with` values.
 
 A committed reply can feed a new read, even when the two reads change roles after navigation. Exact checks each key again before dispatch. Include the team or grant in the request key and check `current(read)` and the grant in the reply before using private data. Keep each chain of requests finite. A cycle through pending flags, page gates or derives still fails the order check. See [the stream and file tests](tests/app-data-browser.test.mjs).
@@ -97,6 +99,8 @@ The publisher includes the shared Rust reader only for a changing binding. The b
 ## Edit a Markdown document
 
 Use `textarea markup="markdown"` for source edits. The field's `selectionchange` handler receives an `InputEvent` with UTF-16 offsets. Its `select` handler receives a `MarkdownSelection`. To apply a toolbar command, use `format("draft", "bold")` with the field's ID. The editor needs WebAssembly and accepts up to 128 KiB of source and command text per edit. Without WebAssembly, the field still accepts plain text.
+
+Set `"web_styled_markdown": true` to hide Markdown syntax in fields mounted on the client. Each field uses the reader's styles, keeps Markdown in its value and reports source offsets. Undo and redo stay with that field and reset when a new value replaces the draft. Server-rendered fields and browsers without plaintext editing support retain a native textarea.
 
 Declare `markdown-paragraphs` in the manifest's `data` list and set `data-markdown-paragraphs="true"` on the field to start a new paragraph with Enter. Shift+Enter inserts a line break. In a list or quote, both keys continue the block.
 

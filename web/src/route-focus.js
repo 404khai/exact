@@ -31,6 +31,8 @@ function routeJump(changed,hash){
     /* Follow remounts only while no other control has claimed focus. */
     if(anchorNode&&document.activeElement!==document.body){routeAnchor=anchorNode=null;return}
     anchorNode=node;
+    /* A found anchor now owns scroll, even if a saved scroller is still missing. */
+    /*route-scroll{*//*scroll-task{*/scrollCancel();/*}else{*/routeScrollCancel();/*}scroll-task*//*}else{*//*}route-scroll*/
     if(node.tabIndex<0&&!node.hasAttribute('tabindex'))node.tabIndex=-1;
     node.focus({preventScroll:true});
     node.scrollIntoView();

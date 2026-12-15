@@ -405,6 +405,11 @@
       },
       "x-ios-impact": "metadata-only"
     },
+    "web_styled_markdown": {
+      "type": "boolean",
+      "description": "Draw Markdown inserted fields as styled text with source offsets and local undo.",
+      "x-ios-impact": "metadata-only"
+    },
     "web_live_markdown": {
       "type": "boolean",
       "description": "Render changing Markdown documents and keyed resource rows with the shared Rust reader.",

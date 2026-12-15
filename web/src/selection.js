@@ -1,6 +1,6 @@
 // Field selections live on the control. Reader selections live on the document.
 function attachSelection(n,type,run){
-  if(n.matches('textarea,input')){
+  if(n._styled||n.matches('textarea,input')){
     const deliver=e=>{
       if(type==='select'&&n.hasAttribute('data-exact-editor')){
         const s=editorFacts(n);

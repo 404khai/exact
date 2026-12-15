@@ -87,7 +87,18 @@ pub extern "C" fn edit(start: u32, end: u32, split: usize, argument: usize) -> *
             return std::ptr::null();
         };
         let range = exact_markdown::Range { start, end };
-        let result = if name.is_empty() {
+        let result = if name == "projection" {
+            let styled = exact_markdown::style(source, None);
+            let mut pairs: Vec<_> = styled
+                .delimiters
+                .iter()
+                .copied()
+                .chain(styled.links.iter().map(|link| (link.open, link.close)))
+                .map(|(a, b)| [a.start, a.end, b.start, b.end])
+                .collect();
+            pairs.sort_unstable_by_key(|p| p[3] - p[0]);
+            format!("[{},{pairs:?}]", exact_markdown::wire::styled(&styled))
+        } else if name.is_empty() {
             exact_markdown::wire::selection(source, range)
         } else {
             exact_markdown::wire::edit(source, range, name, arg)

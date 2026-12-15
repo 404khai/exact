@@ -470,17 +470,20 @@ component Transcript:
   }
 },30000);
 
-for(const dev of [false,true])test('Markdown editing preserves UTF-16 ranges, undo and safe link sharing dev='+dev,async()=>{
+for(const [dev,styled] of [[false,false],[true,false],[false,true]])test('Markdown editing preserves UTF-16 ranges, undo and safe link sharing dev='+dev+' styled='+styled,async()=>{
   const app=mkdtempSync(join(tmpdir(),'exact-editor-')),out=join(app,'site');
   let browser;
   try{
-    writeFileSync(join(app,'app.json'),JSON.stringify({name:'Editor',app:{name:'Editor',id:'dev.exact.editor'},data:['markdown-source-selection','markdown-paragraphs','markdown-links','markdown-preview','markdown-tables'],web_live_markdown:true}));
+    writeFileSync(join(app,'app.json'),JSON.stringify({name:'Editor',web_styled_markdown:styled,app:{name:'Editor',id:'dev.exact.editor'},data:['markdown-source-selection','markdown-paragraphs','markdown-links','markdown-preview','markdown-tables'],web_live_markdown:true}));
     writeFileSync(join(app,'app.contract'),`
 routes nav:
   tab home "/":
     item "/item/:id"
 
 component App:
+  state editing = ${!styled}
+  action openEditor:
+    editing = true
   state body = "(🐱)"
   state offset = 0
   state range = ""
@@ -506,7 +509,10 @@ component App:
   view:
     column:
       text top(nav).name
-      textarea id="draft" aria-label="Draft" value=body markup="markdown" data-markdown-paragraphs="true" input=edit select=inspect selectionchange=move
+      if !editing:
+        button "Edit" press=openEditor
+      else:
+        textarea id="draft" aria-label="Draft" value=body markup="markdown" data-markdown-paragraphs="true" input=edit select=inspect selectionchange=move
       button "Bold" press=bold
       button "Open" press=follow
       button "Share" press=sendLink
@@ -554,7 +560,9 @@ component LinkTool:
       WebAssembly.instantiate=async(...args)=>{await ready;return instantiate(...args)};
     });
     await page.goto('https://editor.example/');
-    const field=page.locator('textarea'),reader=page.getByTestId('reader');
+    if(styled)await page.getByRole('button',{name:'Edit',exact:true}).click();
+    const field=page.getByRole('textbox',{name:'Draft'}),reader=page.getByTestId('reader');
+    const value=()=>field.evaluate(n=>n.value);
     const show=(id,text)=>until(async()=>await page.getByTestId(id).textContent()===text,id+'='+text);
     await field.focus();
     await field.evaluate(n=>n.setSelectionRange(1,3));
@@ -563,36 +571,36 @@ component LinkTool:
     await reader.locator('span').first().waitFor();
     await show('range','1/3');
     await page.getByRole('button',{name:'Bold'}).click();
-    expect(await field.inputValue()).toBe('(**🐱**)');
+    expect(await value()).toBe('(**🐱**)');
     await show('offset','5');
     await show('facts','bold');
     await reader.evaluate(n=>getSelection().selectAllChildren(n.children[1]));
     await show('selected','3/5');
     await field.press('ControlOrMeta+z');
-    expect(await field.inputValue()).toBe('(🐱)');
+    expect(await value()).toBe('(🐱)');
     await field.evaluate(n=>n.setSelectionRange(1,3));
     await field.press('ControlOrMeta+b');
-    expect(await field.inputValue()).toBe('(**🐱**)');
+    expect(await value()).toBe('(**🐱**)');
     await field.press('ControlOrMeta+z');
     await field.press('ControlOrMeta+Shift+z');
-    expect(await field.inputValue()).toBe('(**🐱**)');
+    expect(await value()).toBe('(**🐱**)');
     await field.fill('- task');
     await field.press('Enter');
-    expect(await field.inputValue()).toBe('- task\n- ');
+    expect(await value()).toBe('- task\n- ');
     await field.fill('🐱');
     await field.press('Enter');
-    expect(await field.inputValue()).toBe('🐱\n\n');
+    expect(await value()).toBe('🐱\n\n');
     await show('offset','4');
     await field.press('ControlOrMeta+z');
-    expect(await field.inputValue()).toBe('🐱');
+    expect(await value()).toBe('🐱');
     expect(await field.evaluate(n=>[n.selectionStart,n.selectionEnd])).toEqual([2,2]);
     await field.press('Shift+Enter');
-    expect(await field.inputValue()).toBe('🐱\n');
+    expect(await value()).toBe('🐱\n');
     const virtualReturn=isComposing=>field.evaluate((n,isComposing)=>
       n.dispatchEvent(new InputEvent('beforeinput',{cancelable:true,isComposing,inputType:'insertLineBreak'})),isComposing);
     expect(await virtualReturn(true)).toBe(true);
     expect(await virtualReturn(false)).toBe(false);
-    expect(await field.inputValue()).toBe('🐱\n\n\n');
+    expect(await value()).toBe('🐱\n\n\n');
     await field.fill('**drag**!');
     const box=await reader.locator('span').first().boundingBox(),y=box.y+box.height/2;
     await page.mouse.click(box.x+1,y);
@@ -620,10 +628,49 @@ component LinkTool:
     await field.press('Control+a');
     const apply=page.getByRole('button',{name:'Apply link'});
     await apply.click();
-    expect(await field.inputValue()).toBe('[Reference](https://example.org/plan)');
+    expect(await value()).toBe('[Reference](https://example.org/plan)');
     await field.fill('Other');
     await apply.click();
-    expect(await field.inputValue()).toBe('Other');
+    expect(await value()).toBe('Other');
+    if(styled){
+      await field.fill('**🐱**!');
+      expect(await field.innerText()).toBe('🐱!');
+      expect(await field.locator('span').first().evaluate(n=>getComputedStyle(n).fontWeight)).toBe('700');
+      await field.evaluate(n=>n.setSelectionRange(4,4));
+      await field.press('Backspace');
+      expect(await value()).toBe('!');
+      await field.press('ControlOrMeta+z');
+      expect(await value()).toBe('**🐱**!');
+      const ime=await page.context().newCDPSession(page);
+      await ime.send('Input.imeSetComposition',{text:'に',selectionStart:1,selectionEnd:1});
+      expect(await value()).toBe('**🐱に**!');
+      await ime.send('Input.insertText',{text:'日本'});
+      expect(await value()).toBe('**🐱日本**!');
+      await show('reader','🐱日本!');
+      await ime.detach();
+      await field.press('ControlOrMeta+z');
+      expect(await value()).toBe('**🐱**!');
+      await field.fill('**abcd**');
+      await field.evaluate(n=>n.setSelectionRange(3,5));
+      await field.press('ControlOrMeta+x');
+      expect(await value()).toBe('**ad**');
+      await field.press('ControlOrMeta+v');
+      expect(await value()).toBe('**abcd**');
+      for(const blur of [true,false]){
+        await field.fill('A');
+        await field.evaluate((n,blur)=>{
+          n.dispatchEvent(new CompositionEvent('compositionstart'));
+          n.textContent='A字';
+          n.dispatchEvent(new InputEvent('input',{data:'字',isComposing:true,inputType:'insertCompositionText'}));
+          if(blur)n.blur();
+          else n.dispatchEvent(new InputEvent('input',{data:'字',inputType:'insertText'}));
+          n.dispatchEvent(new CompositionEvent('compositionend',{data:'字'}));
+        },blur);
+        await show('reader','A字');
+        await field.press('End');await field.press('b');
+        expect(await value()).toBe('A字b');
+      }
+    }
     const caption=page.getByTestId('caption');
     for(const href of ['javascript:alert(1)','data:text/html,hi','//bad.test','https://a:b@bad.test']){
       await field.fill('[label]('+href+')');

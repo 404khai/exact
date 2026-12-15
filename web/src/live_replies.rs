@@ -17,6 +17,7 @@ pub(crate) const AUTHOR_OPTIONS: [&str; 5] = [
 pub(crate) struct Replies {
     pub live: bool,
     pub editor: bool,
+    styled: bool,
     pub sites: BTreeSet<usize>,
     reader_inputs: HashSet<Code>,
     // Baking an earlier app resource can change the request index of a stream.
@@ -31,15 +32,36 @@ struct Stream {
 impl Replies {
     // Parse only after reconciliation has identified the current keyed element.
     pub fn patch(&self, dom: String) -> Result<String, String> {
-        if self.sites.is_empty() {
-            return Ok(dom);
-        }
+        use crate::active::events::replace_once;
+        let mut dom = dom;
         let anchor = "if(row.text!==undefined){";
-        crate::active::events::replace_once(
-            &dom,
-            anchor,
-            &format!("if(row.reader)patchMarkdown(node,row);else {anchor}"),
-        )
+        if self.styled {
+            let create = "document.createElement(row.tag)";
+            dom = replace_once(
+                &dom,
+                create,
+                &format!("row.tag==='textarea'&&'data-exact-editor' in row.attrs?styledEditor():{create}"),
+            )?;
+            dom = replace_once(
+                &dom,
+                anchor,
+                &format!("if(node._styled)node._styled.sync();else {anchor}"),
+            )?;
+        }
+        if !self.sites.is_empty() {
+            dom = replace_once(
+                &dom,
+                anchor,
+                &format!("if(row.reader)patchMarkdown(node,row);else {anchor}"),
+            )?;
+        }
+        Ok(dom)
+    }
+
+    pub fn style(&self, css: &mut String) {
+        if self.styled {
+            css.push_str("[data-exact-editor][contenteditable]{white-space:pre-wrap;overflow-wrap:anywhere}[data-exact-editor][contenteditable]:empty::before{content:attr(placeholder);color:GrayText;pointer-events:none}");
+        }
     }
 
     pub fn select_reader(&mut self, site: usize, text: Code) {
@@ -77,6 +99,12 @@ impl Replies {
             crate::projection::props::has_prop(plan, i, exact_kernel_style::PropId::Markup)
                 && crate::projection::nodes::textarea(plan, &node)
         });
+        if let Some(value) = manifest.get("web_styled_markdown") {
+            result.styled = value
+                .as_bool()
+                .ok_or("web_styled_markdown must be a boolean")?
+                && result.editor;
+        }
         let streams = map.event_streams()?;
         if !streams.is_empty() && crate::resource::sources::keyed(plan) {
             return Err("event_streams requires scalar resources".into());
@@ -192,6 +220,9 @@ pub fn emit(plan: &Plan, census: &mut Census, js: &mut String) {
     }
     if replies.editor || !replies.sites.is_empty() {
         let module: &[u8] = if replies.editor {
+            if replies.styled {
+                js.push_str(include_str!("styled_editor.js"));
+            }
             js.push_str(include_str!("editor.js"));
             include_bytes!(concat!(env!("OUT_DIR"), "/editor.wasm"))
         } else {

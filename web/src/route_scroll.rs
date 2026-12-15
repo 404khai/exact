@@ -383,7 +383,7 @@ function routeRestore(record=/*private-rows{*/entryPaths/*}else{*/current/*}priv
         if retained { "routeScrollConfirm(false,routeTop());" } else { "" },
         "}\n",
         &runtime,
-        include_str!("route-focus.js"),
+        &select_template(include_str!("route-focus.js"), "scroll-task", task),
         include_str!("route-commit.js"),
         "  ",
         if retained { "/*native-pop{*/if(!target)/*}else{*//*}native-pop*/routeScrollConfirm(tabChanged,top);" } else { "" },
@@ -394,9 +394,9 @@ function routeRestore(record=/*private-rows{*/entryPaths/*}else{*/current/*}priv
     ]
     .concat();
     let source = select_template(&source, "shell-travel", shell_travel);
-    let source = select_template(&source, "stack-hash", plan.facts.route_options.stack_hash);
     let source = select_template(&source, "private-rows", paths.is_some());
     let source = select_template(&source, "route-scroll", !kinds.is_empty());
+    let source = select_template(&source, "stack-hash", plan.facts.route_options.stack_hash);
     let source = select_template(&source, "split-decl", columns);
     let source = select_template(&source, "split-scroll-reader", split && !kinds.is_empty());
     let source = select_template(&source, "split-placement", carry);

@@ -1,3 +1,11 @@
+function $sourceCall(fn,args){
+  const pure=fn.pure===true, value=fn(...args);
+  if(!pure)return value;
+  if(value instanceof ReadableStream)value.cancel().catch(()=>{});
+  else if(typeof value?.then==='function')Promise.resolve(value).catch(()=>{});
+  else return value;
+  throw TypeError('A pure source must return a synchronous value');
+}
 // Readers belong to committed requests. Retire after commit so rollback leaves
 // the previous reader live. A late module may return a stream after retirement.
 const $readers=new Map();

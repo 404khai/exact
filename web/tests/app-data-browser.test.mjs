@@ -832,3 +832,54 @@ test('committed app replies can feed a different read in each direction', async 
     rmSync(app, {recursive: true, force: true});
   }
 }, 30000);
+
+test('a loaded pure source updates in the same turn and rolls back with its key', async () => {
+  const app = mkdtempSync(join(tmpdir(), 'exact-pure-'));
+  let browser;
+  try {
+    mkdirSync(join(app, 'modules/web'), { recursive: true });
+    writeFileSync(join(app, 'modules/web/index.mjs'), `export function implementation() {
+      window.calls = [];
+      return {
+        compute: Object.assign(id => {
+          if (id === 2) return 42;
+          if (id === 3) return Promise.resolve('late');
+          return 'result ' + id;
+        }, { pure: true }),
+        request: Object.assign(id => { window.calls.push(id); return id; }, { pure: 'true' })
+      };
+    }`);
+    writeFileSync(join(app, 'app.json'), JSON.stringify({ app: { id: 'dev.example.pure', name: 'Pure' }, modules: ['app-sources'] }));
+    writeFileSync(join(app, 'app.contract'), `component App:
+  state revision = 0
+  resource answer = compute(revision) as shape string
+  resource count = request(revision) as shape number
+  action step:
+    revision = revision + 1
+  action refuse:
+    revision = -1
+  view:
+    column:
+      text (current(answer) ? answer : failed(answer) ? "failed" : "waiting") testId="value"
+      text count width=(100 / (answer == "result -1" ? 0 : 1))
+      button "Next" press=step
+      button "Refuse" press=refuse
+`);
+    browser = await suiteBrowser();
+    const page = await publishedPage(app, join(app, 'site'), browser);
+    await page.getByText('result 0', { exact: true }).waitFor();
+    const turn = (name = 'Next') => page.getByRole('button', { name }).evaluate(button => {
+      button.click();
+      return document.querySelector('[data-testid="value"]').textContent;
+    });
+    expect(await turn()).toBe('result 1');
+    expect(await turn('Refuse')).toBe('result 1');
+    expect(await turn()).toBe('failed');
+    expect(await turn()).toBe('failed');
+    expect(await turn()).toBe('result 4');
+    expect(await page.evaluate(() => window.calls)).toEqual([0, 1, 2, 3, 4]);
+  } finally {
+    await browser?.close();
+    rmSync(app, { recursive: true, force: true });
+  }
+});

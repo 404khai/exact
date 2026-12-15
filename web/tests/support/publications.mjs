@@ -209,15 +209,23 @@ component App:
     nav = go(nav, url)
   action show:
     nav = push(nav, "/add")
+  action enter(k: string, event: KeyboardEvent):
+    if k == "Enter" && top(nav).name == "home":
+      show()
+  action save(k: string, event: KeyboardEvent):
+    if k == "Enter":
+      preventDefault()
+      nav = open(nav, "/?saved=yes")
   view:
-    main navigationKey=top(nav).id.toString() navigationBack="back" navigate=follow:
+    main navigationKey=top(nav).id.toString() navigationBack="back" navigate=follow keydown=enter:
       for entry in stack(nav) key=entry.id:
         if entry.name == "home":
           column testId="list" navigationKey=entry.id.toString() navigationSplit=(viewport.width >= 800 ? "330" : "none"):
+            text searchParam(entry, "saved")
             button "Show" press=show
         if entry.name == "add":
           column navigationKey=entry.id.toString() navigationPresentation=(entry.name == "add" ? "modal" : "") navigationDetent=(viewport.width >= 840 ? "fit-content large" : "large"):
-            text entry.url
+            input aria-label="Name" keydown=save testId="entry"
 `;
       const config = {name:'Catalog',app:{id:'dev.exact.catalog',name:'Catalog'},web_routes:{client_shell:true}};
       const {result,out} = build(`split-sheet-${dev}`, source, dev, {'app.json':JSON.stringify(config)});
@@ -237,6 +245,10 @@ component App:
         await dialog.waitFor({state:'hidden'});
         expect(new URL(page.url()).pathname).toBe('/');
         expect(await page.getByTestId('list').getAttribute('inert')).toBeNull();
+        await page.getByRole('button',{name:'Show'}).click();
+        await page.getByTestId('entry').press('Enter');
+        expect(new URL(page.url()).pathname).toBe('/');
+        expect(new URL(page.url()).search).toBe('?saved=yes');
       }, path => path.startsWith('/assets/session.') ? new Response(Bun.file(join(out,path))) : undefined);
     });
     test(`reserved paths and numbered filters retain keyed visit fragments (dev=${dev})`, async () => {
@@ -268,7 +280,12 @@ component App:
       text previous testId="previous"
       text fragment(top(nav)) testId="hash"
       if top(nav).name == "create" && viewport.width > 0:
-        text "Details" id="details"
+        scroll height=80 testId="detail-scroll":
+          box height=450 flex-shrink=0
+          text "Details" id="details"
+        if previous != "":
+          scroll height=48 testId="aux-scroll":
+            box height=160 flex-shrink=0
       text searchParam(top(nav), "tag")
       button "Choose" id="trigger" press=menu
       button "Other" id="other" press=menu
@@ -316,10 +333,19 @@ component App:
         expect(await read(page,'hash')).toBe('details');
         await page.locator('#details:focus').waitFor();
         expect(new URL(page.url()).hash).toBe('#details');
-        await page.reload();
+        const detailScroll=page.getByTestId('detail-scroll');
+        await page.getByTestId('aux-scroll').evaluate(n=>n.scrollTop=60);
+        await detailScroll.evaluate(n=>n.scrollTop=1);
+        await Promise.all([page.waitForEvent('load'),page.evaluate(()=>location.reload())]);
         expect(await read(page,'route')).toBe('create');
         expect(await read(page,'hash')).toBe('details');
         await page.locator('#details:focus').waitFor();
+        // A missing saved scroller must not reset the linked one on later mounts.
+        await detailScroll.evaluate(n=>new Promise(resolve=>{
+          n.append(document.createElement('span'));
+          requestAnimationFrame(()=>requestAnimationFrame(resolve));
+        }));
+        expect(await detailScroll.evaluate(n=>n.scrollTop)).toBeGreaterThan(300);
         await page.goBack();
         expect(await page.evaluate(() => document.activeElement.id)).toBe('trigger');
         expect(await read(page,'hash')).toBe('first');

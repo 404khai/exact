@@ -572,6 +572,15 @@ fn runtime_for(
     } else {
         format!("{call}(e)")
     };
+    // A consumed key can unmount its sheet before bubbling to a shortcut
+    // on the next route. Never send that key to the new view.
+    let dispatch = if routed && kinds.contains(&EventKind::Key) {
+        format!(
+            "!(e.type==='keydown'&&e.defaultPrevented&&e.target?.isConnected===false)&&{dispatch}"
+        )
+    } else {
+        dispatch
+    };
     if kinds.contains(&EventKind::Blur) && (retire || route_blur && !multi) {
         out.push_str("if(row.event[0]==='blur')n._retireBlur=row.press;");
     }

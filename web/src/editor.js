@@ -27,6 +27,7 @@ function replaceEditor(node,text,[start,end],first,last){
   if(node.maxLength>=0&&text.length>node.maxLength)return;
   node.focus({preventScroll:true});
   if(document.activeElement!==node)return;
+  if(node._styled)return node._styled.replace(text,start,end);
   // Native undo restores this range. Keep untouched text outside it.
   node.setSelectionRange(first,last);
   const insert=text.slice(node.selectionStart,text.length-(node.value.length-node.selectionEnd));

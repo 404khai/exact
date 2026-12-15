@@ -10,7 +10,8 @@ Promise.resolve().then(()=>WebAssembly.instantiate(Uint8Array.from(atob('/*reade
   .then(({instance})=>{
     if(hidden)return;
     liveReader=instance.exports;
-    /*editor{*/const field=document.activeElement;
+    /*editor{*/for(const editor of r.querySelectorAll('[data-exact-editor]'))editor._styled?.refresh();
+    const field=document.activeElement;
     if(field?.hasAttribute('data-exact-editor')){
       field.dispatchEvent(new Event('select'));
       if(field===document.activeElement)field.dispatchEvent(new Event('selectionchange'));

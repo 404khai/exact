@@ -1006,7 +1006,11 @@ pub(crate) fn runtime(plan: &Plan) -> String {
             ("", "", "")
         } else {
             (
-                "&&!row.afterPages",
+                if owned {
+                    "&&$appMod[fnName]?.pure===true"
+                } else {
+                    "&&!row.afterPages"
+                },
                 "if(!prom&&(hidden||resources[i]?.seq!==seq))continue;",
                 "if(hidden||resources[i]?.seq!==seq)return;",
             )
@@ -1028,6 +1032,12 @@ pub(crate) fn runtime(plan: &Plan) -> String {
     } else {
         ("", "", "settle(true,v)", "", "", "")
     };
+    let call = if owned {
+        "$sourceCall(fn,args)"
+    } else {
+        "fn(...args)"
+    };
+    let immediate = landed.replace("cur.", "row.");
     // Rollback replaces the pending row. Mark its spent answer before the recovery snapshot.
     format!(
         "{stream}function $appMessage(e){{try{{return String(e?.message??e)}}catch{{return 'module failure'}}}}\
@@ -1049,9 +1059,9 @@ pub(crate) fn runtime(plan: &Plan) -> String {
                try{{\
                  const fn=$appMod[fnName];\
                  if(typeof fn!=='function')throw Error('missing export '+fnName);\
-                 const out=fn(...args);\
+                 const out={call};\
                  if(out&&typeof out.then==='function'){{row.pending=true;row.failed=false;row.failure=null;$appPending.push([i,seq,fnName,null,out]);}}\
-                 else{{try{{row.value=row.decode(out);row.pending=false;row.failed=false;row.failure=null;}}catch(de){{row.pending=false;row.failed=true;row.failure=['shape',fnName+': '+$appMessage(de),''];}}}}\
+                 else{{try{{row.value=row.decode(out);{immediate}row.pending=false;row.failed=false;row.failure=null;}}catch(de){{row.pending=false;row.failed=true;row.failure=['shape',fnName+': '+$appMessage(de),''];}}}}\
                }}catch(e){{row.pending=false;row.failed=true;row.failure=['error',fnName+': '+$appMessage(e),''];}}\
              }}else{{\
                row.pending=true;row.failed=false;row.failure=null;\
@@ -1079,7 +1089,7 @@ pub(crate) fn runtime(plan: &Plan) -> String {
                  {member}turn(()=>{{}});\
                }}\
              }};\
-             (prom||$appLoad(fnName).then(m=>{{{before_call}const fn=m[fnName];if(typeof fn!=='function')throw Error('missing export '+fnName);return fn(...args);}})).then(v=>{start},e=>settle(false,e));\
+             (prom||$appLoad(fnName).then(m=>{{{before_call}const fn=m[fnName];if(typeof fn!=='function')throw Error('missing export '+fnName);return {call};}})).then(v=>{start},e=>settle(false,e));\
            }}\
          }}"
     )
