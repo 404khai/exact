@@ -443,3 +443,24 @@ fn seeded_plain_box_gains_and_loses_opacity_without_a_geometry_change() {
         assert_eq!(pixel == red, tick != 1);
     }
 }
+
+#[test]
+fn seeded_windowed_rows_fill_the_first_and_resized_viewport() {
+    let source = r##"component App
+  view
+    list virtualized=true listStyle="none" estimated-item-height=24 width="100%" height="100%"
+      for n in [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30] key=n
+        view height=24 width="100%" background-color="#123456" testId=`ticket-${n}`
+"##;
+    let mut host = support::boot(source, (180, 480));
+    let check = |host: &Host, height: i32| {
+        let frame = &host.presented().unwrap().frame;
+        for y in 0..height {
+            assert_eq!(frame.pixel(80, y), Some(0xff123456), "empty line {y}");
+        }
+    };
+    check(&host, 480);
+    host.resize((180, 648)).unwrap();
+    host.frame().unwrap();
+    check(&host, 648);
+}

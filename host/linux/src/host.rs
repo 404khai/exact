@@ -370,6 +370,9 @@ where
         if self.unshown.is_some() {
             return Ok(());
         }
+        self.engine
+            .prepare_list_viewports()
+            .map_err(|v| format!("list viewport measurement failed: {v:?}"))?;
         // A projection admits only passive views with fixed membership
         // and metadata. A fallback takes a fresh companion in the same turn.
         let taken = if self.engine.presentation_offsets().is_some() {

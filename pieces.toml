@@ -3107,6 +3107,7 @@ grow = [
   [22, "Borrow ordered siblings and check the fill order of tied and reordered ranks (LLP 1231 D3)."],
   [44, "Check plain box opacity changes and retain tagged boxes through display companion revisions (LLP 1231 D3)."],
   [39, "Skip line breaking far above the clip while preserving visible wrapped overflow (LLP 1231 D3)."],
+  [24, "Prepare windowed list viewports before publishing the first or resized frame (LLP 1231 D2)."],
 ]
 
 [[piece]]

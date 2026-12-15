@@ -50,6 +50,7 @@ These are the system interface's own rules, from its guide to writing an app (`d
 - **D1. One crate, linked only by Linux binaries.** `exact-linux` holds the session's driver, the painter, the font, the keys and the Wayland surface. No other host carries a byte of it (P9). The Wayland module is compiled on Linux only; the rest runs anywhere, so its checks run on any machine.
 - **D2. The engine's doors, and input against what was shown.**
   - The host drives `CoreEngine` as the terminal host does: turns run until idle, calls and HTTP work are answered through `deliver`, and a revision is taken with its companion (`take_revision_with_terminal`), which carries the facts the scene's core tables do not: ids, opacity, overflow extents, open dialogs, whether a node has handlers.
+  - Before taking a revision, measure any new or resized windowed list against its actual viewport. The first frame fills that viewport even when the initial row count was too small (`seeded_windowed_rows_fill_the_first_and_resized_viewport`).
   - The style column is `Neutral`.
   - A revision is acknowledged when its frame has been handed to the display, never before. While it waits, the engine keeps what changes and publishes it as one revision afterwards (`1231/acknowledged`).
   - A caller can stage into pixels retired by an earlier presentation. The painter resets every pixel to the display ground before drawing. Only a successful handoff releases the preceding frame's storage for reuse, so a refused frame leaves the displayed pixels and input targets intact.
