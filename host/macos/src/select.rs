@@ -380,7 +380,7 @@ pub(crate) fn select_with_modules(
     let native_views = local_views || exact_core_link::plan_uses_native_views(plan);
     let webview = crate::reader::selected(plan);
     let video = exact_core_link::plan_uses_video(plan);
-    let viewport = selection::viewport(plan);
+    let viewport = selection::appkit_viewport(plan);
     let pointer = plan.handlers.iter().any(|h| {
         use exact_plan::EventKind::{Pan, Pointerdown, Pointermove, Pointerup};
         matches!(h.event, Pan | Pointerdown | Pointermove | Pointerup)
