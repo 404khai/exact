@@ -1,10 +1,6 @@
 //! Release-build hints for long page-scrolled lists whose rows declare a
 //! literal pixel height or min-height without `content-visibility`.
-use crate::{
-    expr,
-    plan::Plan,
-    projection::{props, styles},
-};
+use crate::{bindings::constant_value, plan::Plan, projection::styles};
 use exact_kernel_style::{Dimension, NodeType, RowValue, StyleId, StyleProps, StyleValue};
 use exact_plan::bytecode::{instructions, MAX_LIST_STEPS};
 use exact_plan::{
@@ -122,9 +118,7 @@ fn reachable_on_route(plan: &Plan, region_id: RegionsId, selected: &Plan) -> boo
                         return false;
                     }
                 } else {
-                    let scope = props::site_scope(plan, enclosing.parent, enclosing.arm);
-                    if let Some(Value::Bool(yes)) = expr::constant(plan, enclosing.subject, &scope)
-                    {
+                    if let Some(Value::Bool(yes)) = constant_value(plan, enclosing.subject) {
                         if arm_index != Some(usize::from(!yes)) {
                             return false;
                         }
@@ -148,8 +142,7 @@ fn reachable_on_route(plan: &Plan, region_id: RegionsId, selected: &Plan) -> boo
 /// 200 or more. State lists of unknown length return false.
 fn may_be_long(plan: &Plan, id: RegionsId) -> bool {
     let region = plan.region(id);
-    let scope = props::site_scope(plan, region.parent, region.arm);
-    if let Some(Value::List(items)) = expr::constant(plan, region.subject, &scope) {
+    if let Some(Value::List(items)) = constant_value(plan, region.subject) {
         return items.len() >= LONG_LIST_THRESHOLD;
     }
     if let Some(count) = literal_range_count(plan, region.subject) {

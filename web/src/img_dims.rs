@@ -509,13 +509,19 @@ mod tests {
         let plan = Plan::new(&compiled);
         let app_canon = dir.path().canonicalize().unwrap();
         let resolve = &mut std::path::Path::canonicalize;
-        let first = crate::assets::collect(&plan, &app_canon, None, false, resolve).unwrap();
+        let first = crate::assets::collect(&plan, &app_canon, None, None, false, resolve).unwrap();
         assert_eq!(first.reads, 2);
         assert_eq!(first.dims().get("assets/photo.png"), Some(&(1200, 800)));
         assert_eq!(first.dims().get("assets/diagram.svg"), None);
-        let second =
-            crate::assets::collect(&plan, &app_canon, Some(&first.fingerprints), false, resolve)
-                .unwrap();
+        let second = crate::assets::collect(
+            &plan,
+            &app_canon,
+            None,
+            Some(&first.fingerprints),
+            false,
+            resolve,
+        )
+        .unwrap();
         assert_eq!(
             second.reads, 0,
             "populated dims cache must hit with zero reads"
@@ -523,7 +529,7 @@ mod tests {
         let mut stale = first.fingerprints.clone();
         stale.get_mut("assets/photo.png").unwrap().dims = None;
         let third =
-            crate::assets::collect(&plan, &app_canon, Some(&stale), false, resolve).unwrap();
+            crate::assets::collect(&plan, &app_canon, None, Some(&stale), false, resolve).unwrap();
         assert_eq!(
             third.reads, 1,
             "stale cache entry missing dims must re-read once"

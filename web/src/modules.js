@@ -193,6 +193,7 @@ export function modules(rows = {}, bound = {}, views = {}, events = {}, options 
     }
   }
   function mounted(root) { mountRoot = root ?? null; prime(); }
+  mounted.dataSources = async () => (await ensure("app")).impl;
   mounted.call = (extension, op, args = [], signal, command, sample) => {
     /*local{*/
     if (extension.startsWith("local/")) {

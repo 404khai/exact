@@ -673,8 +673,7 @@ pub(crate) fn script(
             .replace("defer=false,", "")
             .replace("defer?'Accepted':", "")
             .replace("hidden||defer||pumping", "hidden||pumping")
-            // Retire entries out of `book` immediately in release builds so `book.size` and
-            // `release()` scans stay O(live) instead of O(lifetime requests) (`LLP 1247.002` D1).
+            // Retire entries now to keep release scans O(live) (LLP 1247.002 D1).
             .replace(
                 "for(const entry of book.values())if(entry.status==='Pending'&&!wanted.includes(entry)){entry.status='Cancelled';",
                 "for(const entry of book.values())if(entry.status==='Pending'&&!wanted.includes(entry)){book.delete(entry.capability);",
@@ -696,7 +695,7 @@ pub(crate) fn script(
     } else {
         runtime.replace("args.forEach(finite);", "")
     };
-    let blur = retire && kinds.contains(&exact_plan::EventKind::Blur);
+    let blur = retire && events::focus_loss(&kinds);
     let runtime = crate::active::events::retirement_turn(
         runtime,
         hover,
@@ -748,6 +747,7 @@ pub(crate) fn script(
     js.push_str(&crate::modules::runtime(plan, census));
     js.push_str(&crate::motion::runtime(plan));
     js.push_str(&crate::media::runtime(plan));
+    js.push_str(crate::wall_time::elements(plan));
     // A stream callback may be the only reader of a derive.
     crate::live_replies::emit(plan, census, &mut js);
     let has_derives = !plan.facts.derive_functions.borrow().is_empty()
@@ -841,9 +841,6 @@ pub(crate) fn script(
     } else {
         String::new()
     };
-    if focus {
-        row_hooks.record.push_str("rememberFocusRow(node,row);");
-    }
     if offsets {
         row_hooks
             .attrs
@@ -896,6 +893,7 @@ pub(crate) fn script(
             .record
             .push_str("if(row.draw){if(fresh)node.hidden=true;drawBatch.push([node,row.draw]);}");
     }
+    crate::focus::wire_rows(plan, &mut row_hooks);
     crate::media::push_row_hooks(plan, &mut row_hooks);
     row_hooks.after_patch = crate::head::patch_end(authored.unwrap_or(plan), census);
     let retained_scroll = routed && crate::route_scroll::enabled(plan);
@@ -1081,15 +1079,11 @@ pub(crate) fn script(
             plan,
             development,
             restore_controls && !controls.ordinary,
-            census.split_regions,
+            census,
             focus,
             retire,
-            census.list_windows.enabled(),
-            census.mode_children,
             split,
-            drawing,
             mode_sheet,
-            count_platform,
             viewport_lists,
         );
     if cold_patch {
@@ -1159,8 +1153,9 @@ pub(crate) fn script(
                 crate::projection::nodes::scoped_ids(plan),
             ),
         )?);
+    } else if kinds.contains(&exact_plan::EventKind::Intersect) {
+        js.push_str(include_str!("list-window-intersection.js"));
     }
-
     js = crate::leaf_updates::wire(plan, js)?;
     if census.mode_children {
         js.push_str(&crate::mode::child_runtime(window_pins));
@@ -1332,6 +1327,7 @@ pub(crate) fn script(
     if startup {
         crate::routes::requests::startup_activation(
             &mut js,
+            crate::routes::requests::adopt(plan),
             launch,
             development,
             !crate::route_scroll::scroll_kinds(plan).is_empty(),
@@ -1367,7 +1363,7 @@ pub(crate) fn script(
         if cold_patch {
             crate::tx_opt::emit_cold_boot(&mut js, &controls, page.cold.actions(), has_kept);
         } else {
-            js.push_str("adopt(r,view());");
+            js.push_str(crate::routes::requests::adopt(plan));
             if plan.facts.worlds.enabled() {
                 js.push_str("worldStart();");
             }

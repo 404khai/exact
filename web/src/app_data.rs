@@ -22,6 +22,7 @@ pub(crate) const WASM_DIGEST: &str = "app_data_wasm_sha256";
 
 pub(crate) enum Input {
     TypeScript(esm::Inputs, esm::AppModule),
+    Owned(esm::AppModule),
     Wasm(String),
 }
 const MODULE_BYTES: u64 = 1024;
@@ -137,6 +138,21 @@ pub(crate) fn specialize(
             "Give this source fixed publication arguments without refresh or use a declared source",
         )
     };
+    if manifest["modules"]
+        .as_array()
+        .is_some_and(|tags| tags.iter().any(|tag| tag == "app-sources"))
+    {
+        if !resolve(&app.join("modules/web/index.mjs"))
+            .is_ok_and(|p| p.starts_with(app) && p.is_file())
+        {
+            return Err(diagnostic(
+                "needs modules/web/index.mjs",
+                "Provide the app-sources implementation or remove the opt-in",
+            ));
+        }
+        esm::admit_resources(compiled, &names).map_err(|reason| carrier(&reason))?;
+        return Ok(Some(Input::Owned(esm::AppModule::owned(names))));
+    }
     let path = resolve(&app.join(MODULE))
         .map_err(|_| carrier("no specialisable app.ts for this resource"))?;
     if !path.starts_with(app) || !path.is_file() {

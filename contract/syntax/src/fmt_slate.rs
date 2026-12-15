@@ -394,6 +394,7 @@ fn rewrite_declarations_and_blocks_slate(
             || code_trimmed.starts_with("expect ")
             || code_trimmed.starts_with("respond ")
             || (code_trimmed.contains("match ")
+                && !code_trimmed.starts_with("else if ")
                 && code_trimmed.contains('{')
                 && code_trimmed.contains('}'))
             || (code_trimmed.contains("= match ") && code_trimmed.ends_with('{'))
@@ -1235,10 +1236,13 @@ fn is_fn_return_colon(raw: &[RawToken], i: usize, src: &str) -> bool {
 
 fn is_opaque_word_line(raw: &[RawToken], i: usize, src: &str) -> bool {
     let head = line_head(raw, i);
-    // An action name can also spell a test step, as in `press(a or b)` or `open = not open`.
-    if next_non_ws(raw, head + 1)
-        .is_some_and(|n| raw[n].line == raw[head].line && matches!(raw[n].text(src), "=" | "("))
-    {
+    // Calls, assignments and HTML header attributes take expressions even on a step name.
+    let next = |i| next_non_ws(raw, i).filter(|&n| raw[n].line == raw[head].line);
+    if next(head + 1).is_some_and(|n| {
+        matches!(raw[n].text(src), "=" | "(")
+            || (raw[head].text(src) == "header"
+                && next(n + 1).is_some_and(|m| raw[m].text(src) == "="))
+    }) {
         return false;
     }
     matches!(

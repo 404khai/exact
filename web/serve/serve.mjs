@@ -21,6 +21,7 @@ const CONTENT_TYPES = {
   '.js': 'text/javascript',
   '.mjs': 'text/javascript',
   '.json': 'application/json',
+  '.webmanifest': 'application/manifest+json',
   '.txt': 'text/plain; charset=utf-8',
   '.md': 'text/markdown; charset=utf-8',
   '.xml': 'application/xml',
@@ -212,7 +213,8 @@ export async function servePublication(args = process.argv.slice(2)) {
     return 2;
   }
   const host = argv.includes('--lan') ? '0.0.0.0' : '127.0.0.1';
-  const compression = compressionCache();
+  // Explicit loopback runs share the browser's CPU. Skip background Brotli there.
+  const compression = argv.includes('--loopback') ? null : compressionCache();
   const server = createServer((req, res) => serveStatic(dist, req, res, { host, port }, compression, publication));
   server.on('error', (error) => {
     console.error(error.code === 'EADDRINUSE' ? `serve: port ${port} is in use; --port <n> names another` : `serve: ${error.message}`);

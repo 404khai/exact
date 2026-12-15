@@ -43,7 +43,7 @@ function windowRows(node,row){
     /*control.observe-document-rail*/
     /*control.listen-pins*/
   }
-  if(state.next===rows)return;
+  /*control.check-pitch*//*control.declared-pins*/if(state.next===rows)return;
   const before=state.next||[],keys=state.keys,changed=[];
   /*control.discover-open*/for(let i=/*control.discover-start*/0;i<rows.length;i++){
     /*control.work-discover*/
@@ -59,7 +59,7 @@ function windowRows(node,row){
   if(rows.length>=before.length){
     /*control.prepare-extent*/
   }
-  state.queue();/*control.fragment-queue*/
+  /*control.deliver-pins*/state.queue();/*control.fragment-queue*/
 }
 function windowRemoveSlot(state,i,slot){
   if(!slot)return;
@@ -81,11 +81,11 @@ function windowSlot(state,i){
 }
 function windowBand(node,state/*control.fragment-argument*//*control.placement-argument*/){
   const {rail,port,slots,next:rows,rowAt,offsetAt}=state;
-  if(!node.isConnected)return;
+  if(!node.isConnected/*control.detached-pins*/)return;
   const height=/*control.edge-height*/port.clientHeight;/*control.port-rect*/
   let actual=/*control.read-offset*/;
   /*control.work-frame*/
-  if(!height/*control.hidden-document-rail*/)return;
+  if(!height/*control.hidden-pins*//*control.hidden-document-rail*/)return;
   /*control.observe-approach*/const previous=state.rows;
   let offset=actual,changed=previous!==rows;
   const at=rowAt(actual),key=previous?.[at]?.key;
@@ -124,7 +124,7 @@ function windowBand(node,state/*control.fragment-argument*//*control.placement-a
   const end=Math.min(rows.length,Math.max(first,last+(offsetAt(last)<bottom)+1+(state.lead>0?extra:0)));
   state.offset=offset;
   state.start=start;
-  /*control.leading*//*control.read-pins*/
+  /*control.leading*//*control.read-pins*//*control.include-pins*/
   /*control.publish-extent*/
   if(!changed&&first===state.first&&end===state.end/*control.same-pins*//*control.same-offset*/)return;
   const leave=i=>{

@@ -540,13 +540,16 @@ component App:
     on = !on
   view:
     column:
-      button press=flip appearance="none" -exact-mode=(on ? "selection=selected" : "selection=idle"):
+      button press=flip appearance="none" -exact-mode=("selection=" + (on ? "selected" : "idle")):
         :hover:
           background-color="var(--tool-hover)"
         text `Tool ${on}`
       button "Default" appearance="none":
         :hover:
           background-color="var(--tool-hover)"
+          box-shadow="0 2px 6px light-dark(color(srgb 1 0 0), color(srgb 0 0 1))"
+        :active:
+          background-color=(on ? "#abcdef" : none)
       button "Disabled" disabled=true background-color="#cccccc":
         :hover:
           background-color="var(--tool-hover)"
@@ -557,9 +560,31 @@ component App:
         :active:
           cursor="grabbing"
         text "Graph"
+      row overflow="hidden" gap=8 margin-left=20:
+        button "Near" border="2px solid transparent" -exact-hit-slop="0 6px"
+        button "Far" border="2px solid transparent" -exact-hit-slop="0 6px" press=flip
+      box testId="measures" -exact-mode=(on ? "selection=selected" : "selection=idle") width="edge" height="calc(edge + 10px)" font="label-type" box-shadow="depth"
 "##,
     );
-    std::fs::write(app.join("app.forma"), "forma toolbar\n\naxes\n  selection = idle | selected\n\ntheme\n  tool-hover = #222222\n    when selection=selected: light-dark(#444444, #bbbbbb)\n").unwrap();
+    std::fs::write(
+        app.join("app.forma"),
+        "forma toolbar
+
+axes
+  selection = idle | selected
+
+theme
+  tool-hover = #222222
+    when selection=selected: light-dark(#444444, #bbbbbb)
+  edge: length = 40px
+    when selection=selected: 60px
+  label-type: type = 400 10px/1.2
+    when selection=selected: 500 16px/1.5
+  depth: box-shadow = none
+    when selection=selected: 0 1px 2px #334455
+",
+    )
+    .unwrap();
     for development in [false, true] {
         build(app, &out.join(format!("hover-{development}")), development);
     }

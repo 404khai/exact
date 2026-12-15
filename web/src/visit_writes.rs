@@ -601,12 +601,24 @@ impl Graph {
                 List => id,
                 NativeProps => id * 2,
                 Command => {
-                    stack.truncate(
-                        stack
-                            .len()
-                            .checked_sub(op.args[1] as usize)
-                            .ok_or_else(shape)?,
-                    );
+                    let start = stack
+                        .len()
+                        .checked_sub(op.args[1] as usize)
+                        .ok_or_else(shape)?;
+                    let name = StrId(id as u32);
+                    if let std::option::Option::Some(action) = action.filter(|_| self.carried) {
+                        let sink = Sink::Command {
+                            action,
+                            pc: op.pc,
+                            name,
+                        };
+                        match plan.str(name) {
+                            "openURL" => self.sink(sink, [*stack.get(start).ok_or_else(shape)?]),
+                            "share" => self.sink(sink, [*stack.get(start + 2).ok_or_else(shape)?]),
+                            _ => {}
+                        }
+                    }
+                    stack.truncate(start);
                     continue;
                 }
                 StoreSlot => {

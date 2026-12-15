@@ -333,6 +333,32 @@
       },
       "x-ios-impact": "metadata-only"
     },
+    "web_routes": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "client_shell": { "type": "boolean", "description": "Publish one shared document for client routes." },
+        "reserved_literals": { "type": "boolean", "description": "A fully literal route before a capture reserves that URL." },
+        "preserve_query_order": { "type": "boolean", "description": "Retain the order of query keys in the browser." },
+        "numbered_queries": {
+          "type": "array",
+          "items": { "type": "string", "pattern": "^[A-Za-z][A-Za-z0-9_-]*$" },
+          "uniqueItems": true,
+          "description": "Shared string queries that also admit a hyphen and a positive decimal index."
+        }
+      },
+      "x-ios-impact": "metadata-only"
+    },
+    "web_source_worker": {
+      "x-ios-impact": "metadata-only",
+      "type": "string",
+      "description": "Name a worker in modules/web to opt a live Markdown reader with app-sources into same-origin workers."
+    },
+    "web_mounted_references": {
+      "type": "boolean",
+      "description": "Resolve dynamic ID references against unique targets in the mounted web app.",
+      "x-ios-impact": "metadata-only"
+    },
     "web_tooltips": {
       "type": "object",
       "description": "Presentation of delayed manual tooltips in the web document.",
@@ -395,6 +421,11 @@
       },
       "x-ios-impact": "metadata-only"
     },
+    "web_styled_markdown": {
+      "type": "boolean",
+      "description": "Draw Markdown inserted fields as styled text with source offsets and local undo.",
+      "x-ios-impact": "metadata-only"
+    },
     "web_live_markdown": {
       "type": "boolean",
       "description": "Render changing Markdown documents and keyed resource rows with the shared Rust reader.",
@@ -414,6 +445,7 @@
             "type": "object",
             "additionalProperties": false,
             "properties": {
+              "scope": { "type": "string", "enum": ["origin", "window"] },
               "from": {
                 "type": "array",
                 "items": {

@@ -368,28 +368,34 @@ pub(crate) fn has_virtualized_list(plan: &Plan) -> bool {
 }
 
 /// True when single-pass `coldPatch` activation applies to this cold transactional document.
-/// Covers all release `tx_split` documents as well as non-tabbed single-session release
+/// Covers release `tx_split` documents as well as non-tabbed single-session release
 /// documents large enough to amortize the positional adoption preamble.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn cold_patch_eligible(
     plan: &Plan,
     development: bool,
     restore_readers: bool,
-    split_regions: bool,
+    census: &crate::census::Census,
     focus: bool,
     retire: bool,
-    list_windows: bool,
-    mode_children: bool,
     split: bool,
-    drawing: bool,
     mode_sheet: bool,
-    count_platform: bool,
     viewport_lists: bool,
 ) -> bool {
     let scope_ok = plan.facts.tx_split
-        || (!split_regions && !crate::routes::visit_state(plan) && plan.nodes.len() >= 48);
+        || (!census.split_regions && !crate::routes::visit_state(plan) && plan.nodes.len() >= 48);
+    // A parameter shell or a path shared by several queries can open
+    // with different row values from the ones in its static markup.
+    let reads_url = !census.literal_regions
+        && plan
+            .facts
+            .cold_region
+            .as_ref()
+            .is_some_and(|cold| cold.has_url);
     scope_ok
+        && !plan.facts.route_options.client_shell
         && !development
+        && !reads_url
         // Restored readers and queued gestures bind to the original nodes during adoption.
         && !restore_readers
         && !crate::resource::sources::platforms(plan)
@@ -398,17 +404,16 @@ pub(crate) fn cold_patch_eligible(
         // a dialog command can address them. Cold adoption skips those writes.
         && !crate::projection::nodes::scoped_ids(plan)
         && !retire
-        && !list_windows
+        && !census.list_windows.enabled()
         && !has_virtualized_list(plan)
-        && !mode_children
+        && !census.mode_children
         && !split
-        && !drawing
+        && !plan.facts.drawings.enabled()
         && !plan.facts.worlds.enabled()
         && !plan.facts.modules.enabled()
         && !plan.facts.motion.enabled()
         && !plan.facts.media.enabled()
         && !mode_sheet
-        && !count_platform
         && !viewport_lists
         && !crate::web_persist::has_persisted_slots(plan)
         && !crate::leaf_updates::enabled(plan)
@@ -708,6 +713,7 @@ pub(crate) fn defer_nav_eligible(
     split: bool,
 ) -> bool {
     plan.facts.tx_split
+        && !plan.facts.route_options.stack_hash
         && !development
         && !startup
         && !visit

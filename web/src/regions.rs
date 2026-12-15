@@ -384,6 +384,7 @@ pub(crate) fn record_policies(
             import_map,
             split.verified_template_modules,
             false,
+            false,
         )?;
         #[cfg(test)]
         {

@@ -355,3 +355,23 @@ fn style_candidates_keep_byte_offsets_through_unicode_and_crlf() {
         assert_eq!(at["end"], source.len());
     }
 }
+
+#[test]
+fn a_literal_class_choice_keeps_the_selected_button_appearance_literal() {
+    let source = r#"style A:
+  appearance="none"
+  :hover:
+    background-color="blue"
+style B:
+  appearance="auto"
+component App:
+  view:
+    button "Pick" class=("pick" != "list" ? A : B)
+"#;
+    let compiled = contract::compile_warned(source).0.unwrap().encode();
+    let selected = source.replace("(\"pick\" != \"list\" ? A : B)", "A");
+    assert_eq!(
+        compiled,
+        contract::compile_warned(&selected).0.unwrap().encode()
+    );
+}

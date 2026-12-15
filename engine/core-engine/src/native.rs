@@ -322,7 +322,7 @@ impl Navigation {
                 if let Some(shape) = &shape {
                     // A field keeps its own value, traits and input target. The bar row
                     // identifies the one header whose cover the native editor can cross.
-                    if let Some(id) = shape.search.filter(|_| !cfg!(exact_host_appkit)) {
+                    if let Some(id) = shape.search {
                         let disabled = self.nodes[&id].disabled;
                         let results = self.search_results(reader, numbers, id, r.node, header);
                         insert(

@@ -1,7 +1,40 @@
 use super::{lower_checked, Entry, Scope};
 use crate::plan::Plan;
 use exact_plan::{Code, Opcode, Value};
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
+
+// Root writes already go through the turn journal. Private rows and the router write directly,
+// so delay them when a later read (including an inlined let) can see the edit.
+pub(super) fn defer_writes(
+    plan: &Plan,
+    ops: &[exact_plan::bytecode::Instruction],
+    ordered: bool,
+    transactional: bool,
+) -> bool {
+    let mut reads = false;
+    let mut numeric = false;
+    for i in ops.iter().rev() {
+        match i.op {
+            Opcode::LoadSlot | Opcode::LoadDerive | Opcode::LoadLocal => reads = true,
+            Opcode::StoreSlot => {
+                let slot = &plan.slots[i.args[0] as usize];
+                if transactional
+                    && reads
+                    && (slot.owner.is_some()
+                        || plan.router.is_some_and(|r| r.0 == i.args[0] as u32))
+                {
+                    return true;
+                }
+                numeric |= crate::active::numeric(plan, slot.ty);
+            }
+            _ => {}
+        }
+    }
+    ordered
+        && numeric
+        && super::guarded(plan, None)
+        && ops.iter().any(|i| super::printer::can_refuse(plan, i))
+}
 
 pub(crate) fn capture_thunk(plan: &Plan, derive: &exact_plan::DerivesRow) -> bool {
     derive.unsettled
@@ -109,7 +142,91 @@ pub(crate) fn id_text(plan: &Plan, code: Code, scope: &Scope) -> Option<super::I
         .id_text()
 }
 
+/// Classify each enclosing match once. The cache lives only until the caller
+/// selects route arms, so a script emitter never skips effects of lowering.
+pub(crate) fn constant_guards(plan: &Plan, arms: &mut BTreeMap<u32, usize>, preserve: bool) {
+    let mut failures = vec![None; plan.regions.len()];
+    for (id, region) in plan.regions.iter().enumerate() {
+        if region.kind != exact_plan::RegionKind::When
+            || (preserve && arms.contains_key(&(id as u32)))
+        {
+            continue;
+        }
+        let scope = crate::projection::enclosing_region_arm(plan, &region)
+            .map(|a| Scope::with_arm_cache(plan, a, &mut failures))
+            .unwrap_or_default();
+        if let Some(Value::Bool(yes)) = constant(plan, region.subject, &scope) {
+            arms.insert(id as u32, usize::from(!yes));
+        }
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn guard_scopes_reuse_match_classification_only_within_the_probe() {
+    let compiled = contract::compile(include_str!(
+        "../../apps/web-fixture/requests/scalar.contract"
+    ))
+    .unwrap();
+    let plan = Plan::new(&compiled);
+    let mut failures = vec![None; plan.regions.len()];
+    for (index, region) in plan.regions.iter().enumerate() {
+        if region.kind == exact_plan::RegionKind::Match {
+            for arm in region.arms.iter() {
+                let direct = Scope::at_arm(&plan, arm);
+                for _ in 0..2 {
+                    assert_eq!(
+                        Scope::with_arm_cache(&plan, arm, &mut failures).frames,
+                        direct.frames
+                    );
+                }
+            }
+            assert_eq!(failures[index], Some(true));
+        }
+    }
+    assert!(failures.contains(&Some(true)));
+}
+
 impl Scope {
+    pub fn at_arm(plan: &Plan, arm: exact_plan::ArmsId) -> Self {
+        Self::with_arm_cache(plan, arm, &mut [])
+    }
+    fn with_arm_cache(plan: &Plan, arm: exact_plan::ArmsId, failures: &mut [Option<bool>]) -> Self {
+        let mut arms = vec![];
+        let mut enclosing = Some(arm);
+        while let Some(arm) = enclosing {
+            let id = plan.arm(arm).region;
+            arms.push((arm, id));
+            enclosing = crate::projection::enclosing_region_arm(plan, &plan.region(id));
+        }
+        let mut scope = Self::default();
+        for (arm, id) in arms.into_iter().rev() {
+            let region = plan.region(id);
+            // Only the first match arm can bind a failure record, as in resource::nested.
+            let (value, index, failure) = match region.kind {
+                exact_plan::RegionKind::Each => {
+                    let v = scope.next(scope.uses_route_frames(plan));
+                    let x = indexed(plan).then(|| format!("x{}", v.trim_start_matches('v')));
+                    (Some(v), x, false)
+                }
+                exact_plan::RegionKind::Match if region.arms.iter().next() == Some(arm) => {
+                    let v = scope.next(scope.uses_route_frames(plan));
+                    let classify = || {
+                        super::lower(plan, region.subject, &scope)
+                            .is_ok_and(|v| v.ends_with(".failure"))
+                    };
+                    let failure = match failures.get_mut(id.0 as usize) {
+                        Some(entry) => *entry.get_or_insert_with(classify),
+                        None => classify(),
+                    };
+                    (Some(v), None, failure)
+                }
+                _ => (None, None, false),
+            };
+            scope.frames.push((value, index, failure, Some(id.0)));
+        }
+        scope
+    }
     pub(crate) fn frame_region(&self, depth: u64) -> Option<exact_plan::RegionsId> {
         self.frame(depth)?.3.map(exact_plan::RegionsId)
     }

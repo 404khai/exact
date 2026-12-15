@@ -135,6 +135,8 @@ Read the backing dimensions with `resource pixels = exactCanvasPerformance("worl
 ## Routes with parameters
 A route with a parameter without static `pages=` publishes one HTML shell for the entire pattern. For a matching address such as `/entries/one`, use `routes.json` to find the shell and serve it with HTTP status 200. The browser uses the requested address to render the route.
 
+For plain client routes, `web_routes.reserved_literals` lets a literal declared before a capture reserve its exact path. If `/items/new` precedes `/items/:id`, the literal opens at `/items/new`. Both `exact check web` and the web build reject `path("item", "new")`. They also reject `path("item", code)` because a dynamic value could spell `new`. The compiler diagnostic `route-unknown` names the route that would open on reload. Use a distinct path such as `/items/by-id/:id` for dynamic IDs. A non-reserved literal such as `path("item", "newer")` works, and a longer path such as `/items/new/edit` can still match a separate route.
+
 To prerender a finite set of pages with 0 B script (compatible with `"web_host": "exact-path"`), load typed static `.json`/`.md`/`.txt` files via top-level `data items: Item[] from "./items.json"` and declare `render=build pages=<expr>` (`string[]`) on a single-parameter route. Unenumerated slugs fall through to `404.html`, and `--previous` builds require a `redirect` before removing a published slug. External `pages=source(...)` calls and open parameterized routes under `"web_host": "exact-path"` are refused.
 
 ```contract
@@ -154,17 +156,15 @@ For build-time data, declare a finite list of URLs in `web.url_states` and map r
 
 ## Data layers and `app.ts`
 
-The [web data guide](DATA.md) covers declared sources, porting TypeScript logic, routed saves and recovery.
-
-### Formatted replies and ordered history
-
-Use [typed runs for a feed](DATA.md#formatted-replies-and-ordered-history) or [live Markdown for a selected document or a keyed transcript](DATA.md#preview-a-selected-markdown-document). The [streaming example](DATA.md#follow-a-declared-stream) receives ordered events on one connection.
+The [web data guide](DATA.md) covers declared sources, porting TypeScript logic, routed saves and recovery. Use [typed runs for a feed](DATA.md#formatted-replies-and-ordered-history) or [live Markdown for a selected document or a keyed transcript](DATA.md#preview-a-selected-markdown-document). The [streaming example](DATA.md#follow-a-declared-stream) receives ordered events on one connection.
 
 ## Read the browser clock and color scheme
 
 Declare `resource clock = exactTime()` in a standalone page. In an action, `clock.epochAtZero + performanceNow()` gives the current Unix time in milliseconds. Each action reads one elapsed sample. The clock also provides the current UTC offset in minutes east of UTC, the language and time zone, and a random seed shared by the page’s clock declarations.
 
-Read the browser’s color preference with `exactViewport()`. Declare `prefersColorScheme: string` in its shape. It answers `"light"` or `"dark"` and updates when the preference changes. Declare `devicePixelRatio: number` to read the current display density. It can be fractional and can change while the viewport keeps the same CSS width.
+Read the browser’s color preference with `exactViewport()`. Declare `prefersColorScheme: string` in its shape. It answers `"light"` or `"dark"` and updates when the preference changes. Declare `devicePixelRatio: number` to read the current display density. It can be fractional and can change while the viewport keeps the same CSS width. The viewport also reports `displayMode`, `prefersReducedTransparency`, `safeAreaBottom` and `keyboardHeight`. Both heights use CSS pixels. Without keyboard geometry, the browser estimates the covered area from the visual viewport at normal zoom.
+
+Use an unconditional `exactPage()` resource for `platform`, `navigationType`, `canShare`, `visibilityState`, `hasFocus` and `onLine`. The last three follow browser events. `onLine` cannot tell whether your service is reachable. Gate a read on `current(page)` to wait for the first browser sample. The same check works for the viewport and clock.
 
 ## When a page ships script
 
@@ -190,7 +190,8 @@ Use a Contract `keyframes` declaration and the `animation` shorthand on a standa
 - For a heading with a related link, place the `link` beside the heading.
 - To change a hover color with selection, declare a Forma token such as `tool-hover` with values for `selection=idle` and `selection=selected`. Set `-exact-mode=(on ? "selection=selected" : "selection=idle")` on the button and use `background-color="var(--tool-hover)"` in its `:hover` block.
 - For light and dark colours, write a `light-dark(light, dark)` pair and leave `color-scheme` unset to inherit the scheme. Use a single `light` or `dark` to fix a subtree's scheme, or call `setScheme("system" | "light" | "dark")` inside an action to build a theme toggle. Form controls inherit browser defaults unless you set `background-color`/`color`, and `disabled` buttons with an explicit `background-color` need authored `opacity`.
-- Show times as formatted `text`. Use `markup="markdown"` on constant text (or baked static `data` fields). Write numeric `line-height` without quotes. Local `assets/*` `image` tags emit intrinsic `width`/`height` (PNG/JPEG/WebP/GIF) with responsive `auto` CSS when one axis is set; pass `loading="eager"` for above-the-fold hero images. Omit unsupported CSS such as `text-underline-offset`. Reserved type name: `routes` declares `Entry`; common helpers include `parseNumber`, `toFixed`, `sum`, `first`, `round`, `min`, `max`, `slice`, `split`, `filter`, `map`, `concat`, `includes`, `trim`, `toLowerCase`.
+- To show a local date, bind epoch milliseconds with `time datetime=event.at`. Add `format="relative"` for a live age. The browser sets the UTC `datetime` and updates the label. For a page without script, use formatted `text`.
+- Use `markup="markdown"` on constant text (or baked static `data` fields). Write numeric `line-height` without quotes. Local `assets/*` `image` tags emit intrinsic `width`/`height` (PNG/JPEG/WebP/GIF) with responsive `auto` CSS when one axis is set; pass `loading="eager"` for above-the-fold hero images. Omit unsupported CSS such as `text-underline-offset`. Reserved type name: `routes` declares `Entry`; common helpers include `parseNumber`, `toFixed`, `sum`, `first`, `round`, `min`, `max`, `slice`, `split`, `filter`, `map`, `concat`, `includes`, `trim`, `toLowerCase`.
 - `content-visibility` (`visible` or `auto`) and `contain-intrinsic-height` (`none` or `auto <n>px`) are written to the web as authored and read by no other host: a native list is the platform's and lays out only what it shows. While a browser skips a row, the row is clipped to its box and sized by the declared length, so a row that paints outside itself, or whose real height differs from the declaration, differs between the web and a native host; the author who writes them answers for that.
 
 The [element and style reference](ELEMENTS-AND-STYLES.md) lists the HTML and CSS emitted for each Contract spelling. Some properties, values and interactions have further limits. For build errors, see the [refusal codes](README.md#refusals).

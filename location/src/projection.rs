@@ -35,7 +35,9 @@ impl Routes<'_> {
                 })
                 .map(|(k, v)| (k.clone(), v.clone()))
                 .collect();
-            chain.push(self.destination(name, params)?);
+            if let Some(destination) = self.unshadowed_destination(name, params)? {
+                chain.push(destination);
+            }
             parent = r.parent;
         }
         chain.reverse();
