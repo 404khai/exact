@@ -70,3 +70,64 @@ fn engine_retire_step_releases_open_session_incrementally() {
     assert!(engine.retire_step());
     assert_eq!(engine.live_clock(Box::new(|| 200.)), Verdict::Ended);
 }
+
+#[test]
+fn a_list_populated_and_revealed_in_one_turn_publishes_the_requested_row() {
+    use super::*;
+    use crate::failure_tests::{Host, Op};
+
+    let plan = contract::compile(
+        r#"component App
+  state count = 0
+  action load
+    count = 200
+    scrollIntoView("feed", 199, block="end", inline="center", behavior="smooth")
+  action restore
+    scrollIntoView("feed", 199, offset=-7)
+  view
+    column
+      button "Load" press=load testId="load"
+      button "Restore" press=restore testId="restore"
+      list id="feed" listStyle="none" virtualized=true estimated-item-height=36 width=320 height=180
+        for i in range(count) key=i
+          view height=36 testId=`item-${i}`
+"#,
+    )
+    .unwrap();
+    let mut host = Host::new(&plan);
+    host.engine.open("/").unwrap();
+    host.apply(&Op::Present);
+    host.apply(&Op::Press("load"));
+    assert!(host.apply(&Op::Take).starts_with("taken"));
+    assert!(host.engine.take_host_commands().is_empty());
+    let ack = host.last.take().unwrap();
+    assert_eq!(host.engine.acknowledge(ack), Verdict::Accepted);
+    let item = host.node("item-199");
+    let row = host.scene.parent(item).unwrap();
+    let commands = host.engine.take_acknowledged_host_commands(ack);
+    if !cfg!(any(exact_host_appkit, target_os = "ios")) {
+        assert!(commands.is_empty());
+        return;
+    }
+    assert_eq!(
+        commands,
+        [HostCommand::Reveal(
+            row,
+            RevealPosition::Align {
+                block: 2,
+                inline: 1,
+                smooth: true,
+            }
+        )]
+    );
+
+    host.apply(&Op::Press("restore"));
+    assert!(host.engine.take_revision().unwrap().is_none());
+    assert_eq!(
+        host.engine.take_host_commands(),
+        [HostCommand::Reveal(
+            row,
+            RevealPosition::Offset((-7f32).to_bits())
+        )]
+    );
+}

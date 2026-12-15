@@ -460,21 +460,59 @@ final class AppearanceChecks {
       finish()
       return
     }
-    var windowFills: [[String: [Int]]] = []
-    for style in [UIUserInterfaceStyle.light, .dark, .light] {
-      window.overrideUserInterfaceStyle = style
+    let layers = host.layers
+    var samples: [String: [String: [Int]]] = [:]
+    func sample(_ stage: String) {
       if #available(iOS 17, *) { window.updateTraitsIfNeeded() }
       window.layoutIfNeeded()
-      var fills: [String: [Int]] = [:]
-      for id in snapshot.all {
-        guard let ink = host.layers[id]?.backgroundColor,
-          let rgba = colour(UIColor(cgColor: ink), host.traitCollection)
-        else { continue }
-        fills[snapshot.name(id)] = rgba.map { Int(($0 * 255).rounded()) }
+      var reads: [String: [Int]] = [:]
+      func read(_ key: String, _ ink: CGColor?) {
+        guard let ink, let rgba = colour(UIColor(cgColor: ink), host.traitCollection) else {
+          return
+        }
+        reads[key] = rgba.map { Int(($0 * 255).rounded()) }
       }
-      windowFills.append(fills)
+      for (id, layer) in layers where layer === host.layers[id] && layer.superlayer != nil {
+        let name = snapshot.name(id)
+        read(name, layer.backgroundColor)
+        read(name + "-border", layer.borderColor)
+        read(name + "-shadow", (layer.sublayers?.first as? CAShapeLayer)?.shadowColor)
+      }
+      samples[stage] = reads
     }
-    writePaint(["fills": windowFills, "refusal": host.failure?.text ?? ""])
+    window.overrideUserInterfaceStyle = .light
+    sample("initial")
+    window.overrideUserInterfaceStyle = .dark
+    sample("window dark")
+    window.overrideUserInterfaceStyle = .light
+    sample("window light")
+    // Let the route inherit the new appearance after the session has laid out.
+    if let button = button("Dark"),
+      let route = sequence(first: button as UIResponder, next: \.next)
+        .first(where: { $0 is UIViewController }) as? UIViewController
+    {
+      route.overrideUserInterfaceStyle = .light
+      window.overrideUserInterfaceStyle = .dark
+      sample("route pinned")
+      route.overrideUserInterfaceStyle = .unspecified
+      sample("route inherited")
+    }
+    func choose(_ labels: ArraySlice<String>) {
+      guard let label = labels.first else {
+        writePaint([
+          "fills": samples, "refusal": host.failure?.text ?? "",
+          "systemDark": window.windowScene?.traitCollection.userInterfaceStyle == .dark,
+          "inherits": window.overrideUserInterfaceStyle == .unspecified,
+        ])
+        return
+      }
+      button(label)?.sendActions(for: .touchUpInside)
+      DispatchQueue.main.async {
+        sample(label)
+        choose(labels.dropFirst())
+      }
+    }
+    choose(["Light", "Dark", "System"])
   }
   func readPaintColours(_ host: SessionView) {
     guard let snapshot = host.snapshot else { return }

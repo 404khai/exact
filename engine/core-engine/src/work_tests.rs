@@ -87,7 +87,7 @@ fn reveal_spacing_follows_the_new_style_and_stays_with_its_command() {
     assert_ne!(first, second);
 }
 
-#[cfg(exact_host_appkit)]
+#[cfg(any(exact_host_appkit, target_os = "ios"))]
 #[test]
 fn timed_list_reveal_publishes_its_row_before_the_host_command() {
     let plan = contract::compile(r#"component App
@@ -121,6 +121,7 @@ fn timed_list_reveal_publishes_its_row_before_the_host_command() {
         .unwrap()
         .target("thread-199")
         .is_none());
+    #[cfg(exact_host_appkit)]
     let reads = host.view.sites.repeated_reads.get();
     assert_eq!(host.clock_due(Some(10.)), Some(Verdict::Accepted));
     let next = host
@@ -152,19 +153,22 @@ fn timed_list_reveal_publishes_its_row_before_the_host_command() {
     assert_ne!(list, id);
     assert!(next.nodes.iter().any(|node| node.node == *id));
     assert!(host.take_host_commands().is_empty());
-    assert_eq!(
-        reads, 2,
-        "read each declaration once across the first window"
-    );
-    assert_eq!(
-        host.view.sites.repeated_reads.get(),
-        reads,
-        "reread declarations after the jump"
-    );
-    // Repeating the projection with a cold cache must read both again.
-    host.view.sites.repeated.get_mut().clear();
-    in_place_equals_rebuild(&mut host);
-    assert_eq!(host.view.sites.repeated_reads.get(), reads + 2);
+    #[cfg(exact_host_appkit)]
+    {
+        assert_eq!(
+            reads, 2,
+            "read each declaration once across the first window"
+        );
+        assert_eq!(
+            host.view.sites.repeated_reads.get(),
+            reads,
+            "reread declarations after the jump"
+        );
+        // Repeating the projection with a cold cache must read both again.
+        host.view.sites.repeated.get_mut().clear();
+        in_place_equals_rebuild(&mut host);
+        assert_eq!(host.view.sites.repeated_reads.get(), reads + 2);
+    }
 }
 
 #[cfg(exact_host_appkit)]

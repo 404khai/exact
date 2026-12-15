@@ -880,3 +880,30 @@ fn a_url_in_a_registered_scheme_opens_its_location_cold_and_warm() {
     assert!(!s.open(web));
     assert_eq!(s.engine().unwrap().url(), "/people/ada");
 }
+
+#[test]
+fn list_reveal_wire_keeps_the_row_and_distinguishes_alignment_from_signed_offsets() {
+    use exact_core_engine::RevealPosition::{Align, Offset};
+    let row = u32::MAX;
+    let wire = |position| host_command_wire(HostCommand::Reveal(row, position)).collect::<Vec<_>>();
+    assert_eq!(
+        wire(Align {
+            block: 2,
+            inline: 3,
+            smooth: false
+        }),
+        [(30, row)]
+    );
+    assert_eq!(
+        wire(Align {
+            block: 2,
+            inline: 1,
+            smooth: true
+        }),
+        [(38, row)]
+    );
+    for offset in [-7f32, 0., 9.5, f32::MAX] {
+        let bits = offset.to_bits();
+        assert_eq!(wire(Offset(bits)), [(bits ^ f32::INFINITY.to_bits(), row)]);
+    }
+}

@@ -564,7 +564,8 @@ fn build_at(
         document_head |= crate::selection::native(&plan, "Head");
         landmarks |= crate::selection::landmarks(&plan);
         colour_scopes |= crate::selection::colour_scopes(&plan);
-        scene_admission = canvas || document_head || landmarks || colour_scopes;
+        let scheme = exact_core_link::plan_uses_set_scheme(&plan);
+        scene_admission = canvas || document_head || landmarks || colour_scopes || scheme;
         if colour_scopes {
             sources.push(root().join("apple/swift/ColourScopes.swift"));
         }
@@ -982,9 +983,12 @@ fn build_at(
         }
         sharing::emit(
             selected_inputs,
-            field && field_commands,
-            share,
-            owner.element_scroll,
+            sharing::Commands {
+                field_drain: field && field_commands,
+                share,
+                reveal: owner.element_scroll,
+                scheme: (scheme || reloadable) && !canvas && origin.is_none(),
+            },
             &mut sources,
             &mut header,
             &mut registry,

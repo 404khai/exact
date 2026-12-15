@@ -466,6 +466,15 @@ final class ScreenController: LaunchScreen {
         if let host { bindLinkDestination(host, self) }
       }
     }
+    #if COLOUR_SCOPES
+      // An adopted route or presented sheet can inherit its controller's style after host layout.
+      override func traitCollectionDidChange(_ previous: UITraitCollection?) {
+        super.traitCollectionDidChange(previous)
+        if previous?.userInterfaceStyle != traitCollection.userInterfaceStyle {
+          host?.scheduleAppearanceRefresh()
+        }
+      }
+    #endif
     #if APPEARANCE
       override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
         sceneHit(self, point, event)
