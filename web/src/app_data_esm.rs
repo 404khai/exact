@@ -58,7 +58,7 @@ pub(crate) struct AppModule {
     /// Local names backed by app.ts or a typed package operation.
     pub(crate) exports: BTreeSet<String>,
     assets: BTreeMap<String, Vec<u8>>,
-    pub(crate) local: bool,
+    pub(crate) local_imports: bool,
 }
 
 impl AppModule {
@@ -240,7 +240,7 @@ pub(crate) fn prepare(
         inputs,
         AppModule {
             asset_path: path(0),
-            local,
+            local_imports: local,
             exports: required_exports.iter().cloned().collect(),
             assets: modules
                 .into_iter()
@@ -1012,7 +1012,7 @@ pub(crate) fn runtime(plan: &Plan) -> String {
             "const i of only===undefined?resources.keys():[only]",
         )
     };
-    let local = plan.facts.app_module.local;
+    let local = plan.facts.app_module.local_imports;
     let (ready, before_import, before_call) =
         if plan.resource_pages.is_empty() && !has_provider && !local {
             ("$appMod", "", "")
