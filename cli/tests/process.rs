@@ -689,3 +689,48 @@ fn ported_styles_and_actions_use_the_selected_host_and_grants() {
         check(host, true, Some(("style.filter", "filter")));
     }
 }
+
+#[test]
+fn push_only_succeeds_for_an_explicit_local_check() {
+    let dir = tempfile::tempdir().unwrap();
+    let run = |args: &[&str]| {
+        let out = Command::new(env!("CARGO_BIN_EXE_exact"))
+            .current_dir(dir.path())
+            .args(["push", "--json"])
+            .args(args)
+            .output()
+            .unwrap();
+        let report: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+        assert_eq!(
+            out.status.success(),
+            report["verdict"] == "pass",
+            "{report}"
+        );
+        report
+    };
+    let manifest =
+        r#"{"collections":{},"byte_store":{"min_reader_version":1,"written_version":1}}"#;
+    std::fs::write(dir.path().join("current.json"), manifest).unwrap();
+    let pair = ["--candidate", "current.json", "--recovery", "current.json"];
+    for args in [&[][..], &pair[..]] {
+        let report = run(args);
+        assert_eq!(report["verdict"], "environment", "{report}");
+        assert_eq!(report["findings"][0]["id"], "push.unavailable");
+    }
+    for flag in ["--candidate", "--recovery"] {
+        let report = run(&["--check", flag, "current.json"]);
+        assert_eq!(report["findings"][0]["id"], "cli.missing-argument");
+    }
+    let checked = run(&["--check"]);
+    assert_eq!(checked["verdict"], "pass", "{checked}");
+    assert_eq!(checked["result"]["verdict"], "admitted-no-evolution-check");
+    let checked = run(&[
+        "--check",
+        "--candidate",
+        "current.json",
+        "--recovery",
+        "current.json",
+    ]);
+    assert_eq!(checked["verdict"], "pass", "{checked}");
+    assert_eq!(checked["result"]["verdict"], "rollback-safe");
+}
