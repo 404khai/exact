@@ -60,6 +60,7 @@ pub(super) struct Selected {
     /// the app links `Wakelock.swift`.
     pub(super) wakelock: bool,
     pub(super) bar_menus: bool,
+    pub(super) file_picker: bool,
     pub(super) date_picker: bool,
     select_control: bool,
     pub(super) button_metrics: bool,
@@ -195,6 +196,7 @@ impl Selected {
             clipboard_writer: false,
             wakelock: false,
             bar_menus: false,
+            file_picker: false,
             date_picker: false,
             select_control: false,
             button_metrics: false,
@@ -380,6 +382,7 @@ impl Selected {
     pub(super) fn register(
         &mut self,
         plan: &exact_plan::Plan,
+        map: Option<&contract::SourceMap>,
         router: bool,
         images: bool,
         native_hints: bool,
@@ -393,18 +396,59 @@ impl Selected {
         if matches!(self.own, Some(Own::Core | Own::Tier2)) {
             self.images = images;
             self.select_control = exact_core_link::plan_uses_select(plan);
-            let emit = if self.development && self.packages.can_reuse_host() {
-                exact_core_link::emit_uikit_development
-            } else {
-                crate::admit::ios_links
-            };
-            let emitted = emit(plan, images, self.is_tier2(), native_hints, scene_admission);
-            self.links = Some(emitted.map_err(|refusal| {
-                Failure::finding(
-                    format!("the incremental core does not admit this plan whole: {refusal}; build it on the current engine"),
-                    &FIX,
+            let mut gaps = Vec::new();
+            let development = self.development && self.packages.can_reuse_host();
+            self.links = Some(
+                exact_core_link::emit_uikit_with_sites(
+                    plan,
+                    images,
+                    self.is_tier2(),
+                    native_hints,
+                    scene_admission,
+                    development,
+                    &mut gaps,
                 )
-            })?);
+                .map_err(|reason| {
+                    if let Some(map) = map.filter(|_| !gaps.is_empty()) {
+                        let mut findings = Vec::new();
+                        for (node, id) in crate::admit::paint_sites(plan, &gaps) {
+                            let binding = plan.binding(id);
+                            let Some((file, span)) =
+                                map.binding_source(node.0 as usize, binding.kind, binding.id)
+                            else {
+                                continue;
+                            };
+                            let Some((_, text)) =
+                                map.compiled_sources().find(|(path, _)| *path == file)
+                            else {
+                                continue;
+                            };
+                            let Some((start, end)) = contract::edits::span_byte_range(text, span)
+                            else {
+                                continue;
+                            };
+                            let mut finding =
+                                crate::failure::check_failed(&reason, &["exact", "check", "ios"])
+                                    .range(exact_diag::Range::in_text(
+                                        file.to_string_lossy(),
+                                        text,
+                                        start,
+                                        end,
+                                    ));
+                            finding.actual = Some("style-binding.computed".into());
+                            finding.expected = Some(exact_core_link::UIKIT_PAINT_REPAIR.into());
+                            findings.push(finding);
+                        }
+                        if !findings.is_empty() {
+                            return Failure::Admission(findings);
+                        }
+                    }
+                    Failure::finding(
+                        format!("the incremental core does not admit this plan whole: {reason}"),
+                        &FIX,
+                    )
+                })?,
+            );
         }
         header.clear();
         if self.is_tier2() {
@@ -479,6 +523,7 @@ impl Selected {
             clipboard_writer: self.clipboard_writer,
             wakelock: self.wakelock,
             bar_menus: self.bar_menus,
+            file_picker: self.file_picker,
             date_picker: self.date_picker,
             select_control: self.select_control,
             button_metrics: self.button_metrics,
@@ -748,6 +793,9 @@ fn recipe_for_plan(directory: &str, plan: &CoreArchivePlan, links: Option<&str>)
         if plan.bar_menus {
             flags.extend(["--cfg", "exact_bar_menus"]);
         }
+        if plan.file_picker {
+            flags.extend(["--cfg", "exact_file_input"]);
+        }
         if plan.date_picker {
             flags.extend(["--cfg", "exact_date_input"]);
         }
@@ -788,6 +836,7 @@ fn dynamic_recipe(
         "--cfg",
         "exact_bar_menus",
         "--cfg",
+        "exact_file_input",
         "exact_date_input",
     ];
     if !extra_cfgs.contains(&"exact_host_appkit") {
@@ -890,6 +939,7 @@ pub struct CoreArchivePlan {
     pub clipboard_writer: bool,
     pub wakelock: bool,
     pub bar_menus: bool,
+    pub file_picker: bool,
     pub date_picker: bool,
     pub select_control: bool,
     pub button_metrics: bool,

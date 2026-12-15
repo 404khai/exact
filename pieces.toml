@@ -437,6 +437,7 @@ grow = [
   [27, "Detect Windows preview file replacements that preserve size and write time (LLP 1199 D4)."],
   [1, "Admit wakelock in the UIKit check, which links the wake reader (LLP 1172.008.001 D2)."],
   [1, "Explain UIKit button size and style refusals (LLP 1258.004)."],
+  [57, "Attach the selected command receipt and redacted reproducer to a diary entry (LLP 1266)."],
   [61, "Share the offline publisher with read-only release inspection and explicit export (LLP 1265.000 D2)."],
 ]
 
@@ -1119,11 +1120,14 @@ grow = [
   [206, "Resolve local Mac store libraries and link their Cargo inputs into the Apple archive. LLP 1252 D1."],
   [31, "Resolve moved UIKit lists without requiring controller reports. LLP 1245.000 S3."],
   [11, "Repaint a retained UIKit card when it finishes inheriting a sheet's appearance."],
+  [28, "Report computed paint bindings missing from the selected iOS product (LLP 1266.005)."],
+  [53, "Locate a refused product paint binding in the compiled source at packaging (LLP 1266.005)."],
   [3, "Select the retained box repaint hook with UIKit colour scopes (LLP 1258.003)."],
   [37, "Keep the editing subtree mounted during split changes. LLP 1263.001."],
   [-19, "Share UIKit corner geometry, layer cleanup and repaint accounting when a card inherits its colour scheme (LLP 1258.003 D2)."],
   [17, "Select the bytecode carrier for standalone Canvas products that bundle app calls (LLP 1266.000 D1)."],
   [4, "Keep Canvas haptic and snapshot entries distinct from the captured and image archives (LLP 1266.000 D1)."],
+  [215, "Present opt-in UIKit document selection and exercise all-or-nothing imports and release linkage (LLP 1069.002)."],
 ]
 
 [[piece]]
@@ -1686,9 +1690,11 @@ grow = [
   [274, "Admit sized buttons and retain each face receipt throughout layout and environment changes (LLP 1258.004)."],
   [8, "Round fractional native button titles out to a whole point before adding control chrome."],
   [3, "Check every reachable control size before preparing native button measurements (LLP 1258.004)."],
+  [70, "Report computed paint bindings missing from the selected iOS product (LLP 1266.005)."],
   [-13, "Use the scene mount generation for Canvas draws and read layout directly for each live drawing (LLP 1172.018 E8)."],
   [2, "Keep the drawing inside a displaced Canvas and check its size against the mounted frame (LLP 1172.018 E8)."],
   [-1, "Share the edge predicate and select the painted scalar binding when a border depends on a runtime value (LLP 1190)."],
+  [100, "Publish file filter and multiplicity, validate selections and build typed Picked arrays for native controls (LLP 1258.001 D1)."],
 ]
 
 [[piece]]
