@@ -346,6 +346,12 @@ extension ExactMacAppDelegate {
     let originalAppearance = window.appearance
     window.appearance = NSAppearance(named: .darkAqua)
     let invoker = mounted("compose")!
+    let tracker = host.trackingAreas.first { $0.owner as? SessionView === host }!
+    func checkTracking(_ active: NSView, covered: NSView) {
+      let areas = active.trackingAreas.filter { $0.owner as? SessionView === host }
+      precondition(areas.count == 1 && areas.first === tracker)
+      precondition(!covered.trackingAreas.contains(where: { $0.owner as? SessionView === host }))
+    }
     precondition(window.makeFirstResponder(invoker), "Compose focus refused")
     let documentToolbar = window.toolbar
     let documentItems = documentToolbar?.items.map(\.label)
@@ -570,6 +576,7 @@ extension ExactMacAppDelegate {
     else { fatalError("Missing nested sheet") }
     precondition(macInputWindow(host) === inner && inner.title == "Confirm address")
     precondition(inner.toolbar?.items.map(\.label) == ["Close"])
+    checkTracking(nested, covered: pane)
     precondition(inner.makeFirstResponder(nil))
     sendKey("j", code: 38, to: paneWindow)
     sendKey("j", code: 38, to: inner)
@@ -614,6 +621,7 @@ extension ExactMacAppDelegate {
     window.appearance = NSAppearance(named: .darkAqua)
     precondition(pane.effectiveAppearance.name == .darkAqua && inner.appearance == nil)
     window.appearance = originalAppearance
+    checkTracking(pane, covered: nested)
     precondition(paneWindow.firstResponder === lock, "Lost focus after nested sheet")
     sendKey("j", code: 38, to: paneWindow)
     checkKeys("EjAjCjCTabAj")
@@ -729,6 +737,34 @@ extension ExactMacAppDelegate {
     }
     precondition(host.keyLoopRebuildCount == beforeRank)
     checkSheetOrder(true)
+    let pad = mounted("sheet-pad")!
+    let point = pad.convert(NSPoint(x: 14, y: 9), to: nil)
+    func checkPointer(_ expected: String) {
+      until("sheet pointer sequence \(expected)") {
+        find("sheet-pointer").flatMap { host.snapshot?.text($0) } == expected
+      }
+    }
+    guard host.contentHit(at: point) === pad else { fatalError("Sheet hit tested the document") }
+    checkTracking(pane, covered: host)
+    let motion = NSEvent.mouseEvent(
+      with: .mouseMoved, location: point, modifierFlags: [],
+      timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: paneWindow.windowNumber,
+      context: nil, eventNumber: 1, clickCount: 0, pressure: 0)!
+    (tracker.owner as? SessionView)?.mouseMoved(with: motion)
+    precondition(host.hoveredNode == find("sheet-pad"))
+    checkPointer("E")
+    precondition(host.currentCursor == .resizeLeftRight)
+    for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+      let event = NSEvent.mouseEvent(
+        with: type, location: point, modifierFlags: [],
+        timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: paneWindow.windowNumber,
+        context: nil, eventNumber: 1, clickCount: 1, pressure: type == .leftMouseDown ? 0.5 : 0)!
+      paneWindow.sendEvent(event)
+    }
+    let y = Int(pane.convert(point, from: nil).y)
+    checkPointer("ED14/9/\(y)U")
+    host.updatePointerTarget(windowPoint: .zero)
+    checkPointer("ED14/9/\(y)UL")
     button(paneWindow, "All").performClick(nil)
     until("return to all addresses") {
       mounted("address")?.bounds.size == resized && find("recent") == nil
@@ -793,6 +829,7 @@ extension ExactMacAppDelegate {
     precondition(macInputWindow(host) === receipt && receipt.title == "Sent")
     receipt.cancelOperation(nil)
     until("dismiss new sheet") { find("receipt") == nil && macInputWindow(host) === window }
+    checkTracking(host, covered: pane)
     let previewLink = mounted("open-preview")!
     checkPresentation(window.makeFirstResponder(previewLink))
     checkPresentation(host.performAccessiblePress(find("open-preview")!))

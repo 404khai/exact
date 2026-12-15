@@ -155,8 +155,23 @@ extension SessionView {
     }
   }
 
+  func refreshPointerTarget() {
+    guard let owner = pointerRoot.window, owner.isKeyWindow, !routeSheets.transitioning else {
+      return
+    }
+    updatePointerTarget(windowPoint: owner.mouseLocationOutsideOfEventStream)
+  }
+
+  private func tracksPointer(_ event: NSEvent) -> Bool {
+    if let sheet = routeSheets.front {
+      return (event.window == nil || event.window === sheet)
+        && macInputWindow(self) === sheet && !routeSheets.transitioning
+    }
+    return isWindowKey && (event.window == nil || event.window === window)
+  }
+
   override func mouseMoved(with event: NSEvent) {
-    guard isWindowKey else { return }
+    guard tracksPointer(event) else { return }
     updatePointerTarget(windowPoint: event.locationInWindow, motion: event)
   }
 
@@ -166,12 +181,13 @@ extension SessionView {
   }
 
   override func mouseExited(with event: NSEvent) {
+    guard tracksPointer(event) else { return }
     leavePointer()
-    if isWindowKey { currentCursor.set() }
+    currentCursor.set()
   }
 
   override func cursorUpdate(with event: NSEvent) {
-    guard isWindowKey else { return }
+    guard tracksPointer(event) else { return }
     updatePointerTarget(windowPoint: event.locationInWindow)
   }
 

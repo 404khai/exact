@@ -115,7 +115,7 @@ final class SessionView {
   var changes: [Double] = []
   static func sortMacSubviews(_ parent: NSView, _ desired: [NSView]) {}
   func take() {}
-  func updatePointerTarget(windowPoint: CGPoint) {}
+  func refreshPointerTarget() {}
 }
 
 func macInputWindow(_ host: SessionView) -> NSWindow? { host.window }

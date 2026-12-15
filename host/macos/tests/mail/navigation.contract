@@ -12,6 +12,13 @@ routes nav:
   detail "/detail"
   map "/map"
 component App:
+  state pointerLog = ""
+  action overSheet(inside: bool):
+    pointerLog = pointerLog + (inside ? "E" : "L")
+  action sheetDown(e: PointerEvent):
+    pointerLog = pointerLog + "D" + e.offsetX.toString() + "/" + e.offsetY.toString() + "/" + e.clientY.toString()
+  action sheetUp:
+    pointerLog = pointerLog + "U"
   state keys = ""
   action editorKey(k: string):
     keys = keys + "E" + k
@@ -171,6 +178,8 @@ component App:
               text "Choose"
             button press=previous tabindex=0 testId="recent-last":
               text "Done"
+            column position="absolute" left=40 top=150 width=90 height=30 background-color="red" testId="sheet-pad" hover=overSheet pointerdown=sheetDown pointerup=sheetUp cursor="col-resize"
+            text pointerLog testId="sheet-pointer"
         if e.name == "address" && !recent:
           column navigationKey=`${e.id}` position="absolute" top=0 bottom=0 left=0.3125 width="100%" testId="address" keydown=addressKey:
             header:

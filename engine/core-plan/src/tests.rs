@@ -554,6 +554,13 @@ component App:
                 assert!(expected.remove(key), "{key}");
                 assert!(lookup(key).is_none(), "{key}");
             }
+        } else {
+            assert!(matches!(
+                lookup("style.field_sizing"),
+                Some(Lower::Style(
+                    exact_core::style_ir::StylePropId::FIELD_SIZING
+                ))
+            ));
         }
         if host != AdmissionHost::AppKit {
             assert!(expected.remove("style.caret_color"));
