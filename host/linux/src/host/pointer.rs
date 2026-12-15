@@ -159,13 +159,14 @@ where
     fn aim(&mut self, target: Option<u32>) {
         let flags = |node: u32| self.snapshot.item(node).map_or(0, |item| item.node.flags);
         let takes = flag::FOCUSABLE | flag::EDITABLE;
+        let before = self.painted_focus();
         self.focus = match target {
             Some(node) if flags(node) & flag::DISABLED != 0 => return,
             Some(node) if flags(node) & takes != 0 => Some(node),
             _ => None,
         };
         self.ring = false;
-        self.stale = true;
+        self.stale |= before != self.painted_focus();
     }
 
     /// Press `node` as a click or a tap does. A field is not pressed: with no keyboard to

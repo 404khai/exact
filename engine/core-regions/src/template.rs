@@ -14,6 +14,7 @@ use exact_core_eval::{run, ReadSite, Scope, Step, Trap};
 use exact_plan::{BindingsId, NodesId, Opcode, Plan, RegionKind, SlotsId, Value};
 
 mod components;
+mod leaves;
 pub use components::{component_fills, component_scopes, Call, ComponentScope};
 
 type Body = Vec<Step>;
