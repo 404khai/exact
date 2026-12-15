@@ -72,6 +72,40 @@ fn a_reader_beside_a_virtualized_list_uses_only_worker_handles() {
 }
 
 #[test]
+fn seeded_reader_reports_load_without_granting_guest_messages() {
+    let dir = tempfile::tempdir().unwrap();
+    let source = r#"component App:
+  state ready = false
+  action reveal:
+    ready = true
+  action receive(data: string):
+    ready = data != ""
+  view:
+    column:
+      if !ready:
+        text "Reading"
+      iframe "data:text/html,First" sandbox="" width=400 load=reveal
+      iframe "data:text/html,Second" sandbox="" width=400
+"#;
+    let plan = contract::compile(source).unwrap();
+    admit_plan(&plan, dir.path(), false).unwrap();
+    let cfg = MacosAppConfig::defaults_for("reader");
+    let selected = select_for_plan(&plan, &cfg, true);
+    assert!(selected.captured.is_some_and(|inputs| inputs.shown));
+    assert_eq!(selected.reader_loads.len(), 1);
+    let (_, swift) = emit_links(&selected);
+    assert!(swift.contains("SceneNativeEvent.load"));
+    let passive = frame(r#""data:text/html,First" sandbox="""#);
+    let (_, swift) = emit_links(&select_for_plan(&passive, &cfg, true));
+    assert!(!swift.contains("SceneNativeEvent.load"));
+    for other in ["close=reveal", "message=receive"] {
+        let app = source.replace("load=reveal", &format!("load=reveal {other}"));
+        let plan = contract::compile(&app).unwrap();
+        assert!(admit_plan(&plan, dir.path(), false).is_err());
+    }
+}
+
+#[test]
 fn seeded_unsupported_frames_are_refused_before_build() {
     let dir = tempfile::tempdir().unwrap();
     std::fs::write(dir.path().join("message.html"), "<p>Hello</p>").unwrap();

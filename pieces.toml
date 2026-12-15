@@ -2848,6 +2848,7 @@ grow = [
   [32, "Keep module replies queued until granted and validate clipboard wakes before writing."],
   [16, "Measure the full height of local HTML in the AppKit reader. LLP 1253.002 D3."],
   [14, "Fence wake expiration and completion in the same store section as an outbox claim."],
+  [13, "Report a measured local document after its height and retry only pending delivery (LLP 1253.002 D3)."],
 ]
 
 [[piece]]
@@ -3422,6 +3423,7 @@ grow = [
   [16, "Allow a focused multiline editor to paste plain text with Shift-Command-V (LLP 1253.001 D1)."],
   [224, "Bind a routed header search to its AppKit toolbar editor. LLP 1252 D3."],
   [-29, "Use scene positions for split entries and remove the second placement. LLP 1252 D3."],
+  [40, "Select load listeners on local frames and verify one notification per measured document (LLP 1253.002 D3)."],
 ]
 
 [[piece]]
