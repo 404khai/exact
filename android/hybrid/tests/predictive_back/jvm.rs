@@ -13,6 +13,12 @@ struct ParityCase {
     expected_incoming_node_ids: Vec<u32>,
 }
 
+enum BackOutcome {
+    Pop,
+    Intercept,
+    Disabled,
+}
+
 /// Drive a real `Session` to a pushed state, capture every wire `delta_buf`, execute `session.back()`,
 /// and derive the exact expected outgoing/incoming target from the engine's real Back transition.
 fn capture_parity(
@@ -20,7 +26,7 @@ fn capture_parity(
     source: &str,
     vp: (f32, f32),
     button_sequence: &[&str],
-    expect_guarded_refusal: bool,
+    expected: BackOutcome,
 ) -> ParityCase {
     let mut session = boot_session_viewport(source, vp.0, vp.1);
     let mut deltas = Vec::new();
@@ -72,26 +78,32 @@ fn capture_parity(
         "{name}: exactly one ENTR row may carry is_back_top"
     );
 
-    assert!(session.back(now));
-    if let Some(after_delta) = session.take_and_acknowledge_delta() {
+    let guarded = !matches!(expected, BackOutcome::Pop);
+    let disabled = matches!(expected, BackOutcome::Disabled);
+    assert_eq!(
+        outgoing_row.back_guarded, guarded,
+        "{name}: ENTR back guard"
+    );
+    assert_eq!(session.back(now), !disabled, "{name}: Back acceptance");
+    let delta = session.take_and_acknowledge_delta();
+    if disabled {
+        assert!(delta.is_none(), "{name}: disabled Back published a change");
+    }
+    if let Some(after_delta) = delta {
         mirror.apply(&after_delta);
     }
     let after_top = session.back_top_visit();
-    if expect_guarded_refusal {
-        assert!(
-            outgoing_row.back_guarded,
-            "{name}: guarded route MUST emit back_guarded == true on ENTR wire"
-        );
+    if guarded {
         assert_eq!(
             after_top,
             Some(expected_top_visit),
-            "{name}: guarded route MUST intercept and refuse Back without popping"
+            "{name}: guarded Back popped the visit"
         );
     } else {
         assert_ne!(
             after_top,
             Some(expected_top_visit),
-            "{name}: unguarded route MUST pop on Back"
+            "{name}: Back did not pop the visit"
         );
     }
 
@@ -118,12 +130,10 @@ fn capture_parity(
         wire_incoming_ids, incoming_ids,
         "{name}: raw ENTR bit 4 (is_back_incoming) must exactly match entries revealed by Event::Back"
     );
-    if expect_guarded_refusal {
-        assert!(incoming_ids.is_empty());
-    } else {
+    if guarded {
         assert!(
-            !outgoing_row.back_guarded,
-            "{name}: unguarded route MUST emit back_guarded == false on ENTR wire"
+            incoming_ids.is_empty(),
+            "{name}: guarded Back revealed a visit"
         );
     }
     ParityCase {
@@ -202,70 +212,70 @@ fn android_predictive_back_jvm_compile_and_regressions() {
             PARITY_GUARDED_AND_MODAL_APP,
             p,
             &["open-detail"],
-            false,
+            BackOutcome::Pop,
         ),
         capture_parity(
             "push-3-deep",
             GUARDED_LOWER_STACK_APP,
             p,
             &["open-detail", "open-extra"],
-            false,
+            BackOutcome::Pop,
         ),
         capture_parity(
             "guarded-top",
             PARITY_GUARDED_AND_MODAL_APP,
             p,
             &["open-guarded"],
-            true,
+            BackOutcome::Intercept,
         ),
         capture_parity(
             "outlet-guarded-top",
             PARITY_GUARDED_AND_MODAL_APP,
             p,
             &["open-outlet-guarded"],
-            true,
+            BackOutcome::Intercept,
         ),
         capture_parity(
             "disabled-guard-top",
             PARITY_GUARDED_AND_MODAL_APP,
             p,
             &["open-disabled-guard"],
-            false,
+            BackOutcome::Disabled,
         ),
         capture_parity(
             "modal-over-home",
             PARITY_GUARDED_AND_MODAL_APP,
             p,
             &["open-modal"],
-            false,
+            BackOutcome::Pop,
         ),
         capture_parity(
             "modal-over-detail",
             PARITY_GUARDED_AND_MODAL_APP,
             p,
             &["open-detail", "open-modal-from-detail"],
-            false,
+            BackOutcome::Pop,
         ),
         capture_parity(
             "nested-modal",
             PARITY_GUARDED_AND_MODAL_APP,
             p,
             &["open-modal", "open-nested-modal"],
-            false,
+            BackOutcome::Pop,
         ),
         capture_parity(
             "tabbed-push-with-inactive-tab",
             PARITY_TABBED_APP,
             p,
             &["open-item", "tab-settings", "open-sub", "tab-inbox"],
-            false,
+            BackOutcome::Pop,
         ),
         capture_parity(
             "wide-split-col1-push",
             PARITY_WIDE_SPLIT_APP,
             (840.0, 600.0),
             &["open-first", "open-next-7"],
-            false,
+            BackOutcome::Pop,
         ),
     ];
     let parity_file = stage.path().join("engine-parity.bin");
