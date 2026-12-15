@@ -86,6 +86,7 @@ fn capture_parity(
     );
     assert_eq!(session.back(now), !disabled, "{name}: Back acceptance");
     let delta = session.take_and_acknowledge_delta();
+    assert_eq!(session.last_error(), "", "{name}: session error after Back");
     if disabled {
         assert!(delta.is_none(), "{name}: disabled Back published a change");
     }
@@ -107,19 +108,15 @@ fn capture_parity(
         );
     }
 
-    let mut incoming_ids = Vec::new();
-    if after_top != Some(expected_top_visit) {
-        for &node_id in &before_covered {
-            if mirror
+    let incoming_ids: Vec<u32> = before_covered
+        .into_iter()
+        .filter(|id| {
+            mirror
                 .nodes
-                .get(&node_id)
-                .is_some_and(|n| (n.flags & wire::COVERED) == 0)
-            {
-                incoming_ids.push(node_id);
-            }
-        }
-    }
-    incoming_ids.sort_unstable();
+                .get(id)
+                .is_some_and(|n| n.flags & wire::COVERED == 0)
+        })
+        .collect();
     let mut wire_incoming_ids: Vec<u32> = before_entries
         .iter()
         .filter(|e| e.is_back_incoming && e.node_id != 0)
