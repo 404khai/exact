@@ -279,11 +279,16 @@ fn links_select_window_support_only_when_the_target_can_open_a_window() {
     let app = include_str!("links/app.contract");
     let config = MacosAppConfig::defaults_for("Links");
     let plain = app
-        .replace(r#" window="reuse""#, "")
-        .replace(r#" target="_blank""#, "");
+        .replace(r#" target="_blank""#, "")
+        .replace(r#" target="compose""#, "")
+        .replace(r#" target="settings""#, "");
     let local = "/preferences";
     for (href, target, windows) in [
-        (local, "", false),
+        (local, "", true),
+        (local, r#" target="settings""#, true),
+        (local, r#" target="compose""#, true),
+        (local, r#" target="_top""#, false),
+        ("https://example.org/", "", false),
         (local, r#" target="_self""#, false),
         (local, r#" target="_blank""#, true),
         (
@@ -307,6 +312,28 @@ fn links_select_window_support_only_when_the_target_can_open_a_window() {
         assert!(plan.route_windows.is_empty());
         let selected = select_for_plan(&plan, &config, true);
         assert_eq!(selected.multi_window, windows, "{href} {target:?}");
+        let (header, _) = exact_macos::links::emit_links(&selected);
+        assert_eq!(header.contains("exact_app_for_window("), windows);
+    }
+    let no_names = app
+        .replace("name: string", "platform: string")
+        .replace("page.name", "page.platform");
+    let plan = contract::compile(&no_names).unwrap();
+    let selected = select_for_plan(&plan, &config, true);
+    assert!(selected.multi_window);
+    let (header, _) = exact_macos::links::emit_links(&selected);
+    assert!(!header.contains("exact_app_for_window("));
+    for (shortcut, windows) in [
+        ("Meta+P", false),
+        ("Meta+Shift+,", false),
+        ("Meta+P Command+Comma", true),
+    ] {
+        let plan = contract::compile(&plain.replace("Meta+,", shortcut)).unwrap();
+        assert_eq!(
+            select_for_plan(&plan, &config, true).multi_window,
+            windows,
+            "{shortcut}"
+        );
     }
 }
 

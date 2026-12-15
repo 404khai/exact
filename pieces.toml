@@ -1028,6 +1028,7 @@ grow = [
   [10, "Keep single-line UIKit advances on the layout grid and make the same word agree at min-content (LLP 1172.004 E8)."],
   [138, "Present native range sliders and deliver stepped input and change events only in products that select them."],
   [11, "Select option measurement with the UIKit pop-up in generated and reloadable products."],
+  [26, "Bind the name to each AppKit session before its worker starts. LLP 1252 section 8."],
 ]
 
 [[piece]]
@@ -1567,6 +1568,7 @@ grow = [
   [16, "Reserve settlement and a retry wake for Mac content owner changes. LLP 1250.001 D2."],
   [4, "Publish the range control row when the bounds and step are implicit."],
   [117, "Measure the widest option in the native pop-up font and invalidate its flex width when labels change."],
+  [49, "Resolve internal named links and the Settings shortcut on AppKit and publish the page name. LLP 1212.002 D3."],
 ]
 
 [[piece]]
@@ -3156,6 +3158,7 @@ grow = [
   [22, "Fit Mac system symbols in the destination bitmap and retain the fit mode with the mask (LLP 1252 section 8)."],
   [2, "Keep UIKit pop-up measurement out of both AppKit archive plans."],
   [79, "Keep mounted modal pages in their AppKit sheet across placement updates. LLP 1252 D3."],
+  [90, "Open named windows, restore the Settings pane and frame and show its heading. LLP 1252 section 8."],
 ]
 
 [[piece]]

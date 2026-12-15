@@ -361,8 +361,8 @@ extension SessionView {
       if isWindowKey { restoreRootResponder() }
     }
 
-    if macosHasSceneAdmission {
-      let title = snapshotDocumentTitle(snapshot)
+    if macosHasSceneAdmission || macosHasNavChrome {
+      let title = snapshotDocumentTitle(self, snapshot)
       if !title.isEmpty, let window, window.title != title {
         window.title = title
       }

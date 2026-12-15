@@ -29,6 +29,7 @@ pub struct SelectedPlan {
     pub viewport: bool,
     pub opening_cover: bool,
     pub window_page: bool,
+    pub window_name: bool,
     pub keep_running: bool,
     pub accessory: bool,
     pub image_edges: bool,
@@ -215,7 +216,8 @@ fn plan_uses_segments(plan: &Plan, group: &str, item: &str, state: PropId) -> bo
 fn plan_uses_window_links(plan: &Plan) -> bool {
     plan.nodes.iter().any(|node| {
         let mut internal = false;
-        let mut opens_window = false;
+        let mut target = None;
+        let mut settings = false;
         for binding in node.bindings.iter().map(|id| plan.binding(id)) {
             if binding.kind != exact_plan::BindingKind::Prop {
                 continue;
@@ -224,12 +226,19 @@ fn plan_uses_window_links(plan: &Plan) -> bool {
                 internal = selection::literal_string(plan, binding.expr)
                     .is_none_or(|url| url.starts_with('/') && !url.starts_with("//"));
             } else if binding.id == PropId::Target as u16 {
-                opens_window = selection::literal_string(plan, binding.expr).is_none_or(|target| {
-                    target.eq_ignore_ascii_case("_blank") || target.starts_with("_exact_")
-                });
+                target = Some(
+                    selection::literal_string(plan, binding.expr).is_none_or(|value| {
+                        value.eq_ignore_ascii_case("_blank")
+                            || value.starts_with("_exact_")
+                            || exact_core_plan::native_tables::appkit_window_name(value)
+                    }),
+                );
+            } else if binding.id == PropId::AccessibilityKeyShortcuts as u16 {
+                settings = selection::literal_string(plan, binding.expr)
+                    .is_none_or(exact_core_plan::native_tables::appkit_settings_shortcut);
             }
         }
-        internal && opens_window
+        internal && target.unwrap_or(settings)
     })
 }
 
@@ -567,6 +576,14 @@ pub fn select_for_plan(plan: &Plan, config: &MacosAppConfig, release: bool) -> S
             }),
         keep_running: config.window.keep_running,
         accessory: config.accessory,
+        window_name: plan.resources.iter().any(|row| {
+            plan.str(row.source) == exact_plan::page::SOURCE
+                && plan
+                    .type_(row.ty)
+                    .fields
+                    .iter()
+                    .any(|id| plan.str(plan.field(id).name) == "name")
+        }),
         window_page: plan
             .resources
             .iter()
@@ -702,6 +719,7 @@ pub(crate) fn dynamic_dev_selection(minimum_os: &str) -> SelectedPlan {
         viewport: true,
         opening_cover: false,
         window_page: true,
+        window_name: true,
         keep_running: true,
         accessory: true,
         image_edges: true,

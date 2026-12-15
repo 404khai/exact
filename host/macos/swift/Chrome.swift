@@ -172,6 +172,7 @@ final class MacWindowRegistry: NSObject, NSWindowDelegate {
   private var windows: [UInt64: ExactWindow] = [:]
   // A link can request reuse even when the route has no window policy.
   private var requests: [UInt64: (target: String?, url: String, epoch: UInt64)] = [:]
+  private var lastSettings: (root: String, pane: String, frame: NSRect, epoch: UInt64)?
   private var nextId: UInt64 = 1
   var appHandle: UnsafeMutableRawPointer?
 
@@ -184,12 +185,21 @@ final class MacWindowRegistry: NSObject, NSWindowDelegate {
     return id
   }
 
+  func windowName(_ sessionId: UInt64) -> String {
+    let prefix = "exact:window:"
+    guard let target = requests[sessionId]?.target, target.hasPrefix(prefix) else { return "" }
+    return String(target.dropFirst(prefix.count))
+  }
+
   func findWindow(sessionId: UInt64, targetId: String?) -> ExactWindow? {
     if let window = windows[sessionId] { return window }
     guard let targetId else { return nil }
+    if targetId == "exact:window:main" {
+      return windows.values.first { $0.sessionView?.isPrimaryWindow == true }
+    }
     for (id, request) in requests where request.target == targetId {
       guard let win = windows[id], let host = win.sessionView else { continue }
-      if host.snapshot == nil { return win }
+      if host.snapshot == nil || targetId.hasPrefix("exact:window:") { return win }
       if let session = host.session, stringBytes({ exact_session_url(session, $0) }) == request.url
       {
         return win
@@ -223,9 +233,19 @@ final class MacWindowRegistry: NSObject, NSWindowDelegate {
     planData: Data, url: String, title: String, size: NSSize, targetId: String? = nil,
     reuse: Bool, epoch: UInt64
   ) -> ExactWindow {
+    let settings = targetId == "exact:window:settings"
     if reuse, let targetId, !targetId.isEmpty {
       let existingSid = findAppWindowByTarget(appHandle, targetId)
       if let existing = findWindow(sessionId: existingSid, targetId: targetId) {
+        if targetId.hasPrefix("exact:window:"), let host = existing.sessionView,
+          let session = host.session, !(settings && requests[host.sessionId]?.url == url),
+          stringBytes({ exact_session_url(session, $0) }) != url
+        {
+          let opened = Array(url.utf8).withUnsafeBufferPointer {
+            exact_session_open(session, $0.baseAddress, $0.count)
+          }
+          if opened { host.take() }
+        }
         if !ProcessInfo.processInfo.arguments.contains("--exact-background") {
           existing.makeKeyAndOrderFront(nil)
           NSApp.activate(ignoringOtherApps: true)
@@ -238,7 +258,8 @@ final class MacWindowRegistry: NSObject, NSWindowDelegate {
     let rect = NSRect(origin: .zero, size: size)
     let win = ExactWindow(
       contentRect: rect,
-      styleMask: [.titled, .closable, .miniaturizable, .resizable],
+      styleMask: settings
+        ? [.titled, .closable, .resizable] : [.titled, .closable, .miniaturizable, .resizable],
       backing: .buffered,
       defer: ProcessInfo.processInfo.arguments.contains("--exact-background"))
     win.title = title
@@ -246,8 +267,20 @@ final class MacWindowRegistry: NSObject, NSWindowDelegate {
     win.isReleasedWhenClosed = false
     win.autorecalculatesKeyViewLoop = false
     win.center()
+    var startURL = url
+    if settings {
+      win.tabbingMode = .disallowed
+      win.collectionBehavior.insert(.fullScreenNone)
+      win.standardWindowButton(.zoomButton)?.isEnabled = false
+      if let saved = lastSettings, saved.epoch == epoch, saved.root == url {
+        startURL = saved.pane
+        win.setFrame(saved.frame, display: false)
+      }
+    }
     let view = SessionView(
-      planData: planData, startURL: url, frame: rect, appHandle: appHandle, sessionId: sessionId,
+      planData: planData, startURL: startURL, frame: settings ? win.contentLayoutRect : rect,
+      appHandle: appHandle,
+      sessionId: sessionId,
       isPrimary: false, rooted: true)
     view.autoresizingMask = [.width, .height]
     if let firstWin = windows.values.first, let ap = firstWin.appearance {
@@ -277,6 +310,12 @@ final class MacWindowRegistry: NSObject, NSWindowDelegate {
   func windowWillClose(_ notification: Notification) {
     guard let win = notification.object as? ExactWindow else { return }
     if let sv = win.sessionView {
+      if let request = requests[sv.sessionId], request.target == "exact:window:settings",
+        let session = sv.session, sv.snapshot != nil
+      {
+        let pane = stringBytes { exact_session_url(session, $0) }
+        lastSettings = (request.url, pane, win.frame, request.epoch)
+      }
       deactivateAppWindowMenus(sv)
       sv.retireWindow()
       (NSApp.delegate as? ExactMacAppDelegate)?.releasePrimaryWindow(win)

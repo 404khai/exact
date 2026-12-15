@@ -63,9 +63,25 @@ extension ExactMacAppDelegate {
       let expected = pinned ? "Pinned" : "Unpinned"
       precondition(host.snapshot!.order.contains { host.snapshot!.text($0) == expected })
     }
+    func checkName(_ win: ExactWindow, _ name: String) {
+      guard let panel = win.sessionView?.snapshot,
+        panel.order.contains(where: { panel.text($0) == "Name \(name)." })
+      else { fatalError("wrong window identity for \(name)") }
+    }
+    checkName(window, "main")
     let initialPin = dockPin()
     click("preferences")
     let second = preferences(2)
+    checkName(second, "settings")
+    guard second.title == "General" else { fatalError("Settings title is \(second.title)") }
+    click("privacy")
+    guard preferences(2) === second, second.title == "Privacy"
+    else { fatalError("Expected Privacy in Settings, saw \(second.title)") }
+    second.setFrameOrigin(NSPoint(x: 80, y: 90))
+    let savedFrame = second.frame
+    precondition(!second.styleMask.contains(.miniaturizable))
+    precondition(second.standardWindowButton(.zoomButton)?.isEnabled != true)
+    precondition(second.tabbingMode == .disallowed)
     window.resignKey()
     precondition(close.keyEquivalent == "w")
     second.becomeKey()
@@ -83,7 +99,7 @@ extension ExactMacAppDelegate {
       windowNumber: window.windowNumber, context: nil, characters: ",",
       charactersIgnoringModifiers: ",", isARepeat: false, keyCode: 43)!
     precondition(host.performKeyEquivalent(with: key))
-    precondition(preferences(2) === second)
+    precondition(preferences(2) === second && second.title == "Privacy")
     window.resignKey()
     second.becomeKey()
     precondition(!app.items.contains { $0.keyEquivalent == "," })
@@ -94,6 +110,7 @@ extension ExactMacAppDelegate {
     precondition(registry.liveCount == 1)
     precondition(host.performKeyEquivalent(with: key))
     let fromKey = preferences(3)
+    precondition(fromKey.title == "Privacy" && fromKey.frame == savedFrame)
     fromKey.close()
     guard let item = app.items.first(where: { $0.keyEquivalent == "," }) else {
       fatalError("no Settings command on the main window")
@@ -104,6 +121,15 @@ extension ExactMacAppDelegate {
     precondition(preferences(4) === fromMenu)
     click("fresh")
     precondition(registry.liveCount == 3)
+    checkName(registry.findWindow(sessionId: 5, targetId: nil)!, "")
+    click("compose")
+    guard registry.liveCount == 4, let compose = registry.findWindow(sessionId: 6, targetId: nil)
+    else { fatalError("expected a distinct named window at the same URL") }
+    checkName(compose, "compose")
+    precondition(compose.styleMask.contains(.miniaturizable))
+    click("compose")
+    precondition(registry.liveCount == 4)
+    precondition(registry.findWindow(sessionId: 6, targetId: nil) === compose)
     let beforeClose = dockPin()
     window.resignKey()
     window.close()
