@@ -330,9 +330,13 @@ fn mobile_plans_admit_the_source_without_running_a_builder() {
     assert_eq!(device["verdict"], "pass", "{device}");
     assert_eq!(device["result"]["profile"], "app-drop");
     assert_eq!(device["result"]["distributable"], false);
+    let apk = mobile(app, "build android --profile app-drop --plan", true);
+    assert_eq!(apk["verdict"], "pass", "{apk}");
+    assert_eq!(apk["result"]["profile"], "app-drop");
+    assert_eq!(apk["result"]["format"], "apk");
+    assert_eq!(apk["result"]["distributable"], false);
     for args in [
         "ios --profile app-drop --sdk simulator",
-        "android --profile app-drop",
         "ios --release --profile play",
         "android --release --profile app-store",
         "ios --profile app-store",

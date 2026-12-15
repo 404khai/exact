@@ -1001,6 +1001,9 @@ pub fn core_archive_recipe(
     }
     if plan.appkit_host {
         extra_cfgs.push("exact_host_appkit");
+        if plan.development && links_path.is_none() && (plan.app_modules || plan.app_module_views) {
+            extra_cfgs.extend([SELECTS, DYNAMIC]);
+        }
         if plan.mac_reader {
             extra_cfgs.push("exact_mac_reader");
         }
@@ -1063,9 +1066,9 @@ pub fn build_target_dynamic_core_archive(
 pub fn build_target_core_archive(
     out: &Path,
     plan: &CoreArchivePlan,
-    links_source: &str,
+    links_source: Option<&str>,
 ) -> Result<PathBuf> {
-    archive(out, plan, Some(links_source))
+    archive(out, plan, links_source)
 }
 
 fn archive_command(

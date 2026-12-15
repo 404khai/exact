@@ -138,3 +138,92 @@ fn android_build_does_not_claim_a_release_without_an_apk() {
     assert_ne!(run(&["--unsigned"]).verdict, Verdict::Pass);
     assert_ne!(run(&["--profile", "play"]).verdict, Verdict::Pass);
 }
+
+#[test]
+fn installed_starter_points_to_the_packaged_guide() {
+    let dir = tempfile::tempdir().unwrap();
+    let app = dir.path();
+    let guide = app.join("core/examples/modules/AUTHORING.md");
+    fs::create_dir_all(guide.parent().unwrap()).unwrap();
+    fs::write(&guide, "Guide").unwrap();
+    fs::write(app.join("app.json"), r#"{"name":"Demo"}"#).unwrap();
+    let output = std::process::Command::new(env!("CARGO_BIN_EXE_exact"))
+        .current_dir(app)
+        .env("EXACT_TOOLCHAIN_ROOT", app.join("core"))
+        .args(["module", "new", "badge"])
+        .output()
+        .unwrap();
+    assert!(output.status.success());
+    assert!(String::from_utf8_lossy(&output.stdout).contains(guide.to_str().unwrap()));
+}
+
+#[test]
+fn hostless_walk_reports_unanswered_local_calls_as_incomplete() {
+    let dir = tempfile::tempdir().unwrap();
+    let app = dir.path();
+    fs::write(
+        app.join("app.json"),
+        r#"{"name":"Meter","app":{"id":"example.meter","name":"Meter"}}"#,
+    )
+    .unwrap();
+    let created = exact_cli::run(&["module".into(), "new".into(), "meter".into()], app);
+    assert_eq!(created.verdict, Verdict::Pass);
+    fs::write(
+        app.join("app.contract"),
+        r#"use read from "local/meter"
+component App:
+  mutation answer as shape string
+  action readValue:
+    send answer = read()
+  view:
+    button "Read" press=readValue
+"#,
+    )
+    .unwrap();
+    let verdict = exact_session_verify::served(app, Some(2), Some(30), None);
+    assert_eq!(
+        verdict.findings[0].id, "verify.incomplete",
+        "{:?}",
+        verdict.findings
+    );
+    assert!(verdict.findings[0].message.contains("`read`"));
+    assert!(verdict.result.is_null());
+}
+
+#[test]
+fn installed_build_checks_the_pin_before_planning_or_exporting() {
+    let dir = tempfile::tempdir().unwrap();
+    let app = dir.path();
+    fs::write(
+        app.join("app.contract"),
+        "component App:\n  view:\n    text \"Hello\"\n",
+    )
+    .unwrap();
+    let core = app.join("a".repeat(64));
+    fs::create_dir(&core).unwrap();
+    let entry =
+        exact_toolchain::component_entry(exact_toolchain::Component::Core, exact_toolchain::TARGET);
+    let manifest = serde_json::json!({
+        "version": 2, "commit": "b".repeat(40), "target": exact_toolchain::TARGET,
+        "component": "core", "parts": {},
+        "files": { (entry): {"sha256":"d".repeat(64), "bytes":1, "executable":true} }
+    });
+    fs::write(core.join("manifest.json"), manifest.to_string()).unwrap();
+    for (platform, extra) in [
+        ("android", vec![]),
+        ("macos", vec![]),
+        ("macos", vec!["--export-host-pack"]),
+    ] {
+        let output = std::process::Command::new(env!("CARGO_BIN_EXE_exact"))
+            .current_dir(app)
+            .env("EXACT_TOOLCHAIN_ROOT", &core)
+            .args(["build", platform, "--release", "--plan", "--json"])
+            .args(extra)
+            .output()
+            .unwrap();
+        let result: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+        assert_eq!(result["result"]["state"], "blocked", "{result}");
+        assert!(!result["result"]["blockers"].as_array().unwrap().is_empty());
+        assert!(!app.join(".exact/build").exists());
+    }
+}

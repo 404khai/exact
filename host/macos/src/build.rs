@@ -2,6 +2,7 @@
 
 #[path = "prebuilt.rs"]
 mod prebuilt;
+pub const HOST_PACK_ERROR: &str = "macOS host pack: ";
 #[path = "publish.rs"]
 mod publish;
 use publish::{copy_dir_recursive, directory_bytes};
@@ -237,10 +238,9 @@ pub fn build_artifacts(
     options: &MacosBuildOptions,
     release: &ReleaseOptions<'_>,
 ) -> Result<(MacosProduct, Option<MacosPackage>), BuildError> {
-    let use_pack = release.host_pack.is_some() || release.export_host_pack;
-    if !options.release && (release.dmg || release.notary_profile.is_some() || use_pack) {
+    if !options.release && (release.dmg || release.notary_profile.is_some()) {
         return Err(BuildError::Tool(
-            "packaging and prebuilt host packs require a macOS release".into(),
+            "packaging requires a macOS release".into(),
         ));
     }
     if release.notary_profile.is_some_and(|p| {
@@ -418,7 +418,6 @@ fn build_compiled(
 
     // Origin, stores, worlds and signed updates can supply app-specific host inputs.
     let reuse_host = !options.release
-        && !use_pack
         && !selected.origin
         && !selected.worlds
         && !config.store
@@ -464,16 +463,7 @@ fn build_compiled(
                 None => format!("exact-core-link did not admit plan whole: {raw}"),
             }
         })?;
-        let builder = || std::env::current_exe().map_err(|e| e.to_string());
-        let arc = if let Some(pack) = release.host_pack {
-            prebuilt::import(&builder()?, pack, &selected, &links_source, stage_root)?
-        } else {
-            build_target_core_archive(&work_dir, &selected.archive_plan, &links_source)
-                .map_err(|e| format!("build macOS Rust staticlib: {e:?}"))?
-        };
-        if release.export_host_pack {
-            prebuilt::export(&builder()?, &pack_dir, &selected, &links_source, &arc)?;
-        }
+        let arc = prebuilt::archive(&work_dir, stage_root, &selected, &links_source, release)?;
         (arc, None, None)
     };
 

@@ -396,8 +396,8 @@ fn declarative_modal_and_reset_routes_publish_and_toggle_inert_entries() {
 fn android_pack_must_match_the_link_recipe_and_native_library() {
     let script = include_str!("../build.sh");
     let start = script.find("android_recipe() {").unwrap();
-    let end = script[start..].find("\n}\n").unwrap();
-    let helper = &script[start..start + end + 2];
+    let end = script[start..].find("\nout_apk=").unwrap();
+    let helper = &script[start..start + end];
     let probe = format!(
         r#"set -eu
 {helper}
@@ -409,6 +409,7 @@ printf library > "$stage/libexact_android.so"
 profile=host-dev
 rustflags="--cfg exact_native"
 cargo_feature_flags=app-modules
+links="$stage/core-links.rs"
 rec() {{ android_recipe "$stage/libexact_android.so"; }}
 expected=$(rec)
 test -n "$expected"
@@ -416,6 +417,20 @@ test "$expected" = "$(rec)"
 test "$expected" != "$(profile=release rec)"
 test "$expected" != "$(rustflags=other rec)"
 test "$expected" != "$(cargo_feature_flags=other rec)"
+portable=$(links="" rec)
+test "$portable" != "$expected"
+printf other > "$stage/core-links.rs"
+test "$portable" = "$(links="" rec)"
+test "$portable" != "$(links="" rustflags=other rec)"
+printf original > "$stage/core-links.rs"
+mkdir -p "$stage/hosts/$expected" "$stage/hosts/other"
+cp "$stage/libexact_android.so" "$stage/hosts/$expected/"
+printf unrelated > "$stage/hosts/other/libexact_android.so"
+select_android_library "$stage/hosts" "$stage/selected"
+cmp "$stage/selected" "$stage/libexact_android.so"
+if profile=release select_android_library "$stage/hosts" "$stage/wrong"; then exit 1; fi
+printf changed > "$stage/hosts/$expected/libexact_android.so"
+if select_android_library "$stage/hosts" "$stage/wrong"; then exit 1; fi
 for file in jni.map core-links.rs libexact_android.so; do
     cp "$stage/$file" "$stage/save"
     printf changed > "$stage/$file"

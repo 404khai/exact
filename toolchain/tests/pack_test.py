@@ -20,6 +20,66 @@ pack = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(pack)
 
 class PackHost(unittest.TestCase):
+    def test_module_guide_examples_ship_with_the_core(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            tracked = set(pack.command("git", "ls-files").splitlines())
+            root = Path(tmp) / "core"
+            pack.stage_module_guide(root, tracked)
+            guide = root / "examples/modules/AUTHORING.md"
+            self.assertTrue(guide.is_file())
+            for doc in (root / "examples").rglob("*.md"):
+                for ref in re.findall(r"\]\((\.\./[^)]+)\)", doc.read_text()):
+                    self.assertTrue((doc.parent / ref.split("#")[0]).exists(), (doc, ref))
+            self.assertTrue((root / "examples/apps/stocktake/modules/camera/apple/Camera.swift").is_file())
+            self.assertFalse(list(root.rglob("*.jar")))
+
+    def test_mobile_variants_are_verified_and_indexed(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            kits = root / "kits"
+            for tag in ("a", "b"):
+                kit = kits / tag
+                kit.mkdir(parents=True)
+                for tool in ("contract", "exact-core-link", "exact-android-tool", "android-link"):
+                    (kit / tool).write_text(tool)
+                (kit / "commit").write_text("expected")
+                (kit / "recipe").write_text(tag * 64)
+                (kit / "selection").write_text("same flags\n")
+                (kit / "libexact_android.so").write_text(tag)
+            part = root / "part"
+            pack.stage_android(part, kits, "expected")
+            self.assertEqual(len(list(part.rglob("android-link"))), 1)
+            self.assertEqual(sorted(p.read_text() for p in part.rglob("*.so")), ["a", "b"])
+            (kits / "b/contract").write_text("changed")
+            with self.assertRaisesRegex(SystemExit, "tool"):
+                pack.stage_android(root / "mixed", kits, "expected")
+            (kits / "b/contract").write_text("contract")
+            (kits / "b/recipe").write_text("a" * 64)
+            with self.assertRaisesRegex(SystemExit, "duplicate"):
+                pack.stage_android(root / "duplicate", kits, "expected")
+
+    def test_mac_archive_is_bound_to_its_builder(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            kit = root / "pack"
+            kit.mkdir()
+            cli = root / "exact"
+            cli.write_bytes(b"cli")
+            (kit / "host.a").write_bytes(b"code")
+            recipe = "9" * 64
+            (kit / "host.json").write_text(json.dumps(dict(
+                format=1, builder=hashlib.sha256(b"cli").hexdigest(), recipe=recipe,
+                archive=hashlib.sha256(b"code").hexdigest())))
+            pack.stage_mac_hosts(root / "part", kit, cli)
+            self.assertEqual((root / "part/macos" / recipe / "host.a").read_bytes(), b"code")
+            cli.write_bytes(b"changed")
+            with self.assertRaisesRegex(SystemExit, "builder"):
+                pack.stage_mac_hosts(root / "wrong", kit, cli)
+            cli.write_bytes(b"cli")
+            (kit / "host.a").write_bytes(b"different")
+            with self.assertRaisesRegex(SystemExit, "archive"):
+                pack.stage_mac_hosts(root / "bad", kit, cli)
+
     def test_module_builder_inputs(self):
         with tempfile.TemporaryDirectory() as tmp:
             core = Path(tmp) / "core"
@@ -37,6 +97,7 @@ class PackHost(unittest.TestCase):
             for name in ("contract", "exact-core-link", "exact-android-tool", "android-link",
                          "libexact_android.so", "recipe", "selection", "debug.keystore"):
                 (kit / name).write_text(name)
+            (kit / "recipe").write_text("a" * 64)
             pack.stage_android(core, kit, "expected")
             self.assertEqual((core / "bin/android/contract").read_text(), "contract")
             self.assertTrue((core / "android/hybrid/build.sh").is_file())

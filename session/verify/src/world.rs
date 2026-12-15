@@ -77,6 +77,7 @@ impl Answers for Process {
 
 #[derive(Default)]
 pub struct World {
+    pub(crate) unanswered: Option<String>,
     answers: Option<Box<dyn Answers>>,
     kept: BTreeMap<(String, Vec<u8>), Reply>,
     #[cfg(test)]
@@ -209,6 +210,7 @@ impl World {
     pub fn new(answers: Option<Box<dyn Answers>>) -> World {
         World {
             answers,
+            unanswered: None,
             kept: BTreeMap::new(),
             #[cfg(test)]
             seed_cache_stateful: false,
@@ -293,6 +295,7 @@ impl World {
             return Ok(kept.clone());
         }
         let answers = self.answers.as_mut().ok_or_else(|| {
+            self.unanswered = Some(call.source.clone());
             format!("the app called `{}`, and this world answers no call", call.source)
         })?;
         let reply = answers.answer(&call.source, &call.args);

@@ -164,8 +164,16 @@ pub enum Seed {
 pub enum Refusal {
     /// The app's source does not compile.
     NoApp(String),
+    /// An operation reached by the walk needs a provider outside its world.
+    Unanswered(String),
     /// The walk or the receipt failed.
     Failed(String),
+}
+
+impl From<String> for Refusal {
+    fn from(error: String) -> Self {
+        Self::Failed(error)
+    }
 }
 
 /// Verify the app in directory `app`. Its calls, if its plan has an app source, are answered
@@ -188,7 +196,7 @@ pub fn verify(
         false => Refusal::NoApp(error),
     })?;
     let tests = authored::read(app).map_err(Refusal::NoApp)?;
-    walked(app, &compiled, options, carrying, answers, tests).map_err(Refusal::Failed)
+    walked(app, &compiled, options, carrying, answers, tests)
 }
 
 /// The capability identity of the walk's engines: none of them meets another session's work.
@@ -202,7 +210,7 @@ fn walked(
     carrying: Carrying,
     answers: Option<Box<dyn Answers>>,
     tests: Vec<contract_syntax::TestDecl>,
-) -> Result<Receipt, String> {
+) -> Result<Receipt, Refusal> {
     let plan = compiled.plan();
     let termination = if options.seed == Some(Seed::TerminationOmitsRender) {
         contract::check_app_termination_omitting_bindings(plan, app)
@@ -242,7 +250,7 @@ fn walked(
     let url_projection = urls::Projection::new(plan)?;
     let calls = exact_core_plan::has_app_sources(plan);
     if calls && matches!(options.built, Built::Host(_)) {
-        return Err("a host's build of an engine with app calls is not walked: walk it as the session builds it".into());
+        return Err(Refusal::Failed("a host's build of an engine with app calls is not walked: walk it as the session builds it".into()));
     }
     let journal = child::Journal::from_env()?;
     let mut world = match (calls, answers) {
@@ -268,17 +276,21 @@ fn walked(
         (_, _, Built::Host(build)) => {
             let bytes = plan.encode();
             let make = || build(&bytes, SESSION);
-            walk::walk(&make, &mut world, &roots, &context, options)?
+            walk::walk(&make, &mut world, &roots, &context, options)
         }
         (false, Some(Seed::RestoresPanic), _) => {
             let make = || CoreEngine::compiled(compiled, SESSION).map(seed::Panics);
-            walk::walk(&make, &mut world, &roots, &context, options)?
+            walk::walk(&make, &mut world, &roots, &context, options)
         }
         _ => {
             let make = || CoreEngine::compiled(compiled, SESSION);
-            walk::walk(&make, &mut world, &roots, &context, options)?
+            walk::walk(&make, &mut world, &roots, &context, options)
         }
-    };
+    }
+    .map_err(|error| match world.unanswered {
+        Some(source) => Refusal::Unanswered(source),
+        None => Refusal::Failed(error),
+    })?;
     let replay = |path: &[walk::Input], panics| {
         replay::replay(
             app,
@@ -426,6 +438,7 @@ fn walked(
     let name = app.canonicalize().map_err(|e| e.to_string())?;
     let name = name.file_name().map(|n| n.to_string_lossy().to_string());
     Receipt::with_properties(name.unwrap_or_default(), world, claims, props)
+        .map_err(Refusal::Failed)
 }
 
 fn verification_program(app: &Path) -> Option<(contract_syntax::File, contract_syntax::Expanded)> {

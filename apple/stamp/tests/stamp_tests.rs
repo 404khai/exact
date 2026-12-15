@@ -1345,7 +1345,8 @@ fn module_link_checks_the_plan_and_publishes_the_linked_binary_and_ipa_together(
     let out = TempDir::new().unwrap();
     write_hello_app(
         app.path(),
-        serde_json::json!({"app":{"id":"com.example.scan","name":"Scan"},"packages":["local/barcode"]}),
+        serde_json::json!({"app":{"id":"com.example.scan","name":"Scan"},"packages":["local/barcode"],
+            "protocol_handlers":[{"protocol":"scan","url":"/open?source=%s"}]}),
     );
     let module = app.path().join("modules/barcode");
     fs::create_dir_all(module.join("ios")).unwrap();

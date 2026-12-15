@@ -26,14 +26,55 @@ fn digest(file: &Path) -> Result<String, String> {
     Ok(format!("{:x}", sha.finalize()))
 }
 
-fn record(
-    builder: &Path,
+// Plan admission always runs. Only a published development archive can
+// read a different layout from a new plan without relinking its engine.
+fn pack_links<'a>(selected: &SelectedPlan, links: &'a str) -> Option<&'a str> {
+    let plan = &selected.archive_plan;
+    let dynamic = plan.development
+        && plan.appkit_host
+        && (plan.app_modules || plan.app_module_views)
+        && plan.mac_store.is_none()
+        && !plan.images
+        && !plan.tier2
+        && !plan.wakelock;
+    (!dynamic).then_some(links)
+}
+
+pub(super) fn archive(
+    work: &Path,
+    stage: &Path,
     selected: &SelectedPlan,
     links: &str,
-    archive: &Path,
-) -> Result<Record, String> {
+    release: &super::ReleaseOptions<'_>,
+) -> Result<PathBuf, String> {
+    let builder = || std::env::current_exe().map_err(|e| e.to_string());
+    if let Some(pack) = release.host_pack {
+        return import(&builder()?, pack, selected, links, stage)
+            .map_err(|why| format!("{}{why}", super::HOST_PACK_ERROR));
+    }
+    let product = if release.export_host_pack {
+        pack_links(selected, links)
+    } else {
+        Some(links)
+    };
+    let archive = super::build_target_core_archive(work, &selected.archive_plan, product)
+        .map_err(|e| format!("build macOS Rust staticlib: {e:?}"))?;
+    if release.export_host_pack {
+        export(
+            &builder()?,
+            &stage.join(DIRECTORY),
+            selected,
+            links,
+            &archive,
+        )?;
+    }
+    Ok(archive)
+}
+
+fn recipe(selected: &SelectedPlan, links: &str) -> Result<String, String> {
     let plan = &selected.archive_plan;
-    let args = core_archive_recipe("target", plan, Some("core-links.rs"))
+    let links = pack_links(selected, links);
+    let args = core_archive_recipe("target", plan, links.map(|_| "core-links.rs"))
         .map_err(|e| format!("Mac host recipe: {e:?}"))?;
     let store = plan.mac_store.as_deref().map(digest).transpose()?;
     let inputs = serde_json::to_vec(&(
@@ -44,10 +85,19 @@ fn record(
         &plan.mac_store_sources,
     ))
     .map_err(|e| e.to_string())?;
+    Ok(format!("{:x}", Sha256::digest(inputs)))
+}
+
+fn record(
+    builder: &Path,
+    selected: &SelectedPlan,
+    links: &str,
+    archive: &Path,
+) -> Result<Record, String> {
     Ok(Record {
         format: 1,
         builder: digest(builder)?,
-        recipe: format!("{:x}", Sha256::digest(inputs)),
+        recipe: recipe(selected, links)?,
         archive: digest(archive)?,
     })
 }
@@ -74,6 +124,20 @@ pub(super) fn import(
     links: &str,
     stage: &Path,
 ) -> Result<PathBuf, String> {
+    let selected_dir;
+    let dir = if dir.join("index.json").is_file() {
+        let key = recipe(selected, links)?;
+        let recipes: Vec<String> =
+            serde_json::from_slice(&fs::read(dir.join("index.json")).map_err(|e| e.to_string())?)
+                .map_err(|e| format!("invalid macOS host index: {e}"))?;
+        if !recipes.contains(&key) {
+            return Err(format!("This toolchain lacks macOS host {key}. Select a toolchain release that includes this feature set."));
+        }
+        selected_dir = dir.join(key);
+        selected_dir.as_path()
+    } else {
+        dir
+    };
     let manifest = fs::read(dir.join("host.json")).map_err(|e| format!("read host.json: {e}"))?;
     let expected: Record =
         serde_json::from_slice(&manifest).map_err(|e| format!("invalid host.json: {e}"))?;
@@ -90,6 +154,30 @@ pub(super) fn import(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn module_preview_reuses_styles_without_crossing_release_or_abi() {
+        let app = contract::compile("component App:\n  view:\n    text \"Hi\"\n").unwrap();
+        let mut s = super::super::select_for_plan(
+            &app,
+            &crate::MacosAppConfig::defaults_for("hello"),
+            false,
+        );
+        assert_ne!(recipe(&s, "one").unwrap(), recipe(&s, "two").unwrap());
+        s.archive_plan.app_modules = true;
+        let first = recipe(&s, "one").unwrap();
+        assert_eq!(first, recipe(&s, "two").unwrap());
+        let args = core_archive_recipe("out", &s.archive_plan, None)
+            .unwrap()
+            .join(" ");
+        assert!(args.contains("exact_core_dynamic") && args.contains("exact_core_product"));
+        s.archive_plan.clipboard_writer = true;
+        assert_ne!(first, recipe(&s, "one").unwrap());
+        s.archive_plan.clipboard_writer = false;
+        s.archive_plan.development = false;
+        assert_ne!(first, recipe(&s, "one").unwrap());
+        assert_ne!(recipe(&s, "one").unwrap(), recipe(&s, "two").unwrap());
+    }
+
     #[test]
     fn seeded_pack_refuses_changed_archive_links_and_store() {
         let dir = tempfile::tempdir().unwrap();
@@ -110,6 +198,20 @@ mod tests {
         export(&builder, &pack, &selected, "link", &file).unwrap();
         assert!(import(&builder, &pack, &selected, "link", dir.path()).is_ok());
         assert!(import(&builder, &pack, &selected, "other", dir.path()).is_err());
+        let catalog = dir.path().join("macos");
+        fs::create_dir(&catalog).unwrap();
+        let key = record(&builder, &selected, "link", &file).unwrap().recipe;
+        let entry = catalog.join(&key);
+        fs::write(
+            catalog.join("index.json"),
+            serde_json::to_vec(&[key]).unwrap(),
+        )
+        .unwrap();
+        export(&builder, &entry, &selected, "link", &file).unwrap();
+        assert!(import(&builder, &catalog, &selected, "link", dir.path()).is_ok());
+        assert!(import(&builder, &catalog, &selected, "other", dir.path()).is_err());
+        fs::write(entry.join("host.a"), b"changed").unwrap();
+        assert!(import(&builder, &catalog, &selected, "link", dir.path()).is_err());
         selected
             .archive_plan
             .mac_store_sources
