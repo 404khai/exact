@@ -1743,6 +1743,7 @@ grow = [
   [30, "Omit plain passive boxes from display metadata and detect opacity changes across missing rows (LLP 1211 D3)."],
   [107, "Reserve only retained keyed bindings and omit blank ordinary properties from section records (LLP 1190 C3 and C4)."],
   [17, "Select computed z-index and read signed paint levels or auto in generated products (LLP 1190 C7)."],
+  [12, "Accept body-relative header sizes in platform font metrics (LLP 1263.004 D1)."],
 ]
 
 [[piece]]
