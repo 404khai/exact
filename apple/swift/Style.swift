@@ -58,14 +58,7 @@ class SceneBox: UIView {
   override func traitCollectionDidChange(_ previous: UITraitCollection?) {
     super.traitCollectionDidChange(previous)
     refreshGradient(self as UIView)
-    #if COLOUR_SCOPES
-      let id = UInt32(truncatingIfNeeded: tag)
-      if previous?.userInterfaceStyle != traitCollection.userInterfaceStyle,
-        let host, let layer = host.layers[id] as? ScopedPaintLayer, layer.traitOwner === self
-      {
-        host.refreshScopedPaint(id, layer, for: self)
-      }
-    #endif
+    refreshScopedPaint(after: previous)
   }
   weak var host: SessionView?
   override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {

@@ -12,6 +12,18 @@ func resetPooledLayerScope(_ layer: CALayer) {
   }
 }
 
+extension SceneBox {
+  // A sheet can finish applying its appearance after its controller repaints.
+  func refreshScopedPaint(after previous: UITraitCollection?) {
+    let scheme = traitCollection.userInterfaceStyle
+    let id = UInt32(truncatingIfNeeded: tag)
+    guard previous?.userInterfaceStyle != scheme, let host,
+      let layer = host.layers[id] as? ScopedPaintLayer, layer.traitOwner === self
+    else { return }
+    host.refreshScopedPaint(id, layer, for: self)
+  }
+}
+
 extension SessionView {
   // UIKit can deliver the owner's new traits before or after the scope walk.
   func refreshScopedPaint(_ id: UInt32, _ layer: ScopedPaintLayer, for owner: UIView) {
