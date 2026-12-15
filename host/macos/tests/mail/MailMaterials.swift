@@ -86,11 +86,66 @@
   }
 }
 
+@MainActor private func checkMailLabels(
+  _ host: SessionView, _ find: (String) -> UInt32?, selected: Bool
+) {
+  guard macCoreOffMain else { return }
+  func labelImage(_ row: Int, _ column: Int) -> AnyObject {
+    let child = host.snapshot!.children(find("thread-\(row)")!)[column]
+    let label = host.views[child] as! SceneTextView
+    label.updateLayer()
+    return label.layer!.contents! as AnyObject
+  }
+  if selected {
+    precondition(labelImage(0, 0) !== labelImage(1, 0), "stale checkmark")
+  } else {
+    precondition(labelImage(0, 0) === labelImage(1, 0), "duplicate checkbox bitmap")
+    precondition(labelImage(1, 2) === labelImage(11, 2), "duplicate sender bitmap")
+    precondition(labelImage(1, 2) !== labelImage(6, 2), "different weights shared a bitmap")
+    precondition(labelImage(1, 2) !== labelImage(2, 2), "different senders shared a bitmap")
+  }
+}
+
+@MainActor private func mailHeader(_ host: SessionView) -> () -> Void {
+  func bounds(_ name: String) -> NSRect {
+    guard let id = host.testIds.first(where: { $0.value == name })?.key,
+      let view = host.views[id], let window = host.window
+    else { fatalError("missing header item \(name)") }
+    let frame = host.convert(view.bounds, from: view)
+    guard host.bounds.contains(frame), frame.maxX <= window.minSize.width else {
+      fatalError("\(name) outside minimum window at \(frame)")
+    }
+    if let text = view as? SceneTextView {
+      guard let label = text.label else { fatalError("missing label for \(name)") }
+      let line = CTLineCreateWithAttributedString(
+        NSAttributedString(string: label.text, attributes: [.font: label.font]))
+      let width = CTLineGetTypographicBounds(line, nil, nil, nil)
+      guard width <= frame.width + 1 / window.backingScaleFactor else {
+        fatalError("\(label.text) needs \(width) at \(frame)")
+      }
+    }
+    return frame
+  }
+  let frames = ["commands", "cursor", "count", "checked", "done", "mode", "help"].map {
+    ($0, bounds($0))
+  }
+  return {
+    for (name, original) in frames {
+      let current = bounds(name)
+      guard current == original else {
+        fatalError("mail header \(name) moved from \(original) to \(current)")
+      }
+    }
+  }
+}
+
 @MainActor private func checkMailArchive(
   _ host: SessionView, _ find: (String) -> UInt32?,
   _ key: (String, UInt16, (String, String)) -> Void
 ) -> [Double] {
+  let checkHeader = mailHeader(host)
   func check(_ first: Int, selected: Int = 0) {
+    checkHeader()
     for (name, value) in [
       ("cursor", "Thread \(first)"), ("count", "\(200 - first) loaded"),
       ("checked", "\(selected) selected"),
@@ -154,6 +209,7 @@
   check(199)
   key("e", 14, ("done", "200 done"))
   precondition(find("thread-199") == nil && host.snapshot!.text(find("count")!) == "0 loaded")
+  checkHeader()
   key("z", 6, ("done", "199 done"))
   check(199)
   return samples
