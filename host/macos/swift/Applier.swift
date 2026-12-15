@@ -653,8 +653,7 @@ extension SessionView {
           size: fontSizePt, weight: weight, slant: clampInfo.slant, numeric: clampInfo.numeric,
           family: clampInfo.family)
       let ink: ExactSceneTextColour? = snapshot.row(id, .textcolour)
-      let alignRaw = ts?.alignment ?? 0
-      let alignment: NSTextAlignment = alignRaw == 0 ? .natural : textAlignment(alignRaw - 1)
+      let alignment = macTextAlignment(ts)
       let lh: CGFloat? = clampInfo.lineHeightSet != 0 ? CGFloat(clampInfo.lineHeight) : nil
       let paint: ExactScenePaint? = snapshot.row(id, .paint)
       let effectiveClamp = macWhitespaceIsNowrap(clampInfo.whitespace) ? 1 : Int(clampInfo.clamp)
@@ -704,8 +703,7 @@ extension SessionView {
           lineHeight: 0, slant: 0, whitespace: 0, family: 0)
       let font = fonts.textFont(self, snapshot, id, ts, clampInfo)
       let ink: ExactSceneTextColour? = snapshot.row(id, .textcolour)
-      let alignRaw = ts?.alignment ?? 0
-      let alignment: NSTextAlignment = alignRaw == 0 ? .natural : textAlignment(alignRaw - 1)
+      let alignment = macTextAlignment(ts)
       let lh: CGFloat? = clampInfo.lineHeightSet != 0 ? CGFloat(clampInfo.lineHeight) : nil
       let paint: ExactScenePaint? = snapshot.row(id, .paint)
       let effectiveClamp = macWhitespaceIsNowrap(clampInfo.whitespace) ? 1 : Int(clampInfo.clamp)
@@ -985,6 +983,11 @@ extension SessionView {
       }
     }
   }
+}
+
+func macTextAlignment(_ style: ExactSceneTextStyle?) -> NSTextAlignment {
+  guard let raw = style?.alignment, raw != 0 else { return .natural }
+  return textAlignment(raw - 1)
 }
 
 private func mapAppKitRole(_ role: SceneRole, pressable: Bool) -> NSAccessibility.Role {

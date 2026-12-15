@@ -126,15 +126,32 @@ extension NSTextField {
         if placeholderString != text { placeholderString = text }
         return
       }
-      let attrs: [NSAttributedString.Key: Any] = [
+      var attrs: [NSAttributedString.Key: Any] = [
         .foregroundColor: resolved,
         .font: font ?? NSFont.systemFont(ofSize: NSFont.systemFontSize),
       ]
+      let align = currentEditor()?.alignment ?? alignment
+      if align != .natural {
+        let paragraph = NSMutableParagraphStyle()
+        paragraph.alignment = align
+        paragraph.lineBreakMode = lineBreakMode
+        attrs[.paragraphStyle] = paragraph
+      }
       let next = NSAttributedString(string: text, attributes: attrs)
       if placeholderAttributedString != next { placeholderAttributedString = next }
     } else {
       if placeholderAttributedString != nil { placeholderAttributedString = nil }
       if placeholderString != "" { placeholderString = "" }
+    }
+  }
+
+  func applyMacAlignment(_ align: NSTextAlignment) {
+    // Setting alignment on a field or its cell ends the edit and can drop a draft.
+    if let editor = currentEditor() {
+      if editor.alignment != align { editor.alignment = align }
+      (cell as? MacInsetCell)?.pendingAlignment = align
+    } else if alignment != align {
+      alignment = align
     }
   }
 
@@ -151,9 +168,18 @@ extension NSTextField {
 
 @MainActor protocol MacInsetCell: NSTextFieldCell {
   var edges: NSEdgeInsets { get set }
+  var pendingAlignment: NSTextAlignment? { get set }
 }
 
 extension MacInsetCell {
+  // The next edit can start in the same turn. Apply the last request as soon
+  // as AppKit detaches the editor, before another field can reuse it.
+  func finishAlignment() {
+    guard let pendingAlignment else { return }
+    self.pendingAlignment = nil
+    if alignment != pendingAlignment { alignment = pendingAlignment }
+  }
+
   func contentRect(_ rect: NSRect) -> NSRect {
     let box = NSRect(
       x: rect.minX + edges.left, y: rect.minY + edges.top,
@@ -173,6 +199,13 @@ extension MacInsetCell {
 /// upward by 0.5–1 pt on Retina displays (`Exact2 #3902`, `Trap 13`).
 final class SceneTextFieldCell: NSTextFieldCell, MacInsetCell {
   var edges = NSEdgeInsets()
+  var pendingAlignment: NSTextAlignment?
+
+  override func endEditing(_ textObj: NSText) {
+    super.endEditing(textObj)
+    finishAlignment()
+  }
+
   // The first keystroke can precede controlTextDidBeginEditing.
   override func setUpFieldEditorAttributes(_ textObj: NSText) -> NSText {
     let editor = super.setUpFieldEditorAttributes(textObj)
@@ -228,7 +261,6 @@ final class SceneTextField: NSTextField, NSTextFieldDelegate {
         to: activeEditor, replacing: MacWritingSettings(oldValue))
     }
   }
-  private var deferredAlignment: NSTextAlignment?
 
   init(nodeId: UInt32, frame: NSRect = .zero) {
     self.nodeId = nodeId
@@ -281,15 +313,6 @@ final class SceneTextField: NSTextField, NSTextFieldDelegate {
     }
   }
 
-  func applyAlignmentSafely(_ align: NSTextAlignment) {
-    if let editor = activeEditor {
-      editor.alignment = align
-      deferredAlignment = align
-    } else if alignment != align {
-      alignment = align
-    }
-  }
-
   override func becomeFirstResponder() -> Bool {
     let accepted = super.becomeFirstResponder()
     if accepted { host?.deliverFieldFocus(nodeId: nodeId, focused: true) }
@@ -329,12 +352,6 @@ final class SceneTextField: NSTextField, NSTextFieldDelegate {
     } else if !sameMacFieldValue(finalText, lastAuthoredValue) {
       lastAuthoredValue = finalText
       host?.deliverFieldText(nodeId: nodeId, value: finalText)
-    }
-    if let align = deferredAlignment {
-      deferredAlignment = nil
-      DispatchQueue.main.async { [weak self] in
-        if let self, self.currentEditor() == nil { self.alignment = align }
-      }
     }
     host?.noteFieldBlur(nodeId)
   }
@@ -466,6 +483,7 @@ class SceneTextAreaView: NSTextView {
         ? NSColor(srgbRed: 0.62, green: 0.65, blue: 0.71, alpha: 0.85)
         : NSColor(srgbRed: 0.45, green: 0.47, blue: 0.52, alpha: 0.85))
     placeholderField.textColor = resolved
+    if placeholderField.alignment != alignment { placeholderField.alignment = alignment }
     placeholderField.font = font ?? NSFont.systemFont(ofSize: NSFont.systemFontSize)
     syncPlaceholderVisibility()
   }
@@ -747,6 +765,13 @@ final class SceneTextAreaScroll: NSScrollView {
 // Keep AppKit's secure editor and its masking when a password field owns its box.
 private final class SceneSecureTextFieldCell: NSSecureTextFieldCell, MacInsetCell {
   var edges = NSEdgeInsets()
+  var pendingAlignment: NSTextAlignment?
+
+  override func endEditing(_ textObj: NSText) {
+    super.endEditing(textObj)
+    finishAlignment()
+  }
+
   override func drawingRect(forBounds rect: NSRect) -> NSRect {
     let box = contentRect(rect)
     return isBezeled || isBordered ? super.drawingRect(forBounds: box) : box

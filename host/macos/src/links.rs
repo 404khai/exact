@@ -1009,10 +1009,7 @@ func deliverAppFieldFocus(_ host: SessionView, _ id: UInt32, _ focused: Bool) {
     let ts: ExactSceneTextStyle? = snapshot.row(id, .textstyle)
     let font = fonts.textFont(host, snapshot, id, ts, ts.map(snapshotTextStyleExtra))
     if field.font != font { field.font = font }
-    if let input = field as? SceneTextField {
-      let alignRaw = ts?.alignment ?? 0
-      input.applyAlignmentSafely(alignRaw == 0 ? .natural : textAlignment(alignRaw - 1))
-    }
+    field.applyMacAlignment(macTextAlignment(ts))
     let dark = field.superview != nil ? macViewIsDark(field) : host.isDarkAppearance
     applyMacFieldBox(field, node, snapshot, dark)
     if let ink: ExactSceneTextColour = snapshot.row(id, .textcolour) {
@@ -1091,6 +1088,8 @@ func deliverAppFieldFocus(_ host: SessionView, _ id: UInt32, _ focused: Bool) {
         swift.push_str(
             r#"    applyMacFieldBox(areaScroll, node, snapshot, dark)
     if macFieldSettled(host, node) { area.applyControlledValue(snapshot.text(id)) }
+    let alignment = macTextAlignment(ts)
+    if area.alignment != alignment { area.alignment = alignment }
     let hints = snapshotFieldHints(snapshot, id)
     areaScroll.writingSettings = MacWritingSettings(hints)
     if let hints {
