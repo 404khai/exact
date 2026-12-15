@@ -13,7 +13,6 @@ private func intervals(_ length: CGFloat, _ width: CGFloat, dotted: Bool, closed
     dash *= length / minimum
     gap *= length / minimum
   } else if !dotted || round {
-    // Of the two neighbouring dash counts choose the closer gap.
     let count = max(1, floor((length + (closed ? 0 : gap)) / (dash + gap)))
     func space(_ n: CGFloat) -> CGFloat {
       (length - n * dash) / max(1, closed ? n : n - 1)

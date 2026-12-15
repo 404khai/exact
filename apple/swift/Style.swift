@@ -509,12 +509,12 @@ extension SessionView {
       (p.top_light, p.top_dark), (p.right_light, p.right_dark), (p.bottom_light, p.bottom_dark),
       (p.left_light, p.left_dark),
     ]
+    let factor = radiusScale(radii, w, h)
     let stroke = borderStrokeHook(self, p, patterns, size, widths, radii)
     #if BOX_PAINT
       let halfShortest = min(w, h) / 2
       let sides = widths.indices.filter { widths[$0] > 0 }
       let (first, radius) = (sides.first ?? 0, radii.map(\.0).max()!)
-      let factor = radiusScale(radii, w, h)
       let scaled = radius * factor
       let native =
         scaled <= halfShortest.nextUp
@@ -583,7 +583,7 @@ extension SessionView {
       )
       layer.sublayers?.forEach { $0.removeFromSuperlayer() }
     }
-    let innerRadii = insetRadii(radii, p, 1)
+    let innerRadii = insetRadii(radii, p, factor)
     let ring = CGMutablePath()
     if useMask {
       ring.addRect(CGRect(origin: .zero, size: size))

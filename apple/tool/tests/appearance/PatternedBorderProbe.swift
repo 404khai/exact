@@ -14,7 +14,6 @@ struct PatternedBorderProbe {
     p.top_light = .max
     p.top_dark = .max
 
-    // Keep the layer and the width and colour while changing only the side style.
     func render(_ width: Int, _ height: Int, scale: Int = 2) -> [UInt8] {
       let (w, h) = (width * scale, height * scale)
       layer.contentsScale = CGFloat(scale)
@@ -88,5 +87,18 @@ struct PatternedBorderProbe {
     let inner = curved[(351 + 33)..<(702 - 33)]
     precondition(curved[0] == 0 && inner.contains(0), "keep the rounded outline and its gaps")
     precondition((55...73).contains(inner.max()!), "only the top side paints its inner edge")
+
+    func wideCapsule(_ radius: Float, scale: Int) -> [UInt8] {
+      (p.top, p.right, p.bottom, p.left) = (10, 2, 10, 2)
+      (p.top_left_x, p.top_left_y, p.top_right_x, p.top_right_y) = (radius, radius, radius, radius)
+      (p.bottom_left_x, p.bottom_left_y) = (radius, radius)
+      (p.bottom_right_x, p.bottom_right_y) = (radius, radius)
+      return render(100, 40, scale: scale)
+    }
+    for scale in [2, 3] {
+      let reduced = wideCapsule(20, scale: scale)
+      precondition(
+        wideCapsule(100, scale: scale) == reduced, "reduce overlapping radii before inset")
+    }
   }
 }
