@@ -310,12 +310,19 @@ def check_app_grants(grants, team, bundle):
     return identifier
 
 
+def selected_profile(profile, selector):
+    # A profile name must never stand in for a pinned UUID.
+    if re.fullmatch(r"[a-fA-F0-9]{8}(-[a-fA-F0-9]{4}){3}-[a-fA-F0-9]{12}", selector):
+        return selector.lower() == str(profile.get("UUID")).lower()
+    return selector in (profile.get("UUID"), profile.get("Name"))
+
+
 def profile_grants(profile, meta):
     team = require("EXACT_APPLE_TEAM")
     check(team in profile["TeamIdentifier"] and "ProvisionedDevices" not in profile
           and not profile.get("ProvisionsAllDevices") and
           profile["ExpirationDate"] > datetime.datetime.utcnow(), "invalid App Store profile")
-    check(require("EXACT_APPLE_PROFILE") in (profile["UUID"], profile["Name"]),
+    check(selected_profile(profile, require("EXACT_APPLE_PROFILE")),
           "unexpected App Store profile")
     permissions = profile["Entitlements"]
     identifier = check_app_grants(permissions, team, meta["id"])
@@ -360,7 +367,7 @@ def apple_identity(meta):
                 profile = read_profile(path)
             except (OSError, ValueError, plistlib.InvalidFileException):
                 continue
-            if selector in (profile.get("UUID"), profile.get("Name")):
+            if selected_profile(profile, selector):
                 matches.append((path, profile))
     check(len(matches) == 1, "install one matching App Store profile and set EXACT_APPLE_PROFILE to its UUID")
     path, profile = matches[0]

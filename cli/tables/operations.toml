@@ -2189,17 +2189,18 @@ output = '''
 
 [[operation]]
 verb = "release"
-summary = "Inspect mobile signing or export a locally approved package."
+summary = "Inspect, sign or stage a mobile release."
 description = """
-Show publisher prerequisites and remedies without exporting.
-Add --store-input and --expect to inspect approved bytes. Only a fresh
---out requests signing and export. Nothing is submitted to a service."""
+Offline. Omit --out to inspect. Choose --store-input to sign
+or --from-export with --eas to reuse an export."""
 handler = "crate::ops::release::publish"
 hosts = ["ios", "android"]
 args = [
-  { name = "store-input", type = "string", required = false, help = "Worker directory for Play or the App Store." },
-  { name = "expect", type = "string", required = false, help = "Independently approved SHA-256 of input.json." },
-  { name = "out", type = "string", required = false, help = "Sign and export into this new directory." },
+  { name = "store-input", type = "string", required = false, help = "Worker directory." },
+  { name = "eas", type = "string", required = false, help = "EAS Submit destination JSON." },
+  { name = "from-export", type = "string", required = false, help = "Signed export directory." },
+  { name = "expect", type = "string", required = false, help = "Approved SHA-256 of input.json or receipt.json." },
+  { name = "out", type = "string", required = false, help = "New output directory." },
   { name = "version", type = "string", required = false, help = "Require this version." },
   { name = "build-number", type = "string", required = false, help = "Require this build number." },
 ]
@@ -2215,7 +2216,7 @@ output = '''
   "properties": {
     "target": { "enum": ["ios", "android"] },
     "profile": { "enum": ["app-store", "play"] },
-    "state": { "enum": ["inspection", "exported"] },
+    "state": { "enum": ["inspection", "exported", "handoff"] },
     "store": { "type": "object" },
     "signed": { "type": "boolean" },
     "release": { "type": "boolean" },
