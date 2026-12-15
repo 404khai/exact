@@ -60,6 +60,9 @@ impl ViewFunctions {
 
     pub fn compute(&mut self, plan: &Plan, scope: &crate::expr::Scope, body: &str) -> String {
         let env = environment(plan, scope);
+        if scope.root_text {
+            return self.declare("_,k", body);
+        }
         let locals = env
             .iter()
             .enumerate()
@@ -115,6 +118,9 @@ pub(crate) fn environment(plan: &Plan, scope: &crate::expr::Scope) -> Vec<String
         }
         env.extend(scope.values(plan));
         return env;
+    }
+    if scope.root_text {
+        return Vec::new();
     }
     if crate::routes::joined(plan) {
         if crate::expr::indexed(plan) {
@@ -539,7 +545,7 @@ const COMPUTE_SCOPED: (&str, &str) = (
     "{value:compute()}:scopeCapture(identity,compute)",
     "{value:compute(site,key,inputs)}:scopeCapture(identity,compute,site,key,inputs)",
 );
-pub(crate) const SCOPE: &[(&str, &str)] = &[
+const SCOPE: &[(&str, &str)] = &[
     (
         "function scopeCapture(identity,compute){",
         "function scopeCapture(identity,compute,site,key,inputs){",
@@ -568,7 +574,32 @@ pub(crate) const HOST: &[(&str, &str)] = &[("(id,key,inputs,compute)=>hostReadin
 const REGION: &str = "\nfunction region(";
 const SHAPE_SAME_INPUTS: &str = "function shapeSameInputs(a,b){if(a.length!==b.length)return false;for(let i=0;i<a.length;i++)if(!cacheEqual(a[i],b[i]))return false;return true;}";
 
-pub(crate) fn kept(plan: &Plan, runtime: String, scoped: bool) -> Result<String, String> {
+pub(crate) fn scopes(plan: &Plan, source: String) -> Result<String, String> {
+    let runtime = arguments(plan, source, SCOPE)?;
+    if !plan.facts.range_prior.get() {
+        return Ok(runtime);
+    }
+    hooks(
+        runtime,
+        &[
+            (
+                SCOPE[0].1,
+                "function scopeCapture(identity,compute,site,key,inputs,prior){",
+            ),
+            (
+                SCOPE[1].1,
+                "return {value:compute(site,key,inputs,prior),scope};",
+            ),
+        ],
+    )
+}
+
+pub(crate) fn kept(
+    plan: &Plan,
+    runtime: String,
+    scoped: bool,
+    root_only: bool,
+) -> Result<String, String> {
     if !selected(plan) && !plan.facts.flat_view.get() {
         return Ok(runtime);
     }
@@ -577,7 +608,37 @@ pub(crate) fn kept(plan: &Plan, runtime: String, scoped: bool) -> Result<String,
         .filter(|(_, tail)| !tail.contains(REGION))
         .ok_or("Expected one region boundary after kept")?;
     let compute = if scoped { COMPUTE_SCOPED } else { COMPUTE };
-    let kept = hooks(kept.to_owned(), &[KEPT, SAME_INPUTS, compute])?;
+    let mut kept = hooks(kept.to_owned(), &[KEPT, SAME_INPUTS, compute])?;
+    if root_only && plan.facts.flat_view.get() && !crate::viewport_list::enabled(plan) {
+        kept = crate::active::events::replace_once(
+            &kept,
+            "const identity=id+'|'+key,",
+            "const identity=id,",
+        )?;
+    }
+    if plan.facts.range_prior.get() {
+        let prior = if scoped {
+            "{value:compute(site,key,inputs)}:scopeCapture(identity,compute,site,key,inputs,old?.value)"
+        } else {
+            "const value=compute(site,key,inputs,old?.value);"
+        };
+        kept = crate::active::events::replace_once(&kept, compute.1, prior)?;
+    }
+    if root_only
+        && plan.regions.len() == 1
+        && plan.facts.fixed_text_range.get()
+        && !crate::viewport_list::enabled(plan)
+    {
+        // The only region returned a kept group. No other cache owns it.
+        let (_, rollback) = region
+            .split_once("\nfunction cacheRefuse(")
+            .ok_or("Expected cache rollback after region")?;
+        let kept = crate::active::events::replace_once(&kept, ",regionCache=new Map()", "")?;
+        let rollback = crate::active::events::replace_once(rollback, "regionCache.clear();", "")?;
+        return Ok(format!(
+            "{SHAPE_SAME_INPUTS}{kept}\nfunction cacheRefuse({rollback}"
+        ));
+    }
     let region = if plan.facts.flat_view.get() {
         let mut region = hooks(
             region.into(),

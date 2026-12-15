@@ -12,7 +12,15 @@ pub(crate) fn equality() -> &'static str {
 
 pub(crate) const RUNTIME: &str = include_str!("derive.js");
 
-pub(crate) fn runtime(scoped: bool, journal: bool) -> Result<String, String> {
+pub(crate) fn runtime(scoped: bool, journal: bool, root_only: bool) -> Result<String, String> {
+    // The unscoped range runtime has no owner path or retirement journal.
+    if root_only {
+        return crate::active::events::replace_once(
+            RUNTIME,
+            "const identity=id+'|'+key,",
+            "const identity=id,",
+        );
+    }
     let runtime = if journal {
         crate::active::events::replace_once(
             RUNTIME,
@@ -304,6 +312,7 @@ pub(crate) fn call(plan: &Plan, id: u32, scope: &Scope) -> Result<String, String
         }
         let mut declared = d.owner.map(|a| Scope::at_arm(plan, a)).unwrap_or_default();
         declared.turns = true;
+        declared.derive_body = true;
         // A cached root can be reached first by either a view or a request.
         declared.page = d.owner.is_none() && !plan.resource_pages.is_empty();
         declared.ordered = string_checks(plan, d.body)
