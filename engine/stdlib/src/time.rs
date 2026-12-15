@@ -33,6 +33,21 @@ pub fn iso_date(s: &str) -> Option<(i64, i64, i64)> {
     ((1..=12).contains(&m) && d >= 1 && d <= days[m as usize - 1]).then_some((y, m, d))
 }
 
+/// Whole days since 1970-01-01 for a calendar date in years 1 through 9999.
+pub fn iso_day(input: &str) -> Option<i64> {
+    let (year, month, day) = iso_date(input)?;
+    if year == 0 {
+        return None;
+    }
+    // The inverse of `civil`, with March as the first month of a year.
+    let year = year - i64::from(month <= 2);
+    let era = year / 400;
+    let yoe = year - era * 400;
+    let month = if month > 2 { month - 3 } else { month + 9 };
+    let doy = (153 * month + 2) / 5 + day - 1;
+    Some(era * 146_097 + yoe * 365 + yoe / 4 - yoe / 100 + doy - 719_468)
+}
+
 /// `calendarDiff(from, to, unit)` (LLP 1102 §3.4): the whole years or months
 /// from `from` to `to`, counted as an age is — a period completes when the
 /// later date's month and day (for months, its day) reach the earlier

@@ -27,7 +27,7 @@ mod locale;
 use exact_num::date::{civil, MONTHS, WEEKDAYS};
 use exact_num::push_js as push_number;
 use exact_plan::{Plan, Stdlib, Value};
-use exact_stdlib::time::{iso_date, wall_ms};
+use exact_stdlib::time::{iso_day, wall_ms};
 
 /// A `format` entry's value; `None` when `f` is not one, or its arguments
 /// don't fit it (a style the compiler would have refused). A localized
@@ -116,17 +116,7 @@ fn date_wall(input: &Value, offset: f64) -> Option<f64> {
         return wall_ms(epoch, offset);
     }
     wall_ms(0.0, offset)?;
-    let (year, month, day) = iso_date(input.as_str()?)?;
-    if year == 0 {
-        return None;
-    }
-    // The inverse of `civil`, with March as the first month of a year.
-    let year = year - i64::from(month <= 2);
-    let era = year / 400;
-    let yoe = year - era * 400;
-    let month = if month > 2 { month - 3 } else { month + 9 };
-    let doy = (153 * month + 2) / 5 + day - 1;
-    let days = era * 146_097 + yoe * 365 + yoe / 4 - yoe / 100 + doy - 719_468;
+    let days = iso_day(input.as_str()?)?;
     Some(days as f64 * 86_400_000.0)
 }
 

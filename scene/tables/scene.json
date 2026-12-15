@@ -1276,12 +1276,10 @@
         "painted": "View",
         "android": "Nothing"
       },
-      "presented": [],
-      "uikit_refusal": {
-        "key": "host.ios.unpresented-control.date",
-        "description": "Date (`input type=\"date\"`)",
-        "guidance": "Add UIKit UIDatePicker presentation or remove the date input."
-      }
+      "presented": [
+        "uikit"
+      ],
+      "uikit_catalogue": "native"
     },
     {
       "name": "Time",
@@ -3322,7 +3320,7 @@
         ]
       ],
       "rules": {
-        "flags": "bit 0 checked, bit 1 indeterminate, bit 2 has_range_bounds"
+        "flags": "bit 0 checked, bit 1 indeterminate, bit 2 has_range_bounds. Date inputs use bit 3 for min and bit 4 for max, each in whole days since 1970-01-01."
       }
     },
     {

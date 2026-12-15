@@ -838,3 +838,31 @@ fn bar_menu_reader_only_enters_selected_products() {
         );
     }
 }
+
+#[test]
+fn date_picker_selects_the_scene_reader_only_in_products_that_present_dates() {
+    let dir = tempfile::tempdir().unwrap();
+    for (element, expected) in [
+        ("input type=\"date\" aria-label=\"Due\"", true),
+        ("input aria-label=\"Title\"", false),
+        ("select aria-label=\"Sort\":\n      option \"First\"", false),
+    ] {
+        let app = contract::compile(&format!("component App:\n  view:\n    {element}\n")).unwrap();
+        let mut sources = Vec::new();
+        let hosts =
+            swift_link::select_opt_in_hosts(&app, dir.path(), false, false, false, &mut sources)
+                .unwrap();
+        assert_eq!(
+            sources.iter().any(|p| p.ends_with("DatePicker.swift")),
+            expected
+        );
+        let mut own = Selected::of(&BuildAction::LinkOwn(Own::Core));
+        own.date_picker = hosts.date_picker;
+        let plan = own.ios_plan(false, ("rust-native", "aarch64-apple-ios", "session"), true);
+        let args = core_archive_recipe("out", &plan, Some("links.rs")).unwrap();
+        assert_eq!(
+            args.iter().any(|arg| arg.contains("exact_date_input")),
+            expected
+        );
+    }
+}

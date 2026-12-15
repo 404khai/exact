@@ -172,6 +172,9 @@ pub(crate) fn product_refusals(plan: &Plan, has_canvas: bool, has_world: bool) -
     if has_canvas && exact_core_link::plan_uses_select(plan) {
         refusals.push("a select control alongside a Canvas 2D drawer".into());
     }
+    if has_canvas && crate::selection::native(plan, "Date") {
+        refusals.push("a date input alongside a Canvas 2D drawer".into());
+    }
     if has_canvas && exact_core_link::plan_uses_video(plan) {
         refusals.push("plans combining Canvas and <video> are not yet supported on Apple".into());
     }
@@ -266,7 +269,8 @@ pub fn check_ios_plan(
     }
 
     let select_control = crate::selection::select_control(plan, canvas, false);
-    check_uikit_nodes(plan, select_control, &mut refusals);
+    let date_picker = !canvas && crate::selection::native(plan, "Date");
+    check_uikit_nodes(plan, select_control, date_picker, &mut refusals);
     if !check_links {
         return refusals.is_empty().then_some(()).ok_or(refusals);
     }
@@ -278,6 +282,7 @@ pub fn check_ios_plan(
         || exact_core_link::plan_uses_set_scheme(plan);
     let native_hints = crate::selection::native_hints(plan)
         || select_control
+        || date_picker
         || plan
             .bindings
             .iter()
@@ -678,7 +683,12 @@ pub(crate) fn bar_menu_nodes(plan: &Plan) -> BTreeSet<NodesId> {
     accepted
 }
 
-fn check_uikit_nodes(plan: &Plan, select_control: bool, refusals: &mut Vec<IosAdmissionRefusal>) {
+fn check_uikit_nodes(
+    plan: &Plan,
+    select_control: bool,
+    date_picker: bool,
+    refusals: &mut Vec<IosAdmissionRefusal>,
+) {
     // UIKit (`Host::Uikit`) does not present certain form controls, ARIA roles (`scene/tables/scene.json`),
     // or popovers outside alert dialogs and native bar menus.
     // Refuse them at `exact check ios` before launch (`P11`, `P13`, `P15`).
@@ -728,6 +738,9 @@ fn check_uikit_nodes(plan: &Plan, select_control: bool, refusals: &mut Vec<IosAd
                     )
                     .and_then(|c| exact_scene::kind_of_schema(NodeType::Control, Some(c)))
                     .is_some_and(|k| {
+                        if k == exact_scene::Kind::Date {
+                            return date_picker;
+                        }
                         // Select and its implicit role live in the native catalogue.
                         if k == exact_scene::Kind::Select {
                             is_select = true;

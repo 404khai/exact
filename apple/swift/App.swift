@@ -422,7 +422,7 @@ final class ScreenController: LaunchScreen {
           }
           if spokenByParagraph(self, id, forAutomation) { return nil }
           if snapshot.role(id) == .none {
-            if let view = views[id], isNativeViewHook(self, view) {
+            if let view = views[id], isNativeViewHook(self, view) || isDatePicker(self, view) {
               return view
             }
             let entry = identifiedContainer(id, forAutomation: forAutomation, children: { [] })?
@@ -541,3 +541,5 @@ private func observedKeyboardOverlap<V: UIView>(_: V) -> CGRect? { nil }
 @inline(__always) private func spokenByParagraph<T: UIView>(_: T, _: UInt32, _: Bool) -> Bool {
   false
 }
+
+@inline(__always) private func isDatePicker<T: UIView>(_: T, _: UIView) -> Bool { false }

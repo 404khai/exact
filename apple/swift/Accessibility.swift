@@ -235,7 +235,7 @@ import UIKit
             return children()
           }
           if role == .none {
-            if let view = views[id], isNativeViewHook(self, view) {
+            if let view = views[id], isNativeViewHook(self, view) || isDatePicker(self, view) {
               return [view]
             }
             return identifiedContainer(id, forAutomation: forAutomation, children: children)
@@ -604,3 +604,5 @@ import UIKit
 @inline(__always) private func spokenByParagraph<T: UIView>(_: T, _: UInt32, _: Bool) -> Bool {
   false
 }
+
+@inline(__always) private func isDatePicker<T: UIView>(_: T, _: UIView) -> Bool { false }

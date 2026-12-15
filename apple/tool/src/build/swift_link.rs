@@ -49,6 +49,7 @@ pub(super) struct OptInHosts {
     pub video: bool,
     pub native_views: bool,
     pub select_control: bool,
+    pub date_picker: bool,
     pub material: bool,
     pub box_shadow: bool,
     pub uses_transform: bool,
@@ -85,6 +86,11 @@ pub(super) fn select_opt_in_hosts(
     let select_control = crate::selection::select_control(plan, canvas, resident || dynamic_core);
     if select_control {
         sources.push(root().join("apple/swift/Select.swift"));
+    }
+    let date_picker =
+        !canvas && (resident || dynamic_core || crate::selection::native(plan, "Date"));
+    if date_picker {
+        sources.push(root().join("apple/swift/DatePicker.swift"));
     }
     let uses_material = exact_core_link::plan_uses_material(plan);
     if canvas && uses_material {
@@ -140,6 +146,7 @@ pub(super) fn select_opt_in_hosts(
         video,
         native_views,
         select_control,
+        date_picker,
         material,
         box_shadow,
         uses_transform,
@@ -208,6 +215,7 @@ pub(super) struct SwiftLinkInputs<'a> {
     pub video: bool,
     pub native_views: bool,
     pub select_control: bool,
+    pub date_picker: bool,
     pub material: bool,
     pub box_shadow: bool,
     pub transform: bool,
@@ -765,6 +773,9 @@ fn link_and_finalize(
             "an app without <select> reaches {select_roots:?}; select Select.swift only by use"
         )
         .into());
+    }
+    if !ctx.date_picker && symbols.contains("SceneDatePicker") {
+        return Err("an app without date inputs reaches SceneDatePicker".into());
     }
     if !ctx.video && !video_roots.is_empty() {
         return Err(format!("an app without video reaches {video_roots:?}; select VideoView.swift and AVFoundation only by use").into());

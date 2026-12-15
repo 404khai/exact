@@ -476,19 +476,8 @@ fn build_at(
     );
     let (mut test_identifiers, mut accessibility_hidden, mut prompt_fields) = (false, false, false);
     let (mut vectors, mut delivery_json, mut sdui, mut auth) = (false, None, false, None);
-    let mut video = false;
+    let mut hosts = swift_link::OptInHosts::default();
     let mut image_load = false;
-    let mut native_views = false;
-    let mut select_control = false;
-    let mut material = false;
-    let mut box_shadow = false;
-    let mut transform = false;
-    let mut scroll_edge = false;
-    let mut refresh = false;
-    let mut motion = false;
-    let mut native_tab_bar = false;
-    let mut custom_fonts = false;
-    let mut app_fonts: Vec<String> = Vec::new();
     let (mut field_policy, mut field_input, mut field_keys, mut hover) =
         (false, false, false, false);
     let mut field_change = false;
@@ -577,7 +566,7 @@ fn build_at(
         }
         images = canvas_images
             || !canvas && (resident.is_some() || crate::selection::native(&plan, "Image"));
-        let hosts = swift_link::select_opt_in_hosts(
+        hosts = swift_link::select_opt_in_hosts(
             &plan,
             app_dir,
             canvas,
@@ -585,19 +574,23 @@ fn build_at(
             dynamic_core,
             &mut sources,
         )?;
-        video = hosts.video;
-        native_views = hosts.native_views;
-        select_control = hosts.select_control;
-        material = hosts.material;
-        box_shadow = hosts.box_shadow;
-        let uses_transform = hosts.uses_transform;
-        transform = hosts.transform;
-        refresh = hosts.refresh;
-        scroll_edge = hosts.scroll_edge;
-        native_tab_bar = hosts.native_tab_bar;
-        custom_fonts = hosts.custom_fonts;
-        app_fonts = hosts.app_fonts;
-        motion = hosts.motion;
+        let swift_link::OptInHosts {
+            video,
+            native_views,
+            select_control,
+            date_picker,
+            material,
+            box_shadow,
+            transform,
+            refresh,
+            scroll_edge,
+            native_tab_bar,
+            custom_fonts,
+            uses_transform,
+            motion,
+            ..
+        } = hosts;
+        own.date_picker = date_picker;
         image_control_hit =
             images && (resident.is_some() || crate::selection::image_control_hit(&plan));
         let reloadable = resident.is_some() || dynamic_core;
@@ -729,7 +722,7 @@ fn build_at(
             &plan,
             field && origin.is_none(),
             reloadable || canvas_field_events,
-            native_interactions || canvas_field_events || native_views || image_load,
+            native_interactions || canvas_field_events || native_views || image_load || date_picker,
         );
         native_hints |= crate::selection::native_hints(&plan)
             || padded_fields
@@ -746,6 +739,7 @@ fn build_at(
             || video
             || native_views
             || select_control
+            || date_picker
             || material
             || box_shadow
             || transform
@@ -867,6 +861,7 @@ fn build_at(
             && !native_views
             && !image_load
             && !select_control
+            && !date_picker
             && !share
             && !material
             && !box_shadow
@@ -1140,6 +1135,7 @@ fn build_at(
             video,
             native_views,
             select_control,
+            date_picker,
             material,
             box_shadow,
             transform,
@@ -1297,7 +1293,7 @@ fn build_at(
             images
                 || canvas
                 || video
-                || !app_fonts.is_empty()
+                || !hosts.app_fonts.is_empty()
                 || crate::selection::drag_assets(&plan),
         )?;
         haptics.stage(&bundle)?;
@@ -1413,18 +1409,19 @@ fn build_at(
             own: &own,
             images,
             image_load,
-            video,
-            native_views,
-            select_control,
-            material,
-            box_shadow,
-            transform,
-            scroll_edge,
-            refresh,
-            motion,
-            native_tab_bar,
-            custom_fonts,
-            app_fonts: &app_fonts,
+            video: hosts.video,
+            native_views: hosts.native_views,
+            select_control: hosts.select_control,
+            date_picker: hosts.date_picker,
+            material: hosts.material,
+            box_shadow: hosts.box_shadow,
+            transform: hosts.transform,
+            scroll_edge: hosts.scroll_edge,
+            refresh: hosts.refresh,
+            motion: hosts.motion,
+            native_tab_bar: hosts.native_tab_bar,
+            custom_fonts: hosts.custom_fonts,
+            app_fonts: &hosts.app_fonts,
             vectors,
             sdui,
             canvas,

@@ -54,6 +54,7 @@ pub(super) struct Selected {
     worker_haptics: bool,
     pub(super) clipboard_writer: bool,
     pub(super) bar_menus: bool,
+    pub(super) date_picker: bool,
     links: Option<String>,
 }
 
@@ -174,6 +175,7 @@ impl Selected {
             worker_haptics: false,
             clipboard_writer: false,
             bar_menus: false,
+            date_picker: false,
             links: None,
         }
     }
@@ -432,6 +434,7 @@ impl Selected {
             worker_haptics: self.worker_haptics,
             clipboard_writer: self.clipboard_writer,
             bar_menus: self.bar_menus,
+            date_picker: self.date_picker,
             mac_store: None,
             mac_store_sources: Vec::new(),
         }
@@ -677,6 +680,9 @@ fn recipe_for_plan(directory: &str, plan: &CoreArchivePlan, links: Option<&str>)
         if plan.bar_menus {
             flags.extend(["--cfg", "exact_bar_menus"]);
         }
+        if plan.date_picker {
+            flags.extend(["--cfg", "exact_date_input"]);
+        }
         if plan.uses_no_std() {
             flags.extend(["--cfg", NO_STD]);
         }
@@ -710,6 +716,8 @@ fn dynamic_recipe(
         DYNAMIC,
         "--cfg",
         "exact_bar_menus",
+        "--cfg",
+        "exact_date_input",
     ];
     catalogue_flags(&mut flags, catalogue, catalogue.ends_with("-images"));
     for &cfg in extra_cfgs {
@@ -794,6 +802,7 @@ pub struct CoreArchivePlan {
     pub worker_haptics: bool,
     pub clipboard_writer: bool,
     pub bar_menus: bool,
+    pub date_picker: bool,
     pub mac_store: Option<PathBuf>,
     /// Names of app calls routed to the native store.
     pub mac_store_sources: Vec<String>,
