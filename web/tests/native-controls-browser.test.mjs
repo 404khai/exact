@@ -197,3 +197,14 @@ test('calendar inputs preserve wall times, labels and accepted model changes', (
   await key(send,'ArrowUp','ArrowUp',38);
   expect(await e("meal.value!=='00:00' && document.querySelector('[data-testid=report]').textContent.includes(' '+meal.value+' ')")).toBe(true);
 }));
+
+for (const other of ['menu','text']) {
+  test('calendar inputs share a page with a '+other+' control', () => page('calendar-'+other, async (e,send) => {
+    await e("const meal=document.querySelector('input[type=time]');meal.focus()");
+    await key(send,'ArrowUp','ArrowUp',38);
+    expect(await e("meal.value!=='12:30' && document.querySelector('[data-testid=report]').textContent.includes(' '+meal.value+' ')")).toBe(true);
+    await e("document.querySelector('button').click()");
+    expect(await e("meal.value")).toBe('00:00');
+    if(other==='menu')expect(await e("document.querySelector('select').value")).toBe('00:00');
+  }));
+}

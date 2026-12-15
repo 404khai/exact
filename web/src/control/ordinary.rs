@@ -346,7 +346,7 @@ impl Hooks {
             String::new()
         };
         let early_close = pick(self.activates_early(), "}");
-        let record = if self.select && !self.checked && !self.range && !self.text_rows {
+        let record = if self.select && !self.checked && !self.range && !self.calendar && !self.text_rows {
             format!("if(row.control){{const shape=node._options!==row.children;if(shape){{node._options=row.children;node._choices=null;}}const value=row.attrs.value;if(node.model!==value||shape)controlPublish(node,value,shape);node._control=row.control;{listen}}}")
         } else {
             format!("if(row.control){{{choices}const value={value};{early_branch}if({bound}(node.model!==value||{shape}))controlPublish(node,value,{shape});node._control=row.control;{listen}{early_close}{clear_bounds}}}")

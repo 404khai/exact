@@ -1122,6 +1122,13 @@ fn calendar_controls_publish_bound_values_and_labels() {
       button "Reset" press=reset
       text (day + " " + meal + " " + confirmed) testId="report"
 "#;
+    for (name, extra) in [
+        ("menu", "select aria-label=\"Slot\" value=meal change=editTime:\n        option \"Noon\" value=\"12:30\"\n        option \"Midnight\" value=\"00:00\""),
+        ("text", "input type=\"text\" aria-label=\"Label\" value=confirmed input=confirm"),
+    ] {
+        let mixed = source.replace("      button", &format!("      {extra}\n      button"));
+        publish(&format!("calendar-{name}"), &mixed, false);
+    }
     let html = publish("calendar", source, false);
     for value in ["date", "time", "2024-02-29", "12:30", "2020-01-01", "23:59"] {
         assert!(html.contains(&format!("=\"{value}\"")), "missing {value}");

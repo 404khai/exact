@@ -281,7 +281,9 @@ pub(crate) fn cold_doors(
         }
         if cold.reader {
             let edit = pick(cold.ordered(), "if(e.type==='input'){sample(n);edit(n);}");
-            let edit = if choices {
+            let edit = if choices && cold.calendar {
+                "if(e.type==='input'){sample(n);choiceInput(e);if(!n.matches('select,[type=checkbox],[type=range],[type=date],[type=time]'))edit(n);}"
+            } else if choices {
                 "if(e.type==='input'){sample(n);choiceInput(e);if(n.type!=='checkbox'&&n.type!=='range'&&n.localName!=='select')edit(n);}"
             } else {
                 edit
@@ -1290,7 +1292,7 @@ impl Hooks {
         let (changed, argument) = if self.select || self.range { ("(node.model!==value||node._bounds)", ",node._bounds") } else { ("node.model!==value", "") };
         let draft = pick(self.single_line() && self.editable && !self.text,
             "if(!fresh&&!node._control&&!node.readOnly&&node.value!==node.defaultValue)node.model=value;else ");
-        let record = |early_read: &str| if self.select && !self.checked && !self.range && !self.text_rows {
+        let record = |early_read: &str| if self.select && !self.checked && !self.range && !self.calendar && !self.text_rows {
             format!("const shape=node._options!==row.children;if(shape){{node._options=row.children;node._choices=null;}}const value=row.attrs.value;if(node.model!==value||shape)controlPublish(node,value,shape);node._control=row.control;{listen}")
         } else if !self.text_rows {
             format!("{choices}const value={value};if({bound}(node.model!==value||{shape}))controlPublish(node,value,{shape});{bind}{clear_bounds}")
