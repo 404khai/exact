@@ -9,6 +9,17 @@ fn literal(s: &str) -> Result<String> {
         .map_err(|e| e.to_string())
 }
 
+pub(crate) fn validate(plan: &exact_plan::Plan, routes: &BTreeMap<String, String>) -> Result<()> {
+    for (scheme, template) in routes {
+        // The activity percent-encodes the complete external URI before opening the app URL.
+        let url = template.replace("%s", &format!("{scheme}%3A%2F%2Fexample%2Fitem%3Fx%3D1"));
+        exact_core_route::canonical_url(plan, Some(&url)).map_err(|e| {
+            format!("app.json protocol_handlers: {scheme} cannot open {template}: {e}. Declare the destination route and its query parameters in the app.")
+        })?;
+    }
+    Ok(())
+}
+
 pub(super) fn stage(
     dir: &Path,
     manifest: String,
@@ -142,7 +153,19 @@ fn seeded_aapt2_packs_one_view_filter_per_custom_scheme() {
         "app":{"id":"dev.exact.orders","name":"Orders"},
         "protocol_handlers":[{"protocol":"orders","url":"/details?url=%s"},{"protocol":"orders+payment","url":"/pay?url=%s"}]
     }"#).unwrap();
-    let plan = contract::compile("component App:\n  view:\n    text \"Orders\"\n").unwrap();
+    let plan = contract::compile(
+        r#"routes nav:
+  home "/":
+    order "/details"
+    payment "/pay"
+
+component App:
+  derive link = searchParam(top(nav), "url")
+  view:
+    text link
+"#,
+    )
+    .unwrap();
     let out = temp.path().join("staged");
     super::stage_android_native_views(&plan, &app, &out).unwrap();
     let file = out.join("AndroidManifest.xml");

@@ -61,6 +61,7 @@ pub(super) fn swift(
     triple: &str,
     development: bool,
     cache: &Path,
+    host: Option<&mut Vec<String>>,
 ) -> Result<PathBuf> {
     let archive = out.join("libExactVectors.a");
     let mut args = strings(&[
@@ -81,7 +82,13 @@ pub(super) fn swift(
         "-emit-module",
         "-emit-module-path",
     ]);
-    args.push(out.join("ExactVectors.swiftmodule").display().to_string());
+    if let Some(host) = host {
+        let dir = native_views::reuse::sdk_directory(out, "ExactVectors", host)?;
+        args.push(dir.join("ExactVectors.swiftmodule").display().to_string());
+        args.extend(native_views::reuse::cache_flags(cache)?);
+    } else {
+        args.push(out.join("ExactVectors.swiftmodule").display().to_string());
+    }
     if development {
         args.extend(strings(&["-D", "VECTOR_SEEDS"]));
     } else {
