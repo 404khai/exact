@@ -132,6 +132,7 @@ pub mod warning_rank;
 pub use shorthands::style_values;
 pub mod vocab;
 mod warnings;
+pub use class::rows as style_class_rows;
 pub use dataset::{data_words, hatch_words};
 pub(crate) use error::{err, err_one, next_local, operand};
 pub use error::{LowerError, OPERAND_LIMIT};
@@ -145,7 +146,7 @@ pub use selection::{AttributeArms, Selection};
 pub use sites::{ButtonSite, CaptureSites, Declared, NodeSite, Origin, Sites, Written};
 pub use states::PRESS_OPACITY_TO;
 pub use swipe_rows::expand_row_deletes;
-pub use theme::vocab as forma_vocab;
+pub use theme::{lint_folding, vocab as forma_vocab};
 
 /// The base scale's names.
 pub const BASE_SCALE: [&str; 9] = theme::packages::BASE;

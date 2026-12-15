@@ -10,7 +10,10 @@
 
 use super::CompileError;
 use contract_lower::tags::{attr_valued, AttrTarget};
-use contract_syntax::{Expr, File, Node, Span};
+use contract_syntax::{Attr, Expr, File, Node, Span};
+use cssparser::{ParseError, Parser, ParserInput, Token};
+use exact_forma::Value;
+use exact_kernel_style::style::{calc, cells, metrics::Column, scale, sides};
 use exact_kernel_style::StyleId;
 use std::collections::HashMap;
 use std::sync::OnceLock;
@@ -78,60 +81,111 @@ fn refusal(id: &str, message: String, span: Span) -> CompileError {
     }
 }
 
-/// Whether one written length is a terminal length: a base scale name is,
-/// cells in the terminal's column (LLP 1121 stage 11 B2).
-fn cell_length(part: &str) -> bool {
-    let part = part.trim();
+/// Let the kernel check grammar, types and nesting limits. Inspect the
+/// written units too, since a pair of pixel terms could have canceled.
+fn cell_calculation(text: &str) -> bool {
+    fn units<'i>(p: &mut Parser<'i, '_>) -> Result<(), ParseError<'i, ()>> {
+        while let Ok(token) = p.next() {
+            match token {
+                Token::Dimension { unit, .. }
+                    if !unit.eq_ignore_ascii_case("ch") && !unit.eq_ignore_ascii_case("lh") =>
+                {
+                    return Err(p.new_custom_error(()))
+                }
+                Token::Function(name)
+                    if name.eq_ignore_ascii_case("env") || name.eq_ignore_ascii_case("var") =>
+                {
+                    return Err(p.new_custom_error(()))
+                }
+                Token::Function(_) | Token::ParenthesisBlock => p.parse_nested_block(units)?,
+                _ => {}
+            }
+        }
+        Ok(())
+    }
+    matches!(calc::parse(text), Ok(Some(_)))
+        && units(&mut Parser::new(&mut ParserInput::new(text))).is_ok()
+}
+
+/// A literal or a folded length. Base names left in a folded expression
+/// take their values from the terminal column.
+fn literal_length(part: &str) -> bool {
     matches!(
         part,
         "0" | "auto" | "none" | "min-content" | "max-content" | "fit-content"
     ) || part.ends_with('%')
-        || exact_kernel_style::style::cells::parse(part).is_some()
-        || exact_kernel_style::style::scale::is_base(part)
+        || cells::parse(part).is_some()
+        || scale::is_base(part)
+        || (part.contains('(')
+            && scale::substitute(part, Column::Terminal)
+                .is_some_and(|text| cell_calculation(&text)))
 }
 
-/// The literal lengths in `value` that are not in cells.
-fn non_cells(value: &Expr, out: &mut Vec<String>) {
-    match value {
-        Expr::Typed(inner, ..) => non_cells(inner, out),
-        Expr::Number(n, _) if *n != 0.0 => out.push(format!("{n}")),
-        Expr::Str(text, _) => out.extend(
-            text.split_whitespace()
-                .filter(|p| !cell_length(p))
-                .map(str::to_string),
-        ),
-        Expr::Ternary(_, yes, no, _) => {
-            non_cells(yes, out);
-            non_cells(no, out);
-        }
-        _ => {}
-    }
+struct Scope<'a> {
+    styles: HashMap<&'a str, &'a [Attr]>,
+    tokens: HashMap<&'a str, &'a [Value]>,
 }
 
-fn check_attrs(tag: &str, attrs: &[contract_syntax::Attr], errors: &mut Vec<CompileError>) {
-    for a in attrs {
-        let Some(AttrTarget::Styles(rows)) = attr_valued(&a.name, &a.value) else {
-            continue;
+impl Scope<'_> {
+    fn cell_length(&self, part: &str) -> bool {
+        // Every axis combination must work, including overrides of base names.
+        let cells = |values: &&[Value]| {
+            values
+                .iter()
+                .all(|v| matches!(v, Value::Length(length) if literal_length(&length.css())))
         };
-        for row in rows.iter() {
-            match admission(*row) {
-                None => {
-                    errors.push(refusal(
-                        "terminal-refused",
-                        format!(
-                            "`{}` on `{tag}`: a terminal entry cannot draw `{}` (LLP 1101 §4)",
-                            a.name,
-                            row.name().replace('_', "-")
-                        ),
-                        a.span,
-                    ));
-                    break;
-                }
-                Some(Admission::Cell) => {
-                    let mut bad = Vec::new();
-                    non_cells(&a.value, &mut bad);
-                    if let Some(first) = bad.first() {
+        if let Some(values) = self.tokens.get(part) {
+            return cells(values);
+        }
+        literal_length(part)
+            && scale::named_in(part)
+                .iter()
+                .all(|name| self.tokens.get(name).is_none_or(cells))
+    }
+
+    /// The literal lengths in `value` that are not in cells.
+    fn non_cells(&self, value: &Expr, out: &mut Vec<String>) {
+        match value {
+            Expr::Typed(inner, ..) => self.non_cells(inner, out),
+            Expr::Number(n, _) if *n != 0.0 => out.push(format!("{n}")),
+            Expr::Str(text, _) => out.extend(
+                sides::values(text)
+                    .into_iter()
+                    .filter(|p| !self.cell_length(p))
+                    .map(str::to_string),
+            ),
+            Expr::Ternary(_, yes, no, _) => {
+                self.non_cells(yes, out);
+                self.non_cells(no, out);
+            }
+            _ => {}
+        }
+    }
+
+    fn check_attrs(&self, tag: &str, attrs: &[Attr], errors: &mut Vec<CompileError>) {
+        for a in attrs {
+            let Some(AttrTarget::Styles(rows)) = attr_valued(&a.name, &a.value) else {
+                continue;
+            };
+            for row in rows.iter() {
+                match admission(*row) {
+                    None => {
                         errors.push(refusal(
+                            "terminal-refused",
+                            format!(
+                                "`{}` on `{tag}`: a terminal entry cannot draw `{}` (LLP 1101 §4)",
+                                a.name,
+                                row.name().replace('_', "-")
+                            ),
+                            a.span,
+                        ));
+                        break;
+                    }
+                    Some(Admission::Cell) => {
+                        let mut bad = Vec::new();
+                        self.non_cells(&a.value, &mut bad);
+                        if let Some(first) = bad.first() {
+                            errors.push(refusal(
                             "terminal-length",
                             format!(
                                 "`{}={first}` on `{tag}`: a terminal length is in cells — `Nch` (columns), `Nlh` (rows), a percentage, `auto` or 0; a number is pixels (LLP 1101 D3)",
@@ -139,31 +193,38 @@ fn check_attrs(tag: &str, attrs: &[contract_syntax::Attr], errors: &mut Vec<Comp
                             ),
                             a.span,
                         ));
-                        break;
+                            break;
+                        }
                     }
+                    Some(Admission::Admit | Admission::Quantize) => {}
                 }
-                Some(Admission::Admit | Admission::Quantize) => {}
             }
         }
     }
-}
 
-fn walk(nodes: &[Node], errors: &mut Vec<CompileError>) {
-    for n in Node::walk(nodes) {
-        let Node::Element {
-            tag, attrs, span, ..
-        } = n
-        else {
-            continue;
-        };
-        if let Some(why) = refused_tag(tag) {
-            errors.push(refusal(
-                "terminal-tag",
-                format!("`{tag}` in a terminal entry: {why}"),
-                *span,
-            ));
+    fn walk(&self, nodes: &[Node], errors: &mut Vec<CompileError>) {
+        for n in Node::walk(nodes) {
+            let Node::Element {
+                tag, attrs, span, ..
+            } = n
+            else {
+                continue;
+            };
+            if let Some(why) = refused_tag(tag) {
+                errors.push(refusal(
+                    "terminal-tag",
+                    format!("`{tag}` in a terminal entry: {why}"),
+                    *span,
+                ));
+            }
+            // The ordinary compiler reports malformed or missing classes.
+            if let Ok(Some((_, rows))) =
+                contract_lower::style_class_rows(attrs, &|name| self.styles.get(name).copied(), &[])
+            {
+                self.check_attrs(tag, &rows, errors);
+            }
+            self.check_attrs(tag, attrs, errors);
         }
-        check_attrs(tag, attrs, errors);
     }
 }
 
@@ -175,7 +236,21 @@ pub(super) fn check(file: &File) -> Result<(), Vec<CompileError>> {
     // Check its actual view, including only the fills it renders. Definitions
     // with no caller still need their literal declarations checked.
     let (expanded, _) = contract_syntax::inline::expand_typed(file);
-    walk(&expanded.root.view, &mut errors);
+    let design = contract_lower::lint_folding(file);
+    let scope = Scope {
+        styles: file
+            .styles
+            .iter()
+            .filter(|s| s.params.is_empty())
+            .map(|s| (s.name.as_str(), s.attrs.as_slice()))
+            .collect(),
+        tokens: design
+            .iter()
+            .flat_map(|d| &d.tokens)
+            .map(|t| (t.name.as_str(), t.values.as_slice()))
+            .collect(),
+    };
+    scope.walk(&expanded.root.view, &mut errors);
     let used: std::collections::HashSet<_> = expanded
         .instances
         .iter()
@@ -183,7 +258,7 @@ pub(super) fn check(file: &File) -> Result<(), Vec<CompileError>> {
         .collect();
     for c in &file.components {
         if !used.contains(c.name.as_str()) {
-            walk(&c.view, &mut errors);
+            scope.walk(&c.view, &mut errors);
         }
     }
     let mut seen = std::collections::HashSet::new();
