@@ -350,6 +350,7 @@ grow = [
   [63, "Distinguish live Markdown rows from precomputed rows and validate the selected text, wrapper and plain neighbors (LLP 1264.002 D4)."],
   [88, "Check publication inputs against Contract declarations and report skipped checks (LLP 1172.011 E10)."],
   [30, "Reach stream commands and project opt-in hint tracking, keyboard rings and numeric appearance (LLP 1172.011, 1183.011)."],
+  [5, "Project explicit browser font smoothing and limit thumb transitions to shadow changes with motion enabled (LLP 1172.011)."],
 ]
 
 [[piece]]
