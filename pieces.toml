@@ -2661,6 +2661,7 @@ grow = [
   [18, "Retry a deferred document height until accepted or superseded (LLP 1250.001 D3 and LLP 1253.002)."],
   [5, "Refuse oversized clipboard writes before allocating a pending pasteboard operation (LLP 1172.008.000)."],
   [32, "Keep module replies queued until granted and validate clipboard wakes before writing."],
+  [16, "Measure the full height of local HTML in the AppKit reader. LLP 1253.002 D3."],
 ]
 
 [[piece]]
