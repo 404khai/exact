@@ -1004,6 +1004,7 @@ grow = [
   [8, "Keep scene text names accessible when UILabel has no direct text (LLP 1172.023.000 R8)."],
   [29, "Select controller reporting and clear the primary scroll under transparent bars. LLP 1245.000 S3."],
   [4, "Keep Mac draft review pending while AppKit has unread window commands (LLP 1250.001 D3)."],
+  [1, "Place unpresented covered content inside its stack safe area (LLP 1172.023.000 R6)."],
   [95, "Give UIKit adjacent sidebar and inspector columns and confine extended image paint to the requested bands. LLP 1263.001."],
   [3, "Publish native controls once when two columns share a split view. LLP 1263.002."],
   [15, "Use the mounted detail page to size search results across split changes. LLP 1263.002."],
