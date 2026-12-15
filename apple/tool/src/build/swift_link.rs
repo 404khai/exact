@@ -42,6 +42,11 @@ pub(super) fn text_sources(sources: &mut Vec<PathBuf>, text_styles: bool, typogr
     }
 }
 
+pub(super) const SLIDER_HOOKS: &str = "\
+@MainActor @inline(__always) func sliderViewType(_ view: SessionView, _ kind: UInt32) -> UIView.Type? { kind == SceneKind.range.rawValue ? SceneSlider.self : nil }
+@MainActor @inline(__always) func sliderFaceHook(_ view: SessionView, _ id: UInt32) { view.syncSliderFace(id) }
+";
+
 pub(super) const REFRESH_HOOKS: &str = "\
 @MainActor @inline(__always) func refreshFaceHook(_ view: SessionView, _ id: UInt32) { view.syncRefresh(id) }
 @MainActor @inline(__always) func flushPendingBeginRefreshingHook(_ view: SessionView) { view.flushPendingBeginRefreshing() }
@@ -57,6 +62,7 @@ pub(super) struct OptInHosts {
     pub video: bool,
     pub native_views: bool,
     pub select_control: bool,
+    pub slider: bool,
     pub material: bool,
     pub box_shadow: bool,
     pub uses_transform: bool,
@@ -93,6 +99,10 @@ pub(super) fn select_opt_in_hosts(
     let select_control = crate::selection::select_control(plan, canvas, resident || dynamic_core);
     if select_control {
         sources.push(root().join("apple/swift/Select.swift"));
+    }
+    let slider = crate::selection::slider(plan, canvas, resident || dynamic_core);
+    if slider {
+        sources.push(root().join("apple/swift/Slider.swift"));
     }
     let uses_material = exact_core_link::plan_uses_material(plan);
     if canvas && uses_material {
@@ -148,6 +158,7 @@ pub(super) fn select_opt_in_hosts(
         video,
         native_views,
         select_control,
+        slider,
         material,
         box_shadow,
         uses_transform,
@@ -216,6 +227,7 @@ pub(super) struct SwiftLinkInputs<'a> {
     pub video: bool,
     pub native_views: bool,
     pub select_control: bool,
+    pub slider: bool,
     pub material: bool,
     pub box_shadow: bool,
     pub transform: bool,
@@ -773,6 +785,9 @@ fn link_and_finalize(
             "an app without <select> reaches {select_roots:?}; select Select.swift only by use"
         )
         .into());
+    }
+    if !ctx.slider && symbols.contains("SceneSlider") {
+        return Err("an app without a range control links Slider.swift".into());
     }
     if !ctx.video && !video_roots.is_empty() {
         return Err(format!("an app without video reaches {video_roots:?}; select VideoView.swift and AVFoundation only by use").into());

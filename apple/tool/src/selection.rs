@@ -625,6 +625,10 @@ pub(crate) fn select_control(plan: &exact_plan::Plan, canvas: bool, all_controls
     !canvas && (all_controls || exact_core_link::plan_uses_select(plan))
 }
 
+pub(crate) fn slider(plan: &exact_plan::Plan, canvas: bool, all_controls: bool) -> bool {
+    !canvas && (all_controls || native(plan, "Range"))
+}
+
 /// Select Swift sources with the complete catalogue. The base catalogue omits Image.
 pub fn native(plan: &exact_plan::Plan, kind: &str) -> bool {
     let Some(want) = exact_scene_images::Kind::named(kind).filter(|k| k.name() == kind) else {

@@ -272,6 +272,7 @@ pub(super) struct SwiftHooks {
     pub video: bool,
     pub native_views: bool,
     pub select_control: bool,
+    pub slider: bool,
     pub material: bool,
     pub box_shadow: bool,
     pub transform: bool,
@@ -1026,6 +1027,9 @@ impl SwiftHooks {
                  @MainActor @inline(__always) func disposeTextArea(_ view: SessionView, _ id: UInt32, _ child: UIView) { if let area = child as? SceneTextArea { area.textInputRetireDelegate(); view.retireTextInput(id, area) } }\n\
                  @MainActor @inline(__always) func applyTextAreaGate(_ view: SessionView, _ child: UIView, enabled: Bool, node: ExactSceneNode) { if let area = child as? SceneTextArea { area.textInputApplyEnabled(enabled, editable: node.flags & SceneFlag.editable != 0, readonly: node.flags & SceneFlag.fieldReadonly != 0) } }\n",
             );
+        }
+        if self.slider {
+            out.push_str(super::swift_link::SLIDER_HOOKS);
         }
         if self.select_control {
             let deliver = if self.captured_shown || self.canvas_field_events {
