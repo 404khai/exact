@@ -29,6 +29,7 @@ pub struct VectorNodeRow {
     pub current: (u32, u32, u32),
     pub fill: (u32, u32, u32),
     pub stroke: (u32, u32, u32),
+    #[cfg(exact_vectors)]
     pub metrics: [u32; 3],
 }
 
@@ -346,6 +347,7 @@ where
                             current: data.current,
                             fill: data.fill,
                             stroke: data.stroke,
+                            #[cfg(exact_vectors)]
                             metrics: data.metrics.map(f32::to_bits),
                         });
                     }
