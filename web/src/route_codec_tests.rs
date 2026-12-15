@@ -528,6 +528,7 @@ fn rich_codec_spec() -> CodecSpec {
             redirect_to: "/login".into(),
             status: 302,
         }],
+        reserve_literals: false,
         has_splits: false,
         has_open_window: false,
     }
@@ -1092,4 +1093,38 @@ fn numbered_queries_preserve_values_and_keep_other_names_closed() {
     assert_eq!(result[2]["url"], "/");
     assert_eq!(result[3]["ok"], false);
     assert_eq!(result[4]["ok"], false);
+}
+
+#[test]
+fn reserved_literal_refuses_a_captured_destination_with_the_same_path() {
+    let compiled = contract::compile(
+        r#"routes nav:
+  home "/"
+    create "/items/new"
+    item "/items/:id"
+component App:
+  view:
+    text top(nav).name
+"#,
+    )
+    .unwrap();
+    let mut plan = Plan::new(&compiled);
+    read_options(&mut plan, &json!({"web_routes":{"reserved_literals":true}})).unwrap();
+    let mut js = emit_for_plan(&plan);
+    js.push_str(
+        r#"
+const item=routeRows.find(row=>row.name==='item');
+if(routeURL('/items/%6Eew').row.name!=='create')throw Error('lost literal');
+if(routeURL(routePathname(item,{id:'newer'})).row!==item)throw Error('lost capture');
+let refused;
+try{routePathname(item,{id:'new'});}catch(error){refused=error;}
+if(refused?.reason!=='UnknownRoute'||refused.detail!=='item')throw Error('shadowed destination');
+"#,
+    );
+    let output = crate::tests::bun::run(&js);
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
 }

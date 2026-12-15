@@ -894,3 +894,56 @@ test('a loaded pure source updates in the same turn and rolls back with its key'
     rmSync(app, { recursive: true, force: true });
   }
 });
+
+test('pure app methods return synchronously for ordinary reads, pages and mutations', async () => {
+  const app = mkdtempSync(join(tmpdir(), 'exact-pure-dispatch-'));
+  let browser;
+  try {
+    mkdirSync(join(app, 'modules/web'), {recursive: true});
+    writeFileSync(join(app, 'app.json'), JSON.stringify({app:{id:'dev.example.reads',name:'Reads'}, modules:['app-sources']}));
+    writeFileSync(join(app, 'modules/web/index.mjs'), `export function implementation() {
+      const method = value => Object.assign(sync => sync ? value : Promise.resolve(value), {pure:true});
+      return { read:method('ok'), batch:method({token:null}), store:method('ok') };
+    }`);
+    writeFileSync(join(app, 'app.contract'), `type Page = { token: string? }
+component App:
+  state sync = false
+  resource greeting = read(sync) as shape string
+  resource feed = batch(sync, cursor)
+    pages cursor: string
+    next page => page.token
+    limit 3
+    as shape Page
+  mutation saved as shape string
+  action storeValue:
+    send saved = store(sync)
+  action retry:
+    sync = true
+  view:
+    column:
+      text (match failure(greeting) { case some(why) => why.message, case none => greeting })
+      text (match failure(feed) { case some(why) => why.message, case none => feed.length.toString() })
+      text (match failure(saved) { case some(why) => why.message, case none => "" })
+      text (match saved { case some(value) => "saved " + value, case none => "" })
+      button "Store" press=storeValue
+      button "Retry" press=retry
+`);
+    browser = await suiteBrowser();
+    const page = await publishedPage(app, join(app, 'site'), browser);
+    const show = text => page.getByText(text, {exact:true}).waitFor();
+    const store = () => page.getByRole('button', {name:'Store'}).click();
+    const refused = name => show(name + ': A pure source must return a synchronous value');
+    await refused('read');
+    await store();
+    await refused('batch');
+    await refused('store');
+    await page.getByRole('button', {name:'Retry'}).click();
+    await show('ok');
+    await show('1');
+    await store();
+    await show('saved ok');
+  } finally {
+    await browser?.close();
+    rmSync(app, {recursive:true, force:true});
+  }
+}, 30000);

@@ -213,7 +213,7 @@ component App:
 
 const read = (page, id) => page.getByTestId(id).textContent();
 
-registerPublications(build, visit, read);
+registerPublications(build, visit, read, cli);
 for (const engine of ['chromium', 'firefox']) {
   test(`a native color well fills its cell and keeps keyboard focus in ${engine}`, async () => {
     const html = publish(`color-well-${engine}`, `component App:

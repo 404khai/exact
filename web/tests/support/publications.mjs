@@ -2,7 +2,7 @@ import { test, expect } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-export function registerPublications(build, visit, read) {
+export function registerPublications(build, visit, read, cli) {
   test('a client shell needs a router before startup can adopt form controls', () => {
     const source = `component App:
   state name = ""
@@ -15,6 +15,38 @@ export function registerPublications(build, visit, read) {
     const {result} = build('shell-no-router', source, false, {'app.json':JSON.stringify(config)});
     expect(result.exitCode).toBe(1);
     expect(result.stdout.toString()).toContain('web_routes.client_shell');
+  });
+  test('a reserved literal cannot be generated for another named route', () => {
+    const manifest = {app:{id:'dev.exact.path',name:'Path'},web_routes:{reserved_literals:true,client_shell:true}};
+    for (const [name, pattern, arg, valid] of [
+      ['literal','/items/:id','"new"',false],
+      ['dynamic','/items/:id','code',false],
+      ['other','/items/:id','"newer"',true],
+      ['disjoint','/items/by-id/:id','code',true],
+    ]) {
+      const source = `routes nav:
+  home "/"
+    create "/items/new"
+    item "${pattern}"
+component App:
+  state code = "new"
+  action follow(url: string):
+    nav = go(nav, url)
+  action choose:
+    nav = push(nav, path("item", ${arg}))
+  view:
+    main navigationKey=top(nav).id.toString() navigate=follow:
+      button "Choose" press=choose
+      text top(nav).name
+`;
+      const {result, out} = build('reserved-' + name, source, false, {'app.json':JSON.stringify(manifest)});
+      const checked = Bun.spawnSync([cli, 'check', 'web', join(out, '..', 'app.contract'), '--json']);
+      if (!valid) expect(checked.stdout.toString()).toContain('[route-unknown]');
+      for (const run of [result, checked]) {
+        expect(run.exitCode,run.stdout.toString()).toBe(valid ? 0 : 1);
+        if (!valid) expect(run.stdout.toString()).toContain('/items/new is reserved for create');
+      }
+    }
   });
   for (const dev of [false,true]) {
     test(`declared settings survive publication and import each typed value once (${dev ? 'development' : 'release'})`, async () => {
@@ -459,6 +491,8 @@ component App:
         }));
         expect(await detailScroll.evaluate(n=>n.scrollTop)).toBeGreaterThan(300);
         await page.goBack();
+        expect(await read(page,'route')).toBe('item');
+        expect(await read(page,'address')).toBe('/items/newer?tag-99=old&tag=first');
         expect(await page.evaluate(() => document.activeElement.id)).toBe('trigger');
         expect(await read(page,'hash')).toBe('first');
         expect(await read(page,'arrived')).toBe('/items/newer?tag-99=old&tag=first#first');

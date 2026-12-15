@@ -151,7 +151,7 @@ fn compile_path_lowered(
                 (ComponentTier::Frames, true, Some(&mut checked.holes))
             }
         };
-        sources.allow_event_streams = checking;
+        sources.allow_web_options = checking;
         let target = (capture, surfaces, profile, checking, tier);
         compile_loaded_lowered_with_holes(
             cx,
@@ -256,7 +256,7 @@ pub(crate) fn compile_publication_in(
                     .zip(sources.texts.iter().cloned()),
             );
         }
-        sources.allow_event_streams = target == Some("web");
+        sources.allow_web_options = target == Some("web");
         // All shipping targets (`CoreEngine` on Apple/Android/Desktop and `exact-static-web`)
         // execute Format-6 `FRAMES_FORMAT_DIGEST` framed components natively (`LLP 1243.002` D2/D3).
         // Collection-port builds still keep components inline inside `CollectionPlan` (via
@@ -365,7 +365,7 @@ fn compile_loaded_lowered_with_holes(
         .manifest
         .as_ref()
         .expect("compiler holds its manifest");
-    if !sources.allow_event_streams && manifest.json.get("event_streams").is_some() {
+    if !sources.allow_web_options && manifest.json.get("event_streams").is_some() {
         return Err(vec![CompileError {
             pass: "app",
             id: "event-stream-target".into(),
@@ -446,13 +446,31 @@ fn compile_loaded_lowered_with_holes(
     let checking = holes_out.is_some();
     let finish = |plan: &mut Plan| -> Result<(), Vec<CompileError>> {
         if let Some(routes) = &file.routes {
+            let reserved = manifest.json["web_routes"]["reserved_literals"] == true;
+            if reserved && sources.allow_web_options {
+                contract_types::routes::check_reserved_paths(&file)
+                    .map_err(|error| vec![sources.resolve(error.into())])?;
+            }
             let checked = if plan
                 .routes
                 .iter()
                 .any(|r| plan.str(r.pages) == exact_plan::STATIC_PAGES)
             {
                 exact_core_route::check_open_patterns(plan)
-            } else if checking {
+            } else if checking && reserved && plan.route_params.is_empty() {
+                // The language check precedes web admission, which checks the full table.
+                let patterns: Vec<_> = routes
+                    .rows
+                    .iter()
+                    .filter(|r| !r.notfound)
+                    .map(|r| exact_route::loc::PathPattern {
+                        name: &r.name,
+                        pattern: &r.pattern,
+                        params: &[],
+                    })
+                    .collect();
+                exact_route::loc::check_reserved_path_patterns(&patterns)
+            } else if checking || (reserved && !sources.allow_web_options) {
                 // Publishers diagnose conflicting output files before opening the router.
                 exact_core_route::canonical_url(plan, None).map(drop)
             } else {

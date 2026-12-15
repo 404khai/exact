@@ -1183,6 +1183,23 @@ pub(crate) fn wire(plan: &Plan, mut runtime: String, delivery: bool) -> Result<S
     }
     let replace = crate::active::events::replace_once;
     if delivery {
+        // Check the raw result before await or a promise chain can unwrap it.
+        if plan.facts.app_module.has_owned_sources() {
+            if page_calls(plan) {
+                runtime = replace(
+                    &runtime,
+                    "mod[source](...entry.request.pageArgs)",
+                    "$sourceCall(mod[source],entry.request.pageArgs,mod)",
+                )?;
+            }
+            if runtime.contains("async function appMutationStart(") {
+                runtime = replace(
+                    &runtime,
+                    "await call(...args)",
+                    "await $sourceCall(call,args)",
+                )?;
+            }
+        }
         if crate::resource::sources::keyed(plan) {
             runtime = replace(
                 &runtime,

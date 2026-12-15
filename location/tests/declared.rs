@@ -242,7 +242,7 @@ fn static_membership_applies_to_route_selection_and_output_ownership() {
 
 #[test]
 fn a_reserved_literal_matches_only_its_full_path() {
-    use exact_location::{Kind, Param, Place, Presentation, Route, Routes};
+    use exact_location::{Kind, Param, Parameter, Place, Presentation, Reason, Route, Routes};
     let rows = [
         ("new", "/items/new"),
         ("item", "/items/:id"),
@@ -264,11 +264,20 @@ fn a_reserved_literal_matches_only_its_full_path() {
         contexts: &[],
         default_context: None,
         outlets: &[],
-        parent: None,
+        parent: (name == "revision").then_some("item"),
         presentation: Presentation::Column,
     });
     assert!(Routes::new(&rows).is_err());
     let table = Routes::with_reserved_literals(&rows).unwrap();
+    let params = [("id".to_owned(), Parameter::Text("new".to_owned()))].into();
+    let refusal = table.destination("item", params).unwrap_err();
+    assert_eq!(refusal.reason, Reason::UnknownRoute);
+    assert_eq!(refusal.detail, "item");
+    let revision = table.open("/items/new/edit").unwrap();
+    assert_eq!(
+        table.declared_chain(&revision).unwrap(),
+        [revision.destination().clone()]
+    );
     for (url, expected) in [
         ("/items/new", "new"),
         ("/items/newer", "item"),

@@ -135,6 +135,8 @@ Read the backing dimensions with `resource pixels = exactCanvasPerformance("worl
 ## Routes with parameters
 A route with a parameter without static `pages=` publishes one HTML shell for the entire pattern. For a matching address such as `/entries/one`, use `routes.json` to find the shell and serve it with HTTP status 200. The browser uses the requested address to render the route.
 
+For plain client routes, `web_routes.reserved_literals` lets a literal declared before a capture reserve its exact path. If `/items/new` precedes `/items/:id`, the literal opens at `/items/new`. Both `exact check web` and the web build reject `path("item", "new")` and for `path("item", code)` when a dynamic value could spell `new`. The compiler diagnostic `route-unknown` names the route that would open on reload. Use a distinct path such as `/items/by-id/:id` for dynamic IDs. A non-reserved literal such as `path("item", "newer")` works, and a longer path such as `/items/new/edit` can still match a separate route.
+
 To prerender a finite set of pages with 0 B script (compatible with `"web_host": "exact-path"`), load typed static `.json`/`.md`/`.txt` files via top-level `data items: Item[] from "./items.json"` and declare `render=build pages=<expr>` (`string[]`) on a single-parameter route. Unenumerated slugs fall through to `404.html`, and `--previous` builds require a `redirect` before removing a published slug. External `pages=source(...)` calls and open parameterized routes under `"web_host": "exact-path"` are refused.
 
 ```contract

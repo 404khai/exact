@@ -85,6 +85,7 @@ pub(crate) struct CodecSpec {
     pub shared_queries: Vec<String>,
     pub numbered_queries: Vec<String>,
     pub preserve_query_order: bool,
+    pub reserve_literals: bool,
     pub identity_queries: Vec<String>,
     pub redirects: Vec<StaticRedirect>,
     pub guards: Vec<SyncGuard>,
@@ -262,6 +263,7 @@ impl CodecSpec {
             routes,
             shared_queries,
             preserve_query_order: plan.facts.route_options.preserve_query_order,
+            reserve_literals: plan.facts.route_options.reserve_literals,
             numbered_queries: plan.facts.route_options.numbered_queries.clone(),
             identity_queries,
             redirects,
@@ -745,9 +747,24 @@ pub(crate) fn emit_codec(spec: &CodecSpec) -> String {
         "row.parts"
     };
     if has_path_params {
-        js.push_str(&format!(
-            "const routePathname=(row,params)=>'/'+{parts_expr}.map(p=>params&&p.startsWith(':')?urlEncode(params[p.slice(1)]):p).join('/');"
-        ));
+        let path = format!(
+            "'/'+{parts_expr}.map(p=>params&&p.startsWith(':')?urlEncode(params[p.slice(1)]):p).join('/')"
+        );
+        if spec.reserve_literals {
+            js.push_str(concat!(
+                "const reservedPaths=new Map(routeRows.filter(r=>!r.notfound&&!r.parts.some(p=>p.startsWith(':')))",
+                ".map(r=>['/'+r.parts.join('/'),r]));",
+                "const routePathname=(row,params)=>{const path=",
+            ));
+            js.push_str(&path);
+            js.push_str(concat!(
+                ",owner=reservedPaths.get(path);",
+                "if(owner&&owner!==row)urlRefuse('UnknownRoute',row.name,'choose a path value that does not name a reserved literal');",
+                "return path;};",
+            ));
+        } else {
+            js.push_str(&format!("const routePathname=(row,params)=>{path};"));
+        }
         js.push_str("function routeParams(row,read){const params=Object.fromEntries(paramNames.map(n=>[n,'']));row.parts.forEach((p,i)=>{if(p.startsWith(':')){const name=p.slice(1);params[name]=read(name,i);}});return params;}");
     } else {
         js.push_str(&format!(

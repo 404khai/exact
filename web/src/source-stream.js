@@ -1,5 +1,5 @@
-function $sourceCall(fn,args){
-  const pure=fn.pure===true, value=fn(...args);
+function $sourceCall(fn,args,receiver){
+  const pure=fn.pure===true, value=Reflect.apply(fn,receiver,args);
   if(!pure)return value;
   if(value instanceof ReadableStream)value.cancel().catch(()=>{});
   else if(typeof value?.then==='function')Promise.resolve(value).catch(()=>{});

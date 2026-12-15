@@ -45,6 +45,7 @@ grow = [
   [32, "Share typed path overlap checks between route admission and location lookup."],
   [126, "Validate finite route domains and match their slugs, literal neighbors and retired redirects."],
   [9, "Keep literal path reservations opt-in for dynamic routes."],
+  [32, "Check literal reservations in the compiler and route table and omit a shadowed ancestor on cold entry (LLP 1212 D1)."],
 ]
 
 [[piece]]
@@ -354,6 +355,7 @@ grow = [
   [30, "Reach stream commands and project opt-in hint tracking, keyboard rings and numeric appearance (LLP 1172.011, 1183.011)."],
   [5, "Project explicit browser font smoothing and limit thumb transitions to shadow changes with motion enabled (LLP 1172.011)."],
   [15, "Track bundled app modules as publication inputs, require a router for the client shell and update fragments on reused visits (LLP 1172.011)."],
+  [33, "Refuse reserved paths in the browser codec and check synchronous app methods before resolving page and mutation replies (LLP 1172.011)."],
 ]
 
 [[piece]]
