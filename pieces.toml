@@ -1615,6 +1615,7 @@ grow = [
   [6, "Keep measured Mac rows ahead after a quiet reversal past a viewport from the edge (LLP 1190 C10)."],
   [11, "Spread growth of the dense AppKit list buffer across two fast refills (LLP 1190 C10)."],
   [41, "Select the built-in or package clipboard admission check only for products that declare it."],
+  [13, "Keep measured rows through accelerating returns in dense AppKit lists and split the next refill (LLP 1190 C10)."],
 ]
 
 [[piece]]
