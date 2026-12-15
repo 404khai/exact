@@ -14,6 +14,7 @@ component App:
   state secondary = ""
   state ran = ""
   state captureLog = ""
+  state route = ""
   state deliveries = ""
   state activations = ""
   state activate = true
@@ -38,6 +39,8 @@ component App:
     captureLog = captureLog + "O"
   action commandKey(k: string, e: KeyboardEvent):
     captureLog = captureLog + e.code
+    if k == "g":
+      stopPropagation()
     if k == "Enter":
       ran = command
       choosing = false
@@ -45,8 +48,19 @@ component App:
     if k == "Escape":
       choosing = false
       blur()
-  action targetKey(k: string):
-    captureLog = captureLog + "T"
+  action targetKey(prefix: string, k: string, e: KeyboardEvent):
+    captureLog = captureLog + prefix
+    route = route + e.code
+    if k == "k":
+      stopPropagation()
+  action limitKey(k: string):
+    if k == "l":
+      stopPropagation()
+  action panelKey(k: string):
+    route = route + "P"
+    limitKey(k)
+  action windowKey(k: string):
+    route = route + "W"
   action onEditorKey(k: string, e: KeyboardEvent):
     if e.isComposing:
       editorLog = editorLog + "M"
@@ -137,10 +151,11 @@ component App:
         text(query, testId="query")
         text(editorLog, testId="editor-log")
       if choosing:
-        column keycapture=outerKey:
-          column keycapture=commandKey testId="capture-panel":
+        column keycapture=outerKey keydown=windowKey:
+          column keycapture=commandKey keydown=panelKey testId="capture-panel":
             input(autofocus=true, bind=command, testId="command-field", aria-label="Command", width=180, height=30)
-            input(bind=secondary, keydown=targetKey, testId="secondary-field", aria-label="Secondary", width=180, height=30)
+            input(bind=secondary, keydown=targetKey("T"), testId="secondary-field", aria-label="Secondary", width=180, height=30)
+      text(route, testId="route")
       text(secondary, testId="secondary")
       text(ran, testId="ran")
       text(command, testId="command")

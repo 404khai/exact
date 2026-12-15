@@ -18,6 +18,51 @@ pub(crate) struct Scan {
     pub instructions: usize,
 }
 
+// Contract inlines ordinary action calls. Inspect the resulting body once at
+// admission or mount, never while delivering a key.
+fn action_command(
+    plan: &exact_plan::Plan,
+    id: exact_plan::ActionsId,
+    matches: impl Fn(&str) -> bool,
+) -> bool {
+    let (bytes, _) = plan.read_code(plan.code(plan.action(id).body));
+    let mut hit = false;
+    Scan::default().walk(bytes, |ins| {
+        if ins.op == Opcode::Command {
+            hit |= matches(plan.str(ins.string.unwrap()));
+        }
+    });
+    hit
+}
+
+pub(crate) fn non_key_stop(plan: &exact_plan::Plan) -> bool {
+    use exact_plan::EventKind::{Key, Keycapture};
+    plan.handlers.iter().any(|h| {
+        !matches!(h.event, Key | Keycapture)
+            && action_command(plan, h.action, |name| name == "stopPropagation")
+    })
+}
+
+/// A scalar shortcut owns the key unless its action controls event handling.
+/// A detailed handler can pass an unhandled key to its parent.
+#[cfg(exact_host_appkit)]
+pub fn bubbling_keys(
+    plan: &exact_plan::Plan,
+) -> alloc::collections::BTreeSet<exact_plan::ActionsId> {
+    plan.handlers
+        .iter()
+        .filter(|h| h.event == exact_plan::EventKind::Key)
+        .filter(|h| {
+            let params = plan.action(h.action).params;
+            params.len > h.args.len + 1
+                || action_command(plan, h.action, |name| {
+                    matches!(name, "stopPropagation" | "preventDefault")
+                })
+        })
+        .map(|h| h.action)
+        .collect()
+}
+
 /// Distinct action bodies that native hosts can invoke. Contract inlines calls
 /// between actions. Component action arguments retain their target row.
 pub fn native_action_entries(

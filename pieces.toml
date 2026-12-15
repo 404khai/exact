@@ -1717,6 +1717,7 @@ grow = [
   [70, "Publish bounded path records and numeric paint with vector paint updates and test retained revisions (LLP 1177.019)."],
   [27, "Keep AppKit sizing keywords independent of theme names and apply them before initial text in static and keyed editors (LLP 1245.001 D1)."],
   [30, "Keep matching padding sources at zero through layout and publication. LLP 1245.000."],
+  [80, "Route AppKit keys across live handlers until a committed action stops propagation (LLP 1190 C10)."],
   [61, "Keep symbols out of dynamic steps and check jump resolution, numeric operands and read failures (LLP 1190)."],
 ]
 

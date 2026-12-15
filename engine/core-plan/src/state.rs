@@ -116,6 +116,8 @@ struct State {
     commands: Vec<(String, Vec<Value>)>,
     validate_dialog_commands: bool,
     last_turn_reset: bool,
+    #[cfg(exact_host_appkit)]
+    stopped_key: bool,
     timers: Vec<timers::TimerSlot>,
     split_geometry: Option<exact_core_eval::routes::ViewportGeometry>,
     split_saved_styles: splits::PaneStyleState,
@@ -319,6 +321,11 @@ impl<const DATA: bool, const SELECT: u32> Session<DATA, SELECT> {
     /// Dialog IDs currently opened via `showModal(...)` commands.
     pub fn open_modals(&self) -> Option<&[String]> {
         Some(&self.state.as_ref()?.open_modals)
+    }
+    /// Belongs to the last committed action, never to the host command queue.
+    #[cfg(exact_host_appkit)]
+    pub fn stopped_key(&self) -> bool {
+        self.state.as_ref().is_some_and(|state| state.stopped_key)
     }
     /// Commands executed by committed actions (`(name, args)`).
     pub fn commands(&self) -> &[(String, Vec<Value>)] {
@@ -1036,7 +1043,16 @@ fn install<const DATA: bool, const SELECT: u32>(
         Some(effects) => (effects.commands, effects.timer_updates, effects.live_times),
         None => (Vec::new(), Vec::new(), None),
     };
+    #[cfg(exact_host_appkit)]
+    {
+        state.stopped_key = false;
+    }
     for (name, args) in commands {
+        #[cfg(exact_host_appkit)]
+        if name == "stopPropagation" {
+            state.stopped_key = true;
+            continue;
+        }
         if name == "showModal" {
             if let Some(id) = args.first().and_then(Value::as_str) {
                 state.open_modals.retain(|existing| existing != id);

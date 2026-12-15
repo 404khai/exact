@@ -728,8 +728,8 @@ where
                 };
                 value.clear();
                 #[cfg(exact_host_appkit)]
-                if self.view.sites.key_capture {
-                    return self.dispatch_captured_key(*target, id, event, writes);
+                if self.view.sites.key_capture || !self.view.sites.bubbling_keys.is_empty() {
+                    return self.dispatch_routed_key(*target, id, event, writes);
                 }
                 self.deliver_key(id, exact_plan::EventKind::Key, event, writes)
             }
@@ -876,10 +876,15 @@ where
         (key, record): (String, Value),
         writes: &mut Vec<Write>,
     ) -> Verdict {
-        let Some(handler) = self.session.as_ref().and_then(|s| s.handler(id, kind)) else {
+        let Some(handler) = self.session.as_ref().and_then(|s| s.handler_row(id, kind)) else {
             return Verdict::Dropped;
         };
-        let mut params = self.plan.action(handler).params.iter();
+        let mut params = self
+            .plan
+            .action(handler.action)
+            .params
+            .iter()
+            .skip(handler.args.len as usize);
         let mut record_arg = || {
             params.next().is_some_and(|p| {
                 self.plan.type_(self.plan.param(p).ty).kind == exact_plan::TypeKind::Record

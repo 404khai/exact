@@ -10,7 +10,7 @@ extension ExactMacAppDelegate {
       while !ready() {
         if Date() > deadline {
           fatalError(
-            "waiting for \(label), received \(text("log")) / \(text("editor-log")) / \(text("query")) / \(text("command")) / \(text("capture-log")) / \(text("deliveries")), responder \(String(describing: window.firstResponder))"
+            "waiting for \(label), received \(text("log")) / \(text("editor-log")) / \(text("query")) / \(text("command")) / \(text("capture-log")) / \(text("deliveries")) / \(text("route")), responder \(String(describing: window.firstResponder))"
           )
         }
         RunLoop.main.run(until: Date().addingTimeInterval(0.01))
@@ -288,9 +288,16 @@ extension ExactMacAppDelegate {
     guard let second = find("secondary-field").flatMap({ host.views[$0] }),
       window.makeFirstResponder(second), host.activeFocusedMacNodeId() == find("secondary-field")
     else { fatalError("missing second field") }
+    let priorRoute = text("route")
+    guard priorRoute.hasSuffix("PWPW") else { fatalError("missing ancestor keys") }
     type("k", 40)
-    until("capture before target") {
-      text("capture-log") == openingCapture + "OKeyJOArrowDownOKeyKT" && text("secondary") == "k"
+    type("g", 5)
+    type("l", 37)
+    type("j", 38)
+    let captured = openingCapture + "OKeyJOArrowDownOKeyKTOKeyGOKeyLTOKeyJT"
+    until("capture, target and ancestor can stop a key without losing text") {
+      text("capture-log") == captured && text("secondary") == "kglj"
+        && text("route") == priorRoute + "KeyKKeyLPKeyJPW"
     }
     type("\u{1b}", 53)
     type("j", 38)
@@ -298,7 +305,7 @@ extension ExactMacAppDelegate {
       find("capture-panel") == nil && text("log") == expected + "IIII" && text("command") == "j"
     }
     guard text("ran").isEmpty,
-      text("capture-log") == openingCapture + "OKeyJOArrowDownOKeyKTOEscape"
+      text("capture-log") == captured + "OEscape", text("route") == priorRoute + "KeyKKeyLPKeyJPW"
     else {
       fatalError("dismissal delivered to a removed field: \(text("capture-log"))")
     }
