@@ -573,6 +573,9 @@ fn emit_router_and_href_links(selected: &SelectedPlan, swift: &mut String) {
     if !selected.router {
         swift.push_str(
             r#"struct AppRouteRoots {
+  var toolbarRoutes: Set<UInt32> { [] }
+  var showBack: Bool { false }
+  var backRoute: UInt32? { nil }
   @inline(__always) func contains(_ node: UInt32) -> Bool { false }
   @inline(__always) func update(_ host: SessionView, _ snapshot: Snapshot, _ revision: Revision) -> Set<UInt32> { [] }
 }
@@ -1068,32 +1071,15 @@ func syncAppToolbarChrome(
   }
   let backChanged = th.back.map { changed.contains($0.id) || removed.contains($0.id) } ?? false
   guard updated || whole || routesChanged || modalChanged || backChanged else { return }
-  let entries = snapshot.entries
-  let tabbed = entries.contains { entryPresentedStack($0) != 0 }
-  var byOutlet: [UInt32: [ExactSceneEntry]] = [:]
-  var activeRoutes = Set<UInt32>()
-  for entry in entries where !tabbed || entryPresentedStack(entry) != 0 {
-    if entry.modal_group == 0 {
-      byOutlet[entry.outlet, default: []].append(entry)
-    } else if entry.node != 0 {
-      activeRoutes.insert(entry.node)
-    }
-  }
-  for group in byOutlet.values {
-    if let top = group.last, top.node != 0 { activeRoutes.insert(top.node) }
-  }
+  let activeRoutes = host.routeRoots.toolbarRoutes
   let items = th.actions.values.filter { action in
     activeRoutes.isEmpty || action.route == 0 || activeRoutes.contains(action.route)
   }.sorted {
     $0.trailing != $1.trailing ? !$0.trailing : $0.ordinal < $1.ordinal
   }.map(\.item)
-  let stacks = byOutlet.values.filter { $0.count > 1 }
-  let showBack = !stacks.isEmpty
-  // Only bind an unambiguous presented route. Other stacks and modal
-  // dismissals keep the router's own target selection.
-  if stacks.count == 1, let top = stacks.first?.last,
-    !entries.contains(where: { $0.modal_group != 0 && (!tabbed || entryPresentedStack($0) != 0) }),
-    let chrome: ExactSceneChrome = snapshot.row(top.node, .chrome),
+  let showBack = host.routeRoots.showBack
+  if let route = host.routeRoots.backRoute, route != 0,
+    let chrome: ExactSceneChrome = snapshot.row(route, .chrome),
     chrome.header != 0, chrome.bar != 2, chrome.back != 0 {
     th.bindBack(chrome, in: snapshot, dialogOpen: appOpenDialogsCount(host) > 0)
   } else {

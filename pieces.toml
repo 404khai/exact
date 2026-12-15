@@ -3117,6 +3117,7 @@ grow = [
   [137, "Keep Mac inline fonts, spacing and ink through edits, truncation and row image reuse (LLP 1252 section 9)."],
   [9, "Keep the visible baseline when AppKit truncates runs with different font sizes (LLP 1252 section 9)."],
   [-2, "Resolve Mac field fonts through the label lookup and remove duplicate size calculations (LLP 1253.000 D3)."],
+  [-3, "Share modal page selection between AppKit visibility and the toolbar. LLP 1252 D3."],
 ]
 
 [[piece]]
