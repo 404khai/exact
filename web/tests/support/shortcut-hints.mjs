@@ -120,6 +120,8 @@ export async function followingHints(build, visit) {
       expect(box.y).toBeGreaterThanOrEqual(target.y + target.height);
       expect(box.x).toBeGreaterThanOrEqual(6);
     };
+    const errors = [];
+    page.on('pageerror', error => errors.push(error.message));
     const change = async text => tip.evaluate((node, text) => new Promise(resolve => {
       const observer = new ResizeObserver(() => {
         observer.disconnect();
@@ -191,5 +193,6 @@ export async function followingHints(build, visit) {
         expect(await tip.count()).toBe(0);
       }
     }
+    expect(errors).toEqual([]);
   });
 }
