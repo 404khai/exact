@@ -41,9 +41,9 @@ pub(crate) fn clipboard_module(plan: &exact_plan::Plan, row: &exact_plan::Module
     use exact_plan::TypeKind;
     if !row.send
         || row.live
-        || plan.str(row.package) != "@exact/clipboard"
+        || plan.str(row.package) != crate::clipboard_identity::PACKAGE_ID
         || plan.str(row.extension) != "clipboard"
-        || plan.str(row.declared) != "writeText"
+        || plan.str(row.declared) != crate::clipboard_identity::WRITE_TEXT
         || !plan.str(row.request).starts_with("schema:core:")
     {
         return false;

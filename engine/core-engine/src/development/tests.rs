@@ -103,11 +103,16 @@ fn authored_tests_record_committed_clipboard_text_in_order() {
 fn clipboard_package_writes_share_the_committed_command_order() {
     let dir = tempfile::tempdir().unwrap();
     let entry = dir.path().join("app.contract");
-    std::fs::write(dir.path().join("app.json"),
-        r#"{"name":"Notes","app":{"name":"Notes","id":"org.example.notes"},"packages":["@exact/clipboard"],"grants":["clipboard.write"]}"#).unwrap();
+    use exact_core_plan::clipboard_identity::PACKAGE_ID;
+    let manifest = serde_json::json!({
+        "name": "Notes", "app": {"name":"Notes","id":"org.example.notes"},
+        "packages": [PACKAGE_ID], "grants": ["clipboard.write"]
+    });
+    std::fs::write(dir.path().join("app.json"), manifest.to_string()).unwrap();
     std::fs::write(
         &entry,
-        r#"use writeText as copy from "@exact/clipboard"
+        format!(
+            r#"use writeText as copy from "{PACKAGE_ID}"
 
 component App:
   state message = "second"
@@ -117,7 +122,8 @@ component App:
     copyText("third")
   view:
     button "Copy" press=save testId="copy"
-"#,
+"#
+        ),
     )
     .unwrap();
     let app = Compiled::new(&entry).unwrap();

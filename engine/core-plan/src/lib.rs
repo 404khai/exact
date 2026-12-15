@@ -10,6 +10,9 @@ pub mod vocab;
 #[allow(unused_imports)]
 use vocab::no_std_prelude::*;
 mod catalog;
+/// Identifiers belong to the package. The plan reader must also build without std.
+#[path = "../../../modules/packages/clipboard/src/identity.rs"]
+pub mod clipboard_identity;
 pub mod native_tables;
 #[cfg(not(exact_core_no_std))]
 pub mod presentation;
