@@ -163,9 +163,13 @@ pub(crate) use helpers::{checked_concat, concat_fits, function_helper, Helper, H
 /// LoadBound count frames from the innermost).
 type Frame = (Option<String>, Option<String>, bool, Option<u32>);
 
+// Cloned lexical scopes in a fixed row contribute to one set of lazy reads.
+pub(crate) type RangeReads = std::rc::Rc<std::cell::RefCell<std::collections::BTreeSet<u32>>>;
+
 #[derive(Clone, Default)]
 pub(crate) struct Scope {
     pub turns: bool,
+    pub(crate) derive_body: bool,
     pub(crate) gesture: bool,
     pub(crate) ordered: bool,
     pub(crate) page: bool,
@@ -175,6 +179,10 @@ pub(crate) struct Scope {
     pub(crate) svg_length: Option<exact_kernel_style::StyleId>,
     pub(crate) numeric_style: Option<exact_kernel_style::StyleId>,
     pub(crate) flat: bool,
+    pub(crate) direct_rows: bool,
+    pub(crate) root_text: bool,
+    pub(crate) fixed_fields: bool,
+    pub(crate) range_reads: Option<RangeReads>,
     pub(crate) instances: bool,
     pub(crate) qualified_keys: bool,
     pub alternatives: bool,
@@ -219,6 +227,7 @@ impl Scope {
     pub fn with(&self, value: Option<String>, index: Option<String>, failure: bool) -> Scope {
         debug_assert_eq!(self.shift, 0);
         let mut inner = self.clone();
+        inner.root_text = false;
         inner.frames.push((value, index, failure, None));
         inner
     }
@@ -305,49 +314,6 @@ impl Scope {
     }
     fn frame(&self, depth: u64) -> Option<&Frame> {
         self.visible_frames().iter().rev().nth(depth as usize)
-    }
-    pub(crate) fn frame_region(&self, depth: u64) -> Option<exact_plan::RegionsId> {
-        self.frame(depth)?.3.map(exact_plan::RegionsId)
-    }
-    pub(crate) fn only_item_frame(&self, region: exact_plan::RegionsId) -> bool {
-        self.shift == 0
-            && self
-                .frames
-                .iter()
-                .filter(|frame| frame.0.is_some())
-                .map(|frame| frame.3)
-                .eq([Some(region.0)])
-    }
-    pub(crate) fn in_region_scope(&self, region: exact_plan::RegionsId) -> bool {
-        self.visible_frames()
-            .iter()
-            .any(|frame| frame.3 == Some(region.0))
-    }
-    fn record_outer_item_read(&self, plan: &Plan, depth: u64) {
-        if !plan.facts.flat_view.get() {
-            return;
-        }
-        let Some(frame) = self.frame_region(depth) else {
-            return;
-        };
-        plan.facts.outer_item_reads.borrow_mut().extend(
-            self.frames
-                .iter()
-                .rev()
-                .take(depth as usize + self.shift as usize)
-                .filter_map(|child| Some((frame, exact_plan::RegionsId(child.3?)))),
-        );
-    }
-    pub(crate) fn row_item(&self, plan: &Plan, depth: u64) -> Option<String> {
-        self.record_outer_item_read(plan, depth);
-        self.item(depth, self.uses_route_frames(plan))
-    }
-    pub(crate) fn item(&self, depth: u64, joined: bool) -> Option<String> {
-        if joined {
-            Some(format!("items[{}]", depth + u64::from(self.shift)))
-        } else {
-            self.frame(depth)?.0.clone()
-        }
     }
 }
 
@@ -525,6 +491,7 @@ fn lower_checked(
 ) -> Checked<Entry> {
     let (mut stack, mut locals, mut choices) = (Vec::<Entry>::new(), Vec::<Entry>::new(), vec![]);
     let mut statements = String::new();
+    let mut callback_reads = std::collections::BTreeSet::new();
     let mut projected_record = false;
     struct Join {
         end: usize,
@@ -538,7 +505,7 @@ fn lower_checked(
     }
     let mut joins: Vec<Join> = vec![];
     // Open callbacks remember the caller's stack and the start of their statements.
-    let mut callbacks: Vec<(usize, Vec<Entry>, String, bool, usize)> = vec![];
+    let mut callbacks: Vec<(usize, Vec<Entry>, String, usize)> = vec![];
     let joined = scope.uses_route_frames(plan);
     let transactional = scope.turns || transactional(plan);
     let pop = |s: &mut Vec<Entry>| s.pop().ok_or("resource expression stack".to_string());
@@ -655,7 +622,7 @@ fn lower_checked(
                     ));
                 }
             } else if callbacks.last().is_some_and(|c| c.0 == i.pc) {
-                let (_, caller, list, filter, start) = callbacks.pop().unwrap();
+                let (_, caller, call, start) = callbacks.pop().unwrap();
                 let body = pop(&mut stack)?;
                 let at = locals.len() - 2;
                 if !stack.is_empty() {
@@ -663,17 +630,15 @@ fn lower_checked(
                 }
                 locals.truncate(at);
                 stack = caller;
-                let method = if filter { "filter" } else { "map" };
-                let result = if !scope.page && statements.len() == start {
-                    format!("{list}.{method}((a{at},a{})=>{})", at + 1, body.js)
+                let result = if !scope.page
+                    && statements.len() == start
+                    && !(ordered && call.starts_with("$range("))
+                {
+                    format!("{call}(a{at},a{})=>{})", at + 1, body.js)
                 } else {
                     let effects = statements.split_off(start);
                     let callback = format!("(a{at},a{})=>{{{effects}return {};}}", at + 1, body.js);
-                    let call = if scope.page {
-                        format!("$each({list},{filter},{callback})")
-                    } else {
-                        format!("{list}.{method}({callback})")
-                    };
+                    let call = format!("{call}{callback})");
                     // An effectful callback runs once even if its result is discarded.
                     let result = format!("callback{}", i.pc);
                     statements.push_str(&format!("var {result}={call};"));
@@ -837,15 +802,30 @@ fn lower_checked(
                     None
                 }
                 Opcode::Map | Opcode::Filter => {
-                    let (list, at) = (pop(&mut stack)?.js, locals.len());
+                    let list = pop(&mut stack)?.js;
+                    // A materialized range must keep its original evaluation point.
+                    let call = if scope.page {
+                        format!("$each({list},{},", i.op == Opcode::Filter)
+                    } else if i.op == Opcode::Filter {
+                        format!("{list}.filter(")
+                    } else if let Some(count) = ops[..at]
+                        .last()
+                        .filter(|op| op.op == Opcode::Call && op.args[0] == Stdlib::Range as u64)
+                        .and_then(|_| list.strip_prefix("$range(")?.strip_suffix(')'))
+                    {
+                        let helpers = &plan.facts.expr_helpers;
+                        helpers.set(helpers.get().with_mapped_range());
+                        format!("$range({count},")
+                    } else {
+                        format!("{list}.map(")
+                    };
+                    let at = locals.len();
                     locals.push(entry(format!("a{at}"), false));
                     locals.push(entry(format!("a{}", at + 1), true));
-                    let filter = i.op == Opcode::Filter;
                     callbacks.push((
                         id as usize,
                         std::mem::take(&mut stack),
-                        list,
-                        filter,
+                        call,
                         statements.len(),
                     ));
                     None
@@ -895,9 +875,25 @@ fn lower_checked(
                         && scope.component_def.is_none()
                         && !capture_thunk(plan, &plan.derives[id as usize]) =>
                 {
+                    let d = &plan.derives[id as usize];
+                    let option = typed(Some(d.ty));
+                    let mut read = crate::derive::call(plan, id, scope)?;
+                    // The root cannot change during a derive. Wait for the
+                    // first taken read so empty lists and short circuits
+                    // retain their refusal boundary.
+                    if scope.derive_body && !callbacks.is_empty() && d.owner.is_none() && !option {
+                        let name = format!("$d{id}");
+                        read = format!("({name}??={read})");
+                        callback_reads.insert(name);
+                    } else if let Some(reads) = &scope.range_reads {
+                        if d.owner.is_none() && !option {
+                            reads.borrow_mut().insert(id);
+                            read = format!("($d{id}??={read})");
+                        }
+                    }
                     Some(Entry {
-                        option: typed(Some(plan.derives[id as usize].ty)),
-                        ..entry(crate::derive::call(plan, id, scope)?, false)
+                        option,
+                        ..entry(read, false)
                     })
                 }
                 Opcode::LoadDerive => {
@@ -1048,7 +1044,7 @@ fn lower_checked(
                     scope.record_outer_item_read(plan, i.args[0]);
                     let js = scope.item(u64::from(id), joined).ok_or_else(unlowered)?;
                     let scalar = crate::derive::scalar_page_item(plan, scope, i.args[0]);
-                    let item = entry(js, scalar);
+                    let item = entry(js, scalar || scope.fixed_fields && id == 0);
                     Some(if scope.finite_items {
                         alternatives::item_alternatives(plan, scope, i.args[0], &item)
                             .unwrap_or(item)
@@ -1260,7 +1256,13 @@ fn lower_checked(
                             known.as_ref(),
                         )?
                     };
-                    if ordered && printer::can_refuse(plan, i) && printed.value.is_none() {
+                    // An immediate mapping checks the range and produces the
+                    // final list at this same point, even for a discarded result.
+                    let mapped = !scope.page
+                        && id == Stdlib::Range as u32
+                        && ops.get(at + 1).is_some_and(|next| next.op == Opcode::Map);
+                    if ordered && !mapped && printer::can_refuse(plan, i) && printed.value.is_none()
+                    {
                         materialize(format!("$v{}", i.pc), &mut printed, &mut statements);
                     }
                     Some(if let Some(known) = known {
@@ -1440,6 +1442,13 @@ fn lower_checked(
     if !choices.is_empty() || !joins.is_empty() {
         return Err("unclosed resource branch".into());
     }
+    if !callback_reads.is_empty() {
+        let declarations = callback_reads
+            .iter()
+            .map(|name| format!("let {name};"))
+            .collect::<String>();
+        statements.insert_str(0, &declarations);
+    }
     match (statements.is_empty(), stack.len()) {
         (true, 0)
             if plan.actions.iter().any(|a| a.body == code)
@@ -1468,7 +1477,7 @@ fn lower_checked(
             false,
         )),
         (false, 0) => Ok(entry(statements, false)),
-        (false, 1) if ordered => {
+        (false, 1) if ordered || !callback_reads.is_empty() => {
             let mut result = stack.pop().unwrap();
             result.js = format!("(()=>{{{statements}return {};}})()", result.js);
             Ok(result)

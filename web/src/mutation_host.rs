@@ -408,3 +408,113 @@ fn large_inspector_tables_preserve_inline_text_and_source_locations() {
         sites
     );
 }
+
+pub(super) fn route_turn(
+    plan: &Plan,
+    mut runtime: String,
+    visit: bool,
+    local: bool,
+) -> Checked<String> {
+    let gates = if crate::resource::sources::keyed(plan) {
+        "sync();gates();"
+    } else {
+        "sync();routeGates();"
+    };
+    let prepare = if visit {
+        format!("const visit=routeState();{gates}")
+    } else {
+        gates.into()
+    };
+    let commit = crate::routes::commit_call(true, visit);
+    let prepare_hook = if local {
+        "/*route.prepare*/"
+    } else {
+        "sync();gates();"
+    };
+    let prepare = if local {
+        if visit {
+            "const visit=routeState();"
+        } else {
+            ""
+        }
+    } else {
+        &prepare
+    };
+    runtime = crate::active::events::replace_once(&runtime, prepare_hook, prepare)?;
+    for (anchor, replacement) in [
+        (
+            "commitView();",
+            if visit {
+                "commitView(visit);"
+            } else {
+                "commitView();"
+            },
+        ),
+        (
+            "function commitView(){patch(r,prepared);}",
+            &format!("function commitView(){{patch(r,prepared);{commit}}}"),
+        ),
+        (
+            "return {slots:read(),",
+            "return {navigation:nav,slots:read(),",
+        ),
+        (
+            "restore(saved.slots);",
+            "restore(saved.slots);nav=saved.navigation;",
+        ),
+    ] {
+        runtime = crate::active::events::replace_once(&runtime, anchor, replacement)?;
+    }
+    Ok(runtime)
+}
+
+// Queue writes on a single draft. A refused view still restores the original slots.
+pub(super) fn draft(runtime: &str) -> Checked<String> {
+    let hook = crate::active::events::replace_once;
+    let runtime = hook(runtime, "edits.push([i,v]);", "edits[i]=v;")?;
+    let runtime = hook(&runtime, ";edits=[];", ";edits=read();")?;
+    hook(
+        &runtime,
+        "for(const [i,v]of edits)applyWrite(i,v);",
+        "restore(edits);",
+    )
+}
+
+pub(crate) fn request(plan: &Plan, f: &exact_plan::FetchesRow) -> Checked<String> {
+    if crate::resource::sources::carried(plan, f) {
+        return crate::resource::sources::request(plan, f);
+    }
+    let params = plan
+        .fetch_parts(f.params)
+        .map(|(name, _)| name)
+        .collect::<Vec<_>>();
+    let body = if plan.str(f.body).is_empty() {
+        "''".into()
+    } else {
+        format!(
+            "JSON.stringify({{{}}})",
+            params
+                .iter()
+                .enumerate()
+                .map(|(i, name)| format!("{}:args[{i}]", quote(name)))
+                .collect::<Vec<_>>()
+                .join(",")
+        )
+    };
+    Ok(format!(
+        "args=>({{method:{},url:{},body:{body},headers:{}}})",
+        quote(plan.str(f.method)),
+        params
+            .iter()
+            .enumerate()
+            .fold(quote(plan.str(f.url)), |url, (i, name)| format!(
+                "{url}.replaceAll({},encode(args[{i}]))",
+                quote(&format!("{{{name}}}"))
+            )),
+        if plan.str(f.body).is_empty() {
+            "[['Accept','application/json']]"
+        } else {
+            "[['Accept','application/json'],['Content-Type','application/json']]"
+        }
+    ))
+}

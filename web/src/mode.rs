@@ -21,7 +21,7 @@ pub(crate) fn pin(b: &BindingsRow) -> bool {
     b.kind == BindingKind::Style && b.id == StyleId::Mode as u16
 }
 
-fn literal(plan: &Plan, code: Code) -> Option<String> {
+pub(crate) fn literal(plan: &Plan, code: Code) -> Option<String> {
     let body = lowering::lower(plan, code).ok()?;
     let lowering::Expr::Text(pin) = body.value else {
         return None;

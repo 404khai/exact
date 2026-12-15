@@ -674,6 +674,40 @@ component Panel:
             }
         }
 
+        #[cfg(exact_vectors)]
+        #[test]
+        fn uikit_rotation_keeps_the_three_bound_svg_metrics_distinct() {
+            let (mut engine, mut scene) = open_ios(
+                r#"component App:
+  state r = 4
+  action bump:
+    r = r + 1
+  view:
+    column:
+      svg width=40 height=40 viewBox="0 0 100 100" testId="dial" rotate=(r == 5 ? "y 60deg" : "none"):
+        circle testId="dot" cx=20 cy=20 r=r stroke="gray" stroke-width=(r + 2) stroke-opacity=(r == 5 ? 1 : 0.4)
+      button "Change" testId="bump" press=bump
+"#,
+            );
+            let [dial, dot, bump] =
+                ["dial", "dot", "bump"].map(|id| find_by_test_id(&mut engine, id));
+            for r in [4., 5., 6.] {
+                if r != 4. {
+                    assert_eq!(engine.post(Event::Press { node: bump }), Verdict::Queued);
+                    assert_eq!(engine.run(), Verdict::Accepted);
+                    apply_next(&mut engine, &mut scene);
+                }
+                let (circle, _) = scene.row::<exact_scene::VectorPaint>(dot).unwrap();
+                assert_eq!(circle.radius, r);
+                assert_eq!(circle.stroke_width, r + 2.);
+                assert_eq!(circle.stroke_opacity, if r == 5. { 1. } else { 0.4 });
+                assert_eq!(
+                    rotation(&scene, dial),
+                    (r == 5.).then_some(([0., 1., 0.], 60.))
+                );
+            }
+        }
+
         #[test]
         fn uikit_rotation_zero_stacks_and_none_restores_flow() {
             let (mut engine, mut scene) = open_ios(

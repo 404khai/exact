@@ -3,6 +3,7 @@ use super::CoreLayoutDriver;
 #[cfg(exact_core_no_std)]
 #[allow(unused_imports)]
 use crate::no_std_prelude::*;
+use alloc::rc::Rc;
 use exact_core::{
     layout_seam::LayoutKind,
     style_ir::{
@@ -46,6 +47,45 @@ impl CoreLayoutDriver {
             }
             _ => return Err(CoreFault::MalformedStyle),
         })
+    }
+
+    /// An absolute container can keep its own solver inputs instead of
+    /// replacing a shared cache entry at each position. Tables and
+    /// observations can adjust solver inputs after conversion.
+    pub(super) fn repositioned(
+        &mut self,
+        id: exact_core::SlotId,
+        style: &ComputedStyle,
+    ) -> Result<Option<(Rc<ComputedStyle>, Rc<BoxStyle>)>, CoreFault> {
+        if self.tables.is_some() || self.observations.is_some() {
+            return Ok(None);
+        }
+        let Some(meta) = self.nodes.find(&super::slot_key(id)) else {
+            return Ok(None);
+        };
+        let Some(key) = meta.key else {
+            return Ok(None);
+        };
+        if meta.kind != LayoutKind::Container || meta.style.insets == style.insets {
+            return Ok(None);
+        }
+        let old = meta.style.insets;
+        let mut next = (*meta.style).clone();
+        next.insets = style.insets;
+        if next != *style {
+            return Ok(None);
+        }
+        let mut solved = self.job.tree().style(key).clone();
+        for (i, from) in old.into_iter().enumerate() {
+            let to = style.insets[i];
+            if from != to {
+                if !matches!((from, to), (StyleValue::Length(_), StyleValue::Length(_))) {
+                    return Ok(None);
+                }
+                solved.inset[i] = self.box_length(to, true, LengthValue::Auto)?;
+            }
+        }
+        Ok(Some((Rc::new(next), Rc::new(solved))))
     }
 
     fn grouped_margin(
@@ -387,3 +427,6 @@ const CONTENT: [(JustifyContent, AlignContent); 10] = {
         (J::Stretch, A::Stretch),
     ]
 };
+
+#[cfg(test)]
+mod tests;

@@ -2,6 +2,58 @@
 use crate::{active, plan::Plan, projection::props};
 use exact_plan::{BindingKind, NodesId, Opcode, TypeKind};
 use std::collections::BTreeSet;
+
+// Only link the incremental text writer if a text binding reads a slot
+// behind an editable textarea, including through a derive.
+pub(crate) fn text_preview(plan: &Plan) -> bool {
+    use crate::projection::nodes;
+    use exact_kernel_style::PropId;
+    let visible = |n: &exact_plan::NodesRow| crate::regions::included(plan, n.parent, n.arm);
+    let drafts = plan
+        .view_nodes()
+        .filter(|(_, n)| visible(n) && nodes::textarea(plan, n) && nodes::reads_control(plan, n))
+        .filter_map(|(site, _)| props::binding(plan, site, PropId::Value))
+        .flat_map(|b| crate::derive::dependencies(plan, b.expr))
+        .collect::<BTreeSet<_>>();
+    !drafts.is_empty()
+        && plan
+            .view_nodes()
+            .filter(|(_, n)| visible(n))
+            .filter_map(|(site, _)| props::binding(plan, site, PropId::Text))
+            .any(|b| !crate::derive::dependencies(plan, b.expr).is_disjoint(&drafts))
+}
+
+// A flat leaf can retain the value in its row alone when both caches
+// have exactly the same inputs. A narrower projection keeps its own entry.
+pub(crate) fn row_covers_value(
+    plan: &Plan,
+    scope: &crate::expr::Scope,
+    site: NodesId,
+    binding: &exact_plan::BindingsRow,
+) -> Result<bool, String> {
+    use exact_kernel_style::PropId;
+    if !scope.flat
+        || scope.direct_rows
+        || plan.facts.development
+        || !plan.facts.binding_graph.get()
+        || binding.kind != BindingKind::Prop
+        || !matches!(
+            PropId::from_wire(binding.id),
+            Some(PropId::Text | PropId::Value)
+        )
+        || !plan.resources.is_empty()
+        || !slots(plan).is_empty()
+        || crate::mode::retained(plan)
+        || plan.node(site).arm.is_some()
+        || !matches!(plan.children(Some(site), None), ([], []))
+    {
+        return Ok(false);
+    }
+    let value = crate::derive::inputs(plan, binding.expr, scope)?;
+    let row = crate::bindings::node_inputs(plan, site).collect();
+    Ok(!value.is_empty() && value == crate::bindings::inputs(plan, row, scope)?)
+}
+
 pub(crate) fn flat_controls(plan: &Plan) -> bool {
     plan.router.is_none()
         && plan.fetches.is_empty()

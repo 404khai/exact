@@ -1135,6 +1135,23 @@ async function mixedPlacement(page, frames, ordinary = false) {
 }
 
 export function registerMeasuredCases({ withPage, frames, seed, changeDocument, engine, replyUrl }) {
+  test('the leading band expands only during sustained scrolling', () =>
+    withPage('element', 'release', async page => {
+      await page.getByTestId('fill-84').click();
+      await frames(page);
+      const bands = await page.getByTestId('list').evaluate(list => {
+        const scroll = new Event('scroll');
+        function move(top) {
+          list.scrollTop = top;
+          list.dispatchEvent(scroll);
+          const rows = list.querySelectorAll('[data-testid^=row-]');
+          return [rows[0].dataset.testid, rows[rows.length - 1].dataset.testid];
+        }
+        return [move(192), move(384), move(192)];
+      });
+      expect(bands).toEqual([['row-1', 'row-8'], ['row-3', 'row-12'], ['row-0', 'row-7']]);
+    }));
+
   const heldMeasurements = [pauseRowMeasurements, holdScrollEnd];
   const heldBand = [...heldMeasurements, holdGrowingBand];
   function sequence(port, mode, scenario, change = html => html, suffix = '', settlesInside = false) {

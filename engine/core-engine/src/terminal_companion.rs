@@ -99,6 +99,17 @@ where
         )
     }
 
+    /// Bind a fixed population to the numbers issued to its mounted slots.
+    pub fn project_positions(&mut self) -> Option<()> {
+        self.session
+            .as_mut()?
+            .project_positions(|slot| self.view.numbers.held(slot))
+    }
+
+    pub fn presentation_offsets(&self) -> Option<(u64, &[(u32, i16, i16)])> {
+        self.session.as_ref()?.presentation_offsets()
+    }
+
     /// Dialog IDs currently opened via `showModal(...)`.
     pub fn open_modals(&self) -> Vec<String> {
         self.session

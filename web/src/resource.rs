@@ -7,6 +7,8 @@ use crate::{active, census::Census, plan::Plan, projection::Page};
 use exact_kernel_style::{NodeType, PropId, StyleId};
 use exact_plan::{ArmsId, BindingKind, Code, NodesId, RegionKind};
 type Checked<T> = Result<T, String>;
+#[path = "range-rows.rs"]
+pub(crate) mod range_rows;
 #[path = "view-arms.rs"]
 mod view_arms;
 pub(crate) fn quote(s: &str) -> String {
@@ -166,6 +168,7 @@ pub(crate) fn view(
     scope.instances = scope.flat && instances;
     scope.qualified_keys = repeat_keys_qualified(plan, instances, census.session_selection);
     let split = crate::routes::split::active(plan, census);
+    scope.root_text = scope.instances && !split && arm.is_none() && range_rows::root_text(plan);
     nested(plan, parent, arm, census, &scope, split)
 }
 
@@ -274,10 +277,10 @@ fn nested(
         let mut split_key = None;
         let mut always_shown = false;
         let split_modal = split && crate::routes::split::modal(plan, id);
-        if census.pointer.marks(id as u32) {
+        if let Some(name) = census.pointer.marker(id as u32) {
             let marker =
                 shape.map_or_else(|| id.to_string(), |(_, site)| format!("s[{}]", site.level));
-            attrs.push(format!("'data-exact-pointer':{marker}"));
+            attrs.push(format!("'{name}':{marker}"));
         }
         let mut pin = String::new();
         if boundary && !mode::attached(plan, node_id) {
@@ -376,9 +379,11 @@ fn nested(
             root_background: parent.is_none(),
             document_root,
         };
-        for id in node.bindings.iter() {
+        let label = range_rows::plain_label(plan, node_id, tag);
+        for id in node.bindings.iter().chain(label.map(|l| l.text)) {
             let b = plan.binding(id);
             if props::inert_binding(&b)
+                || label.is_some_and(|l| l.omits(&b))
                 || crate::markup::row::source_binding(row_markup.is_some(), &b)
             {
                 census.record(format!("binding {}", id.0), "script");
@@ -393,7 +398,9 @@ fn nested(
                 let read =
                     |census: &mut Census| census.expression(plan, b.expr, inner_scope, &site);
                 let keep = |census: &mut Census, value: String| {
-                    if shape.is_some() {
+                    if shape.is_some()
+                        || crate::leaf_updates::row_covers_value(plan, scope, node_id, &b)?
+                    {
                         Ok(value)
                     } else {
                         crate::bindings::value(plan, b.expr, inner_scope, id, value, census)
@@ -974,10 +981,7 @@ fn nested(
             })
             .map(crate::active::events::event_field)
             .unwrap_or_default();
-        let key = shape.map_or_else(
-            || format!("'n{id}'+k"),
-            |(_, site)| format!("'n'+s[{}]+k", site.level),
-        );
+        let fields = range_rows::fields(scope, id, shape.map(|(_, site)| site.level), &attrs);
         let split_row = if split_key.is_some() {
             ",split:splitActive"
         } else {
@@ -991,14 +995,13 @@ fn nested(
         let media = crate::media::row_field(plan, &node, inner_scope)?;
         let native_view = crate::modules::view_row_field(plan, &node, inner_scope)?;
         let row = format!(
-            "{{tag:'{tag}'{}{},key:{key},attrs:{{{}}},{content}{interaction}{event}{inert}{split_row}{scroll_frame}{choice}{pins}{pin}{window}{draft}{focus}{media}{native_view}}}",
+            "{{tag:'{tag}'{}{},{fields},{content}{interaction}{event}{inert}{split_row}{scroll_frame}{choice}{pins}{pin}{window}{draft}{focus}{media}{native_view}}}",
             if namespace == crate::projection::nodes::SVG {
                 format!(",ns:{}", quote(namespace))
             } else {
                 String::new()
             },
-            ["", ",control:1", ",control:2"][control as usize],
-            attrs.join(",")
+            ["", ",control:1", ",control:2"][control as usize]
         );
         let row = if let Some(key) = split_key {
             format!("((splitActive)=>({row}))(routeSplitRoot({key}))")
@@ -1112,6 +1115,22 @@ fn nested(
             }
             _ => (subject, v.clone()),
         };
+        if scope.flat
+            && (joined || range_rows::viewport_text(plan, id))
+            && scope.qualified_keys
+            && !split
+            && !reader
+            && !indexed
+        {
+            match range_rows::emit(plan, census, scope, id, &subject)? {
+                Some(range_rows::Output::Children(value)) => return Ok(value),
+                Some(range_rows::Output::Entry(value)) => {
+                    rows.push((region.order, value));
+                    continue;
+                }
+                None => {}
+            }
+        }
         let arms = region
             .arms
             .iter()
@@ -1307,27 +1326,7 @@ pub(crate) fn slots<'a>(plan: &'a Plan) -> &'a [u32] {
     }
 }
 pub(crate) const RUNTIME: &str = include_str!("resource.js");
-pub(crate) fn each_runtime(plan: &Plan, source: &str, flat: bool) -> Checked<String> {
-    let hook = crate::active::events::replace_once;
-    let mut each = source.to_owned();
-    let mut emit = "return emit(v,id+':'+ordinal);";
-    if flat {
-        each = hook(&each, "rows,key,emit)", "rows,key,emit,site)")?;
-        each = hook(&each, "key(v)", "key(v,site)")?;
-        let named = "return emit(v,id+':'+ordinal,site);";
-        each = hook(&each, emit, named)?;
-        emit = named;
-    }
-    if crate::projection::nodes::scoped_ids(plan) {
-        each = hook(&each, "function each(", "const $ids=[];function each(")?;
-        each = hook(
-            &each,
-            emit,
-            &format!("$ids.push(id+':'+ordinal);try{{{emit}}}finally{{$ids.pop();}}"),
-        )?;
-    }
-    Ok(each)
-}
+pub(crate) use range_rows::each_runtime;
 
 pub(crate) use sources::request_mount;
 

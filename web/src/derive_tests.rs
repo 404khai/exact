@@ -244,3 +244,53 @@ if(versions.length!==1||versions[0]!==row.version||({body})!==7)throw Error('pag
         String::from_utf8_lossy(&result.stderr)
     );
 }
+
+#[test]
+fn seeded_callback_read_is_lazy_and_local_to_one_evaluation() {
+    let source = r#"component App
+  state items = [0, 1, 2, 3]
+  state wanted = 2
+  derive picked = wanted + 0
+  derive found = items.filter(x => x > 0 && x == picked)
+  view
+    text found.length.toString()
+"#;
+    let compiled = contract::compile(source).unwrap();
+    let plan = Plan::new(&compiled);
+    plan.facts.derive_cache.set(true);
+    let read = call(&plan, 1, &Scope::default()).unwrap();
+    let functions = plan.facts.derive_functions.borrow();
+    let body = &functions[&1];
+    let check = r#"
+function verify(items, wanted, expected, n) {
+    s0=items;
+    s1=wanted;
+    visits=0;
+    const values=read();
+    if (values.join()!==expected) throw Error('value');
+    if (visits!==n) throw Error('reads '+visits+' instead of '+n);
+}
+verify([],2,'',0);
+verify([0,0],3,'',0);
+verify([0,1,2,3],2,'2',1);
+verify([0,1,2,3],1,'1',1);
+verify([0,1,2,3],1,'1',0);
+"#;
+    let runtime = format!("{}{}{}{RUNTIME}let s0,s1,visits;function d0(){{visits++;return s1;}}const read=()=>{read};",
+        crate::bindings::EQUALITY, equality(), include_str!("finite.js"));
+    for (fault, code) in [
+        ("", body.to_owned()),
+        ("reads 3", body.replace("($d0??=d0(''))", "d0('')")),
+        ("reads 1", body.replace("let $d0;", "let $d0=d0('');")),
+        ("value", format!("let $d0;{}", body.replace("let $d0;", ""))),
+    ] {
+        let script = format!("{runtime}{code}{check}");
+        let output = std::process::Command::new("bun")
+            .args(["-e", &script])
+            .output()
+            .unwrap();
+        let error = String::from_utf8_lossy(&output.stderr);
+        assert_eq!(output.status.success(), fault.is_empty(), "{body}\n{error}");
+        assert!(error.contains(fault), "{fault}: {error}");
+    }
+}
