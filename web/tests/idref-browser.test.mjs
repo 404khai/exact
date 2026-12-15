@@ -496,3 +496,40 @@ component App:
     expect(sheets(untouched)).toEqual(sheets(read(without,'other/index.html')));
   }
 }, 90000);
+
+test('a fixed manifest sets the document scheme before any script runs', async () => {
+  const plain = 'component App:\n  view:\n    text "Hi"\n';
+  const hover = `style B:
+  color="#ffffff"
+  :hover:
+    color="#ff0000"
+
+component App:
+  view:
+    view style=B:
+      text "Hi"
+`;
+  for (const mode of modes) {
+    for (const [scheme, opposite] of [['dark','light'],['light','dark']]) {
+      await send('Emulation.setEmulatedMedia', {features:[{name:'prefers-color-scheme',value:opposite}]});
+      const controls = `component App:
+  view:
+    column color="light-dark(#000000, #ffffff)":
+      input aria-label="Name" testId="field"
+      text "Override" color-scheme="${opposite}" testId="override"
+`;
+      for (const source of [plain, hover, controls]) {
+        const out = accepted(await publish(mode, source, scheme));
+        expect(readFileSync(join(out, 'index.html'), 'utf8')).toContain(`html{color-scheme:${scheme}}`);
+        await open(out);
+        expect(await evaluate('getComputedStyle(document.documentElement).colorScheme')).toBe(scheme);
+        if (source === controls) {
+          expect(await evaluate(`getComputedStyle(${query('field')}).colorScheme`)).toBe(scheme);
+          expect(await evaluate(`getComputedStyle(${query('override')}).colorScheme`)).toBe(opposite);
+        }
+      }
+    }
+    await open(accepted(await publish(mode, plain)));
+    expect(await evaluate('getComputedStyle(document.documentElement).colorScheme')).toBe('normal');
+  }
+}, 60000);
