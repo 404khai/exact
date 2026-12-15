@@ -1106,6 +1106,7 @@ grow = [
   [47, "Check initial end placement against the UIKit consumer in resident, standalone and origin builds while preserving follow-only lists (LLP 1172.002.001)."],
   [-20, "Choose the Apple session archive once and prepare the default catalogue only when linking against it (LLP 1172.008.002 D1)."],
   [492, "Read committed wake requests in standalone UIKit apps and restore the idle timer after the last foreground holder leaves (LLP 1172.008.001 D2)."],
+  [-42, "Retain the last accepted UIKit viewport sample and place fallback split columns in one pass (LLP 1245.000 S1 and LLP 1212.003 D2)."],
 ]
 
 [[piece]]
