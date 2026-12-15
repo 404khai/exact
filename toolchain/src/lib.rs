@@ -124,6 +124,24 @@ fn walk(root: &Path, dir: &Path, files: &mut Files, target: &str) -> Result<()> 
     }
     Ok(())
 }
+fn compress_archive(raw: &[u8], limit: u64) -> Result<Vec<u8>> {
+    let check = |kind: &str, size: usize| {
+        if size as u64 > limit {
+            return Err(refuse(
+                "toolchain.archive-size",
+                format!(
+                    "{kind} is {size} bytes. Reduce the component to fit the {limit}-byte limit"
+                ),
+            ));
+        }
+        Ok(())
+    };
+    check("tar archive", raw.len())?;
+    let bytes = gzip(raw)?;
+    check("gzip archive", bytes.len())?;
+    Ok(bytes)
+}
+
 fn gzip(bytes: &[u8]) -> Result<Vec<u8>> {
     let mut g = GzBuilder::new()
         .mtime(0)
@@ -235,7 +253,7 @@ fn pack_component_inner(
         append(&mut tar, &name, &bytes, exec)?;
     }
     let raw = tar.into_inner().map_err(io)?;
-    let bytes = gzip(&raw)?;
+    let bytes = compress_archive(&raw, LIMIT)?;
     let hash = digest(&bytes);
     fs::create_dir_all(&p.origin).map_err(io)?;
     let mut tmp = tempfile::Builder::new()
