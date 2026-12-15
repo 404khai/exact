@@ -1731,6 +1731,7 @@ grow = [
   [80, "Route AppKit keys across live handlers until a committed action stops propagation (LLP 1190 C10)."],
   [61, "Keep symbols out of dynamic steps and check jump resolution, numeric operands and read failures (LLP 1190)."],
   [17, "Remove shape metrics from paint inputs, companion rows and admission in products without vectors (LLP 1177.019)."],
+  [14, "Place AppKit split entries at their physical column origin. LLP 1212.003 D1."],
 ]
 
 [[piece]]
@@ -3412,6 +3413,7 @@ grow = [
   [23, "Refresh the measured sheet scroll clearance without a scene. LLP 1252 D3."],
   [16, "Allow a focused multiline editor to paste plain text with Shift-Command-V (LLP 1253.001 D1)."],
   [224, "Bind a routed header search to its AppKit toolbar editor. LLP 1252 D3."],
+  [-29, "Use scene positions for split entries and remove the second placement. LLP 1252 D3."],
 ]
 
 [[piece]]
