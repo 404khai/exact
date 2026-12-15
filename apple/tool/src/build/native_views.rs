@@ -1,6 +1,7 @@
 //! App-owned Apple Swift native module/view discovery (`modules/apple/*.swift`, `LLP 1024`).
 //! Confines every discovered source file inside `app_dir/modules/apple/` and never leaks
 //! native-view symbols into apps that declare no `NativeView` nodes (`P9`, `P12`).
+use std::collections::BTreeSet;
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -106,7 +107,7 @@ pub(super) fn link_frameworks(
 }
 
 /// Return sorted canonical paths to `modules/apple/*.swift` confined inside `app_dir/modules/apple`.
-pub(crate) fn discover_swift_sources(app_dir: &Path) -> Result<Vec<PathBuf>, String> {
+pub fn discover_swift_sources(app_dir: &Path) -> Result<Vec<PathBuf>, String> {
     let mod_dir = app_dir.join("modules/apple");
     if !mod_dir.exists() {
         return Ok(Vec::new());
@@ -117,19 +118,30 @@ pub(crate) fn discover_swift_sources(app_dir: &Path) -> Result<Vec<PathBuf>, Str
     let base = mod_dir
         .canonicalize()
         .map_err(|e| format!("cannot open modules/apple: {e}"))?;
-    if !base.starts_with(&app_canon) {
+    if base == app_canon || !base.starts_with(&app_canon) {
         return Err("modules/apple escapes the app directory".into());
     }
     if !base.is_dir() {
         return Err("modules/apple must be a directory".into());
     }
     let mut out = Vec::new();
-    walk_swift(&base, &base, &mut out)?;
+    walk_swift(&base, &base, &mut BTreeSet::new(), &mut out)?;
     out.sort();
     Ok(out)
 }
 
-fn walk_swift(base: &Path, dir: &Path, out: &mut Vec<PathBuf>) -> Result<(), String> {
+fn walk_swift(
+    base: &Path,
+    dir: &Path,
+    seen: &mut BTreeSet<PathBuf>,
+    out: &mut Vec<PathBuf>,
+) -> Result<(), String> {
+    if !seen.insert(dir.to_path_buf()) {
+        return Err(format!(
+            "remove the cycle or duplicate directory in modules/apple at {}",
+            dir.display()
+        ));
+    }
     let entries = fs::read_dir(dir)
         .map_err(|e| format!("cannot read {}: {e}", dir.display()))?
         .collect::<Result<Vec<_>, _>>()
@@ -150,7 +162,7 @@ fn walk_swift(base: &Path, dir: &Path, out: &mut Vec<PathBuf>) -> Result<(), Str
             ));
         }
         if canon.is_dir() && !(dir == base && name == "Frameworks") {
-            walk_swift(base, &canon, out)?;
+            walk_swift(base, &canon, seen, out)?;
         } else if canon.is_file() && canon.extension().is_some_and(|e| e == "swift") {
             out.push(canon);
         }
@@ -166,11 +178,10 @@ pub(crate) fn select(
     canvas: bool,
     resident: bool,
 ) -> Result<(bool, Vec<PathBuf>), String> {
-    let uses_native_views = exact_core_link::plan_uses_native_views(plan);
-    let swift_files = discover_swift_sources(app_dir)?;
-    if !uses_native_views {
+    if !exact_core_link::plan_uses_native_views(plan) {
         return Ok((false, Vec::new()));
     }
+    let swift_files = discover_swift_sources(app_dir)?;
     if canvas {
         return Err(
             "plans combining Canvas and app-owned native views are not yet supported on Apple"

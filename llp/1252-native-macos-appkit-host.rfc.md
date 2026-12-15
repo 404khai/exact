@@ -15,6 +15,10 @@
 | `1252/ios-colours` | Both static UIKit tiers bake semantic colour pairs, preserve transparent ink and leave Hello’s links byte-identical (D2). | `cargo test -p exact-apple-tool --lib core_product::tests::ios_` | holds |
 | `1252/scene-abi-and-colour-alignment` | All non-`sparse_extension` tables (including `GlyphLines`) precede `sparse_extension` tables in `scene/tables/scene.json` (enforced by a `scene/build.rs` build assertion so Rust, Swift `Scene*.swift`, and Kotlin `SceneGenerated.kt` share identical `Table` and `Array` discriminants across every catalogue on `aarch64-apple-darwin` and Android), `Scene.swift` compiles cleanly under AppKit (`#if canImport(UIKit) ... #elseif canImport(AppKit) import AppKit ... #endif`), and literal-colour macOS products suppress `ColourRoles` consistently across both build-host emission (`literal_colours: bool` threaded through `exact_core_link::emit_for` and `tree_gaps`, failing closed on unlowered colour roles while leaving Hello’s iOS links byte-identical) and target compilation (`--cfg exact_no_scene_colours`) (D2). | `cargo test -p exact-macos --test hostless scene_swift_table_and_array_ids_match_rust_and_compile_under_appkit_with_w1_seed` | holds |
 | `1252/single-archive-shared-selector` | One shared Apple Core-product selector (reused by both `apple/tool` and `host/macos/`, `P11`) resolves `(target_triple, sdk, piece, catalogue, cfgs, scene_headers, links_bridge)` and links strictly **one** primary staticlib archive (`session`, `shown`, `inputs`, or `transport` — never two copies of `exact-apple-session`), wiring captured `exact_clock_shown_scroll_quiet` (`apple/inputs/captured.rs`) directly to `CoreEngine::scroll_quiet_interval` under `exact_core_product` (D1, D2). | `cargo test -p exact-macos --test hostless single_archive_recipe_selector_matches_plan_capabilities_and_no_std_hello` | holds |
+| `1252/app-modules` | AppKit admits declared launch parts and app-owned native views with local Swift sources (D1). | `cargo test -p exact-macos --test app_modules` | holds |
+| `1252/bundle-resources` | Bundle resources stay inside the app and cannot replace host files (D1). | `cargo test -p exact-macos --lib resources::tests` | holds |
+| `1252/module-lifetime` | A new development generation starts modules in order, retires views on scroll and unwinds on launch failure (D1). | `cargo test -p exact-macos --test appkit_hardware dev_host_keeps_build_products -- --ignored` | holds |
+| `1252/macos-sdk` | The CLI recognizes a versioned Xcode installation and its developer directory (D1). | `cargo test -p exact-cli --lib macos_sdk_accepts_a_versioned_xcode_bundle` | holds |
 | `1252/package-target` | The builder and checker use the macOS package target (D2). | `cargo test -p exact-cli --test table macos_checks_keyboard_overlay_support_for_the_window_host` | holds |
 | `1252/check-scroll` | The checker accepts AppKit scroll padding and margins (D2). | `cargo test -p exact-cli --test table macos_check_recognizes_native_scroll_padding_and_margins` | holds |
 | `1252/scale-origin` | D3 places a view around its literal pivot. Select playback separately from immediate transforms. | `cargo test -p exact-macos --test select mac_scale_pivot` | holds |
@@ -85,6 +89,29 @@ Bringing up a fast, native macOS AppKit host requires solving three concrete pre
    - Reuse verbatim (declared in `loop/tables/units/macos-host.toml` `paths`): generated `Scene.h`, `Scene.swift`, `ExglWire.swift`, `apple/include/Session.h`, `apple/include/Clock.h`, `apple/swift/Clock.c`, and (in Slice 1c) `apple/transport/Carrier.h` + `apple/transport/Carrier.swift`.
    - Do **not** compile `SceneAccessibility.swift` (which hardcodes `import UIKit`, `scene/build.rs:406`) into `host/macos/`.
    - Do **not** string-slice `apple/image-pipeline/{ImageDecodeScheduler,ImageDiskCache}.swift`; in Slice 1c, extract their pure CoreGraphics/ImageIO core cleanly so both iOS and macOS share one tested implementation without breaking `apple/tests/source_contract.rs`.
+
+#### App-owned Swift code and resources
+
+The macOS CLI checks the SDK in `DEVELOPER_DIR`, then the selected developer directory
+when no override is set. An explicit selection takes precedence over the default Xcode bundle.
+A plan without navigation chrome has no dependency on the covered-header scene table.
+Origin windows omit the text-scale entry that requires a Core or worker session.
+While AppKit installs a toolbar, its content layout rectangle bounds pointer hits.
+
+The [native view recipe](../contract/reference/docs/recipes/native-views.md) describes the
+manifest and Swift entry points. A plan with a custom element selects the Apple module
+host and an AppKit adapter. Each session owns its module. The host checks the mounted
+instance and node generation again when it delivers a queued event. A removal invalidates
+the instance before calling its destructor.
+
+Launch parts belong to the application delegate. They start once on the main actor
+before any window, session or store opens. A thrown error unwinds earlier parts in reverse
+order and fails startup. Normal termination releases session views before launch parts.
+
+Any of these inputs selects an app-specific development build. The builder stages
+declared resources under `Contents/Resources` before signing. It compares source identities
+at admission and copy time, rejects links and special files, and reserves host paths
+and case-equivalent destinations. A failed build leaves the last published bundle intact.
 
 ### D2. `scene/` ABI Fix, Explicit `exact_scene_colours` Control, and Host Admission (`P11`, `P13`, `P15`)
 

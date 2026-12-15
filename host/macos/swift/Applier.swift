@@ -149,29 +149,7 @@ extension SessionView {
         }
       }
     }
-    if macosHasNavChrome {
-      // Only lift a cover that hid this view. Placement reapplies zero scale.
-      func uncover(_ id: UInt32) {
-        if let view = views[id], view.isHidden,
-          let old: ExactSceneCovered = snapshot.row(id, .covered), old.whole != 0
-        {
-          view.isHidden = false
-        }
-      }
-      if whole {
-        for id in views.keys { uncover(id) }
-      } else {
-        for row in revision.covered {
-          if row.whole == 0 { uncover(row.node) }
-          inertRoots.append(row.node)
-        }
-        for removal in revision.removals where removal.table == SceneTable.covered.rawValue {
-          let id = UInt32(truncatingIfNeeded: removal.key)
-          uncover(id)
-          inertRoots.append(id)
-        }
-      }
-    }
+    restoreMacCovers(self, snapshot, revision, &inertRoots)
     restoreMacScaleVisibility(self, snapshot, revision)
     accessibilityRoots += try snapshot.apply(revision)
     fades.retire(self, snapshot, removed, whole) { appRowRecycleContainsOld(recyclePlan, $0) }
@@ -394,6 +372,7 @@ extension SessionView {
 
   private func retireView(_ id: UInt32) {
     guard let view = views.removeValue(forKey: id) else { return }
+    retireMacNativeView(view)
     retireMacVideo(view)
     if macosHasMaterial, let box = view as? SceneBoxView {
       removeAppMaterialFromBox(box, savingFor: self)
@@ -422,14 +401,14 @@ extension SessionView {
       focusChanged = true
       return created
     }
-    if let reader = macReaderView(node.kind, views[id]) {
-      if views[id] !== reader {
+    if let surface = macReaderView(node.kind, views[id]) ?? macNativeView(node.kind, views[id]) {
+      if views[id] !== surface {
         retireView(id)
-        views[id] = reader
+        views[id] = surface
         createdViewCount += 1
         focusChanged = true
       }
-      return reader
+      return surface
     }
     if isVideoSceneKind(node.kind) {
       if let existing = views[id], isMacVideoView(existing) { return existing }
@@ -600,9 +579,7 @@ extension SessionView {
     let disabled = (node.flags & SceneFlag.disabled) != 0
     let inert = snapshot.inert(id)
     // AppKit can draw a button bezel beyond a zero-size projected header.
-    if macosHasNavChrome, inert, !view.isHidden,
-      let cover: ExactSceneCovered = snapshot.row(id, .covered), cover.whole != 0
-    {
+    if inert, !view.isHidden, macHeaderCovered(snapshot, id) {
       view.isHidden = true
     }
     let axHidden = inert || snapshot.hiddenByAuthor(id)
@@ -636,6 +613,10 @@ extension SessionView {
     }
 
     if configureMacVectorView(view, id, snapshot, self, testIds[id]) {
+      return
+    }
+
+    if configureMacNativeView(view, self, node, disabled || inert || pointerNone) {
       return
     }
 

@@ -7,6 +7,7 @@ final class ExactMacAppDelegate: NSObject, NSApplicationDelegate {
   private var sessionView: SessionView?
   private let headless = ProcessInfo.processInfo.arguments.contains("--exact-background")
   private var started = false
+  private var launchParts = MacLaunchParts()
   private var sigtermSource: DispatchSourceSignal?
   var windowRegistryStorage: AnyObject?
   var keptWindow = MacKeptWindow()
@@ -58,6 +59,10 @@ final class ExactMacAppDelegate: NSObject, NSApplicationDelegate {
       planData = loadMacLaunchPlan(self, embedded: loaded)
     }
     self.planData = planData
+    guard launchParts.start() else {
+      closeMacUpdates(self)
+      exit(EXIT_FAILURE)
+    }
     if macosHasMultiWindow && !macosUsesOrigin {
       guard let handle = createMacExactApp(planData) else {
         NSLog("Could not create the shared window application")
@@ -167,6 +172,7 @@ final class ExactMacAppDelegate: NSObject, NSApplicationDelegate {
       destroyMacExactApp(app)
       appHandle = nil
     }
+    launchParts.stop()
   }
 
   /// Intercept `SIGTERM` cleanly via `DispatchSource` so teardown finishes instead of leaving

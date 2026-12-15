@@ -141,6 +141,7 @@ final class SessionView: NSView {
     if let s = session {
       closeMacVideos(self)
       closeMacReaders(self)
+      closeMacNativeViews(self)
       closeMacWorldViews(self)
       exact_session_free(s)
       session = nil
@@ -330,10 +331,10 @@ final class SessionView: NSView {
   var placementScale: CGFloat = 1
 
   private func updateWindowTextScale() {
-    guard let window else { return }
+    guard let window, let macSetTextScale else { return }
     let scale = window.backingScaleFactor
     guard let session, !retired, scale.isFinite, scale > 0, scale != textScale else { return }
-    switch exact_mac_text_scale(session, Float(scale)) {
+    switch macSetTextScale(session, Float(scale)) {
     case 1:
       textScale = scale
       if snapshot != nil { take() }

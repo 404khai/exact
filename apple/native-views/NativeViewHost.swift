@@ -1,10 +1,14 @@
 import Foundation
 import ObjectiveC
 import QuartzCore
-import UIKit
 
-/// Platform view type exposed to app-owned Swift native views (`contract/reference/docs/recipes/native-views.md`).
-public typealias ExactNativeView = UIView
+#if canImport(UIKit)
+  import UIKit
+  public typealias ExactNativeView = UIView
+#else
+  import AppKit
+  public typealias ExactNativeView = NSView
+#endif
 
 /// Cancellation handle for frame and timer subscriptions owned by a native module session.
 public final class ExactTicket {
@@ -44,6 +48,9 @@ public final class ExactModuleContext {
   private var nextId: UInt64 = 1
   private var frameCallbacks: [UInt64: (ExactFrameTick) -> Void] = [:]
   private var timers: [UInt64: Timer] = [:]
+  #if os(macOS)
+    fileprivate weak var displayView: NSView?
+  #endif
   private var displayLink: CADisplayLink?
   private var displayTarget: DisplayTarget?
   private var lastTimestamp: Double = 0
@@ -98,7 +105,15 @@ public final class ExactModuleContext {
     guard displayLink == nil, !frameCallbacks.isEmpty else { return }
     let target = DisplayTarget()
     target.owner = self
-    let link = CADisplayLink(target: target, selector: #selector(DisplayTarget.step(_:)))
+    let selector = #selector(DisplayTarget.step(_:))
+    #if canImport(UIKit)
+      let link = CADisplayLink(target: target, selector: selector)
+    #else
+      guard
+        let link = displayView?.displayLink(target: target, selector: selector)
+          ?? NSScreen.main?.displayLink(target: target, selector: selector)
+      else { return }
+    #endif
     link.add(to: .main, forMode: .common)
     displayTarget = target
     displayLink = link
@@ -257,70 +272,79 @@ open class ExactModule {
   open func destroy() {}
 }
 
-// UIKit looks through an explicit automation list in order. A full-size
-// native subtree listed first can hide the button the window actually hits.
-@MainActor
-func nativeViewAutomation(_ publisher: UIView, _ elements: [Any], candidates: [Any]) -> [Any] {
-  guard let window = publisher.window else { return elements }
-  let native = candidates.compactMap { $0 as? SceneNativeViewContainer }
-  guard !native.isEmpty else { return elements }
-  // UIKit may traverse either the surface or the button through an identified
-  // group. Keep one path to each and preserve the order of all surface groups.
-  let exposed = Set(elements.compactMap { ($0 as? UIView).map(ObjectIdentifier.init) })
-  func entry(for view: UIView) -> UIView? {
-    var current: UIView? = view
-    while let node = current, !exposed.contains(ObjectIdentifier(node)) {
-      current = node.superview
+#if canImport(UIKit)
+  // UIKit looks through an explicit automation list in order. A full-size
+  // native subtree listed first can hide the button the window actually hits.
+  @MainActor
+  func nativeViewAutomation(_ publisher: UIView, _ elements: [Any], candidates: [Any]) -> [Any] {
+    guard let window = publisher.window else { return elements }
+    let native = candidates.compactMap { $0 as? SceneNativeViewContainer }
+    guard !native.isEmpty else { return elements }
+    // UIKit may traverse either the surface or the button through an identified
+    // group. Keep one path to each and preserve the order of all surface groups.
+    let exposed = Set(elements.compactMap { ($0 as? UIView).map(ObjectIdentifier.init) })
+    func entry(for view: UIView) -> UIView? {
+      var current: UIView? = view
+      while let node = current, !exposed.contains(ObjectIdentifier(node)) {
+        current = node.superview
+      }
+      return current
     }
-    return current
+    var surfaces: [UIView] = []
+    var owners = Set<ObjectIdentifier>()
+    for surface in native {
+      guard surface.window === window, !surface.isHidden, !surface.accessibilityElementsHidden,
+        let owner = entry(for: surface)
+      else { continue }
+      surfaces.append(surface)
+      owners.insert(ObjectIdentifier(owner))
+    }
+    guard !surfaces.isEmpty else { return elements }
+    var overlays = Set<ObjectIdentifier>()
+    for case let control as UIControl in candidates where control.window === window {
+      guard let branch = entry(for: control), !owners.contains(ObjectIdentifier(branch)),
+        !overlays.contains(ObjectIdentifier(branch))
+      else { continue }
+      let center = CGPoint(x: control.bounds.midX, y: control.bounds.midY)
+      let point = control.convert(center, to: window)
+      guard
+        surfaces.contains(where: {
+          !$0.isDescendant(of: branch) && !branch.isDescendant(of: $0)
+            && $0.bounds.contains($0.convert(point, from: window))
+        }), let hit = window.hitTest(point, with: nil), hit.isDescendant(of: control)
+      else { continue }
+      overlays.insert(ObjectIdentifier(branch))
+    }
+    guard !overlays.isEmpty else { return elements }
+    // The route’s full-window identifier can also obscure the control.
+    func overlay(_ entry: Any) -> Bool {
+      guard let view = entry as? UIView else { return false }
+      return overlays.contains(ObjectIdentifier(view))
+    }
+    return elements.filter(overlay) + elements.filter { !overlay($0) }
   }
-  var surfaces: [UIView] = []
-  var owners = Set<ObjectIdentifier>()
-  for surface in native {
-    guard surface.window === window, !surface.isHidden, !surface.accessibilityElementsHidden,
-      let owner = entry(for: surface)
-    else { continue }
-    surfaces.append(surface)
-    owners.insert(ObjectIdentifier(owner))
-  }
-  guard !surfaces.isEmpty else { return elements }
-  var overlays = Set<ObjectIdentifier>()
-  for case let control as UIControl in candidates where control.window === window {
-    guard let branch = entry(for: control), !owners.contains(ObjectIdentifier(branch)),
-      !overlays.contains(ObjectIdentifier(branch))
-    else { continue }
-    let center = CGPoint(x: control.bounds.midX, y: control.bounds.midY)
-    let point = control.convert(center, to: window)
-    guard
-      surfaces.contains(where: {
-        !$0.isDescendant(of: branch) && !branch.isDescendant(of: $0)
-          && $0.bounds.contains($0.convert(point, from: window))
-      }), let hit = window.hitTest(point, with: nil), hit.isDescendant(of: control)
-    else { continue }
-    overlays.insert(ObjectIdentifier(branch))
-  }
-  guard !overlays.isEmpty else { return elements }
-  // The route’s full-window identifier can also obscure the control.
-  func overlay(_ entry: Any) -> Bool {
-    guard let view = entry as? UIView else { return false }
-    return overlays.contains(ObjectIdentifier(view))
-  }
-  return elements.filter(overlay) + elements.filter { !overlay($0) }
-}
+#endif
 
-/// Container UIView mounting one `ExactNativeInstance` child view inside the UIKit scene tree.
+/// The scene owns the container. The module owns its single child.
 @MainActor
-final class SceneNativeViewContainer: UIView {
+final class SceneNativeViewContainer: ExactNativeView {
   private(set) var tagName: String = ""
   private(set) var lastPropsJson: String = ""
   private(set) var instance: ExactNativeInstance?
   private(set) var lastIntrinsicSize: CGSize = .zero
   private var pendingSize: CGSize?
-  private var nonce: UInt64 = 0
+  private(set) var nonce: UInt64 = 0
+  private var mountedNode: UInt32?
+  private var mountedGeneration: UInt32?
 
   override init(frame: CGRect) {
     super.init(frame: frame)
-    isOpaque = false
+    #if canImport(UIKit)
+      isOpaque = false
+    #else
+      wantsLayer = true
+      clipsToBounds = true
+    #endif
   }
 
   @available(*, unavailable)
@@ -328,8 +352,24 @@ final class SceneNativeViewContainer: UIView {
     fatalError("init(coder:) has not been implemented")
   }
 
-  override func layoutSubviews() {
-    super.layoutSubviews()
+  #if canImport(UIKit)
+    override func layoutSubviews() {
+      super.layoutSubviews()
+      fitChild()
+    }
+  #else
+    var blocked = false
+    override var isFlipped: Bool { true }
+    override func hitTest(_ point: NSPoint) -> NSView? {
+      blocked ? nil : super.hitTest(point)
+    }
+    override func layout() {
+      super.layout()
+      fitChild()
+    }
+  #endif
+
+  private func fitChild() {
     if let child = instance?.view, child.frame != bounds {
       child.frame = bounds
     }
@@ -342,16 +382,35 @@ final class SceneNativeViewContainer: UIView {
     host: NativeViewHost,
     sessionView: SessionView
   ) {
-    let props = Self.decodeProps(propsJson)
-    if let existing = instance, self.tagName == tagName {
-      if lastPropsJson != propsJson {
-        lastPropsJson = propsJson
+    // A rebind can change the event target without changing the tag or props.
+    let generation = sessionView.snapshot?.node(nodeId)?.generation
+    if let existing = instance, self.tagName == tagName, mountedNode == nodeId,
+      mountedGeneration == generation
+    {
+      guard lastPropsJson != propsJson else { return }
+      lastPropsJson = propsJson
+      let props = Self.decodeProps(propsJson)
+      #if canImport(UIKit)
         try? existing.setProps(props)
-      }
+      #else
+        do {
+          try existing.setProps(props)
+        } catch {
+          sessionView.presentRefusal("Cannot update \(tagName): \(error)")
+        }
+      #endif
       return
     }
     teardown()
-    guard let factory = host.factory(for: tagName), let module = host.ensureModule() else { return }
+    guard let factory = host.factory(for: tagName), let module = host.ensureModule() else {
+      #if os(macOS)
+        sessionView.presentRefusal("Register \(tagName) in ExactModule.views")
+      #endif
+      return
+    }
+    mountedNode = nodeId
+    mountedGeneration = generation
+    let props = Self.decodeProps(propsJson)
     nonce &+= 1
     let mine = nonce
     let events = ExactNativeEvents(
@@ -367,7 +426,11 @@ final class SceneNativeViewContainer: UIView {
     let created = factory.create(module: module, props: props, events: events)
     let child = created.view
     child.frame = bounds
-    child.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+    #if canImport(UIKit)
+      child.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+    #else
+      child.autoresizingMask = [.width, .height]
+    #endif
     addSubview(child)
     self.tagName = tagName
     self.lastPropsJson = propsJson
@@ -389,39 +452,44 @@ final class SceneNativeViewContainer: UIView {
     DispatchQueue.main.async { [weak self, weak owner] in
       guard let self, self.nonce == mine, let latest = self.pendingSize else { return }
       self.pendingSize = nil
-      guard latest != self.lastIntrinsicSize, let owner, owner.views[id] === self,
-        let target = owner.snapshot?.nativeTarget(id), target.target.generation == generation
-      else { return }
+      guard latest != self.lastIntrinsicSize, let owner, owner.views[id] === self else { return }
       let value = "\(Float(latest.width)),\(Float(latest.height))"
-      if owner.nativeInput(target, .intrinsicsize, value: value, reportError: false),
-        self.nonce == mine
-      {
+      #if canImport(UIKit)
+        guard let target = owner.snapshot?.nativeTarget(id), target.target.generation == generation
+        else { return }
+        let accepted = owner.nativeInput(target, .intrinsicsize, value: value, reportError: false)
+      #else
+        let accepted = owner.postNativeViewInput(id, generation, .intrinsicsize, value)
+      #endif
+      if accepted, self.nonce == mine {
         self.lastIntrinsicSize = latest
       }
     }
   }
 
-  func clipCorners(from paintLayer: CALayer?, hasClipRect: Bool = false) {
-    // Style installs the scene clip before projecting the paint layer.
-    if hasClipRect {
-      if layer.cornerRadius != 0 { layer.cornerRadius = 0 }
-    } else if let mask = paintLayer?.mask as? CAShapeLayer, let path = mask.path {
-      let copy = (layer.mask as? CAShapeLayer) ?? CAShapeLayer()
-      (copy.frame, copy.contentsScale, copy.path) = (mask.frame, mask.contentsScale, path)
-      if layer.mask !== copy { layer.mask = copy }
-      if layer.cornerRadius != 0 { layer.cornerRadius = 0 }
-    } else if let l = paintLayer, l.cornerRadius > 0 {
-      if layer.mask != nil { layer.mask = nil }
-      if layer.cornerRadius != l.cornerRadius { layer.cornerRadius = l.cornerRadius }
-      if layer.cornerCurve != l.cornerCurve { layer.cornerCurve = l.cornerCurve }
-      if layer.maskedCorners != l.maskedCorners { layer.maskedCorners = l.maskedCorners }
-    } else {
-      if layer.mask != nil { layer.mask = nil }
-      if layer.cornerRadius != 0 { layer.cornerRadius = 0 }
+  #if canImport(UIKit)
+    func clipCorners(from paintLayer: CALayer?, hasClipRect: Bool = false) {
+      // Style installs the scene clip before projecting the paint layer.
+      if hasClipRect {
+        if layer.cornerRadius != 0 { layer.cornerRadius = 0 }
+      } else if let mask = paintLayer?.mask as? CAShapeLayer, let path = mask.path {
+        let copy = (layer.mask as? CAShapeLayer) ?? CAShapeLayer()
+        (copy.frame, copy.contentsScale, copy.path) = (mask.frame, mask.contentsScale, path)
+        if layer.mask !== copy { layer.mask = copy }
+        if layer.cornerRadius != 0 { layer.cornerRadius = 0 }
+      } else if let l = paintLayer, l.cornerRadius > 0 {
+        if layer.mask != nil { layer.mask = nil }
+        if layer.cornerRadius != l.cornerRadius { layer.cornerRadius = l.cornerRadius }
+        if layer.cornerCurve != l.cornerCurve { layer.cornerCurve = l.cornerCurve }
+        if layer.maskedCorners != l.maskedCorners { layer.maskedCorners = l.maskedCorners }
+      } else {
+        if layer.mask != nil { layer.mask = nil }
+        if layer.cornerRadius != 0 { layer.cornerRadius = 0 }
+      }
+      let clipped = hasClipRect || layer.mask != nil || layer.cornerRadius > 0
+      if clipsToBounds != clipped { clipsToBounds = clipped }
     }
-    let clipped = hasClipRect || layer.mask != nil || layer.cornerRadius > 0
-    if clipsToBounds != clipped { clipsToBounds = clipped }
-  }
+  #endif
 
   func teardown() {
     nonce &+= 1
@@ -430,19 +498,23 @@ final class SceneNativeViewContainer: UIView {
       existing.destroy()
       existing.view.removeFromSuperview()
     }
+    mountedNode = nil
+    mountedGeneration = nil
     tagName = ""
     lastPropsJson = ""
     lastIntrinsicSize = .zero
     pendingSize = nil
   }
 
-  func resetRecycledNativeView() {
-    frame = .zero
-    teardown()
-    accessibilityLabel = nil
-    isAccessibilityElement = false
-    clipCorners(from: nil)
-  }
+  #if canImport(UIKit)
+    func resetRecycledNativeView() {
+      frame = .zero
+      teardown()
+      accessibilityLabel = nil
+      isAccessibilityElement = false
+      clipCorners(from: nil)
+    }
+  #endif
 
   private static func decodeProps(_ json: String) -> [String: String] {
     guard !json.isEmpty,
@@ -490,6 +562,9 @@ final class NativeViewHost {
 
   static func attach(_ host: NativeViewHost, to owner: AnyObject) {
     if let existing = attached(to: owner), existing !== host { existing.close() }
+    #if os(macOS)
+      host.context.displayView = owner as? NSView
+    #endif
     objc_setAssociatedObject(owner, assocKey(), host, .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
   }
 
@@ -533,7 +608,10 @@ extension SessionView {
     let payload = stringBytes {
       exact_snapshot_side_text(snapshot.raw, SceneTable.nativeviewdata.rawValue, UInt64(id), $0)
     }
-    guard !payload.isEmpty else { return }
+    guard !payload.isEmpty else {
+      container.teardown()
+      return
+    }
     let (tagName, propsJson): (String, String)
     if let sep = payload.firstIndex(of: "\0") {
       tagName = String(payload[..<sep])
@@ -544,10 +622,16 @@ extension SessionView {
     }
     let label = snapshot.name(id)
     let axLabel = label.isEmpty ? nil : label
-    if container.accessibilityLabel != axLabel { container.accessibilityLabel = axLabel }
     // A label alone must leave the module's own controls reachable.
     let element = axLabel != nil && snapshot.role(id) != .none
-    if container.isAccessibilityElement != element { container.isAccessibilityElement = element }
+    #if canImport(UIKit)
+      if container.accessibilityLabel != axLabel { container.accessibilityLabel = axLabel }
+      if container.isAccessibilityElement != element { container.isAccessibilityElement = element }
+    #else
+      container.setAccessibilityLabel(axLabel)
+      container.setAccessibilityRole(.group)
+      container.setAccessibilityElement(element && !snapshot.isAccessibilityHidden(id))
+    #endif
     container.configure(
       nodeId: id,
       tagName: tagName,
@@ -556,23 +640,25 @@ extension SessionView {
       sessionView: self)
   }
 
-  func deliverNativeViewEvent(nodeId: UInt32, kind: SceneNativeEvent, value: String) {
-    guard let snapshot, let target = snapshot.nativeTarget(nodeId) else { return }
-    nativeInput(target, kind, value: value)
-  }
+  #if canImport(UIKit)
+    func deliverNativeViewEvent(nodeId: UInt32, kind: SceneNativeEvent, value: String) {
+      guard let snapshot, let target = snapshot.nativeTarget(nodeId) else { return }
+      nativeInput(target, kind, value: value)
+    }
 
-  func clipNativeViewCorners(_ id: UInt32, _ layer: CALayer?) {
-    let hasClipRect: Bool = (snapshot?.row(id, .cliprect) as ExactSceneClipRect?) != nil
-    (views[id] as? SceneNativeViewContainer)?.clipCorners(from: layer, hasClipRect: hasClipRect)
-  }
+    func clipNativeViewCorners(_ id: UInt32, _ layer: CALayer?) {
+      let hasClipRect: Bool = (snapshot?.row(id, .cliprect) as ExactSceneClipRect?) != nil
+      (views[id] as? SceneNativeViewContainer)?.clipCorners(from: layer, hasClipRect: hasClipRect)
+    }
 
-  func retireNativeViewChild(_ view: UIView) {
-    (view as? SceneNativeViewContainer)?.teardown()
-  }
+    func retireNativeViewChild(_ view: UIView) {
+      (view as? SceneNativeViewContainer)?.teardown()
+    }
 
-  func resetRecycledNativeViewChild(_ view: UIView) {
-    (view as? SceneNativeViewContainer)?.resetRecycledNativeView()
-  }
+    func resetRecycledNativeViewChild(_ view: UIView) {
+      (view as? SceneNativeViewContainer)?.resetRecycledNativeView()
+    }
+  #endif
 
   func disposeAllNativeViews() {
     for view in views.values { (view as? SceneNativeViewContainer)?.teardown() }

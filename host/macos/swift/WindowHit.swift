@@ -2,8 +2,9 @@ import AppKit
 
 extension NSView {
   fileprivate func windowHit(at point: NSPoint) -> NSView? {
-    guard var root = window?.contentView else { return nil }
-    // The toolbar can cover a control before the next scene moves it.
+    guard let window, var root = window.contentView else { return nil }
+    // AppKit updates the layout rect before the newly attached toolbar can take hits.
+    if window.toolbar?.isVisible == true, !window.contentLayoutRect.contains(point) { return nil }
     // hitTest takes a point in the receiver's parent, here the window.
     while let parent = root.superview { root = parent }
     return root.hitTest(point)

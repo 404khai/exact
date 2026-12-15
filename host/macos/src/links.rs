@@ -25,9 +25,15 @@ pub(crate) fn emit_with_updates(
         selected.worker_engine,
         exact_scene::state::VALUED
     ));
-    if selected.worker_engine {
+    // An Origin presentation is not a Core or worker session. It has no text-scale entry.
+    swift.push_str(
+        "let macSetTextScale: (@convention(c) (UnsafeMutableRawPointer?, Float) -> Int32)? = ",
+    );
+    if selected.origin {
+        swift.push_str("nil\n");
+    } else if selected.worker_engine {
         header.push_str("int32_t exact_worker_text_scale(void *, float);\n");
-        swift.push_str("let exact_mac_text_scale = exact_worker_text_scale\n");
+        swift.push_str("exact_worker_text_scale\n");
         swift.push_str(
             r#"func workerTextAdvance(_ owner: WorkerCoreTextMeasurer, _ width: CGFloat) -> CGFloat { width }
 func workerLabelText(_ owner: WorkerCoreTextMeasurer, _ text: String, _ whitespace: UInt32) -> String? {
@@ -48,8 +54,10 @@ func workerTextFrame(
         );
     } else {
         header.push_str("int32_t exact_mac_text_scale(void *, float);\n");
+        swift.push_str("exact_mac_text_scale\n");
     }
     swift.push_str(&updates::hooks(delivery, ibex));
+    crate::launch::emit(&selected.launch, &mut swift);
     if selected.origin {
         header.push_str("#include \"Origin.h\"\n");
     }
@@ -116,6 +124,7 @@ func workerTextFrame(
     emit_field_and_tier2_links(selected, &mut swift);
     emit_media_and_vector_links(selected, &mut header, &mut swift);
     crate::reader::emit(selected, &mut header, &mut swift);
+    crate::native_views::emit(selected.native_views, &mut swift);
     emit_font_links(selected, &mut swift);
     crate::links_optional::emit_optional_host_links(selected, &mut header, &mut swift);
     crate::links_desktop::emit_desktop_links(selected, &mut header, &mut swift);
