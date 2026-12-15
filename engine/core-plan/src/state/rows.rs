@@ -42,6 +42,7 @@ pub(crate) struct Kept {
 
 /// The kept occurrences of a keyed region.
 pub(crate) struct Rows {
+    projection: Option<Box<leaves::Projection>>,
     region: u32,
     /// The region's site, which prefixes its frame addresses, and its enclosing context.
     path: String,
@@ -498,6 +499,7 @@ impl Program<'_> {
         let (region, path, context) = at;
         let (items, subject) = reading(scope, |scope| self.occurrences(p, region, scope, &Fresh))?;
         let mut rows = Rows {
+            projection: None,
             region,
             path: path.into(),
             context: context.clone(),
@@ -754,10 +756,8 @@ impl Rows {
         });
         if !subject_changed || items.is_some() {
             let items = items.unwrap_or_default();
-            // Direct binding-level fast path: when the subject did not change, there are no
-            // nested regions/writes/hooks/theme, width == 1, and every dirty occurrence is a
-            // single leaf whose non-literal bindings are HostStyle-only, evaluate and publish
-            // only those dynamic bindings directly into `turn` without rebuilding `Node`/`Kept`/`Instances`.
+            // Stable membership lets one direct leaf keep its layout fields.
+            // A host-only update can also skip the layout publisher.
             if !subject_changed
                 && items.is_empty()
                 && inner.is_empty()
@@ -768,6 +768,18 @@ impl Rows {
                 && !self.kept.is_empty()
             {
                 if let Ok(forest) = crate::links::forest(program.program) {
+                    if all_readers_dirty && program.enclosing.is_empty() {
+                        if let Some(updates) =
+                            self.retained_styles(forest, p, turn, scope, previous)?
+                        {
+                            if let Some(offsets) = self.offsets(&updates) {
+                                patch.staged.offsets = Some(offsets);
+                            } else {
+                                self.publish_styles(updates, turn, previous, program, &mut patch)?;
+                            }
+                            return Ok(Some(patch));
+                        }
+                    }
                     let mut plans: BTreeMap<
                         u32,
                         Option<exact_core_regions::template::LeafBindingPlan>,
@@ -1446,6 +1458,7 @@ fn subtree(turn: &Turn<'_>, id: SlotId, out: &mut Vec<SlotId>) {
 
 mod index;
 mod install;
+mod leaves;
 mod remade;
 mod runs;
 

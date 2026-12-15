@@ -2,7 +2,66 @@ use super::*;
 use crate::{demand::ViewQuery, journal::Write, CoreSession, Turn};
 use alloc::{boxed::Box, collections::LinkedList, rc::Rc};
 
+/// Only replacing a winning inline pixel length by another preserves
+/// the cascade, including its authored bits and inheritance subscriptions.
+#[derive(Clone, Copy)]
+pub(crate) enum InlineChanges {
+    Clean,
+    Offsets(u8),
+    Cascade,
+}
+
+impl InlineChanges {
+    fn merge(self, next: Self) -> Self {
+        match (self, next) {
+            (Self::Clean, x) | (x, Self::Clean) => x,
+            (Self::Offsets(a), Self::Offsets(b)) => Self::Offsets(a | b),
+            _ => Self::Cascade,
+        }
+    }
+}
+
 impl LayoutSeam {
+    fn shifted(
+        &mut self,
+        id: SlotId,
+        mask: u8,
+        journal: &mut TxnJournal,
+        driver: &mut Option<Box<dyn LayoutDriver>>,
+    ) -> Result<(), CoreFault> {
+        let row = self.row(id)?;
+        let mut style = row.style.get().try_copy()?;
+        for (index, property) in [
+            StylePropId::TOP,
+            StylePropId::RIGHT,
+            StylePropId::BOTTOM,
+            StylePropId::LEFT,
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            if mask & (1 << index) != 0 {
+                let Some(StyleOperand::Value(value)) = row.inline.get(property) else {
+                    return Err(CoreFault::MalformedStyle);
+                };
+                style.apply(property, value, 0.)?;
+            }
+        }
+        if style.insets == row.style.get().insets {
+            return Ok(());
+        }
+        // These four lengths neither inherit nor feed another property.
+        // Store the new style on the box and leave its subscribers alone.
+        self.clear_mount_memo();
+        let ready = Shared(self.pool.put(Alone::new(style)?)?);
+        self.edit(id, journal)?.style = ready;
+        if let Some(driver) = driver.as_mut() {
+            driver.set_style(id, &self.row(id)?.style.get())?;
+        }
+        self.needs_flush = true;
+        self.sync_paragraph_runs(id, None, driver)
+    }
+
     /// Only a completed peer with the same cascade inputs can supply a result.
     /// Both rows are live in this session and use its current fonts and environment.
     fn matching_style(&self, id: SlotId, peer: SlotId) -> Option<Shared> {
@@ -721,18 +780,32 @@ impl Turn<'_> {
         property: StylePropId,
         value: Option<StyleOperand>,
     ) -> Result<(), CoreFault> {
-        let changed = self.stage(|s| {
-            s.layout
-                .edit(id, &mut s.scratch.journal)?
-                .inline
-                .set(property, value)
+        let collecting = self.style_run.is_some_and(|(target, _)| target == id);
+        let change = self.stage(|s| {
+            let row = s.layout.edit(id, &mut s.scratch.journal)?;
+            let pixel =
+                |operand| matches!(operand, Some(StyleOperand::Value(StyleValue::Length(_))));
+            let offset = collecting
+                && matches!(
+                    property,
+                    StylePropId::TOP | StylePropId::RIGHT | StylePropId::BOTTOM | StylePropId::LEFT
+                )
+                && pixel(value)
+                && pixel(row.inline.get(property));
+            Ok(if !row.inline.set(property, value)? {
+                InlineChanges::Clean
+            } else if offset {
+                InlineChanges::Offsets(1 << (property.0 - StylePropId::TOP.0))
+            } else {
+                InlineChanges::Cascade
+            })
         })?;
-        if !changed {
+        if matches!(change, InlineChanges::Clean) {
             return Ok(());
         }
-        if let Some((target, dirty)) = &mut self.style_run {
+        if let Some((target, changes)) = &mut self.style_run {
             if *target == id {
-                *dirty = true;
+                *changes = changes.merge(change);
                 return Ok(());
             }
         }
@@ -759,15 +832,19 @@ impl Turn<'_> {
         peer: Option<SlotId>,
         publish: impl FnOnce(&mut Self) -> Result<(), CoreFault>,
     ) -> Result<(), CoreFault> {
-        let previous = self.style_run.replace((id, false));
+        let previous = self.style_run.replace((id, InlineChanges::Clean));
         let result = publish(self);
-        let dirty = self.style_run.is_some_and(|(_, changed)| changed);
+        let changes = self.style_run.map(|(_, changes)| changes);
         self.style_run = previous;
         self.guarded(|_| result)?;
-        if dirty {
-            self.restyle_box(id, peer.filter(|_| previous.is_none()))?;
+        match changes {
+            Some(InlineChanges::Offsets(mask)) if previous.is_none() => self.stage(|s| {
+                s.layout
+                    .shifted(id, mask, &mut s.scratch.journal, &mut s.layout_links.driver)
+            }),
+            None | Some(InlineChanges::Clean) => Ok(()),
+            _ => self.restyle_box(id, peer.filter(|_| previous.is_none())),
         }
-        Ok(())
     }
 
     pub fn set_layout_style(&mut self, id: SlotId, site: StyleSite) -> Result<(), CoreFault> {
