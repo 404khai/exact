@@ -1136,6 +1136,7 @@ grow = [
   [215, "Present opt-in UIKit document selection and exercise all-or-nothing imports and release linkage (LLP 1069.002)."],
   [7, "Keep an active document import distinct from a dismissed UIKit picker and match callbacks to their request (LLP 1172.015 E8)."],
   [22, "Respect explicit iOS scene destinations across restoration. LLP 1212.003."],
+  [1, "Report the session refusal when publishing the first button measurements fails."],
   [120, "Decode bound outlines and metrics on existing layers, exercising Core Graphics and device object generation (LLP 1177.019)."],
   [1, "Point unsupported editor resize values to a handle-free textarea (LLP 1245.001 D1)."],
   [14, "Expose the navigation padding sources with their measured clearance. LLP 1245.000."],
