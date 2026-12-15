@@ -6894,6 +6894,7 @@
     ["grouped-header-padding-bottom", "style length", 10, 10, 10, 10],
     ["grouped-footer-padding-top", "style length", 8, 10, 8, 8],
     ["grouped-footer-padding-bottom", "style length", 6, 1, 6, 6],
+    ["grouped-header-font", "style", "1rem", "-exact-body", "-exact-body", "-exact-body"],
     ["grouped-footer-font", "style", "-exact-footnote", "-exact-subheadline", "-exact-footnote", "-exact-footnote"],
     ["grouped-header-weight", "style", 600, 700, 600, 600],
     ["grouped-card-inset", "style length", 16, 20, 16, 16],
