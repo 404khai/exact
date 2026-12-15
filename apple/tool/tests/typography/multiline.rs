@@ -645,7 +645,6 @@ struct MultilineLineHeightMain {
   }
 
   static func main() {
-    fractionalAdvances()
     intrinsicWidths()
     // Stack a body and caption across many rows. Rounding each box changes the last baseline.
     for scale: CGFloat in [3, 2, 1, 3] {
@@ -656,6 +655,8 @@ struct MultilineLineHeightMain {
           "fractional rows at scale \(scale) measured \(8 * (body.height + caption.height))")
       }
     }
+    // Check width after the row-height mutation has exercised its own diagnostic.
+    fractionalAdvances()
     explicitBaselines()
     paintedBaselines()
     naturalHeights()
