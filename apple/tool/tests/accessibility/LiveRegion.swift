@@ -13,6 +13,7 @@ enum SceneKind: UInt32 {
   case box = 1
   case text = 2
   case progress = 3
+  case button = 4
 }
 enum SceneFlag {
   static let disabled: UInt32 = 1 << 0
@@ -21,6 +22,7 @@ enum SceneFlag {
   static let fieldKey: UInt32 = 1 << 3, focusable: UInt32 = 1 << 4
 }
 enum SceneState {
+  static let selected: UInt32 = 1 << 7
   static let hidden: UInt32 = 1 << 0
   static let valued: UInt32 = 1 << 1
   static let vertical: UInt32 = 1 << 6
@@ -46,7 +48,9 @@ enum SceneRole: UInt32 {
   var traits: UIAccessibilityTraits { self == .button ? .button : .staticText }
   var access: RoleAccess? { self == .separator ? RoleAccess(percent: true) : nil }
 }
-func stateTraits(_ state: UInt32) -> UIAccessibilityTraits { [] }
+func stateTraits(_ state: UInt32) -> UIAccessibilityTraits {
+  state & SceneState.selected != 0 ? .selected : []
+}
 func argument(_ name: String) -> String? { nil }
 
 struct ExactSceneNode {
@@ -241,7 +245,45 @@ struct AccessObsMain {
         && !view.accessibilityTraits.contains(.adjustable), "adjustment survived recycling")
   }
 
+  static func checkButtonSelection() {
+    let host = SessionView()
+    let scene = host.snapshot!
+    scene.nodes[7] = ExactSceneNode(node: 7, generation: 1, kind: SceneKind.button.rawValue)
+    scene.roles[7] = .button
+    let button = UIButton(type: .system)
+    button.configuration = .plain()
+    button.accessibilityIdentifier = "choice"
+    var presses = 0
+    button.addAction(UIAction { _ in presses += 1 }, for: .touchUpInside)
+    for selected in [true, false, true] {
+      scene.authoredRows[7] = ExactSceneAuthored(
+        node: 7, role: SceneRole.button.rawValue, state: selected ? SceneState.selected : 0)
+      host.presentAccess(button, 7)
+      check(button.accessibilityTraits.contains(.selected) == selected, "wrong selected trait")
+      check(button.isSelected == selected, "button and trait disagree")
+      check(button.accessibilityIdentifier == "choice", "selection lost button identity")
+    }
+    check(presses == 0, "projection triggered an action")
+    button.sendActions(for: .touchUpInside)
+    button.sendActions(for: .touchUpInside)
+    check(presses == 2 && button.isSelected, "repeated press changed committed selection")
+    scene.nodes[7]?.flags = SceneFlag.disabled
+    button.isEnabled = false
+    host.presentAccess(button, 7)
+    check(button.isSelected && button.accessibilityTraits.contains(.notEnabled), "disabled choice")
+    scene.authoredRows[7] = nil
+    host.presentAccess(button, 7)
+    check(!button.isSelected && !button.accessibilityTraits.contains(.selected), "stale choice")
+
+    // The platform owns the selection of a non-button control backed by UIButton.
+    scene.nodes[7]?.kind = SceneKind.box.rawValue
+    button.isSelected = true
+    host.presentAccess(button, 7)
+    check(button.isSelected, "overwrote native selection")
+  }
+
   static func main() {
+    checkButtonSelection()
     if #available(iOS 17.0, *) { checkSeparator() }
     // 1. Non-finite CGRect values MUST produce valid JSON without NSInvalidArgumentException.
     let nanRect = CGRect(x: CGFloat.nan, y: 12, width: CGFloat.infinity, height: 42)
