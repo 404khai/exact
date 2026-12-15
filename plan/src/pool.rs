@@ -1,25 +1,30 @@
-//! The plan's interned strings. A decoded plan reads them where its bytes
-//! hold them: a plan linked into the binary lends its static bytes, any
-//! other keeps one copy of the pool; a plan a compiler builds, or a string
-//! interned after the decode, is its own `String`. Borrowing avoids an
-//! allocation per decoded string.
+//! Interned strings by id. A static plan lends its encoded pool. For
+//! other input, keep the validated text together so looking up an id
+//! never scans an owned string again. Later additions keep their ids.
 
 use crate::{bytes::Reader, PlanError};
-use alloc::{
-    borrow::{Cow, ToOwned},
-    boxed::Box,
-    string::String,
-    vec::Vec,
-};
+use alloc::{borrow::ToOwned, boxed::Box, string::String, vec::Vec};
+
+#[derive(Clone)]
+enum Pool {
+    /// The wire records, each with a four-byte length before its text.
+    Static(&'static [u8]),
+    /// The same strings without the lengths.
+    Text(Box<str>),
+}
+
+impl Default for Pool {
+    fn default() -> Self {
+        Self::Static(&[])
+    }
+}
 
 /// A plan's strings by id: the pool its bytes decoded to, then those interned since.
 #[derive(Clone, Default)]
 pub struct Strings {
-    /// The encoded records, `[len: u32 LE][UTF-8 bytes]`, each validated
-    /// when decoded and never written after.
-    pool: Cow<'static, [u8]>,
-    /// Each pooled string's text, as an offset into `pool`.
-    at: Vec<u32>,
+    pool: Pool,
+    /// Exclusive end of each record in the pool.
+    ends: Vec<u32>,
     /// Strings interned after the decode; their ids follow the pool's.
     extra: Vec<String>,
 }
@@ -57,27 +62,32 @@ impl Strings {
         lent: Option<&'static [u8]>,
     ) -> Result<Self, PlanError> {
         let start = whole.len() - r.remaining();
-        let mut at = Vec::with_capacity(r.reserve(n, 4));
+        let mut ends = Vec::with_capacity(r.reserve(n, 4));
+        let mut text = String::new();
         for _ in 0..n {
-            let text = r.str()?;
-            let end = whole.len() - r.remaining();
-            at.push((end - text.len() - start) as u32);
+            let word = r.str()?;
+            let end = if lent.is_some() {
+                whole.len() - r.remaining() - start
+            } else {
+                text.push_str(word);
+                text.len()
+            };
+            ends.push(u32::try_from(end).map_err(|_| PlanError::BadCount(u32::MAX))?);
         }
-        let end = whole.len() - r.remaining();
         let pool = match lent {
-            Some(lent) => Cow::Borrowed(&lent[start..end]),
-            None => Cow::Owned(whole[start..end].to_vec()),
+            Some(bytes) => Pool::Static(&bytes[start..whole.len() - r.remaining()]),
+            None => Pool::Text(text.into_boxed_str()),
         };
         Ok(Strings {
             pool,
-            at,
+            ends,
             extra: Vec::new(),
         })
     }
 
     /// How many strings have ids.
     pub fn len(&self) -> usize {
-        self.at.len() + self.extra.len()
+        self.ends.len() + self.extra.len()
     }
 
     /// Whether none has.
@@ -87,13 +97,17 @@ impl Strings {
 
     /// The string with id `id`, if there is one.
     pub fn get(&self, id: usize) -> Option<&str> {
-        match self.at.get(id) {
-            Some(&at) => {
-                let at = at as usize;
-                let len = u32::from_le_bytes(self.pool[at - 4..at].try_into().ok()?) as usize;
-                core::str::from_utf8(self.pool.get(at..at + len)?).ok()
-            }
-            None => self.extra.get(id - self.at.len()).map(String::as_str),
+        let Some(&end) = self.ends.get(id) else {
+            return self.extra.get(id - self.ends.len()).map(String::as_str);
+        };
+        let start = if id == 0 {
+            0
+        } else {
+            self.ends[id - 1] as usize
+        };
+        match &self.pool {
+            Pool::Text(text) => text.get(start..end as usize),
+            Pool::Static(bytes) => core::str::from_utf8(bytes.get(start + 4..end as usize)?).ok(),
         }
     }
 
@@ -114,23 +128,27 @@ impl Strings {
 
     /// Replace the string with id `id`.
     pub fn set(&mut self, id: usize, s: impl Into<String>) {
-        if id < self.at.len() {
+        if id < self.ends.len() {
             // A pooled string moves out of the pool: the ids after it stay.
             let pooled: Vec<String> = self.iter().map(str::to_owned).collect();
-            self.pool = Cow::Borrowed(&[]);
-            self.at = Vec::new();
+            self.pool = Pool::default();
+            self.ends = Vec::new();
             self.extra = pooled;
         }
-        self.extra[id - self.at.len()] = s.into();
+        self.extra[id - self.ends.len()] = s.into();
     }
 
     /// Which plan's strings these are, for a cache keyed by the plan: the
-    /// address of the buffer that holds them.
+    /// address of their backing storage or offset table.
     pub fn identity(&self) -> usize {
-        if self.at.is_empty() {
+        if self.ends.is_empty() {
             self.extra.as_ptr() as usize
         } else {
-            self.pool.as_ptr() as usize
+            match &self.pool {
+                Pool::Static(bytes) => bytes.as_ptr() as usize,
+                // Even a nonempty pool may consist entirely of empty strings.
+                Pool::Text(_) => self.ends.as_ptr() as usize,
+            }
         }
     }
 }
@@ -207,17 +225,38 @@ mod tests {
     }
 
     #[test]
+    fn owned_pool_keeps_only_validated_text_between_strings() {
+        let words = ["", "é", "", "東京", "\0", "🦀", ""];
+        let bytes = encoded(&words);
+        let pool = Strings::decode(&mut Reader::new(&bytes), &bytes, None).unwrap();
+        assert!(pool.iter().eq(words));
+        for index in 1..words.len() {
+            assert_eq!(
+                pool[index - 1].as_bytes().as_ptr_range().end,
+                pool[index].as_ptr()
+            );
+        }
+        assert_eq!(encoded(&pool.iter().collect::<Vec<_>>()), bytes);
+    }
+
+    #[test]
     fn a_static_plan_lends_its_bytes() {
-        let bytes: &'static [u8] = Box::leak(encoded(&["x", "yz"]).into_boxed_slice());
+        let words = ["", "yz", "é", "", "🦀"];
+        let bytes: &'static [u8] = Box::leak(encoded(&words).into_boxed_slice());
         let mut r = Reader::new(bytes);
         let strings = Strings::decode(&mut r, bytes, Some(bytes)).unwrap();
-        let text = strings.get(1).unwrap();
+        assert!(strings.iter().eq(words));
         let range = bytes.as_ptr_range();
-        assert!(
-            range.contains(&text.as_ptr()),
-            "the text is read from the static bytes"
-        );
-        assert!(matches!(strings.pool, Cow::Borrowed(_)));
+        assert!(strings.iter().all(|text| range.contains(&text.as_ptr())));
+    }
+
+    #[test]
+    fn even_pools_of_empty_strings_have_distinct_cache_keys() {
+        let bytes = encoded(&["", ""]);
+        let pool = Strings::decode(&mut Reader::new(&bytes), &bytes, None).unwrap();
+        let copy = pool.clone();
+        assert_eq!(copy, pool);
+        assert_ne!(copy.identity(), pool.identity());
     }
 
     #[test]
