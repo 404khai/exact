@@ -437,7 +437,7 @@ mod shop {
             &p.session.take_local_calls(),
             "local/item-code",
             "normalize",
-            Value::list(vec![Value::from("abc42")]),
+            Value::list(vec![Value::record(vec![Value::from("abc42")])]),
         );
         assert!(p.requests().is_empty());
         assert!(p
