@@ -151,21 +151,17 @@ final class SceneVectorView: NSView {
 
   func repaint() {
     guard let rec = record else { return }
-    let dark = macViewIsDark(self)
-    let ap = NSAppearance(named: dark ? .darkAqua : .aqua) ?? effectiveAppearance
-    var defaultCG = NSColor.labelColor.cgColor
-    ap.performAsCurrentDrawingAppearance {
-      defaultCG = NSColor.labelColor.cgColor
-    }
+    let drawing = macViewAppearance(self)
+    let dark = drawing.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+    let current =
+      hasAuthoredCurrent
+      ? packedNSColor(dark ? currentColorDark : currentColorLight).cgColor : macLabelInk(drawing)
     func resolve(_ paint: VectorPaint, opacity: CGFloat) -> CGColor? {
       switch paint {
       case .none:
         return nil
       case .current:
-        let base =
-          hasAuthoredCurrent
-          ? packedNSColor(dark ? currentColorDark : currentColorLight).cgColor : defaultCG
-        return opacity < 0.999 ? base.copy(alpha: base.alpha * opacity) : base
+        return opacity < 0.999 ? current.copy(alpha: current.alpha * opacity) : current
       case .color(let l, let d):
         let base = packedNSColor(dark ? d : l).cgColor
         return opacity < 0.999 ? base.copy(alpha: base.alpha * opacity) : base

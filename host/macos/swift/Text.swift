@@ -624,7 +624,7 @@ final class SceneTextView: SceneIdentifiedView {
 
   private var cachedImage: CGImage?
   private var cachedSize: CGSize = .zero
-  private var cachedDark = false
+  private var cachedAppearance: NSAppearance?
   private var cachedScale: CGFloat = 0
 
   var intrinsicLineHeight: CGFloat { lastFontHeight }
@@ -781,7 +781,8 @@ final class SceneTextView: SceneIdentifiedView {
   /// scrolling an enclosing clip view performs ZERO glyph redraws (`Exact2 #1762`, `#3603`, `Trap 30`).
   override func updateLayer() {
     guard let layer else { return }
-    let dark = isDark
+    let drawing = macViewAppearance(self)
+    let dark = drawing.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
     if let p = boxPaint {
       let bg = dark ? p.backgroundDark : p.backgroundLight
       layer.backgroundColor = (bg & 255) != 0 ? packedNSColor(bg).cgColor : nil
@@ -818,7 +819,7 @@ final class SceneTextView: SceneIdentifiedView {
     } else {
       space = CGColorSpaceCreateDeviceRGB()
     }
-    if cachedSize == bounds.size && cachedScale == scale && cachedDark == dark,
+    if cachedSize == bounds.size && cachedScale == scale && cachedAppearance === drawing,
       let img = cachedImage, !macCoreOffMain || img.colorSpace == space
     {
       if layer.contents == nil {
@@ -827,21 +828,8 @@ final class SceneTextView: SceneIdentifiedView {
       }
       return
     }
-    // Resolve appearance before comparing pixels, even on first attachment.
-    let ink: CGColor
-    if hasAuthoredInk {
-      let liveColor = packedNSColor(dark ? darkInk : lightInk).cgColor
-      ink = liveColor
-    } else {
-      let ap =
-        appearance
-        ?? (dark ? NSAppearance(named: .darkAqua) : NSAppearance(named: .aqua))
-        ?? effectiveAppearance
-      var color: CGColor?
-      ap.performAsCurrentDrawingAppearance { color = NSColor.labelColor.cgColor }
-      guard let color else { return }
-      ink = color
-    }
+    let ink =
+      hasAuthoredInk ? packedNSColor(dark ? darkInk : lightInk).cgColor : macLabelInk(drawing)
     let draw = { self.drawText(label, ink, scale, space) }
     let image = boxPaint == nil ? appRowImage(self, label, ink, scale, space, draw) : draw()
     guard let img = image else {
@@ -851,7 +839,7 @@ final class SceneTextView: SceneIdentifiedView {
     }
     cachedImage = img
     cachedSize = bounds.size
-    cachedDark = dark
+    cachedAppearance = drawing
     cachedScale = scale
     layer.contentsScale = scale
     // On flipped `NSView` (`layer.isGeometryFlipped == true`), `.bottomLeft` pins row 0 (top of
@@ -1054,6 +1042,13 @@ func macViewAppearance(_ view: NSView) -> NSAppearance {
     cur = v.superview
   }
   return view.window?.appearance ?? view.effectiveAppearance
+}
+
+// Vibrant surfaces can use different label opacity within the same light or dark scheme.
+func macLabelInk(_ drawing: NSAppearance) -> CGColor {
+  var ink: CGColor?
+  drawing.performAsCurrentDrawingAppearance { ink = NSColor.labelColor.cgColor }
+  return ink ?? NSColor.labelColor.cgColor
 }
 
 func macViewIsDark(_ view: NSView) -> Bool {
