@@ -1,6 +1,7 @@
 # A map callback can put actions in a list
 
-**Status:** Open
+**Status:** Closed
+**Resolution:** The type checker applies the list item rule to map callback results before inferring the new list type. Tests exercise mapped actions and regular values.
 **Systems:** Contract types
 **Author:** Compiler and motion audit
 **Date:** 2026-12-15

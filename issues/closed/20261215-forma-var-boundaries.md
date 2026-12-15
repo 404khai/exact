@@ -1,6 +1,7 @@
 # A variable next to a suffix silently selects a different design token
 
-**Status:** Open
+**Status:** Closed
+**Resolution:** Variable substitution separates adjacent name characters. Regression cases cover both sides and verify that a joined token can no longer capture the reference.
 **Systems:** Contract lowering, Forma
 **Author:** Compiler and motion audit
 **Date:** 2026-12-15

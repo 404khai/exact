@@ -1,6 +1,7 @@
 # Missing measure tokens produce generic property errors
 
-**Status:** Open
+**Status:** Closed
+**Resolution:** The style checker identifies absent dotted measures in otherwise valid values, including shorthand sides and conditional arms. Regression tests keep syntax and wrong-kind diagnostics distinct.
 **Systems:** Contract lowering, Forma
 **Author:** Compiler and motion audit
 **Date:** 2026-12-15

@@ -10,6 +10,20 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 /// it is the dark side.
 pub type Target = (Option<String>, bool);
 
+// Accepted selectors contain only classes, attributes, pseudo-classes and types.
+pub(super) type Specificity = (usize, usize);
+
+pub(super) fn specificity(selector: &str) -> Specificity {
+    let mut rank = (0, 0);
+    for part in selector.split_whitespace().flat_map(split_compound) {
+        match part {
+            "html" | "body" => rank.1 += 1,
+            _ => rank.0 += 1,
+        }
+    }
+    rank
+}
+
 /// One declaration as read: its block (as the report names it), variable,
 /// value and the blocks it sets.
 pub type Decl = (String, String, String, Vec<Target>);
@@ -91,9 +105,11 @@ pub fn block_name(t: &Target) -> String {
 
 /// `var(--x)`'s name.
 pub fn reference(value: &str) -> Option<&str> {
-    value
-        .trim()
-        .strip_prefix("var(")?
+    let (function, argument) = value.trim().split_once('(')?;
+    if !function.eq_ignore_ascii_case("var") {
+        return None;
+    }
+    argument
         .strip_suffix(')')
         .map(str::trim)
         .filter(|n| n.starts_with("--") && !n.contains(','))

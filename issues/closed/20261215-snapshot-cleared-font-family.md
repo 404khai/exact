@@ -1,6 +1,7 @@
 # An empty font family loses its authored declaration during inspection
 
-**Status:** Open
+**Status:** Closed
+**Resolution:** Inspection distinguishes a cleared family from a stack index. Tests cover literal, prop and conditional clears and check that no error was recorded.
 **Systems:** CoreEngine, style inspection
 **Author:** Compiler and motion audit
 **Date:** 2026-12-15

@@ -1,6 +1,7 @@
 # A digit after a hyphen truncates the inline theme error
 
-**Status:** Open
+**Status:** Closed
+**Resolution:** The theme parser explains the hyphen rule at an adjacent numeric suffix and suggests the joined identifier. Tests retain the generic error for other malformed entries.
 **Systems:** Contract syntax
 **Author:** Compiler and motion audit
 **Date:** 2026-12-15

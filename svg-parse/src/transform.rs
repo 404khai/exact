@@ -25,21 +25,24 @@ pub fn mul(a: Affine, b: Affine) -> Affine {
     ]
 }
 
-/// The inverse, or `None` when singular.
+/// Return the inverse when nonsingular and representable.
 pub fn invert(m: Affine) -> Option<Affine> {
+    let m = m.map(f64::from);
     let det = m[0] * m[3] - m[1] * m[2];
     if det.abs() < 1e-12 || !det.is_finite() {
         return None;
     }
     let i = 1.0 / det;
-    Some([
+    let inverse = [
         m[3] * i,
         -m[1] * i,
         -m[2] * i,
         m[0] * i,
         (m[2] * m[5] - m[3] * m[4]) * i,
         (m[1] * m[4] - m[0] * m[5]) * i,
-    ])
+    ]
+    .map(|v| v as f32);
+    inverse.iter().all(|n| n.is_finite()).then_some(inverse)
 }
 
 /// A point through `m`.

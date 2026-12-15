@@ -364,12 +364,7 @@ impl<'a> Checker<'a> {
             ));
             return false;
         }
-        let differs = values.iter().filter_map(Value::color).any(|v| match v {
-            Folded::One(_) => false,
-            Folded::Pair(light, dark) => !same(*light, *dark),
-            Folded::Host(_) => true,
-        });
-        if differs {
+        if scheme_differs(values) {
             self.errors.push(Diagnostic::new(
                 "forma-scheme-fixed",
                 format!("`{}` is marked `scheme=fixed` but its value differs between light and dark: drop the mark, or give it one colour", t.name.value),
@@ -978,6 +973,14 @@ impl<'a> Checker<'a> {
         }
         Some(first)
     }
+}
+
+pub(crate) fn scheme_differs(values: &[Value]) -> bool {
+    values.iter().filter_map(Value::color).any(|v| match v {
+        Folded::One(_) => false,
+        Folded::Pair(light, dark) => !same(*light, *dark),
+        Folded::Host(_) => true,
+    })
 }
 
 /// The same colour, whatever its form: `#ffffff` is `color(srgb 1 1 1)`.

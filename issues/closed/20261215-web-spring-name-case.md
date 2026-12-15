@@ -1,6 +1,7 @@
 # Capitalizing a spring function changes its settling time
 
-**Status:** Open
+**Status:** Closed
+**Resolution:** Reference box measurement recognizes the spring function in any ASCII case. The duration test covers uppercase spelling.
 **Systems:** Web motion
 **Author:** Compiler and motion audit
 **Date:** 2026-12-15

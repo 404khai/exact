@@ -189,6 +189,8 @@ fn font_inherit_clears_every_font_longhand() {
         StyleId::FontSize,
         StyleId::LineHeight,
         StyleId::FontFamily,
+        StyleId::FontVariantNumeric,
+        StyleId::FontVariantLigatures,
     ] {
         assert!(
             node.style.written.has(row) && !node.style.mask.has(row),

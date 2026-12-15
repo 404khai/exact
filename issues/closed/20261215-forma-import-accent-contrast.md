@@ -1,6 +1,7 @@
 # A theme import offers a white tint behind white button labels
 
-**Status:** Open
+**Status:** Closed
+**Resolution:** Role suggestions use the folded primary color and the control label threshold. Low contrast leaves the token available with a note instead of a role operation.
 **Systems:** Forma imports
 **Author:** Compiler and motion audit
 **Date:** 2026-12-15

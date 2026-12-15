@@ -299,3 +299,134 @@ fn a_length_token_in_a_math_function_compiles() {
         }
     }
 }
+
+#[test]
+fn missing_dotted_measures_name_the_authored_value() {
+    for row in [
+        "width=\"space.missing\"",
+        "padding=\"0 space.missing\"",
+        "width=\"calc(space.missing + 1px)\"",
+        "grid-template-columns=\"space.missing 1fr\"",
+        "flex=\"1 space.missing\"",
+        "width=false ? \"4px\" : \"space.missing\"",
+        "opacity=\"number.missing\"",
+    ] {
+        let source = format!("component App\n  view\n    column {row}\n      text \"ok\"\n");
+        let path = app(
+            "missing-measure",
+            &[("app.contract", &source), ("app.forma", DESIGN)],
+        );
+        let error = contract::compile_path(&path).err().unwrap();
+        assert_eq!(error.id, "forma-unknown-token", "{row}: {error}");
+        let value = row.split('"').rev().nth(1).unwrap();
+        assert!(error.message.contains(value), "{row}: {error}");
+    }
+    for (value, expected) in [
+        ("calc(space.missing + )", "lower-attr-value"),
+        ("3space.missing", "lower-attr-value"),
+        ("var(--absent)", "forma-unknown-token"),
+        ("ink", "forma-kind"),
+    ] {
+        let source =
+            format!("component App\n  view\n    column width=\"{value}\"\n      text \"ok\"\n");
+        let path = app(
+            "invalid-measure",
+            &[("app.contract", &source), ("app.forma", DESIGN)],
+        );
+        assert_eq!(
+            contract::compile_path(&path).err().unwrap().id,
+            expected,
+            "{value}"
+        );
+    }
+}
+
+#[test]
+fn substitution_never_fuses_a_variable_with_an_adjacent_identifier() {
+    let design = "forma t\n\ntheme\n  pane.primary = #223344\n  pane.primary.stripe = #556677\n  pane.primary2 = #112233\n";
+    for attr in ["var(--pane.primary).stripe", "var(--pane.primary)2"] {
+        let src = format!("component App\n  view\n    text \"ok\" color=\"{attr}\"\n");
+        let path = app("adjacent", &[("app.contract", &src), ("app.forma", design)]);
+        assert!(contract::compile_path(&path).is_err(), "{attr}");
+    }
+}
+
+#[test]
+fn indent_keywords_are_whole_words() {
+    for name in ["indent.hanging", "indent.each-line"] {
+        let design = format!("forma t\n\ntheme\n  {name} = 12px\n");
+        let src = format!("component App\n  view\n    text \"ok\" text-indent=\"{name}\"\n");
+        let path = app(
+            "indent-token",
+            &[("app.contract", &src), ("app.forma", &design)],
+        );
+        contract::compile_path(&path).unwrap_or_else(|e| panic!("{e}"));
+    }
+    for value in ["12px hanging", "12px each-line"] {
+        let src = format!("component App\n  view\n    text \"ok\" text-indent=\"{value}\"\n");
+        assert!(contract::compile(&src).is_err());
+    }
+}
+
+#[test]
+fn a_bad_synthetic_colour_reports_once_per_source_location() {
+    let src = "component App\n  view\n    column\n      text \"one\" color=\"light-dark(ink, missing.one)\"\n      text \"two\" color=\"light-dark(paper, missing.two)\"\n";
+    let path = app(
+        "synthetic-errors",
+        &[("app.contract", src), ("app.forma", DESIGN)],
+    );
+    let errors = contract::compile_path_all(&path, false).err().unwrap();
+    assert_eq!(errors.len(), 2, "{errors:?}");
+    assert!(errors.iter().all(|e| e.id == "forma-unknown-token"));
+    assert!(errors.iter().any(|e| e.message.contains("missing.one")));
+    assert!(errors.iter().any(|e| e.message.contains("missing.two")));
+}
+
+#[test]
+fn composite_variables_reach_style_bindings() {
+    let build = |ink: &str| {
+        let src = format!(
+            r#"fn lift(active: bool) -> string = active ? "0 1px 2px {ink}" : "none"
+
+component App
+  state raised = true
+  state shadow = "0 2px 3px {ink}"
+  derive edge = "0 3px 4px {ink}"
+  derive edge2 = raised ? edge : "none"
+  action liftMore
+    shadow = "0 4px 5px {ink}"
+  view
+    column box-shadow=edge2
+      text "fn" box-shadow=lift(raised)
+      button press=liftMore box-shadow=shadow
+        text "state"
+"#
+        );
+        let path = app(
+            "bound-shadow",
+            &[("app.contract", &src), ("app.forma", DESIGN)],
+        );
+        contract::compile_path(&path)
+    };
+    let named = build("ink").unwrap();
+    let var = build("var(--ink)").unwrap();
+    assert_eq!(named.encode(), var.encode());
+    assert_eq!(
+        build("var(--missing)").err().unwrap().id,
+        "forma-unknown-token"
+    );
+}
+
+#[test]
+fn sharing_a_composite_variable_with_text_preserves_its_spelling() {
+    let src = "component App\n  derive shadow = \"0 1px 2px var(--ink)\"\n  view\n    text shadow box-shadow=shadow\n";
+    let path = app("also-text", &[("app.contract", src), ("app.forma", DESIGN)]);
+    let plan = contract::compile_path(&path).unwrap();
+    let bytes = plan.encode();
+    for value in ["0 1px 2px ink", "0 1px 2px var(--ink)"] {
+        assert!(
+            bytes.windows(value.len()).any(|w| w == value.as_bytes()),
+            "{value}"
+        );
+    }
+}

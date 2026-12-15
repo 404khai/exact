@@ -88,6 +88,64 @@ pub(crate) fn names_case(decl: &str, value: &str) -> bool {
         .is_some_and(|cases| cases.split('|').any(|c| c.trim() == value))
 }
 
+/// Inference can widen a choice of literals to string. Check its branches against the
+/// package's vocabulary with the same contextual check used by component props.
+pub(crate) fn accepts_prop(
+    decl: &str,
+    value: &Expr,
+    ty: &Ty,
+    scope: &contract_types::Scope,
+    shapes: &contract_types::Shapes,
+) -> bool {
+    if fits(decl, ty) {
+        return true;
+    }
+    if let Expr::Str(word, _) = value {
+        return names_case(decl, word);
+    }
+    let span = value.span();
+    let Some(want) = enum_prop(decl.trim(), ty, span) else {
+        return false;
+    };
+    contract_types::ascribe(ty, value, &want, shapes, span, scope).is_ok()
+}
+
+fn enum_prop(
+    decl: &str,
+    ty: &Ty,
+    span: contract_syntax::Span,
+) -> Option<contract_syntax::TypeExpr> {
+    use contract_syntax::TypeExpr;
+    if let Some(inner) = decl
+        .strip_prefix("option<")
+        .and_then(|s| s.strip_suffix('>'))
+    {
+        return match ty {
+            Ty::Option(t) => Some(TypeExpr::Option(
+                Box::new(enum_prop(inner.trim(), t, span)?),
+                span,
+            )),
+            _ => enum_prop(inner.trim(), ty, span),
+        };
+    }
+    if let Some(inner) = decl
+        .strip_suffix("[]")
+        .or_else(|| decl.strip_prefix("list<")?.strip_suffix('>'))
+    {
+        let (Ty::List(t) | Ty::BoundedList(t, _)) = ty else {
+            return None;
+        };
+        return Some(TypeExpr::List(
+            Box::new(enum_prop(inner.trim(), t, span)?),
+            span,
+        ));
+    }
+    Some(TypeExpr::Enum(
+        cases(decl)?.into_iter().map(str::to_owned).collect(),
+        span,
+    ))
+}
+
 /// Whether a value of type `ty` is what declaration `decl` names, as a
 /// prop's value given where the package declares the prop. A declaration
 /// the check does not read (`handle<track>`) admits anything.

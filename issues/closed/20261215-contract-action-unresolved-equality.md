@@ -1,6 +1,7 @@
 # An unknown operand hides an invalid comparison with an action
 
-**Status:** Open
+**Status:** Closed
+**Resolution:** The equality checker diagnoses a known action before deferring an unresolved operand. Tests cover both orders, both operators and a preceding error.
 **Systems:** Contract types
 **Author:** Compiler and motion audit
 **Date:** 2026-12-15

@@ -303,10 +303,7 @@ fn parse(d: &str) -> (Path, Vec<usize>, bool, Vec<AuthoredCommand>) {
             _ => break,
         }
         // A coordinate `f32` cannot hold is an error.
-        if !out[whole_len(&ends)..]
-            .iter()
-            .all(|seg| seg.within(f32::MAX))
-        {
+        if !finite(&out[whole_len(&ends)..]) {
             break;
         }
         debug_assert!(lx.i > start, "a path command must consume input");
@@ -473,6 +470,10 @@ pub fn parse_points(text: &str) -> Vec<(f32, f32)> {
     out
 }
 
+fn finite(segments: &[Seg]) -> bool {
+    segments.iter().all(|segment| segment.within(f32::MAX))
+}
+
 impl Path {
     /// A polyline, or a closed polygon.
     pub fn polyline(points: &[(f32, f32)], close: bool) -> Path {
@@ -529,6 +530,9 @@ impl Path {
     /// extremes are found where its derivative is zero, not at its control
     /// points.
     pub fn bounds(&self) -> Option<(f32, f32, f32, f32)> {
+        if !finite(&self.0) {
+            return None;
+        }
         let mut b: Option<(f64, f64, f64, f64)> = None;
         let mut add = |x: f64, y: f64| {
             b = Some(match b {
@@ -567,13 +571,19 @@ impl Path {
                 Seg::Close => {}
             }
         }
-        b.map(|(x0, y0, x1, y1)| (x0 as f32, y0 as f32, (x1 - x0) as f32, (y1 - y0) as f32))
+        let (x, y, right, bottom) = b?;
+        let (width, height) = ((right - x) as f32, (bottom - y) as f32);
+        (width.is_finite() && height.is_finite()).then_some((x as f32, y as f32, width, height))
     }
 
-    /// Every point through an affine `[a, b, c, d, e, f]`.
+    /// Map every point. An invalid transform or an unrepresentable point discards the path.
     pub fn transformed(&self, m: [f32; 6]) -> Path {
-        let p = |x: f32, y: f32| (m[0] * x + m[2] * y + m[4], m[1] * x + m[3] * y + m[5]);
-        Path(
+        let [a, b, c, d, e, f] = m.map(f64::from);
+        let p = |x: f32, y: f32| {
+            let (x, y) = (f64::from(x), f64::from(y));
+            ((a * x + c * y + e) as f32, (b * x + d * y + f) as f32)
+        };
+        let mapped = Path(
             self.0
                 .iter()
                 .map(|s| match *s {
@@ -594,7 +604,12 @@ impl Path {
                     Seg::Close => Seg::Close,
                 })
                 .collect(),
-        )
+        );
+        if finite(&mapped.0) && m.iter().all(|v| v.is_finite()) {
+            mapped
+        } else {
+            Path::default()
+        }
     }
 }
 

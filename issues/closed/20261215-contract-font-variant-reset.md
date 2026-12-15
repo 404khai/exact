@@ -1,6 +1,7 @@
 # Inheriting a font leaves two font variants behind
 
-**Status:** Open
+**Status:** Closed
+**Resolution:** Both reset keywords write the numeric and ligature variant rows. The style bridge preserves the written bit on CSS clears. Tests check the plan and the control's style.
 **Systems:** Contract lowering, typography
 **Author:** Compiler and motion audit
 **Date:** 2026-12-15

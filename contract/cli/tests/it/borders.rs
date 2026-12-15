@@ -505,6 +505,7 @@ fn an_empty_font_family_keeps_its_written_bit() {
     let mut r = boot(
         "component A:\n  state plain = false\n  action flip:\n    plain = !plain\n  view:\n    column:\n      button testId=\"flip\" press=flip width=10 height=10 aria-label=\"Flip\"\n      text \"a\" testId=\"empty\" font-family=\"\"\n      text \"b\" testId=\"choice\" font-family=(plain ? \"\" : \"Georgia\")\n      Fam(f=\"\")\n\ncomponent Fam:\n  props:\n    f: string\n  view:\n    text \"c\" testId=\"prop\" font-family=f\n",
     );
+    assert!(r.journal().all(|s| !s.contains("invalid font-family")));
     for id in ["empty", "prop"] {
         let style = style_of(&r, id);
         assert!(!style.mask.has(StyleId::FontFamily));
@@ -516,6 +517,7 @@ fn an_empty_font_family_keeps_its_written_bit() {
         k.node_by_key(k.find_by_test_id("flip")[0]).unwrap().id
     };
     r.dispatch(flip, Event::Press).unwrap();
+    assert!(r.journal().all(|s| !s.contains("invalid font-family")));
     let style = style_of(&r, "choice");
     assert!(!style.mask.has(StyleId::FontFamily));
     assert!(style.written.has(StyleId::FontFamily));

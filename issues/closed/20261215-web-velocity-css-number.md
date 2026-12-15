@@ -1,6 +1,7 @@
 # A trailing decimal point changes the velocity of a web spring
 
-**Status:** Open
+**Status:** Closed
+**Resolution:** The velocity reader requires a digit after a decimal point and uses CSS whitespace. Tests compare invalid input with an omitted velocity and check a signed fractional exponent.
 **Systems:** Web motion
 **Author:** Compiler and motion audit
 **Date:** 2026-12-15

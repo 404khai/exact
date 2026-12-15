@@ -67,6 +67,7 @@ pub use preflight::{preflight, PreflightDiagnostic};
 /// Multi-file preview listing and hostless layout + a11y verification (`LLP 1223.003` D3).
 pub mod previews;
 pub use previews::{previews_path_json, verify_previews_path_json};
+mod fact_enums;
 mod map;
 mod midi;
 mod module_events;
@@ -1414,6 +1415,7 @@ fn fact_shape(
                     ),
                 });
             }
+            fact_enums::check(plan, source, field, plan.field(f).ty, id)?;
         }
     }
     Ok(())
