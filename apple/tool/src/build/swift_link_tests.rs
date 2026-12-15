@@ -1,3 +1,4 @@
+use super::super::swift_hooks::SwiftHooks;
 use super::entitle_simulator_native_views;
 use std::path::Path;
 
@@ -93,4 +94,60 @@ fn blur_links_only_the_text_renderers_the_product_can_use() {
             "{filter}, tier2={tier2}"
         );
     }
+}
+
+#[test]
+fn video_retirement_forwards_the_departure_only_when_video_is_linked() {
+    let applier = include_str!("../../../swift/ApplierApply.swift");
+    assert!(applier.contains("retireVideo(self, view, keepingDisplay: departing)"));
+    for video in [false, true] {
+        let mut out = String::new();
+        SwiftHooks {
+            video,
+            ..SwiftHooks::default()
+        }
+        .emit(&mut out);
+        let hook = out.lines().find(|line| line.contains("func retireVideo("));
+        assert_eq!(hook.is_some(), video);
+        if let Some(hook) = hook {
+            assert!(hook.contains("view.retireVideoView(child, keepingDisplay: keepingDisplay)"));
+        }
+    }
+}
+
+#[test]
+fn only_a_product_with_a_switch_reaches_scene_switch() {
+    use super::super::swift_hooks::SwiftHooks;
+    let links = |hooks: SwiftHooks| {
+        let mut out = String::new();
+        hooks.emit(&mut out);
+        out
+    };
+    assert!(!links(SwiftHooks::default()).contains("SceneSwitch"));
+    let switch = links(SwiftHooks {
+        switch_control: true,
+        ..SwiftHooks::default()
+    });
+    assert!(switch.contains("func makeSwitchViewHook") && switch.contains("syncSwitchFace(id)"));
+    assert!(!switch.contains(".colourscope"));
+    let accented = links(SwiftHooks {
+        switch_control: true,
+        colour_scopes: true,
+        ..SwiftHooks::default()
+    });
+    assert!(accented.contains("snapshot.row(UInt32(at), .colourscope)"));
+}
+
+#[test]
+fn a_switch_without_handlers_posts_through_the_shown_native_entry() {
+    use super::super::captured_inputs::CapturedInputs;
+    let plan = contract::compile(
+        "component App:\n  view:\n    input type=\"checkbox\" switch checked=true disabled=true aria-label=\"Locked\"\n",
+    )
+    .unwrap();
+    let scrolled = CapturedInputs::for_plan(&plan, false, true, false, false).unwrap();
+    assert!(
+        scrolled.shown,
+        "Switch.swift posts native input with the shown authority"
+    );
 }

@@ -1,6 +1,6 @@
 #![cfg(target_os = "macos")]
 
-//! Automated iOS Simulator regression and P9 tests for `<image load=...>`.
+//! Simulator checks for UIKit image load and error handlers.
 //!
 //! Compiles the real production Swift sources (`ImageHost.swift`, `ImageView.swift`,
 //! `ImageLoader.swift`, `ImageLoad.swift`, `ImageDecodeScheduler.swift`, `ImageDiskCache.swift`, `ImagePixels.swift`)
@@ -10,10 +10,10 @@
 //! 2. Repeated `imageFace` with the same `(generation, kind, source)` does not double-fire `load`.
 //! 3. Changing `source` to a new image fires `load` once for the new source (including after a
 //!    failed intermediate source).
-//! 4. Failed loads (`size == nil`, zero size, unknown symbol) never fire `load`.
+//! 4. Missing images dispatch `error` once. Clearing a source delivers neither event.
 //! 5. Stale source, generation, and replaced/recycled view fences drop stale `load` completions.
 //! 6. Row-raster `reportNaturalImageSize` (without a mounted `SceneImageView`) fires `load` once.
-//! 7. W1 seeded mutations (dropping the hook call or the stale-source fence) fail the test.
+//! 7. Dropping a hook or a stale-source check, or sending a load on failure, fails the test.
 //! 8. P9: compiling `ImageHost.swift` without `ImageLoad.swift` / `SceneNativeEvent` under
 //!    `-Osize -whole-module-optimization` emits zero `ImageLoadHost` or hook symbols.
 
@@ -215,7 +215,7 @@ import Foundation
 import UIKit
 
 enum SceneNativeEvent: UInt32 {
-  case activate = 0, load = 21
+  case activate = 0, load = 21, imageerror = 38
 }
 
 struct ExactSceneTarget {
@@ -283,8 +283,15 @@ extension SessionView {
   _ view: SessionView, _ id: UInt32, _ generation: UInt32, _ kind: UInt32, _ source: String,
   _ imageView: UIView?
 ) {
-  ImageLoadHost.notifyLoaded(
-    view, id: id, generation: generation, kind: kind, source: source, view: imageView)
+  ImageLoadHost.notify(
+    view, id: id, generation: generation, kind: kind, source: source, view: imageView, event: .load)
+}
+@MainActor @inline(__always) func notifyImageFailedHook(
+  _ view: SessionView, _ id: UInt32, _ generation: UInt32, _ kind: UInt32, _ source: String,
+  _ imageView: UIView?
+) {
+  ImageLoadHost.notify(
+    view, id: id, generation: generation, kind: kind, source: source, view: imageView, event: .imageerror)
 }
 @MainActor @inline(__always) func resetImageLoadHook(_ view: SessionView, _ id: UInt32) {
   ImageLoadHost.reset(view, id: id)
@@ -370,22 +377,27 @@ struct ImageLoadMain {
     pump()
     check(host.eventLog.count == 2, "source change to heart must fire load once, got \(host.eventLog.count)")
 
-    // 3. Failed image (unknown symbol) and empty source -> must NOT fire load.
+    // 3. A missing symbol is a failure. An explicit clear is silent.
     snap.setSource(1, kind: 2, source: "exact.nonexistent.symbol.zzzz")
     host.imageFace(1)
+    check(host.eventLog.count == 2, "error must be deferred")
     pump()
-    check(host.eventLog.count == 2, "unknown symbol must not fire load")
+    check(host.eventLog.count == 3 && host.eventLog.last?.3 == .imageerror,
+      "missing symbol must deliver one error")
+    host.imageFace(1)
+    pump()
+    check(host.eventLog.count == 3, "repaint repeated an image error")
 
     snap.setSource(1, kind: 0, source: "")
     host.imageFace(1)
     pump()
-    check(host.eventLog.count == 2, "empty source (size == nil) must not fire load")
+    check(host.eventLog.count == 3, "clearing the source must not fire either event")
 
     // Switching back to a valid source after failure/empty -> fires load again.
     snap.setSource(1, kind: 2, source: "heart")
     host.imageFace(1)
     pump()
-    check(host.eventLog.count == 3, "reloading heart after failure must fire load, got \(host.eventLog.count)")
+    check(host.eventLog.count == 4 && host.eventLog.last?.3 == .load, "reloading heart after failure must fire load, got \(host.eventLog.count)")
 
     // 4a. Stale source fence: source mutates before async flush -> dropped.
     let v2 = SceneImageView()
@@ -421,7 +433,7 @@ struct ImageLoadMain {
     host.resetRecycledImage(1, v1)
     host.imageFace(1)
     pump()
-    check(host.eventLog.count == 4, "recycled image reset must allow load to fire again")
+    check(host.eventLog.count == 5, "recycled image reset must allow load to fire again")
 
     // 5. Row-raster reportNaturalImageSize (no mounted SceneImageView): fires once, ignores nil/zero.
     snap.nodes[5] = ExactSceneNode(node: 5, generation: 7)
@@ -454,6 +466,50 @@ struct ImageLoadMain {
     check(
       host.eventLog.filter { $0.0 == 5 }.count == 2,
       "row-raster source cycling back to thumb.png after failure must fire load again")
+
+    // Replacing a missing image before delivery drops its stale error.
+    let broken = SceneImageView()
+    host.views[13] = broken
+    snap.nodes[13] = ExactSceneNode(node: 13, generation: 2)
+    snap.setSource(13, kind: 2, source: "exact.nonexistent.symbol.zzzz")
+    host.imageFace(13)
+    snap.setSource(13, kind: 2, source: "star")
+    host.imageFace(13)
+    pump()
+    let replaced = host.eventLog.filter { $0.0 == 13 }
+    check(replaced.count == 1 && replaced.first?.3 == .load, "stale error replaced load")
+
+    snap.nodes[14] = ExactSceneNode(node: 14, generation: 1)
+    snap.setSource(14, kind: 1, source: "missing.png")
+    host.reportImageFailure(id: 14, generation: 1, kind: 1, source: "old.png")
+    pump()
+    check(!host.eventLog.contains { $0.0 == 14 }, "stale raster error")
+    host.reportImageFailure(id: 14, generation: 1, kind: 1, source: "missing.png")
+    pump()
+    let failed = host.eventLog.filter { $0.0 == 14 }
+    check(failed.count == 1 && failed.first?.3 == .imageerror, "missing raster error")
+
+    // A real asynchronous bundle miss takes the same path as a failed transfer.
+    let asset = SceneImageView()
+    host.views[15] = asset
+    snap.nodes[15] = ExactSceneNode(node: 15, generation: 1)
+    snap.setSource(15, kind: 1, source: "no-such-bundled-image.png")
+    let sizeCount = host.sizeReports.count
+    host.imageFace(15)
+    let deadline = Date().addingTimeInterval(5)
+    while !host.eventLog.contains(where: { $0.0 == 15 }) && Date() < deadline { pump() }
+    let result = host.eventLog.filter { $0.0 == 15 }
+    check(result.count == 1 && result.first?.3 == .imageerror, "missing asset must deliver an error")
+    check(host.sizeReports.count == sizeCount, "failed asset published a size")
+
+    // A queued failure cannot follow the slot to a replacement view.
+    host.views[16] = SceneImageView()
+    snap.nodes[16] = ExactSceneNode(node: 16, generation: 1)
+    snap.setSource(16, kind: 2, source: "exact.nonexistent.symbol.zzzz")
+    host.imageFace(16)
+    host.views[16] = SceneImageView()
+    pump()
+    check(!host.eventLog.contains { $0.0 == 16 }, "failure reached a replacement view")
 
     // 6. Detach on session close clears pending loads.
     let v6 = SceneImageView()
@@ -710,6 +766,7 @@ fn image_load_host_dispatches_once_with_stale_fences_and_zero_bytes_when_unused(
     for forbidden in [
         "ImageLoadHost",
         "notifyImageLoadedHook",
+        "notifyImageFailedHook",
         "syncImageLoadSourceHook",
         "resetImageLoadHook",
     ] {
@@ -814,6 +871,18 @@ fn image_load_host_dispatches_once_with_stale_fences_and_zero_bytes_when_unused(
         "image_load_seeded_stale",
     );
 
+    let swapped = image_load_src.replace(
+        "sessionView.nativeInput(target, entry.event)",
+        "sessionView.nativeInput(target, .load)",
+    );
+    assert_ne!(swapped, image_load_src);
+    let bin_swapped = compile(
+        tmp.path(),
+        &image_host_src,
+        &swapped,
+        "image_load_seeded_wrong_result",
+    );
+
     let sim = Simulator::fresh_named("image-load").expect("owned simulator");
 
     let run = |path: &Path| {
@@ -840,6 +909,14 @@ fn image_load_host_dispatches_once_with_stale_fences_and_zero_bytes_when_unused(
         String::from_utf8_lossy(&res_no_hook.stderr).contains("expected 1 load event"),
         "unexpected no-hook stderr: {}",
         String::from_utf8_lossy(&res_no_hook.stderr)
+    );
+
+    let wrong = run(&bin_swapped);
+    assert!(!wrong.status.success());
+    let stderr = String::from_utf8_lossy(&wrong.stderr);
+    assert!(
+        stderr.contains("missing symbol must deliver one error"),
+        "{stderr}"
     );
 
     let res_stale = run(&bin_stale);

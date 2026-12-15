@@ -220,9 +220,13 @@ pub fn carried_kind(prop: u16) -> Option<Kind> {
     support::carried(prop)
 }
 
-/// Whether a node of the plan carries a property as a column.
+/// A range publishes a form-control row even when all its bounds are implicit.
 pub fn needs_columns(p: &Plan) -> bool {
-    crate::lists::uses_window(p) || authored_columns(p)
+    crate::lists::uses_window(p)
+        || authored_columns(p)
+        || p.nodes.iter().any(|n| {
+            crate::sites::form_control(p, &n) == Some(exact_core::layout_seam::LayoutKind::Range)
+        })
 }
 
 fn authored_columns(p: &Plan) -> bool {

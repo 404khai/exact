@@ -286,6 +286,41 @@ struct StyleHitTestMain {
     host.style(2)
     check(lower.layer.zPosition == 0, "removed rank survived")
 
+    if #available(iOS 26.0, *) {
+      // A positive sublayer zPosition paints through UIKit's own scroll edge.
+      let scroll = SceneScroll(frame: host.bounds)
+      host.addSubview(scroll)
+      scroll.addSubview(lower)
+      scroll.addSubview(elevated)
+      host.views[5] = scroll
+      host.layers[2] = backing
+      scene.parents = [1: 5, 2: 3, 3: 4, 4: 5]
+      check(host.applyPaintOrder(1, scene) == 0, "ordinary content changed native edge sampling")
+      scene.ranks[4] = .init(node: 4, rank: 1)
+      host.paintOrderNodes.insert(4)
+      _ = host.preparePaintOrder(scene, changed: nil)
+      let plain = host.applyPaintOrder(1, scene)
+      let positioned = host.applyPaintOrder(2, scene)
+      check(positioned == 0, "positioned content obscures the native scroll edge")
+      check(plain < positioned && backing.zPosition == positioned, "scroll order lost a layer")
+      check(scroll.hitTest(CGPoint(x: 60, y: 60), with: nil) === lower, "scroll content lost its tap")
+      scene.ranks[1] = .init(node: 1, rank: -2)
+      host.paintOrderNodes.insert(1)
+      check(host.applyPaintOrder(1, scene) < plain, "negative scroll rank moved forward")
+      scene.ranks[1]?.rank = 200
+      _ = host.preparePaintOrder(scene, changed: [5])
+      let front = host.applyPaintOrder(1, scene)
+      check(front == 0 && host.applyPaintOrder(2, scene) < front, "scroll order did not follow a new maximum")
+      check(scroll.hitTest(CGPoint(x: 60, y: 60), with: nil) === elevated, "tap ignored the new maximum")
+      host.views[3] = UIView()
+      check(host.applyPaintOrder(2, scene) == 0, "scroll rank crossed a mounted parent")
+      host.paintOrderNodes.removeAll()
+      scene.ranks.removeAll()
+      check(host.preparePaintOrder(scene, changed: [5]).contains(5), "unchanged siblings skipped after removal")
+      check(host.applyPaintOrder(1, scene) == 0, "removed elevation shifted ordinary content")
+      print("STYLE_SCROLL_EDGE_CHECKED")
+    }
+
     print("STYLE_ZPOSITION_HITTEST_PASSED")
     exit(0)
   }
@@ -344,6 +379,9 @@ fn style_hittest_respects_layer_zposition_and_refuses_unsorted_seed() {
     let lost = style_src.replacen("node = parent", "return 0", 1);
     assert_ne!(lost, style_src);
     let flattened = compile(tmp.path(), &lost, "style_flattened");
+    let unbounded = style_src.replacen("return z - scroll.topPaintRank", "return z", 1);
+    assert_ne!(unbounded, style_src);
+    let over_edge = compile(tmp.path(), &unbounded, "style_over_edge");
 
     let Some(sim) = acquire_simulator() else {
         eprintln!("no simulator runtime; verified compilation only");
@@ -356,6 +394,14 @@ fn style_hittest_respects_layer_zposition_and_refuses_unsorted_seed() {
         res.status.success() && stdout.contains("STYLE_ZPOSITION_HITTEST_PASSED"),
         "style hitTest failed:\nstdout:\n{stdout}\nstderr:\n{stderr}"
     );
+    if stdout.contains("STYLE_SCROLL_EDGE_CHECKED") {
+        let failure = run_on_sim(&sim, &over_edge);
+        assert!(
+            !failure.status.success()
+                && String::from_utf8_lossy(&failure.stderr)
+                    .contains("positioned content obscures the native scroll edge")
+        );
+    }
     let failure = run_on_sim(&sim, &flattened);
     assert!(
         !failure.status.success()
@@ -855,6 +901,7 @@ extension SessionView: UINavigationControllerDelegate {
   func attachStack(_ nav: UINavigationController, to target: UIView, owner: UIViewController? = nil) {}
   @discardableResult func nativeInput(_ t: NativeTarget, _ k: SceneNativeEvent, request: UInt64 = 0, value: String = "", reportError: Bool = true) -> Bool { true }
 }
+func bindLinkDestination(_: SessionView, _: UIView) {}
 extension DialogHost {
   func allowsRetiredAlertHandler() -> Bool { false }
   func auditDialogDetached(_ host: SessionView) {}
@@ -1328,12 +1375,26 @@ fn pan_reports_incremental_window_points_and_one_release() {
     );
 }
 
+#[test]
+fn outgoing_video_pauses_without_losing_its_frame() {
+    let (view, _) = include_str!("../../video/VideoView.swift")
+        .split_once("extension SessionView {")
+        .unwrap();
+    let clip = include_bytes!("../../../host/macos/tests/mail/clip.mp4");
+    let probe = include_str!("VideoRetirement.swift").replace("CLIP_BYTES", &format!("{clip:?}"));
+    check_simulator_probe(&format!("{view}\n{probe}"), "video retirement passed");
+}
+
 fn check_gesture_probe(source: &str, probe: &str, success: &str) {
-    let tmp = tempfile::tempdir().unwrap();
-    let harness = tmp.path().join("List.swift");
-    let bin = tmp.path().join("list");
     let scroll = include_str!("../../swift/GestureScroll.swift");
-    fs::write(&harness, format!("{scroll}\n{source}\n{probe}")).unwrap();
+    check_simulator_probe(&format!("{scroll}\n{source}\n{probe}"), success);
+}
+
+fn check_simulator_probe(source: &str, success: &str) {
+    let tmp = tempfile::tempdir().unwrap();
+    let harness = tmp.path().join("Probe.swift");
+    let bin = tmp.path().join("probe");
+    fs::write(&harness, source).unwrap();
     let out = Command::new("xcrun")
         .args([
             "swiftc",

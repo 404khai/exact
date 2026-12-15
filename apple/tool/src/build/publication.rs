@@ -210,6 +210,7 @@ pub(super) fn plist_with_network(
         high_refresh,
         multiple_scenes,
         Vec::new(),
+        &contract::Manifest::default(),
     );
     exact_apple_stamp::plist::render_info_plist(&opts)
 }
@@ -221,6 +222,7 @@ pub(super) fn plist_options(
     high_refresh: bool,
     multiple_scenes: bool,
     app_fonts: Vec<String>,
+    manifest: &contract::Manifest,
 ) -> exact_apple_stamp::plist::PlistOptions {
     let mut opts = exact_apple_stamp::plist::PlistOptions::minimal(identifier, name);
     opts.url_schemes = vec![app_url_scheme(identifier), "exact3".into()];
@@ -228,7 +230,8 @@ pub(super) fn plist_options(
     opts.high_refresh = high_refresh;
     opts.multiple_scenes = multiple_scenes;
     opts.app_fonts = app_fonts;
-    opts
+    opts.with_app_preferences(manifest)
+        .with_url_schemes(manifest)
 }
 
 pub(super) fn worlds(

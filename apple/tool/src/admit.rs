@@ -172,6 +172,15 @@ pub(crate) fn product_refusals(plan: &Plan, has_canvas: bool, has_world: bool) -
     if has_canvas && exact_core_link::plan_uses_select(plan) {
         refusals.push("a select control alongside a Canvas 2D drawer".into());
     }
+    if has_canvas && crate::selection::native(plan, "Range") {
+        refusals.push("a range control alongside a Canvas 2D drawer".into());
+    }
+    if has_canvas && crate::selection::native(plan, "Switch") {
+        refusals.push("a switch control alongside a Canvas 2D drawer".into());
+    }
+    if has_canvas && crate::selection::native(plan, "Date") {
+        refusals.push("a date input alongside a Canvas 2D drawer".into());
+    }
     if has_canvas && exact_core_link::plan_uses_video(plan) {
         refusals.push("plans combining Canvas and <video> are not yet supported on Apple".into());
     }
@@ -266,7 +275,17 @@ pub fn check_ios_plan(
     }
 
     let select_control = crate::selection::select_control(plan, canvas, false);
-    check_uikit_nodes(plan, select_control, &mut refusals);
+    let slider = crate::selection::slider(plan, canvas, false);
+    let switch_control = crate::selection::switch_control(plan, canvas, false);
+    let date_picker = !canvas && crate::selection::native(plan, "Date");
+    check_uikit_nodes(
+        plan,
+        select_control,
+        slider,
+        switch_control,
+        date_picker,
+        &mut refusals,
+    );
     if !check_links {
         return refusals.is_empty().then_some(()).ok_or(refusals);
     }
@@ -278,6 +297,9 @@ pub fn check_ios_plan(
         || exact_core_link::plan_uses_set_scheme(plan);
     let native_hints = crate::selection::native_hints(plan)
         || select_control
+        || slider
+        || switch_control
+        || date_picker
         || plan
             .bindings
             .iter()
@@ -678,7 +700,14 @@ pub(crate) fn bar_menu_nodes(plan: &Plan) -> BTreeSet<NodesId> {
     accepted
 }
 
-fn check_uikit_nodes(plan: &Plan, select_control: bool, refusals: &mut Vec<IosAdmissionRefusal>) {
+fn check_uikit_nodes(
+    plan: &Plan,
+    select_control: bool,
+    slider: bool,
+    switch_control: bool,
+    date_picker: bool,
+    refusals: &mut Vec<IosAdmissionRefusal>,
+) {
     // UIKit (`Host::Uikit`) does not present certain form controls, ARIA roles (`scene/tables/scene.json`),
     // or popovers outside alert dialogs and native bar menus.
     // Refuse them at `exact check ios` before launch (`P11`, `P13`, `P15`).
@@ -708,7 +737,7 @@ fn check_uikit_nodes(plan: &Plan, select_control: bool, refusals: &mut Vec<IosAd
         };
         let control = node.node_type == NodeType::Control as u8;
         let mut control_refused_here = control && catalogued.contains(&node_id);
-        let mut is_select = false;
+        let mut native_role = None;
         if control && !control_refused_here {
             let has_value_or_start = last_prop(plan, &node, PropId::Value).is_some()
                 || last_prop(plan, &node, PropId::Start).is_some();
@@ -728,12 +757,16 @@ fn check_uikit_nodes(plan: &Plan, select_control: bool, refusals: &mut Vec<IosAd
                     )
                     .and_then(|c| exact_scene::kind_of_schema(NodeType::Control, Some(c)))
                     .is_some_and(|k| {
-                        // Select and its implicit role live in the native catalogue.
-                        if k == exact_scene::Kind::Select {
-                            is_select = true;
-                            return select_control;
-                        }
-                        k.presented(exact_scene::Host::Uikit)
+                        // These controls and their implicit roles live in the native catalogue.
+                        let linked = match k {
+                            exact_scene::Kind::Select => select_control,
+                            exact_scene::Kind::Range => slider,
+                            exact_scene::Kind::Switch => switch_control,
+                            exact_scene::Kind::Date => date_picker,
+                            _ => return k.presented(exact_scene::Host::Uikit),
+                        };
+                        native_role = Some(k.role());
+                        linked
                     });
                     if presented {
                         true
@@ -762,8 +795,13 @@ fn check_uikit_nodes(plan: &Plan, select_control: bool, refusals: &mut Vec<IosAd
         if !control_refused_here {
             if let Some(ref rb) = role_binding {
                 let presented = |role: exact_scene::Role| {
-                    if role == exact_scene::Kind::Select.role() {
-                        is_select
+                    if matches!(
+                        role,
+                        exact_scene::Role::Combobox
+                            | exact_scene::Role::Slider
+                            | exact_scene::Role::Switch
+                    ) {
+                        native_role == Some(role)
                     } else {
                         role.presented(exact_scene::Host::Uikit)
                     }

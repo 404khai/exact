@@ -3,6 +3,60 @@
 use super::*;
 
 impl CoreLayoutDriver {
+    /// Rebuild dirty native buttons and pop-ups once per flush after installing
+    /// the session's `TextSource` (`LLP 1258.003` D1).
+    fn flush_dirty_buttons(&mut self) {
+        if !self.native_button_sizing || self.dirty_buttons.is_empty() {
+            return;
+        }
+        for id in core::mem::take(&mut self.dirty_buttons) {
+            let Some(button) = self.nodes.find(&slot_key(id)) else {
+                continue;
+            };
+            let Some(key) = button.key.filter(|_| button.owns_caption()) else {
+                continue;
+            };
+            #[cfg(exact_select_control)]
+            if button.kind == LayoutKind::Select {
+                self.refresh_select(id, key);
+                continue;
+            }
+            let style = &button.style;
+            let mut joined = String::new();
+            let mut caption_font = None;
+            let mut symbol = None;
+            self.collect_button_caption(button, &mut joined, &mut caption_font, &mut symbol);
+            let face = symbol.and_then(|child| self.intrinsic.get(&child).copied());
+            let effective_font =
+                caption_font.unwrap_or_else(|| font_size(LayoutKind::Button, style));
+            // AppKit's push cell adds 24 pt to the rounded title width.
+            // The signed window checks this allowance against cellSize.
+            let chrome_x = if style.appearance == 2 { 0 } else { 24 * 64 };
+            let leaf = leaf::CoreLeaf::with_natural(
+                LayoutKind::Button,
+                DriverText::from_owned(joined),
+                None,
+                effective_font,
+                face,
+                Some(chrome_x),
+                self.measurer.clone(),
+                self.asked.clone(),
+            );
+            let cell = leaf.first_line.clone();
+            let leaf: Rc<dyn MeasureLeaf> = match self.typography {
+                Some(attach) => attach(leaf, style),
+                None => Rc::new(leaf),
+            };
+            self.save_meta(id);
+            self.job.txn_set_leaf(key, Some(leaf));
+            if let Some(meta) = self.nodes.find_mut(&slot_key(id)) {
+                meta.first_line = Some(cell);
+                meta.leaf_stale = false;
+            }
+            self.releafed.push(id);
+        }
+    }
+
     pub async fn flush_at(
         &mut self,
         text: &TextSource,

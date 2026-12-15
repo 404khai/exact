@@ -13,12 +13,13 @@ private struct ImageLoadIdentity: Equatable {
 
 private struct PendingImageLoad {
   let identity: ImageLoadIdentity
+  let event: SceneNativeEvent
   let requiresView: Bool
   weak var view: UIView?
 }
 
-/// Session-scoped coordinator for `<image load=...>` native event delivery (`P9`, `P12`).
-/// Linked only when a plan binds `EventKind::Load` on an `Image` node.
+/// Session-scoped coordinator for native image results (`P9`, `P12`).
+/// Linked only when a plan binds `load` or `error` on an `Image` node.
 @MainActor
 final class ImageLoadHost {
   private var delivered: [UInt32: ImageLoadIdentity] = [:]
@@ -72,13 +73,14 @@ final class ImageLoadHost {
     host.pending.removeValue(forKey: id)
   }
 
-  static func notifyLoaded(
+  static func notify(
     _ sessionView: SessionView,
     id: UInt32,
     generation: UInt32,
     kind: UInt32,
     source: String,
-    view: UIView?
+    view: UIView?,
+    event: SceneNativeEvent
   ) {
     guard !source.isEmpty else { return }
     let host = ensure(on: sessionView)
@@ -87,7 +89,7 @@ final class ImageLoadHost {
       return
     }
     host.pending[id] = PendingImageLoad(
-      identity: identity, requiresView: view != nil, view: view)
+      identity: identity, event: event, requiresView: view != nil, view: view)
     if host.flushPosted { return }
     host.flushPosted = true
     DispatchQueue.main.async { [weak host, weak sessionView] in
@@ -110,7 +112,7 @@ final class ImageLoadHost {
     if delivered.count > sessionView.views.count + 64 {
       delivered = delivered.filter { applied.node($0.key) != nil }
     }
-    // Deliver at most one image load per turn so its runPosted/take can advance
+    // Deliver at most one image event per turn so its runPosted/take can advance
     // the snapshot revision and inner shown identity before the next image fires.
     for id in pending.keys.sorted() {
       guard let entry = pending.removeValue(forKey: id) else { continue }
@@ -129,7 +131,7 @@ final class ImageLoadHost {
         current.kind == entry.identity.kind
       else { continue }
       guard let target = applied.nativeTarget(id) else { continue }
-      if sessionView.nativeInput(target, .load) {
+      if sessionView.nativeInput(target, entry.event) {
         delivered[id] = entry.identity
         if !pending.isEmpty {
           flushPosted = true

@@ -17,6 +17,7 @@ use alloc::{
 };
 #[cfg(exact_core_no_std)]
 mod no_std_rt;
+use alloc::borrow::Cow;
 #[cfg(not(exact_core_no_std))]
 use alloc::collections::BTreeMap;
 use core::{ffi::c_void, ptr, slice};
@@ -106,30 +107,21 @@ pub struct SessionState<E: Engine> {
 
 pub type Session = SessionState<Interim>;
 
-/// Strip an `exact3://` or per-app `exact3-<slug>://` URL scheme into an app route.
-/// Bare `scheme://` launches (with no trailing `/`, as from external openers) normalize to `"/"`.
-pub fn strip_app_scheme(original: &str) -> &str {
-    let rest = if let Some(rest) = original.strip_prefix("exact3://") {
-        rest
-    } else if let Some(after) = original.strip_prefix("exact3-") {
-        match after.split_once("://") {
-            Some((slug, rest))
-                if !slug.is_empty()
-                    && slug
-                        .bytes()
-                        .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'.' | b'+')) =>
-            {
-                rest
-            }
-            _ => return original,
+/// The location of a URL the system hands the app (LLP 1038 D8). The system hands an app only
+/// URLs in schemes it registers (`exact3`, its own `exact3-<slug>`, and those it declares), so
+/// every scheme but http and https names this app, and `location_of` reads what follows it with
+/// an authority as the first segment: `lab://links?from=sim` opens `/links?from=sim`. A web URL
+/// and a location without a scheme stay as they are.
+pub fn strip_app_scheme(original: &str) -> Cow<'_, str> {
+    match original.split_once(':') {
+        Some((scheme, _))
+            if !scheme.contains('/')
+                && !scheme.eq_ignore_ascii_case("http")
+                && !scheme.eq_ignore_ascii_case("https") =>
+        {
+            Cow::Owned(exact_engine_api::location_of(original))
         }
-    } else {
-        return original;
-    };
-    if rest.is_empty() {
-        "/"
-    } else {
-        rest
+        _ => Cow::Borrowed(original),
     }
 }
 
@@ -254,7 +246,7 @@ impl<E: Engine> SessionState<E> {
         let settle = self.settler();
         let url = strip_app_scheme(original);
         let result = self.engine().and_then(|e| {
-            e.open(url)
+            e.open(&url)
                 .map_err(|e| format!("unknown location {original}: {e:?}; open exact3:///"))?;
             settle(e);
             Ok(())

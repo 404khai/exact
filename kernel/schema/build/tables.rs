@@ -115,7 +115,8 @@ fn write_text_styles(w: &mut String, bodies: &[f32], styles: &[TextStyleRow]) {
         "    /// Its weight, CSS's number, in each column of the metric table: the\n",
         "    /// web, iOS, the Mac, neutral (LLP 1115.000 D12.2).\n    pub weights: [u16; 4],\n",
         "    /// Its size at each of [`TEXT_STYLE_BODIES`].\n    pub sizes: &'static [f32],\n",
-        "    /// Its leading in each column, a line height over its size; `None` is\n",
+        "    /// UIKit line pitch at each of [`TEXT_STYLE_BODIES`].\n    pub ios_pitches: &'static [f32],\n",
+        "    /// Other columns' leading as a ratio of font size. `None` is\n",
         "    /// `normal`, the face's own (LLP 1115.000 D12.2).\n    pub leadings: [Option<f32>; 4],\n",
         "}\n",
     ));
@@ -123,14 +124,20 @@ fn write_text_styles(w: &mut String, bodies: &[f32], styles: &[TextStyleRow]) {
         "/// The body sizes (root font sizes) the ramp is given at.\npub const TEXT_STYLE_BODIES: &[f32] = &{bodies:?};\n"
     ));
     w.push_str("/// Every text style, by id.\npub const TEXT_STYLES: &[TextStyle] = &[\n");
-    for (name, alias, ios, macos, weights, sizes, leadings) in styles {
+    for (name, alias, ios, macos, weights, sizes, (web, pitches, mac, neutral)) in styles {
+        assert_eq!(
+            pitches.len(),
+            bodies.len(),
+            "schema: {name} needs one iOS pitch per body"
+        );
+        let leadings = [*web, None, *mac, *neutral];
         assert_eq!(
             sizes.len(),
             bodies.len(),
             "schema: text style {name} has a size per body"
         );
         w.push_str(&format!(
-            "TextStyle {{ name: {name:?}, alias: {alias:?}, ios: {ios:?}, macos: {macos:?}, weights: {weights:?}, sizes: &{sizes:?}, leadings: {leadings:?} }},\n"
+            "TextStyle {{ name: {name:?}, alias: {alias:?}, ios: {ios:?}, macos: {macos:?}, weights: {weights:?}, sizes: &{sizes:?}, ios_pitches: &{pitches:?}, leadings: {leadings:?} }},\n"
         ));
     }
     w.push_str("];\n");

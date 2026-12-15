@@ -104,12 +104,12 @@ final class TextMeasurementResources {
         }
         if let s = size,
           (height.map { (s.height / $0).rounded() <= 1 } ?? true)
-            && (!width.isFinite || ceil(s.width) <= CGFloat(width))
+            && (!width.isFinite || layoutAdvance(s.width) <= width)
         {
           let base = typographyBaseline(font, height)
           let h = fittedHeight(height ?? s.height)
           return ExactSceneMetrics(
-            width: Float(ceil(s.width)), height: h,
+            width: layoutAdvance(s.width), height: h,
             baseline: clampBaseline(base, height: h))
         }
       }
@@ -149,6 +149,7 @@ final class TextMeasurementResources {
     let final =
       p.whitespace == SceneKernelWhiteSpace.prewrap.rawValue
       ? prewrappedLayout(paragraph) : paragraph
+    let minimum = width == 0 && width.sign == .minus
     let width = fittingWidth(width, final, p.wrap)
     if useBounds {
       let box = CGSize(
@@ -162,7 +163,8 @@ final class TextMeasurementResources {
         ?? m.height
       let mh = fittedHeight(h)
       return ExactSceneMetrics(
-        width: Float(ceil(m.width)), height: mh, baseline: clampBaseline(baseline, height: mh))
+        width: minimum ? layoutAdvance(m.width) : Float(ceil(m.width)), height: mh,
+        baseline: clampBaseline(baseline, height: mh))
     }
     let label = configured ?? TypographyLabel()
     let measuring = projection ?? makeSizingLabel()

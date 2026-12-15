@@ -686,7 +686,7 @@ macro_rules! host_entries {
             let settle = s.settler();
             let stripped = exact_apple_session::strip_app_scheme(original);
             let result = s.engine().and_then(|e| {
-                e.open_kept(stripped, kept_slice)
+                e.open_kept(&stripped, kept_slice)
                     .map_err(|err| format!("unknown location {original}: {err:?}; open exact3:///"))?;
                 settle(e);
                 Ok(())

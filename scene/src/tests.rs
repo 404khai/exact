@@ -210,16 +210,17 @@ fn only_uikit_with_a_canvas_drawer_admits_a_canvas() {
 fn appkit_host_inherits_uikit_and_presents_desktop_controls_while_uikit_refuses() {
     assert!(!Kind::Checkbox.presented(Host::Uikit));
     assert!(!Kind::Switch.presented(Host::Uikit));
-    assert!(!Kind::Range.presented(Host::Uikit));
+    for host in [Host::Uikit, Host::Appkit] {
+        assert_eq!(Kind::Range.presented(host), Kind::Select.presented(host));
+        assert_eq!(Role::Slider.presented(host), Kind::Range.presented(host));
+    }
     assert!(Kind::Checkbox.presented(Host::Appkit));
     assert!(Kind::Switch.presented(Host::Appkit));
-    assert!(Kind::Range.presented(Host::Appkit));
     assert!(!Kind::Radio.presented(Host::Appkit));
     assert!(!Kind::WebView.presented(Host::Uikit));
     assert_eq!(Kind::WebView.presented(Host::Appkit), Kind::Video.presented(Host::Uikit));
     assert!(Role::Checkbox.presented(Host::Appkit) && !Role::Checkbox.presented(Host::Uikit));
     assert!(Role::Switch.presented(Host::Appkit) && !Role::Switch.presented(Host::Uikit));
-    assert!(Role::Slider.presented(Host::Appkit) && !Role::Slider.presented(Host::Uikit));
     assert!(Role::Dialog.presented(Host::Appkit) && !Role::Dialog.presented(Host::Uikit));
     assert!(Role::Menu.presented(Host::Appkit) && Role::Menu.presented(Host::Uikit));
     assert!(Role::Menuitem.presented(Host::Appkit) && Role::Menuitem.presented(Host::Uikit));

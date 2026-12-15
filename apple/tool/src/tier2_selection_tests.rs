@@ -333,6 +333,22 @@ fn select_is_admitted_and_unpresented_form_controls_are_refused_at_build_time() 
 }
 
 #[test]
+fn only_a_plan_with_a_switch_links_the_native_switch() {
+    use crate::selection::{kind_refusals, native, switch_control};
+    let plan = contract::compile(
+        "component App:\n  state on = false\n  action toggle(v: bool):\n    on = v\n  view:\n    input type=\"checkbox\" switch checked=on change=toggle aria-label=\"Wi-Fi\"\n",
+    )
+    .unwrap();
+    assert!(native(&plan, "Switch") && !native(&plan, "Checkbox"));
+    assert!(kind_refusals(&plan, false).is_empty());
+    assert!(switch_control(&plan, false, false));
+    assert!(!switch_control(&plan, true, false));
+    let hello = contract::compile_path(&crate::root().join("apps/hello/app.contract")).unwrap();
+    assert!(!switch_control(&hello, false, false));
+    assert!(switch_control(&hello, false, true));
+}
+
+#[test]
 fn written_break_word_uses_the_same_native_wrap_as_a_standard_row() {
     for (body, supported) in [
         (r#"text "Long word" overflow-wrap="break-word""#, true),
@@ -710,4 +726,53 @@ fn selectable_paragraph_selects_native_text_alone_and_in_mixed_apps() {
         );
         assert!(!crate::selection::style_refusals_for_product(&plan, false, true).is_empty());
     }
+}
+
+#[test]
+fn uikit_text_box_trim_selects_typography_only_for_native_paragraphs() {
+    let plan = contract::compile(
+        r#"component App:
+  view:
+    column text-box-edge="cap alphabetic":
+      text "First" text-box-trim="trim-start"
+      text "Last" text-box="trim-end ex text"
+      text "Both" text-box="trim-both cap alphabetic" line-clamp=2
+"#,
+    )
+    .unwrap();
+    assert_eq!(style_refusals(&plan), vec![]);
+    assert!(exact_apple_stamp::classify::uikit_style_refusals(&plan).is_empty());
+    assert!(crate::selection::text_styles(&plan));
+    assert!(crate::selection::typography(&plan));
+    assert!(!needs_tier2_text(&plan));
+    assert!(crate::selection::requires_label_breaks(&plan));
+    for body in [
+        r#"text "Selectable" user-select="text" text-box-trim="trim-both""#,
+        r#"column user-select="text":
+      text "Selectable" text-box-trim="trim-both""#,
+        r#"text text-box-trim="trim-both":
+      text "Inline""#,
+    ] {
+        let other = contract::compile(&format!("component App:\n  view:\n    {body}\n")).unwrap();
+        assert!(
+            style_refusals(&other)
+                .iter()
+                .any(|(_, key)| *key == "text_box_trim"),
+            "{body}"
+        );
+        assert!(exact_apple_stamp::classify::uikit_style_refusals(&other)
+            .iter()
+            .any(|(_, key)| *key == "text_box_trim"));
+    }
+    let mixed = contract::compile(
+        r#"component App:
+  view:
+    text "Book" text-box="trim-both cap alphabetic" text-wrap-style="balance"
+"#,
+    )
+    .unwrap();
+    assert!(needs_tier2_text(&mixed));
+    assert!(style_refusals_for_tier(&mixed, true)
+        .iter()
+        .any(|(_, name)| *name == "text_box_trim"));
 }

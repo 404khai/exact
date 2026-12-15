@@ -92,7 +92,9 @@ impl StylePropId {
     pub const SCROLL_PADDING: [Self; 4] = [Self(76), Self(77), Self(78), Self(79)];
     pub const SCROLL_MARGIN: [Self; 4] = [Self(80), Self(81), Self(82), Self(83)];
     pub const JUSTIFY_ITEMS: Self = Self(84);
-    const LAST: Self = Self::JUSTIFY_ITEMS;
+    pub const TEXT_BOX_TRIM: Self = Self(85);
+    pub const TEXT_BOX_EDGE: Self = Self(86);
+    const LAST: Self = Self::TEXT_BOX_EDGE;
     pub fn font_math(self) -> bool {
         matches!(self, Self::FONT_SIZE | Self::LINE_HEIGHT)
     }
@@ -246,7 +248,8 @@ impl StylePropId {
                 matches!(v, Keyword(0..=2))
             }
             Self::TEXT_WRAP_STYLE => matches!(v, Keyword(0..=1)),
-            Self::TEXT_TRANSFORM => matches!(v, Keyword(0..=3)),
+            Self::TEXT_TRANSFORM | Self::TEXT_BOX_TRIM => matches!(v, Keyword(0..=3)),
+            Self::TEXT_BOX_EDGE => matches!(v, Keyword(0..=6)),
             Self::ASPECT_RATIO => match v {
                 Auto => true,
                 Ratio([w, h]) | AutoRatio([w, h]) => {
@@ -1448,6 +1451,8 @@ impl ComputedStyle {
                 | P::OVERFLOW_WRAP
                 | P::HYPHENS
                 | P::TEXT_WRAP_STYLE
+                | P::TEXT_BOX_TRIM
+                | P::TEXT_BOX_EDGE
                 | P::TEXT_TRANSFORM,
                 v,
             ) => self.set_extension(p, v)?,

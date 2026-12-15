@@ -353,6 +353,34 @@ impl CoreSession {
             .as_deref_mut()?
             .tight_text_width(id, max_width, precision)
     }
+
+    /// The menu shows a value when an option lacks a label or the selection has no match.
+    #[cfg(exact_select_control)]
+    pub(crate) fn reserve_select_value(
+        &mut self,
+        id: SlotId,
+        value: Option<&Text>,
+    ) -> Result<(), CoreFault> {
+        if !self.layout_links.native_button_sizing {
+            return Ok(());
+        }
+        let Some(row) = self.layout.rows.get(id) else {
+            return Ok(());
+        };
+        let parent = row.parent.and_then(|p| self.layout.rows.get(p));
+        if row.kind != LayoutKind::Select && !parent.is_some_and(|p| p.kind == LayoutKind::Select) {
+            return Ok(());
+        }
+        if let Some(driver) = self.layout_links.driver.as_mut() {
+            match value {
+                Some(text) => text.with_str(|s| driver.set_text_reservation(id, Some(s)))?,
+                None => driver.set_text_reservation(id, None)?,
+            }
+            self.layout.needs_flush = true;
+        }
+        Ok(())
+    }
+
     pub(crate) fn flush_layout(&mut self) -> Result<(), CoreFault> {
         self.layout
             .flush(&mut self.scratch.journal, &mut self.layout_links)

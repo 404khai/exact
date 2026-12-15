@@ -19,6 +19,35 @@ fn compile_ios_plan(source: &str) -> (tempfile::TempDir, exact_plan::Plan) {
 }
 
 #[test]
+fn date_picker_admits_a_controlled_date_and_refuses_canvas() {
+    let source = r#"component App:
+  state day = "2024-02-29"
+  action choose(v: string):
+    day = v
+  view:
+    main:
+      input type="date" value=day input=choose change=choose aria-label="Sample date"
+"#;
+    let (dir, plan) = compile_ios_plan(source);
+    admit_ios_plan(&plan, dir.path(), false).unwrap();
+    check_ios_plan(&plan, dir.path(), false, false).unwrap();
+
+    let (_, canvas) = compile_ios_plan(&format!(
+        "{source}      canvas surface=rectangle(20,\"#14954a\") width=40 height=32\n"
+    ));
+    let drawers = crate::root().join("apple/tool/tests/canvas/resident");
+    let refusals = admit_ios_plan(&canvas, &drawers, false).unwrap_err();
+    assert_eq!(
+        refusals[0].key.as_deref(),
+        Some("host.ios.unpresented-control.date")
+    );
+    assert_eq!(refusals[0].nodes, [NodesId(1)]);
+    assert!(product_refusals(&canvas, true, false)
+        .iter()
+        .any(|r| r.contains("date")));
+}
+
+#[test]
 fn select_uses_the_native_control_catalogue_during_admission() {
     let (dir, plan) = compile_ios_plan(
         r#"component App:
@@ -74,6 +103,42 @@ fn select_uses_the_native_control_catalogue_during_admission() {
         Some("host.ios.unpresented-role.combobox")
     );
     assert_eq!(rejected[0].nodes, [NodesId(3)]);
+}
+
+#[test]
+fn a_switch_is_admitted_as_a_native_control_and_its_role_stays_with_it() {
+    let switch = r#"component App:
+  state on = false
+  action toggle(v: bool):
+    on = v
+  view:
+    main:
+      input type="checkbox" switch checked=on change=toggle aria-label="Wi-Fi"
+"#;
+    let (dir, plan) = compile_ios_plan(switch);
+    admit_ios_plan(&plan, dir.path(), false).unwrap();
+    check_ios_plan(&plan, dir.path(), false, false).unwrap();
+    assert!(product_refusals(&plan, false, false).is_empty());
+    let build = product_refusals(&plan, true, false);
+    assert!(build.len() == 1 && build[0].contains("switch"), "{build:?}");
+
+    let (dir, button) = compile_ios_plan(
+        r#"component App:
+  state on = false
+  action flip:
+    on = !on
+  view:
+    main:
+      button role="switch" aria-checked=on press=flip:
+        text "Wi-Fi"
+"#,
+    );
+    let refused = admit_ios_plan(&button, dir.path(), false).unwrap_err();
+    assert_eq!(refused.len(), 1, "{refused:?}");
+    assert_eq!(
+        refused[0].key.as_deref(),
+        Some("host.ios.unpresented-role.switch")
+    );
 }
 
 #[test]
@@ -300,9 +365,7 @@ fn refuses_uikit_unpresented_popovers_and_admits_alertdialog_close_and_dialogs()
         "orphan literal popovertarget alongside dynamic alertdialog ID must be refused"
     );
 
-    // Unpresented form controls outside checkbox/range/radio (date, file, time, datetime-local) are also refused.
     for (ty, expected_key) in [
-        ("date", "host.ios.unpresented-control.date"),
         ("time", "host.ios.unpresented-control.time"),
         (
             "datetime-local",
@@ -445,4 +508,63 @@ component App:
             "{from} -> {to}"
         );
     }
+}
+
+#[test]
+fn range_requires_the_native_slider_and_its_own_role() {
+    let (dir, plan) = compile_ios_plan(
+        r#"component App:
+  state level = 4
+  view:
+    input type="range" min=2 max=9 step=2 bind=level aria-label="Level"
+"#,
+    );
+    admit_ios_plan(&plan, dir.path(), false).unwrap();
+    check_ios_plan(&plan, dir.path(), false, false).unwrap();
+    assert!(product_refusals(&plan, false, false).is_empty());
+
+    let (_, canvas) = compile_ios_plan(
+        r##"component App:
+  view:
+    main:
+      input type="range" aria-label="Level"
+      canvas surface=rectangle(20,"#14954a") width=40 height=32
+"##,
+    );
+    assert!(product_refusals(&canvas, true, false)
+        .iter()
+        .any(|r| r.contains("range")));
+    let drawers = crate::root().join("apple/tool/tests/canvas/resident");
+    let refused = admit_ios_plan(&canvas, &drawers, false).unwrap_err();
+    assert_eq!(refused.len(), 1);
+    assert_eq!(
+        refused[0].key.as_deref(),
+        Some("host.ios.unpresented-control.range")
+    );
+    assert_eq!(refused[0].nodes, [NodesId(1)]);
+
+    let (dir, mixed) = compile_ios_plan(
+        r#"component App:
+  view:
+    main:
+      input type="range" aria-label="Level"
+      row role="slider" aria-label="Other":
+        text "Other"
+"#,
+    );
+    let refused = admit_ios_plan(&mixed, dir.path(), false).unwrap_err();
+    assert_eq!(refused.len(), 1);
+    assert_eq!(
+        refused[0].key.as_deref(),
+        Some("host.ios.unpresented-role.slider")
+    );
+    assert_eq!(refused[0].nodes, [NodesId(2)]);
+}
+
+#[test]
+fn range_with_default_bounds_still_selects_the_form_control_row() {
+    let (_, plan) = compile_ios_plan(
+        "component App:\n  view:\n    input type=\"range\" value=33 aria-label=\"Level\"\n",
+    );
+    assert!(exact_core_plan::needs_columns(&plan));
 }

@@ -256,6 +256,7 @@ extension SessionView {
         entries: navChanged ? Array(entryNodes) : [],
         inert: inertRoots ?? [])
     #endif
+    if !whole { addTextBoxFrames(self, revision, &geometry) }
     #if DEVELOPMENT && COLOUR_SCOPES
       if appliesScopes {
         try snapshot.applyMeasuring(revision, &scopeTraversals)
@@ -265,7 +266,10 @@ extension SessionView {
     #else
       try snapshot.apply(revision)
     #endif
-    if applyTransformOnlyHook(self, revision, revision.header.tables, whole) { return [] }
+    snapshot.updateGrid(revision, traitCollection.displayScale, &geometry)
+    if geometry.isEmpty && applyTransformOnlyHook(self, revision, revision.header.tables, whole) {
+      return []
+    }
     mountedRoots = newRoots
     entryByNode.removeAll(keepingCapacity: true)
     for entry in snapshot.entries where entry.node != 0 { entryByNode[entry.node] = entry }
@@ -389,8 +393,14 @@ extension SessionView {
     }
     var (ordered, tailOrdered) = (whole ? frames : [UInt32](), [UInt32]())
     let skipOrder = false
+    var stacked = Set<Int64>()
+    #if APPEARANCE
+      if whole || !containers.isEmpty {
+        stacked = preparePaintOrder(snapshot, changed: whole ? nil : containers)
+      }
+    #endif
     if !whole && !containers.isEmpty {
-      var (dirtyDirect, stacked) = ([UInt32: Set<UInt32>](), Set<Int64>())
+      var dirtyDirect = [UInt32: Set<UInt32>]()
       if !skipOrder {
         for id in replaced + movedChildren + viewlessReordered {
           var (cur, at) = (id, snapshot.parent(id))
@@ -401,11 +411,6 @@ extension SessionView {
             }
             (cur, at) = (UInt32(at), snapshot.parent(at))
           }
-        }
-        for id in paintOrderNodes {
-          var at = snapshot.parent(id)
-          while at >= 0 && views[UInt32(at)] == nil { at = snapshot.parent(at) }
-          stacked.insert(at >= 0 ? at : -1)
         }
       }
       func expand(_ roots: [UInt32], into out: inout [UInt32]) {
@@ -575,17 +580,14 @@ extension SessionView {
       #if FIELD_CHANGE && (CAPTURED_SHOWN || CANVAS_FIELD_EVENTS)
         if !enabled { cancelFieldChange(id) }
       #endif
-      #if HOVER && !VISUAL_STYLE
+      #if HOVER
         let interactive = enabled && acceptsPointerInput(view, n)
-        if view.isUserInteractionEnabled != interactive {
-          view.isUserInteractionEnabled = interactive
-        }
-      #elseif !HOVER
+      #else
         let interactive = enabled && !isNonInteractiveTextView(view)
-        if view.isUserInteractionEnabled != interactive {
-          view.isUserInteractionEnabled = interactive
-        }
       #endif
+      if view.isUserInteractionEnabled != interactive {
+        view.isUserInteractionEnabled = interactive
+      }
       if let control = view as? UIControl, control.isEnabled != enabled {
         control.isEnabled = enabled
       }
@@ -749,7 +751,7 @@ extension SessionView {
       bindLinkMenu(self, view, nil)
       detachGestureBridge(id)
       retireTextSelection(self, view)
-      retireVideo(self, view)
+      retireVideo(self, view, keepingDisplay: departing)
       retireNativeView(self, view)
       retireMaterial(self, id, view, keepingDisplay: departing)
       retireBoxShadowHook(self, id)
@@ -792,6 +794,14 @@ extension SessionView {
     let base = bodyTextFont(self, body, size)
     return resolveFontFamilyHook(self, id, styledFont(id, base))
   }
+  // UILabel derives its own name only from directly rendered text. A text
+  // container can instead take its name from descendants in the scene.
+  private func namesItself(_ node: ExactSceneNode, _ snapshot: Snapshot) -> Bool {
+    guard node.children_count == 0 else { return false }
+    var count = 0
+    _ = exact_snapshot_text(snapshot.raw, node.node, &count)
+    return count > 0
+  }
   private func syncAccess(
     _ view: UIView, _ id: UInt32, _ n: ExactSceneNode, _ s: Snapshot, inert: Bool? = nil
   ) {
@@ -799,7 +809,7 @@ extension SessionView {
     let hasLabel = exact_snapshot_row(s.raw, SceneTable.label.rawValue, UInt64(id)) != nil
     if !accessCustom.contains(id) && !disabled && !(inert ?? s.inert(id)) && !hasLabel
       && exact_snapshot_row(s.raw, SceneTable.authored.rawValue, UInt64(id)) == nil
-      && ((role == .text && view is UILabel)
+      && ((role == .text && view is UILabel && namesItself(n, s))
         || (role == .none && !(view is UILabel) && !(view is UIImageView)
           && !(view is UIProgressView) && !(view is UIActivityIndicatorView)))
     {
@@ -815,6 +825,10 @@ extension SessionView {
       view.isAccessibilityElement = role != .none && role != .list && role != .listitem
     }
     presentAccess(view, id, inert: inert)
+    if isDatePicker(self, view) {
+      view.isAccessibilityElement = true
+      view.accessibilityTraits.insert(.button)
+    }
   }
   func update(_ id: UInt32, skipAccess: Bool = false) {
     guard let snapshot = snapshot, let n = snapshot.node(id) else { return }
@@ -885,8 +899,15 @@ extension SessionView {
       #if BUTTON
         if n.kind == SceneKind.button.rawValue { type = SceneButton.self }
       #endif
+      type = sliderViewType(self, n.kind) ?? type
+      if n.kind == SceneKind.date.rawValue, let pickerType = datePickerType(self) {
+        type = pickerType
+      }
       if n.kind == SceneKind.select.rawValue, let selectType = selectViewType(self) {
         type = selectType
+      }
+      if n.kind == SceneKind.switch.rawValue, let switchType = switchViewType(self) {
+        type = switchType
       }
       #if ACCESSIBILITY
         type = separatorViewType(self, id, type)
@@ -904,6 +925,7 @@ extension SessionView {
         {
           type = PlainTypographyLabel.self
         }
+        type = textBoxType(self, id, type)
       #endif
       if n.kind == SceneKind.text.rawValue { type = selectableParagraphType(self, id, type) }
       type = foregroundTextType(self, id, type)
@@ -919,8 +941,8 @@ extension SessionView {
         worked("created", id)
         if let identifier = testIdentifier(id) { view.accessibilityIdentifier = identifier }
       } else {
-        if let customSelect = makeSelectViewHook(self, type) {
-          view = customSelect
+        if let custom = makeSelectViewHook(self, type) ?? makeSwitchViewHook(self, type) {
+          view = custom
         } else {
           #if BUTTON
             view = type == SceneButton.self ? SceneButton(type: .system) : type.init()
@@ -929,7 +951,7 @@ extension SessionView {
             view = type.init()
           #endif
         }
-        if n.flags & SceneFlag.pressable != 0 {
+        if n.flags & SceneFlag.pressable != 0 && !isDatePicker(self, view) {
           (view as? UIControl)?.addTarget(self, action: #selector(press(_:)), for: .touchUpInside)
         }
         #if FIELD
@@ -966,6 +988,9 @@ extension SessionView {
     prepareButtonMaterialHook(self, id)
     controlFace(id)
     selectFaceHook(self, id)
+    sliderFaceHook(self, id)
+    switchFaceHook(self, id)
+    datePickerFace(self, id)
     bindPressFeedback(self, id)
     vectorFace(id)
     hrefFace(id)
@@ -999,9 +1024,11 @@ extension SessionView {
       if parent == nil { parent = resultParent(self, id) }
       if parent == nil { entryPlacement(id) }
     #endif
+    var anchor: Int64 = -1
     while parent == nil && at >= 0 {
       if let view = views[UInt32(at)] {
         parent = view
+        anchor = at
       } else {
         if let node = snapshot.node(at) {
           frame.origin = CGPoint(
@@ -1015,7 +1042,11 @@ extension SessionView {
       at = snapshot.parent(at)
     }
     let resolved = parent.map { materialMountTargetHook(self, $0) } ?? self
-    return (resolved, frame)
+    var drawn = snapshot.pixelRect(frame, in: anchor)
+    // Keep the paragraph offer intact. Rounding a label's width or height
+    // down can wrap a word or hide a line that fit during measurement.
+    if n.kind == SceneKind.text.rawValue { drawn.size = frame.size }
+    return (resolved, drawn)
   }
   func placeLayer(_ layer: CALayer, below upper: CALayer, in parent: CALayer) {
     guard
@@ -1156,7 +1187,14 @@ extension SessionView {
       }
       if framing {
         worked("framed", id)
-        frameView(object, frame)
+        var backing = labelFrame(self, id, object, frame)
+        let scale = traitCollection.displayScale
+        if object is UILabel, scale > 0 {
+          // A fractional backing height resamples the glyph raster even
+          // when the label's origin is on a pixel. Never lose a final line.
+          backing.size.height = ceil(backing.height * scale) / scale
+        }
+        frameView(object, backing)
       }
       if object is UIScrollView { locateScrollInset(id, under: target) }
     }
@@ -1222,7 +1260,7 @@ private func videoViewType<T: UIView>(_: T) -> UIView.Type? { nil }
 @inline(__always)
 private func videoFace<T: UIView>(_: T, _: UInt32) {}
 @inline(__always)
-private func retireVideo<T: UIView>(_: T, _: UIView) {}
+private func retireVideo<T: UIView>(_: T, _: UIView, keepingDisplay: Bool) {}
 @inline(__always)
 private func isVideoViewHook<T: UIView>(_: T, _: UIView) -> Bool { false }
 @inline(__always)
@@ -1249,15 +1287,33 @@ private func retireMaterial<T: UIView>(_: T, _: UInt32, _: UIView, keepingDispla
   _: T, _: UInt32, _: UIView, _: CGRect, _: Bool
 ) -> Bool { false }
 @inline(__always) private func retireTabBarAccessoryHook<T: UIView>(_: T, _: UInt32) {}
+@inline(__always) private func textBoxType<T: UIView>(_: T, _: UInt32, _ type: UIView.Type)
+  -> UIView.Type
+{ type }
+@inline(__always) private func labelFrame<T: UIView>(_: T, _: UInt32, _: UIView, _ f: CGRect)
+  -> CGRect
+{ f }
+@inline(__always) private func addTextBoxFrames<T: UIView>(
+  _: T, _: SceneRevision, _: inout [UInt32]
+) {}
 @inline(__always) private func paragraphOwner<T: UIView>(_: T, _: UInt32) -> Bool { false }
 @inline(__always) private func retireBoxShadowHook<T: UIView>(_: T, _: UInt32) {}
 @inline(__always) private func mountBoxShadowHook<T: UIView>(_: T, _: UInt32) {}
+@inline(__always) private func sliderViewType<T>(_: T, _: UInt32) -> UIView.Type? { nil }
+@inline(__always) private func sliderFaceHook<T: UIView>(_: T, _: UInt32) {}
+@inline(__always) private func datePickerType<T: UIView>(_: T) -> UIView.Type? { nil }
+@inline(__always) private func datePickerFace<T: UIView>(_: T, _: UInt32) {}
 @inline(__always) private func selectViewType<T: UIView>(_: T) -> UIView.Type? { nil }
 @inline(__always) private func makeSelectViewHook<T: UIView>(_: T, _: UIView.Type) -> UIView? {
   nil
 }
 @inline(__always) private func bindPressFeedback<T: UIView>(_: T, _: UInt32) {}
 @inline(__always) private func selectFaceHook<T: UIView>(_: T, _: UInt32) {}
+@inline(__always) private func switchViewType<T: UIView>(_: T) -> UIView.Type? { nil }
+@inline(__always) private func makeSwitchViewHook<T: UIView>(_: T, _: UIView.Type) -> UIView? {
+  nil
+}
+@inline(__always) private func switchFaceHook<T: UIView>(_: T, _: UInt32) {}
 @inline(__always) func syncBoxShadowTransformHook<T: UIView>(
   _: T, _: UInt32, _: CATransform3D
 ) {}
@@ -1311,3 +1367,5 @@ private func retireMaterial<T: UIView>(_: T, _: UInt32, _: UIView, keepingDispla
 @inline(__always) private func applyTextSelection<T: UIView>(_: T, _: UInt32, _: UIView, _: Bool) {}
 @inline(__always) private func retireTextSelection<T: UIView>(_: T, _: UIView) {}
 @inline(__always) private func refreshTextSelection<T: UIView>(_: T) {}
+
+@inline(__always) private func isDatePicker<T: UIView>(_: T, _: UIView) -> Bool { false }

@@ -228,17 +228,24 @@ fn native_view_projects_payload_updates_props_and_dispatches_events() {
 
 #[test]
 fn captured_shown_image_load_event_dispatches_action_and_rejects_stale_generation() {
+    image_result(NativeEvent::Load, "loaded");
+    image_result(NativeEvent::ImageError, "error");
+}
+
+fn image_result(kind: NativeEvent, expected: &str) {
     use exact_engine_api::{ShownInput, ShownInputs};
 
     let manifest = r#"{"name":"ImgLoad","app":{"id":"dev.exact.imgload","name":"ImgLoad"}}"#;
     let source = r#"component App
-  state shown = false
+  state status = "pending"
   action onLoaded
-    shown = true
+    status = "loaded"
+  action onFailure(message: string)
+    status = message
   view
     column
-      image "symbol:star" load=onLoaded testId="pic"
-      text (shown ? "loaded" : "pending") testId="status"
+      image "symbol:star" load=onLoaded error=onFailure testId="pic"
+      text status testId="status"
 "#;
     let plan = compile_app(manifest, source).expect("image load plan compiles");
     let host = HostInputs {
@@ -248,7 +255,7 @@ fn captured_shown_image_load_event_dispatches_action_and_rejects_stale_generatio
             font: 16.0,
         },
         platform: Box::new(FixedMeasure),
-        column: StyleColumn::Web,
+        column: StyleColumn::Ios,
     };
     let mut engine = CoreEngine::new(plan, 1, host).unwrap();
     let mut snapshot = Snapshot::default();
@@ -276,7 +283,7 @@ fn captured_shown_image_load_event_dispatches_action_and_rejects_stale_generatio
         .expect("initial status text");
     assert_eq!(initial_text, "pending");
 
-    // Stale generation must not dispatch the load handler.
+    // Stale generation must not dispatch either image handler.
     let stale_target = Target::new(snapshot.header.revision, pic_node, pic_gen.wrapping_add(1));
     let _ = engine.post_shown(
         identity,
@@ -284,9 +291,9 @@ fn captured_shown_image_load_event_dispatches_action_and_rejects_stale_generatio
         stale_target.generation,
         ShownInput::from(Event::Native {
             target: stale_target,
-            kind: NativeEvent::Load,
+            kind,
             request: 0,
-            value: String::new(),
+            value: "internal transport detail".into(),
         }),
     );
     let _ = engine.run();
@@ -296,7 +303,7 @@ fn captured_shown_image_load_event_dispatches_action_and_rejects_stale_generatio
         .expect("status remains pending after stale generation");
     assert_eq!(still_pending, "pending");
 
-    // Live target via captured post_shown dispatches EventKind::Load and updates state.
+    // Live target via captured post_shown dispatches the bound handler and updates state.
     let target = Target::new(snapshot.header.revision, pic_node, pic_gen);
     assert_eq!(
         engine.post_shown(
@@ -305,9 +312,9 @@ fn captured_shown_image_load_event_dispatches_action_and_rejects_stale_generatio
             target.generation,
             ShownInput::from(Event::Native {
                 target,
-                kind: NativeEvent::Load,
+                kind,
                 request: 0,
-                value: String::new(),
+                value: "internal transport detail".into(),
             }),
         ),
         Verdict::Queued
@@ -318,7 +325,7 @@ fn captured_shown_image_load_event_dispatches_action_and_rejects_stale_generatio
     let (_, loaded_text) = snapshot
         .row::<exact_scene::Text>(status_node)
         .expect("updated status text");
-    assert_eq!(loaded_text, "loaded");
+    assert_eq!(loaded_text, expected);
 }
 
 #[test]
@@ -334,21 +341,36 @@ fn field_insets_follow_the_content_box_through_restyle() {
 #[test]
 fn text_content_insets_include_borders_and_clear_in_place() {
     let manifest = r#"{"name":"Labels","app":{"id":"org.example.labels","name":"Labels"}}"#;
-    let source = r##"component App:
+    let attributes = r##"testId="name" width=200 height=64 box-sizing="border-box"
+        border-style="solid" border-color="#123456" border-width=(stage < 2 ? 1 : 0)
+        padding-top=(stage == 0 ? 13 : stage == 1 ? 2 : 0)
+        padding-right=(stage == 0 ? 13 : stage == 1 ? 6 : 0)
+        padding-bottom=(stage == 0 ? 13 : stage == 1 ? 4 : 0)
+        padding-left=(stage == 0 ? 13 : stage == 1 ? 18 : 0)"##
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ");
+    for label in [
+        format!(r#"text "Caption" {attributes}"#),
+        format!(
+            r##"text {attributes}:
+        text "Caption"
+        text "*" color="#cc0000""##
+        ),
+    ] {
+        let source = format!(
+            r#"component App:
   state stage = 0
   action advance:
     stage = stage + 1
   view:
     column:
       button "Next" press=advance testId="advance"
-      text "Caption" testId="name" width=200 height=64 box-sizing="border-box"
-        border-style="solid" border-color="#123456" border-width=(stage < 2 ? 1 : 0)
-        padding-top=(stage == 0 ? 13 : stage == 1 ? 2 : 0)
-        padding-right=(stage == 0 ? 13 : stage == 1 ? 6 : 0)
-        padding-bottom=(stage == 0 ? 13 : stage == 1 ? 4 : 0)
-        padding-left=(stage == 0 ? 13 : stage == 1 ? 18 : 0)
-"##;
-    check_field_insets(compile_app(manifest, source).unwrap());
+      {label}
+"#
+        );
+        check_field_insets(compile_app(manifest, &source).unwrap());
+    }
 }
 
 fn check_field_insets(plan: Plan) {
@@ -833,4 +855,202 @@ fn selectable_paragraph_survives_a_text_update_without_affecting_other_labels() 
         assert_eq!(engine.run(), Verdict::Accepted);
         apply_next(&mut engine, &mut scene);
     }
+}
+
+#[test]
+fn native_view_uses_reported_size_only_on_the_current_mount_and_auto_axes() {
+    use exact_engine_api::{ShownInput, ShownInputs};
+    let plan = compile_app(
+        r#"{"name":"Panel","app":{"id":"dev.exact.panel","name":"Panel"},"modules":["native-toggle"]}"#,
+        r#"component App:
+  view:
+    column align-items="flex-start":
+      native-toggle testId="toggle"
+      native-toggle testId="fixed" width=82 height=38
+      native-toggle testId="wide" inert=true width=122
+      text "Other" testId="label"
+"#,
+    ).unwrap();
+    let mut engine = CoreEngine::new(
+        plan,
+        1,
+        HostInputs {
+            viewport: exact_engine_api::DEFAULT_VIEWPORT,
+            platform: Box::new(FixedMeasure),
+            column: StyleColumn::Web,
+        },
+    )
+    .unwrap();
+    let mut scene = Snapshot::default();
+    engine.open("/").unwrap();
+    apply_next(&mut engine, &mut scene);
+    let identity = engine.shown_identity();
+    let mut find = |id: &str| {
+        let Ok(Answered::Node(Some(node))) = engine.sync(Question::Find { test_id: id.into() })
+        else {
+            panic!("missing {id}")
+        };
+        node
+    };
+    let toggle = find("toggle");
+    let fixed = find("fixed");
+    let wide = find("wide");
+    let label = find("label");
+    let target = |scene: &Snapshot, node| {
+        Target::new(
+            scene.header.revision,
+            node,
+            scene.item(node).unwrap().node.generation,
+        )
+    };
+    let size = |scene: &Snapshot, node| {
+        let n = &scene.item(node).unwrap().node;
+        (n.width, n.height)
+    };
+    let send = |engine: &mut CoreEngine, target: Target, request, value: &str| {
+        let post = engine.post_shown(
+            identity,
+            target.revision,
+            target.generation,
+            ShownInput::from(Event::Native {
+                target,
+                kind: NativeEvent::IntrinsicSize,
+                request,
+                value: value.into(),
+            }),
+        );
+        if post == Verdict::Queued {
+            engine.run()
+        } else {
+            post
+        }
+    };
+    let initial = target(&scene, toggle);
+    assert_eq!(size(&scene, toggle), (0., 0.));
+    assert_eq!(send(&mut engine, initial, 0, "61,28"), Verdict::Accepted);
+    apply_next(&mut engine, &mut scene);
+    assert_eq!(size(&scene, toggle), (61., 28.));
+    assert_eq!(send(&mut engine, initial, 0, "90,30"), Verdict::Dropped);
+    let mut stale = target(&scene, toggle);
+    stale.generation += 1;
+    assert_eq!(send(&mut engine, stale, 0, "90,30"), Verdict::Dropped);
+    assert_eq!(
+        send(&mut engine, target(&scene, label), 0, "90,30"),
+        Verdict::Dropped
+    );
+    for malformed in [
+        "",
+        "61",
+        "61,28,1",
+        "NaN,28",
+        "61,inf",
+        "-1,2",
+        "0,28",
+        "61,0",
+        &"7".repeat(65),
+    ] {
+        assert_eq!(
+            send(&mut engine, target(&scene, toggle), 0, malformed),
+            Verdict::AppRefused,
+            "{malformed}"
+        );
+    }
+    assert_eq!(
+        send(&mut engine, target(&scene, toggle), 1, "61,28"),
+        Verdict::AppRefused
+    );
+    apply_next(&mut engine, &mut scene);
+    assert_eq!(size(&scene, toggle), (61., 28.));
+    for (node, value, expected) in [
+        (fixed, "61,28", (82., 38.)),
+        (wide, "61,28", (122., 56.)),
+        (toggle, "71.5,32.25", (71.5, 32.25)),
+        (toggle, "0,0", (0., 0.)),
+    ] {
+        assert_eq!(
+            send(&mut engine, target(&scene, node), 0, value),
+            Verdict::Accepted
+        );
+        apply_next(&mut engine, &mut scene);
+        assert_eq!(size(&scene, node), expected);
+    }
+}
+
+#[test]
+fn date_picker_publishes_iso_dates_and_delivers_both_events() {
+    use exact_engine_api::{ShownInput, ShownInputs};
+    let plan = contract::compile(r#"component App:
+  state day = "2024-02-29"
+  state log = ""
+  action edit(v: string):
+    day = v
+    log = "input " + v
+  action commit(v: string):
+    log = log + " change " + v
+  view:
+    column:
+      input type="date" value=day min="2024-01-01" max="2024-12-31" input=edit change=commit aria-label="Sample date" testId="day"
+      text log testId="log"
+"#).unwrap();
+    let mut engine = CoreEngine::new(
+        plan,
+        1,
+        HostInputs {
+            viewport: exact_engine_api::DEFAULT_VIEWPORT,
+            platform: Box::new(FixedMeasure),
+            column: StyleColumn::Ios,
+        },
+    )
+    .unwrap();
+    let identity = engine.shown_identity();
+    let mut scene = Snapshot::default();
+    engine.open("/").unwrap();
+    apply_next(&mut engine, &mut scene);
+    let mut find = |name: &str| {
+        let Ok(Answered::Node(Some(id))) = engine.sync(Question::Find {
+            test_id: name.into(),
+        }) else {
+            panic!("missing {name}")
+        };
+        id
+    };
+    let day = find("day");
+    let log = find("log");
+    let node = scene.item(day).unwrap().node;
+    assert_eq!(node.kind, Kind::Date as u32);
+    assert_eq!(
+        scene.row::<exact_scene::Text>(day).map(|r| r.1.as_str()),
+        Some("2024-02-29")
+    );
+    let bounds = scene.row::<exact_scene::FormControl>(day).unwrap().0;
+    assert_eq!((bounds.flags, bounds.min, bounds.max), (24, 19723., 20088.));
+    let target = Target::new(scene.header.revision, day, node.generation);
+    assert!(scene.accepts_target(&target));
+    assert_eq!(scene.name(day).as_deref(), Some("Sample date"));
+    for kind in [NativeEvent::ControlInput, NativeEvent::ControlChange] {
+        let event = Event::Native {
+            target,
+            kind,
+            value: "2024-03-10".into(),
+            request: 0,
+        };
+        assert_eq!(
+            engine.post_shown(
+                identity,
+                target.revision,
+                target.generation,
+                ShownInput::from(event)
+            ),
+            Verdict::Queued
+        );
+    }
+    for _ in 0..2 {
+        assert_eq!(engine.run(), Verdict::Accepted);
+        apply_next(&mut engine, &mut scene);
+    }
+    assert_eq!(scene.row::<exact_scene::Text>(day).unwrap().1, "2024-03-10");
+    assert_eq!(
+        scene.row::<exact_scene::Text>(log).unwrap().1,
+        "input 2024-03-10 change 2024-03-10"
+    );
 }

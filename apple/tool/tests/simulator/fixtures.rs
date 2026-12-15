@@ -58,6 +58,32 @@ fn app(name: &str, states: Vec<Tables>) -> Value {
         .collect();
     json!({"name": name, "revisions": revisions})
 }
+// Only the parent changes. Its origin moves across the rounding threshold
+// of an otherwise untouched label under a viewless wrapper.
+fn fractional_boxes() -> Value {
+    let mut t = list();
+    t.items[0].node.kind = Kind::Scroll as u32;
+    t.items[0].node.flags = flag::SCROLLS;
+    t.items[0].node.x = 0.125;
+    t.items[0].node.y = 0.125;
+    t.items[0].node.width = 160.25;
+    t.items[0].node.height = 80.25;
+    for i in [1, 3] {
+        t.items[i].node.kind = Kind::Box as u32;
+        t.items[i].node.flags = 0;
+        t.items[i].node.x = 0.0625;
+        t.items[i].node.y = if i == 1 { 0.0625 } else { 40.0625 };
+        t.items[i + 1].node.x = 0.0625;
+        t.items[i + 1].node.y = 0.0625;
+        t.items[i + 1].node.width = 130.125;
+        t.items[i + 1].node.height = 39.875;
+    }
+    let mut moved = t.clone();
+    moved.items[0].node.x = 0.;
+    moved.items[0].node.y = 0.;
+    app("fractional-boxes", vec![t.clone(), moved, t])
+}
+
 fn programs() -> Vec<Value> {
     let base = list();
     let mut reordered = base.clone();
@@ -227,6 +253,8 @@ fn programs() -> Vec<Value> {
     labels.items.retain(|i| [100, 2, 4].contains(&i.node.node));
     let mut changed = labels.clone();
     changed.sides.texts.get_mut(&2).unwrap().1 = "Changed".into();
+    let mut empty = labels.clone();
+    empty.sides.texts.get_mut(&2).unwrap().1.clear();
     let mut branch = base.clone();
     branch.roots.push(200);
     branch
@@ -281,6 +309,7 @@ fn programs() -> Vec<Value> {
     nested_replaced.items[1].node.kind = Kind::Text as u32;
     nested_replaced.items[1].node.flags = 0;
     vec![
+        fractional_boxes(),
         app(
             "reorders-under-viewless-siblings",
             vec![nested.clone(), nested_reordered],
@@ -295,6 +324,10 @@ fn programs() -> Vec<Value> {
         app("scroller-removes-last-rows", vec![scroll.clone(), shrunk]),
         app("scroller-moves-rows-up", vec![scroll, up]),
         app("accessible-viewless-box", vec![accessible]),
+        app(
+            "clears-and-restores-label",
+            vec![labels.clone(), empty, labels.clone()],
+        ),
         app("changes-one-label", vec![labels, changed]),
         app("changes-a-control-label", vec![base.clone(), text]),
         app("moves-one-branch", vec![branch, moved_branch]),

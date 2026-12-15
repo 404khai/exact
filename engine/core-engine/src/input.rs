@@ -573,6 +573,7 @@ where
                 target,
                 kind:
                     kind @ (exact_scene::NativeEvent::Load
+                    | exact_scene::NativeEvent::ImageError
                     | exact_scene::NativeEvent::Message
                     | exact_scene::NativeEvent::Submit),
                 value,
@@ -583,18 +584,23 @@ where
                 };
                 let event_kind = match *kind {
                     exact_scene::NativeEvent::Load => exact_plan::EventKind::Load,
+                    exact_scene::NativeEvent::ImageError => exact_plan::EventKind::Error,
                     exact_scene::NativeEvent::Message => exact_plan::EventKind::Message,
                     exact_scene::NativeEvent::Submit => exact_plan::EventKind::Submit,
                     _ => unreachable!(),
                 };
                 // Field Return goes through submit_field. A native view
-                // supplies its own Submit. Images also use Load.
+                // supplies its own Submit. Only images can signal an image error.
                 let session = self.session.as_ref().expect("displayed document");
-                let node = self
-                    .view
-                    .sites
-                    .site(session.core(), id)
-                    .map(|(kind, _)| kind);
+                let site = self.view.sites.site(session.core(), id);
+                if *kind == exact_scene::NativeEvent::ImageError
+                    && !site.is_some_and(|(_, n)| {
+                        n.node_type == exact_core_plan::vocab::NodeType::Image as u8
+                    })
+                {
+                    return Verdict::Dropped;
+                }
+                let node = site.map(|(kind, _)| kind);
                 if node == Some(Kind::Field)
                     || (*kind == exact_scene::NativeEvent::Submit && node != Some(Kind::NativeView))
                 {
@@ -603,13 +609,20 @@ where
                 if session.handler(id, event_kind).is_none() {
                     return Verdict::Accepted;
                 }
-                let payload = if event_kind == exact_plan::EventKind::Message {
-                    Some(Value::str(value))
-                } else {
-                    None
+                let payload = match event_kind {
+                    exact_plan::EventKind::Message => Some(Value::str(value)),
+                    exact_plan::EventKind::Error => Some(Value::str("error")),
+                    _ => None,
                 };
                 self.deliver_action(id, event_kind, payload, writes)
             }
+            #[cfg(exact_native)]
+            Event::Native {
+                target,
+                kind: exact_scene::NativeEvent::IntrinsicSize,
+                request,
+                value,
+            } => self.dispatch_native_size(*target, *request, value),
             #[cfg(exact_native)]
             Event::Native {
                 target,

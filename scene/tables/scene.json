@@ -620,7 +620,8 @@
     },
     {
       "name": "slider",
-      "uikit": null,
+      "uikit": "",
+      "uikit_catalogue": "native",
       "appkit": "adjustable",
       "name_from": "author",
       "control": true
@@ -671,7 +672,7 @@
     },
     {
       "name": "switch",
-      "uikit": null,
+      "uikit": "button",
       "appkit": "button",
       "name_from": "content",
       "control": true
@@ -1161,13 +1162,10 @@
         "android": "Nothing"
       },
       "presented": [
-        "appkit"
+        "appkit",
+        "uikit"
       ],
-      "uikit_refusal": {
-        "key": "host.ios.unpresented-control.Switch",
-        "description": "Switch (`role=\"switch\"` control)",
-        "guidance": "Use a `button role=\"switch\"` or add UIKit Switch presentation."
-      }
+      "uikit_catalogue": "native"
     },
     {
       "name": "Radio",
@@ -1229,13 +1227,9 @@
         "android": "Nothing"
       },
       "presented": [
-        "appkit"
+        "uikit"
       ],
-      "uikit_refusal": {
-        "key": "host.ios.unpresented-control.range",
-        "description": "Range (`input type=\"range\"`)",
-        "guidance": "Add UIKit UISlider presentation or remove the range control."
-      }
+      "uikit_catalogue": "native"
     },
     {
       "name": "File",
@@ -1276,12 +1270,10 @@
         "painted": "View",
         "android": "Nothing"
       },
-      "presented": [],
-      "uikit_refusal": {
-        "key": "host.ios.unpresented-control.date",
-        "description": "Date (`input type=\"date\"`)",
-        "guidance": "Add UIKit UIDatePicker presentation or remove the date input."
-      }
+      "presented": [
+        "uikit"
+      ],
+      "uikit_catalogue": "native"
     },
     {
       "name": "Time",
@@ -2061,6 +2053,22 @@
           [
             0,
             2
+          ]
+        ],
+        [
+          "trim",
+          "u32",
+          [
+            0,
+            3
+          ]
+        ],
+        [
+          "edge",
+          "u32",
+          [
+            0,
+            6
           ]
         ]
       ]
@@ -3322,7 +3330,7 @@
         ]
       ],
       "rules": {
-        "flags": "bit 0 checked, bit 1 indeterminate, bit 2 has_range_bounds"
+        "flags": "bit 0 checked, bit 1 indeterminate, bit 2 has_range_bounds. Date inputs use bit 3 for min and bit 4 for max, each in whole days since 1970-01-01."
       }
     },
     {
@@ -4310,6 +4318,7 @@
       "scroll_margin_left",
       "appearance",
       "line_height",
+      "text_box_edge",
       "line_clamp",
       "text_overflow",
       "white_space",
@@ -4335,6 +4344,8 @@
       "font_weight",
       "text_align",
       "hyphens",
+      "text_box_trim",
+      "text_box_edge",
       "line_height",
       "line_clamp",
       "text_overflow",
@@ -4355,6 +4366,8 @@
     ],
     "typography": [
       "hyphens",
+      "text_box_trim",
+      "text_box_edge",
       "line_height",
       "line_clamp",
       "text_overflow",
@@ -4821,7 +4834,7 @@
     }
   ],
   "core_version": 61,
-  "typography_version": 63,
+  "typography_version": 106,
   "uikit_decoration": {
     "none": [],
     "underline": [
@@ -4835,8 +4848,8 @@
       "strikethroughStyle"
     ]
   },
-  "native_version": 104,
-  "admission_version": 105,
+  "native_version": 107,
+  "admission_version": 108,
   "field_traits": {
     "content": [
       [
@@ -5281,6 +5294,14 @@
     [
       "pan-cancel",
       37
+    ],
+    [
+      "image-error",
+      38
+    ],
+    [
+      "intrinsic-size",
+      39
     ]
   ],
   "native_field_events": [],
@@ -5451,9 +5472,9 @@
     ]
   },
   "vector_version": 147,
-  "typography_vector_version": 148,
-  "native_vector_version": 189,
-  "admission_vector_version": 190,
+  "typography_vector_version": 191,
+  "native_vector_version": 192,
+  "admission_vector_version": 193,
   "vector_kinds": [
     {
       "name": "Svg",
