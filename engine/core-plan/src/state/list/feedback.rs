@@ -875,18 +875,24 @@ impl List {
         if self.offset < 0. || end > total {
             return;
         }
-        // Grow in stages. A cold window still needs its first ordinary refill.
-        if step.abs() > height && old.lead_mult.iter().any(|&lead| lead >= 1.5) {
+        // A second clip update can arrive before the worker replies.
+        // For dense lists, start the burst once a full row would be missing.
+        let forward = usize::from(step > 0.);
+        let fast = step.abs() > height;
+        let shortfall = 2. * step.abs() - height * self.lead_mult[forward];
+        let dense = self.options.estimate <= height * APPKIT_OPENING_RESERVE;
+        if (fast || (dense && shortfall >= self.options.estimate))
+            && old.lead_mult.iter().any(|&lead| lead >= 1.5)
+        {
             // Several clip movements can arrive before the next worker reply.
             // Leave the last viewport to the usual edge refill so reaching the
             // end of the quiet interval still records the approach.
-            let forward = usize::from(step > 0.);
             let remaining = if step > 0. { total - end } else { self.offset } / height;
             let lead = (3. * step.abs() / height).min(3.2);
             let ahead = self.lead_mult[forward].max(lead.min(remaining - 1.));
             self.lead_mult[forward] = ahead;
             let clipped = lead - ahead.min(remaining);
-            if clipped > 0. {
+            if fast && clipped > 0. {
                 let mut rows = self.mounted.iter().filter_map(row);
                 let behind = if step > 0. {
                     rows.next()
@@ -899,7 +905,9 @@ impl List {
                     self.lead_mult[1 - forward] = (loaded / height).clamp(1., 1. + clipped);
                 }
             }
-            return;
+            if fast {
+                return;
+            }
         }
         let [above, below] = self.lead_mult.map(|lead| lead * height);
         let top = self.offset - above;
@@ -920,7 +928,6 @@ impl List {
             // AppKit can turn around inside the quiet interval. The first
             // report back may be close to the last one despite a fast fling.
             // Transfer the previous lead once, within the measured row span.
-            let forward = usize::from(step > 0.);
             let lead = old.lead_mult[1 - forward].min(1.5);
             if lead <= self.lead_mult[forward] {
                 return;
