@@ -1367,29 +1367,35 @@ component App:
 #[cfg(all(exact_native, not(exact_dialogs)))]
 #[test]
 fn routed_without_dialogs_enforces_back_guards() {
-    let mut session = boot_session(PARITY_GUARDED_AND_MODAL_APP);
-    let d0 = session.take_and_acknowledge_delta().expect("initial delta");
-    let mut mirror = Mirror::default();
-    mirror.apply(&d0);
-
-    let open_guarded = mirror.by_test_id("open-guarded").expect("open-guarded");
-    assert!(session.press(
-        mirror.revision,
-        open_guarded,
-        mirror.nodes[&open_guarded].generation,
-        10
-    ));
-    let d1 = session.take_and_acknowledge_delta().expect("guarded delta");
-    mirror.apply(&d1);
-    let entries = decode_entr_from_delta(&d1);
-    let guarded_visit = session.back_top_visit().expect("guarded top visit");
-    let top_row = entries
-        .iter()
-        .find(|e| e.visit == guarded_visit)
-        .expect("guarded ENTR row");
-    assert!(top_row.is_back_top && top_row.back_guarded);
-    assert!(session.back_if_visit(guarded_visit, 20));
-    assert_eq!(session.back_top_visit(), Some(guarded_visit));
+    for (open, enabled) in [("open-guarded", true), ("open-disabled-guard", false)] {
+        let mut session = boot_session(PARITY_GUARDED_AND_MODAL_APP);
+        let mut mirror = Mirror::default();
+        mirror.apply(&session.take_and_acknowledge_delta().expect("initial delta"));
+        let id = mirror.by_test_id(open).expect("open guard");
+        assert!(session.press(mirror.revision, id, mirror.nodes[&id].generation, 10));
+        let delta = session.take_and_acknowledge_delta().expect("guarded delta");
+        mirror.apply(&delta);
+        let entries = decode_entr_from_delta(&delta);
+        let visit = session.back_top_visit().expect("guarded top visit");
+        let top = entries
+            .iter()
+            .find(|e| e.visit == visit)
+            .expect("guarded ENTR row");
+        assert!(top.is_back_top && top.back_guarded);
+        assert_eq!(session.back_if_visit(visit, 20), enabled, "{open}");
+        let change = session.take_and_acknowledge_delta();
+        assert_eq!(session.last_error(), "", "{open}");
+        assert_eq!(change.is_some(), enabled, "{open}");
+        if let Some(delta) = change {
+            mirror.apply(&delta);
+        }
+        assert_eq!(session.back_top_visit(), Some(visit));
+        let text = mirror.by_test_id("guarded-text").expect("guard counter");
+        assert_eq!(
+            mirror.nodes[&text].text,
+            if enabled { "Guarded 1" } else { "Guarded 0" }
+        );
+    }
 }
 
 #[cfg(exact_native)]
