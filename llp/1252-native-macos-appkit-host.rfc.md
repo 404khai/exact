@@ -544,8 +544,20 @@ moved away.
 An increase in the clip’s top inset can extend the scroll range without
 changing the document height. Check the end before applying the inset.
 For the same list and row count, settle at the new end on release. A
-move away, an append or a replacement cancels this adjustment. Exercise
-each case at fixed height in the navigation inset test.
+move away or a replacement cancels this adjustment. An append cancels it
+on an ordinary list. Exercise each case at fixed height in the navigation
+inset test.
+
+For a list with `scrollFollowEnd=true`, carry the index’s end tolerance
+with the count and keyed displacement in the displayed frame. Zero
+disables following. Compare the native clip against its old measured
+end before increasing the document height. This includes a short or
+empty list that first overflows. Keep following through consecutive
+appends during a stationary gesture and move once on release. A movement
+away or a new node generation cancels that pending move. The AppKit
+placement bridge owns this until the scene cutover in LLP 1172.002.001.
+Exercise both policies in the navigation inset test and both link paths
+in the worker selection test.
 
 The two Mac scroll action tests swap 24 points of padding between the
 ends, reveal a distant key and remove the padding. Check the position

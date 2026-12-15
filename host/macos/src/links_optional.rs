@@ -23,11 +23,13 @@ pub(crate) fn emit_optional_host_links(
                 captured.prefix()
             };
             header.push_str(&format!(
-                "size_t {prefix}list_placement(void *, uint32_t, double *);\n"
+                "size_t {prefix}list_placement_v2(void *, uint32_t, double *, double *);\n"
             ));
-            swift.push_str(&format!("let appListPlacement = {prefix}list_placement\n"));
+            swift.push_str(&format!(
+                "let appListPlacement = {prefix}list_placement_v2\n"
+            ));
         } else {
-            swift.push_str("func appListPlacement(_ session: UnsafeMutableRawPointer, _ node: UInt32, _ shift: UnsafeMutablePointer<Double>?) -> Int { 0 }\n");
+            swift.push_str("func appListPlacement(_ session: UnsafeMutableRawPointer, _ node: UInt32, _ shift: UnsafeMutablePointer<Double>?, _ endSlack: UnsafeMutablePointer<Double>?) -> Int { 0 }\n");
         }
     }
     if selected.archive_plan.images && selected.symbol_paint {

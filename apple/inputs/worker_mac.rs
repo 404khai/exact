@@ -776,7 +776,7 @@ pub(super) struct Frame {
     #[cfg(all(exact_host_appkit, exact_native))]
     resized: bool,
     #[cfg(exact_host_appkit)]
-    list_placements: BTreeMap<u32, (usize, f64)>,
+    list_placements: BTreeMap<u32, exact_apple_session::ListPlacement>,
     #[cfg(all(exact_core_product, exact_tier2_text))]
     fonts: exact_apple_session::tier2_text::appkit::DrawFonts,
     pub(super) quiet: BTreeMap<u32, (f64, f64)>,
@@ -878,17 +878,18 @@ pub unsafe extern "C" fn exact_worker_font_ref(
 
 /// # Safety
 /// Supply the live worker session for the presenting window and a null
-/// or writable pointer for the cumulative reading row displacement.
+/// or writable pointer for each placement output.
 #[cfg(exact_host_appkit)]
 #[no_mangle]
-pub unsafe extern "C" fn exact_worker_list_placement(
+pub unsafe extern "C" fn exact_worker_list_placement_v2(
     raw: *mut c_void,
     node: u32,
     shift: *mut f64,
+    end_slack: *mut f64,
 ) -> usize {
     let s = &*raw.cast::<WorkerSession>();
     let meta = s.meta.0.lock().unwrap();
-    let (count, delta) = meta
+    let placement = meta
         .appkit
         .visible
         .as_ref()
@@ -896,9 +897,12 @@ pub unsafe extern "C" fn exact_worker_list_placement(
         .copied()
         .unwrap_or_default();
     if !shift.is_null() {
-        *shift = delta;
+        *shift = placement.shift;
     }
-    count
+    if !end_slack.is_null() {
+        *end_slack = placement.end_slack;
+    }
+    placement.count
 }
 
 impl Projection {
