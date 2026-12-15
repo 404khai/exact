@@ -23,6 +23,9 @@ extension SessionView {
     if next != current { scroll.setContentOffset(next, animated: false) }
   }
 
+  // Only list products need the scroll report's axis and signed offset.
+  @inline(__always) private func restoreRowOffset<T>(_ scroll: T, _ rect: CGRect, _ kind: UInt32) {}
+
   // Insets precede their reveal in the acknowledged batch. Looking up the scene
   // parents also supports a target that UIKit paints without a separate view.
   func revealElement(_ batch: ArraySlice<(UInt32, UInt32)>) {
@@ -59,6 +62,9 @@ extension SessionView {
         guard let scroll = views[key] as? UIScrollView, !scroll.isHidden,
           scroll.window != nil
         else { return }
+        if kind >= Float.leastNormalMagnitude.bitPattern {
+          return restoreRowOffset(scroll, rect, kind)
+        }
         let padding = edges[key] ?? .zero
         let inset = scroll.adjustedContentInset
         // Padding can pay part of a safe edge. It obscures the row but does
