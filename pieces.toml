@@ -1605,6 +1605,7 @@ grow = [
   [13, "Carry the selected grid into sibling windows and link typed hairlines (LLP 1115.000)."],
   [-1, "Keep the last host position through list preparation and padding changes (LLP 1172.002.001 D1)."],
   [7, "Cover consecutive fast movements in dense AppKit lists within the existing lead limit (LLP 1190 C10)."],
+  [21, "Publish prepared rows during continuous AppKit scrolling while preserving queued input order (LLP 1250.001 D2)."],
 ]
 
 [[piece]]
