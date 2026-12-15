@@ -3108,6 +3108,7 @@ grow = [
   [16, "Visit shared ancestors once per button search state in Mac view updates (LLP 1253.000 D1)."],
   [26, "Fit native button bezels to large titles and symbols and reserve the full symbol height (LLP 1258.003 D1)."],
   [10, "Report the size of a retained image to each new generation without redrawing matching pixels (LLP 1252 section 8)."],
+  [10, "Reserve larger label cache entries for text inside the stationary Mac scroll clip (LLP 1252 section 9)."],
 ]
 
 [[piece]]

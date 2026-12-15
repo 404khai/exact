@@ -1442,6 +1442,18 @@ including padding. Each scroll view retains at most 128 images. Images
 up to 64 KiB share a 2 MiB allowance. Recycling the scroll view releases
 the cache.
 
+A mounted list can extend well beyond the clip. During a live scroll,
+cache prepared labels on the same terms as visible ones so a reversal
+can reuse them. When the list is stationary, a label outside the clip
+can reuse any cached image and can add one up to 16 KiB, the average
+share of the small image allowance across 128 slots. For larger misses,
+draw the label but only record its hash or store its pixels if some part
+of the label intersects the clip. Convert the label bounds to clip
+coordinates because AppKit can extend a view’s visible rectangle into
+the prepared rows. This keeps prefetched rows from displacing large
+labels in the viewport. The scroll exercise moves a nested label one
+point into view and back out, checking both admission and reuse.
+
 At 2× scale or higher, a single line of preview text can exceed 64 KiB.
 For images above 64 KiB through 128 KiB, remember the last 64 distinct
 key hashes in insertion order. Admit a preview when its hash recurs.
