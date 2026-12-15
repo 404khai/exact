@@ -844,6 +844,7 @@ fn date_picker_selects_the_scene_reader_only_in_products_that_present_dates() {
     let dir = tempfile::tempdir().unwrap();
     for (element, expected) in [
         ("input type=\"date\" aria-label=\"Due\"", true),
+        ("input type=\"time\" aria-label=\"Start\"", true),
         ("input aria-label=\"Title\"", false),
         ("select aria-label=\"Sort\":\n      option \"First\"", false),
     ] {

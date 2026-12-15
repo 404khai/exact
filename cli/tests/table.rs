@@ -299,15 +299,15 @@ fn ios_check_locates_each_unpresented_control_alongside_engine_refusals() {
     let app = br#"component App:
   view:
     column:
-      input type="time" aria-label="Start"
+      input type="datetime-local" aria-label="Start"
       input type="file" aria-label="Attachment"
-      input type="time" aria-label="End"
+      input type="datetime-local" aria-label="End"
       button "Notes" user-select="text"
 "#;
     let (out, _) = run("exact check ios", &[("app.contract", app)]);
     let uses = |key| finding_sites(&out, key);
     assert_eq!(
-        uses("host.ios.unpresented-control.time"),
+        uses("host.ios.unpresented-control.datetime-local"),
         [("app.contract", 4), ("app.contract", 6)]
     );
     assert_eq!(
