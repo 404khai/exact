@@ -1128,6 +1128,7 @@ grow = [
   [17, "Select the bytecode carrier for standalone Canvas products that bundle app calls (LLP 1266.000 D1)."],
   [4, "Keep Canvas haptic and snapshot entries distinct from the captured and image archives (LLP 1266.000 D1)."],
   [215, "Present opt-in UIKit document selection and exercise all-or-nothing imports and release linkage (LLP 1069.002)."],
+  [7, "Keep an active document import distinct from a dismissed UIKit picker and match callbacks to their request (LLP 1172.015 E8)."],
 ]
 
 [[piece]]
