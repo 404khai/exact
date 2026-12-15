@@ -180,6 +180,7 @@ admission! {
         ("style.appearance", Style(P::APPEARANCE)),
         ("style.control_size", Style(P::CONTROL_SIZE)),
         ("style.field_sizing", Style(P::FIELD_SIZING)),
+        ("style.resize", Metadata),
         ("style.box_sizing", Style(P::BOX_SIZING)),
         ("style.flex_shrink", Style(P::SHRINK)),
         ("style.flex_grow", Style(P::FLEX_GROW)),

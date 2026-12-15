@@ -58,9 +58,10 @@ struct MacWritingSettings: Equatable {
 }
 
 @MainActor func applyMacFieldBox(
-  _ view: MacBorderSurface, _ node: ExactSceneNode, _ snapshot: Snapshot, _ dark: Bool
+  _ view: MacBorderSurface, _ node: ExactSceneNode, _ snapshot: Snapshot, _ dark: Bool,
+  growing: Bool = false
 ) {
-  let bare = node.flags & SceneFlag.fieldBare != 0
+  let bare = growing || node.flags & SceneFlag.fieldBare != 0
   let edges = macFieldInsets(snapshot, node.node)
   let restoreNative: Bool
   if let field = view as? NSTextField {
@@ -386,7 +387,7 @@ class SceneTextAreaView: NSTextView {
   var pendingValue: String?
   var lastAuthoredValue: String = ""
   var changeOnly = false
-  fileprivate var placeholderField: NSTextField?
+  var placeholderField: NSTextField?
   private var contentEdges: NSEdgeInsets?
 
   override var textContainerOrigin: NSPoint {
