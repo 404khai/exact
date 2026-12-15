@@ -59,19 +59,24 @@ fn mac_reading_row_tracks_keyed_edits_between_scroll_reports() {
         s.action(exact_plan::ActionsId(0), &[items]).unwrap();
         drain(s);
     };
+    let placement = |s: &Session| {
+        let p = s.list_placement(id).unwrap();
+        assert_eq!(p.end_slack, 0.);
+        (p.count, p.shift)
+    };
     settle(&mut s, id, 0.);
     replace(&mut s, -2..80);
-    assert_eq!(s.list_placement(id), Some((82, 0.)));
+    assert_eq!(placement(&s), (82, 0.));
     settle(&mut s, id, 413.);
     replace(&mut s, -5..80);
     replace(&mut s, -5..84);
-    assert_eq!(s.list_placement(id), Some((89, 60.)));
+    assert_eq!(placement(&s), (89, 60.));
     replace(&mut s, -3..86);
-    assert_eq!(s.list_placement(id), Some((89, 20.)));
+    assert_eq!(placement(&s), (89, 20.));
     assert_eq!(s.window_position(id).unwrap().0, 433.);
     settle(&mut s, id, 433.);
     replace(&mut s, 300..400);
-    assert_eq!(s.list_placement(id), Some((100, 20.)));
+    assert_eq!(placement(&s), (100, 20.));
 }
 
 #[test]

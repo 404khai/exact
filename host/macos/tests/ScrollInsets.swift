@@ -67,10 +67,12 @@ func queryAppScrollQuiet(
   return true
 }
 func appListPlacement(
-  _ raw: UnsafeMutableRawPointer, _ id: UInt32, _ shift: UnsafeMutablePointer<Double>?
+  _ raw: UnsafeMutableRawPointer, _ id: UInt32, _ shift: UnsafeMutablePointer<Double>?,
+  _ endSlack: UnsafeMutablePointer<Double>?
 ) -> Int {
   let host = Unmanaged<SessionView>.fromOpaque(raw).takeUnretainedValue()
   shift?.pointee = host.anchorShift
+  endSlack?.pointee = host.endSlack
   return host.rowCount
 }
 func setAppScrollInteractive(_ raw: UnsafeMutableRawPointer, _ active: Bool) {}

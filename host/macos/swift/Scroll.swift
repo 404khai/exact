@@ -671,7 +671,7 @@ final class SceneScrollView: NSScrollView {
     if let generation = pendingEndGeneration {
       pendingEndGeneration = nil
       if let host, host.snapshot?.node(nodeId)?.generation == generation,
-        let session = host.session, appListPlacement(session, nodeId, nil) == listRowCount
+        let session = host.session, appListPlacement(session, nodeId, nil, nil) == listRowCount
       {
         moveToMeasuredEnd()
       }
@@ -730,7 +730,8 @@ final class SceneScrollView: NSScrollView {
     let prev = flippedDoc.frame.size
     // A replacement can have the same estimated height with a different row count.
     var shift = 0.0
-    let rows = host?.session.map { appListPlacement($0, nodeId, &shift) } ?? 0
+    var endSlack = 0.0
+    let rows = host?.session.map { appListPlacement($0, nodeId, &shift, &endSlack) } ?? 0
     let previous = listAnchor?.generation
     var paddingChanged = false
     if rows > 0, let snapshot = host?.snapshot, let generation = snapshot.node(nodeId)?.generation {
@@ -762,14 +763,20 @@ final class SceneScrollView: NSScrollView {
       listAnchor = nil
       pendingShift = 0
     }
-    let sameList = rows > 0 && rows == listRowCount && previous == listAnchor?.generation
+    let continued = previous != nil && previous == listAnchor?.generation
+    let sameCount = continued && rows == listRowCount
+    let follows = continued && endSlack > 0
     listRowCount = rows
-    if !sameList { pendingEndGeneration = nil }
+    if !sameCount && !follows { pendingEndGeneration = nil }
     let correction = isLiveScrolling ? 0 : pendingShift
     if prev != target || correction != 0 || paddingChanged {
       let position = contentView.scrollPosition
       if primary && !isLiveScrolling { beforeResize = ClipPosition(self) }
-      let reached = atVerticalEnd
+      // Only an opted-in list follows a changed row count or its first overflow.
+      // Sample the clip before the document grows, including native insets.
+      let reached =
+        (sameCount && atVerticalEnd)
+        || (follows && contentView.scrollRange.maxY - contentView.bounds.minY < endSlack)
       if prev != target { flippedDoc.frame = CGRect(origin: .zero, size: target) }
       if correction != 0 {
         pendingShift = 0
@@ -777,7 +784,7 @@ final class SceneScrollView: NSScrollView {
         // destination and original edge flags until navigation settles.
         beforeResize?.origin.y += correction
         if !primary || !paddingChanged { shiftReadingRow(position, by: correction) }
-      } else if target.height > prev.height, sameList, reached, let host {
+      } else if target.height > prev.height, reached, let host {
         if isLiveScrolling {
           pendingEndGeneration = host.snapshot?.node(nodeId)?.generation
         } else {

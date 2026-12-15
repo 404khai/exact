@@ -41,9 +41,9 @@ where
         Ok(())
     }
 
-    /// Publish the logical count and keyed displacement from the same list.
+    /// Publish the logical count, keyed displacement and end policy from the same list.
     #[cfg(exact_host_appkit)]
-    pub fn list_placement(&self, node: u32) -> Option<(usize, f64)> {
+    pub fn list_placement(&self, node: u32) -> Option<exact_core_plan::ListPlacement> {
         if const { SELECT & exact_core_plan::WINDOWS == 0 } {
             return None;
         }
@@ -188,9 +188,9 @@ where
                     // A reach action can move the reading row before the scroll
                     // listener runs. Preserve the host's extra trailing travel.
                     #[cfg(exact_host_appkit)]
-                    let shown = match placement.and_then(|(_, before)| {
-                        let (_, after) = self.session.as_ref()?.list_placement(id)?;
-                        (after != before).then_some(after - before)
+                    let shown = match placement.and_then(|before| {
+                        let after = self.session.as_ref()?.list_placement(id)?;
+                        (after.shift != before.shift).then_some(after.shift - before.shift)
                     }) {
                         Some(shift) => {
                             let maximum = (shown.maximum + current.maximum - maximum).max(0.);

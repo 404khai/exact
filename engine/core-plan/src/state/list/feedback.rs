@@ -112,9 +112,17 @@ impl<const DATA: bool, const SELECT: u32> Session<DATA, SELECT> {
     }
 
     #[cfg(exact_host_appkit)]
-    pub fn list_placement(&self, id: SlotId) -> Option<(usize, f64)> {
+    pub fn list_placement(&self, id: SlotId) -> Option<crate::ListPlacement> {
         let list = self.list(id)?;
-        Some((list.len(), list.anchor_shift))
+        Some(crate::ListPlacement {
+            count: list.len(),
+            shift: list.anchor_shift,
+            end_slack: if list.options.follow_end {
+                crate::lists::index::END_SLACK
+            } else {
+                0.
+            },
+        })
     }
 
     /// Seek a virtualized list window named by `id="list_id"` to the logical row matching `key`.
