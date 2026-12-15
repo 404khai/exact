@@ -1083,6 +1083,7 @@ extension ExactMacAppDelegate {
 
     // Exercise cache invalidation after collecting timing and memory samples.
     let sample = SceneTextView(frame: NSRect(x: 0, y: 0, width: 72.1, height: 24))
+    sample.setFrameOrigin(scroll.contentView.documentVisibleRect.origin)
     scroll.flippedDoc.addSubview(sample)
     defer { sample.removeFromSuperview() }
     func bitmap(_ spacing: Float = 0, text: String = "Sample") -> CGImage {
