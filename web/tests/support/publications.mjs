@@ -252,6 +252,7 @@ component App:
         text "Details" id="details"
       text searchParam(top(nav), "tag")
       button "Choose" id="trigger" press=menu
+      button "Other" id="other" press=menu
       for entry in stack(nav) key=entry.id:
         column navigationKey=entry.id.toString() testId=entry.name:
           text entry.name
@@ -288,6 +289,10 @@ component App:
         expect(await read(page,'hash')).toBe('first');
         expect(await read(page,'arrived')).toBe('/items/newer?tag-99=old&tag=first#first');
         expect(await page.locator('[data-route-traverse]').count()).toBe(0);
+        await page.locator('#other').focus();
+        await page.goForward();
+        await page.goBack();
+        expect(await page.evaluate(() => document.activeElement.id)).toBe('trigger');
         await page.evaluate(() => { location.hash = 'second'; });
         expect(await read(page,'hash')).toBe('second');
         await page.goBack();

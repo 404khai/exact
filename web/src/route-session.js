@@ -7,7 +7,8 @@ r.addEventListener('beforetoggle',({target,source,newState})=>{
   if(newState==='open'&&target.popover&&source&&r.contains(source))routeSources.set(target,source);
   else routeSources.delete(target);
 },true);
-function routeOpener(node){
+function routeOpener(node,event){
+  if(event?.navigationType==='traverse'&&event.destination.index>historyEntry().index)return null;
   const seen=new Set();
   for(let source;source=routeSources.get(node?.closest('[popover]'));){
     if(!source.isConnected||seen.has(source))break;
