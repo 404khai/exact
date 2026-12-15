@@ -113,6 +113,7 @@ final class SessionView: UIView {
   func sessionError() -> String { "" }
   func refuse(_ message: String) {}
   func runPosted() {}
+  func frameView(_ view: UIView, _ frame: CGRect) { view.frame = frame }
 }
 "#,
     )
@@ -138,6 +139,7 @@ extension SessionView {
   func verifyNativeViewHooks(_ id: UInt32, _ view: UIView, _ layer: CALayer?) -> Bool {
     _ = nativeViewType(self)
     nativeViewFace(self, id)
+    _ = frameNewNativeView(self, view, .zero)
     clipNativeViewCornersHook(self, id, layer)
     let isNative = isNativeViewHook(self, view)
     retireNativeView(self, view)
@@ -149,6 +151,7 @@ extension SessionView {
 
 @inline(__always) private func nativeViewType<T: UIView>(_: T) -> UIView.Type? { nil }
 @inline(__always) private func nativeViewFace<T: UIView>(_: T, _: UInt32) {}
+@inline(__always) private func frameNewNativeView<T: UIView>(_: T, _: UIView, _: CGRect) -> Bool { false }
 @inline(__always) private func clipNativeViewCornersHook<T: UIView>(_: T, _: UInt32, _: CALayer?) {}
 @inline(__always) private func isNativeViewHook<T: UIView>(_: T, _: UIView) -> Bool { false }
 @inline(__always) private func retireNativeView<T: UIView>(_: T, _: UIView) {}

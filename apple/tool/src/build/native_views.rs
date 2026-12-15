@@ -8,6 +8,12 @@ use std::path::{Path, PathBuf};
 /// Generated `Links.swift` hooks bridging `SessionView` call sites to `NativeViewHost.swift`.
 pub const NATIVE_VIEW_HOOKS: &str = "\
 @MainActor @inline(__always) func nativeViewType(_ view: SessionView) -> UIView.Type? { SceneNativeViewContainer.self }\n\
+@MainActor func frameNewNativeView(_ host: SessionView, _ view: UIView, _ frame: CGRect) -> Bool {\n\
+  guard let box = view as? SceneNativeViewContainer, box.superview == nil else { return false }\n\
+  host.frameView(box, frame)\n\
+  box.fitChild()\n\
+  return true\n\
+}\n\
 @MainActor @inline(__always) func nativeViewFace(_ view: SessionView, _ id: UInt32) {\n\
   do { try view.syncNativeViewFace(id, moduleType: exactModule) }\n\
   catch { view.refuse(String(describing: error)) }\n\
