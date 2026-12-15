@@ -16,6 +16,13 @@ export const cases = {
       try {
         receive({ type: 'published', history: 1, bytes: [] });
         check(await h.game.ready, 'mount ready');
+        const hide = async hidden => {
+          Object.defineProperty(document, 'hidden', { value: hidden, configurable: true });
+          document.dispatchEvent(new Event('visibilitychange'));
+          await turns();
+          check(h.messages.filter(m => m.type === 'suspend').at(-1)?.value === hidden, 'worker visibility');
+        };
+        await hide(true);
         const send = (topic, text) => h.game.send(topic, text);
         const rejected = (topic, text) => send(topic, text).then(() => { throw Error('unexpected acceptance'); }, e => e);
         const count = limit === 'messages' ? 64 : 16;
@@ -34,6 +41,8 @@ export const cases = {
         receive({ type: 'inputTaken', through: inputs()[0].id - 1 });
         await turns();
         check(!notified && inputs().length === count, 'no credit from an old acknowledgement');
+        await hide(false);
+        check(!notified, 'resume alone is not an acknowledgement');
         receive({ type: 'inputTaken', through });
         await turns();
         check(notified === 1 && inputs().length === count, 'wake without automatic retries');
@@ -47,7 +56,7 @@ export const cases = {
         const large = await rejected('right', 'x'.repeat(65536));
         check(large.code === 'game.invalid-input' && !large.ready, 'a message that never fits cannot wait for capacity');
         check(inputs().length === count + 2, 'only the selected retries reached the worker');
-      } finally { await h.game.close(); h.remove(); }
+      } finally { delete document.hidden; await h.game.close(); h.remove(); }
     }
   },
   async refusals(s) {
