@@ -105,6 +105,9 @@ final class SessionView: UIView {
   #if APPEARANCE
     var layers: [UInt32: CALayer] = [:]
     var paintCache: [ObjectIdentifier: (ExactScenePaint, CGSize, Int)] = [:]
+    override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
+      sceneHit(self, point, event)
+    }
   #endif
   #if COLOUR_SCOPES
     var installedColourScopes = Set<UInt32>()
@@ -325,11 +328,6 @@ final class SessionView: UIView {
       return Set(views.keys)
     #endif
   }
-  #if APPEARANCE
-    override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
-      sceneHit(self, point, event)
-    }
-  #endif
   init(
     frame: CGRect, identity: UInt64, openAtCreation: Bool = true,
     exactApp: UnsafeMutableRawPointer? = nil, isPrimary: Bool = true, rooted: Bool = false
