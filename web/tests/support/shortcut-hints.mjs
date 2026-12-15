@@ -170,6 +170,21 @@ export async function followingHints(build, visit) {
           await update(anchor, width===160 ? undefined : 10);
           await page.mouse.move(1,599);
         }
+        for (const left of [0,680]) {
+          await anchor.evaluate((node, x) => {
+            Object.assign(node.style, {position:'fixed', left:x+'px', top:'500px', margin:'0', width:'40px'});
+          }, left);
+          await page.mouse.move(left + 20, 510);
+          await page.clock.runFor(380);
+          await change('The updated graph is now ready to share. '.repeat(4));
+          const box = await tip.boundingBox();
+          expect(box.width).toBeLessThanOrEqual(160);
+          expect(box.y + box.height).toBeLessThanOrEqual(494);
+          expect(Math.abs(left ? 714 - box.x - box.width : box.x - 6)).toBeLessThan(1);
+          await change('OK');
+          expect((await tip.boundingBox()).y).toBeGreaterThan(500);
+          await page.mouse.move(300, 599);
+        }
         await anchor.hover();
         await page.clock.runFor(380);
         await anchor.evaluate(n=>n.remove());
