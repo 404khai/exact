@@ -865,8 +865,25 @@ impl Server {
         if app.tokens.is_empty() {
             return v;
         }
-        let text = app.shown(&v.to_string());
-        serde_json::from_str(&text).unwrap_or(v)
+        fn present_names(app: &contract::forma_params::AppParams, value: Value) -> Value {
+            match value {
+                Value::String(text) => Value::String(app.shown(&text)),
+                Value::Object(entries) => Value::Object(
+                    entries
+                        .into_iter()
+                        .map(|(name, value)| (app.shown(&name), present_names(app, value)))
+                        .collect(),
+                ),
+                Value::Array(items) => Value::Array(
+                    items
+                        .into_iter()
+                        .map(|item| present_names(app, item))
+                        .collect(),
+                ),
+                other => other,
+            }
+        }
+        present_names(&app, v)
     }
 
     fn design(&self, request: &Value) -> Result<(Snapshot, exact_forma::Folding), Value> {

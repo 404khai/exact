@@ -179,6 +179,61 @@ source archive, `signed.xcarchive.zip`. Use the IPA named in the receipt.
 Exporting the archive again can produce a different digest. Check store
 processing, installation and an upgrade that preserves a write separately.
 
+## Prepare EAS Submit files
+
+Save a destination outside the app so you can use it across releases.
+Check the project UUID and slug in the provider account and the numeric
+app ID in App Store Connect. The offline command cannot check ownership.
+Use strings for every field. This example shows the iOS format.
+
+```json
+{
+  "projectId": "11111111-1111-4111-8111-111111111111",
+  "slug": "shop",
+  "appId": "dev.exact.shop",
+  "certificateSHA256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "appleTeamId": "ABCDEFGHIJ",
+  "ascAppId": "1234567890",
+  "profileUUID": "22222222-2222-4222-8222-222222222222"
+}
+```
+
+For Android omit the last three fields. Use the package ID and the upload
+certificate. Keep passwords and signing material in the publisher environment.
+Exact supplies the certificate digest, team and profile from this file to
+the local signer and rejects conflicts with your environment. The profile
+UUID selects the installed Apple profile only when using worker input.
+
+Run from the app. Omit `--out` for a read-only check. To sign an approved
+worker input and prepare one submission in a single operation, run
+
+```sh
+exact release ios --eas "$destination" --store-input /tmp/device-input \
+  --expect "$approval" --out /tmp/release --json
+```
+
+Keep `/tmp/release/export` private. The separate `/tmp/release/submit`
+contains the package and three configuration files. If either step fails,
+neither directory is published. Read the recipe in `result.store.submission`.
+
+To stage a previously signed package, use its independently approved
+**receipt** digest. Exact checks the app ID and signed export against
+the receipt. The source may have changed since signing. You need no
+signing keys. This writes the four files directly to the new directory
+and returns the recipe in `result.store`.
+
+```sh
+exact release ios --eas "$destination" --from-export /tmp/release/export \
+  --expect "$receipt_sha" --out /tmp/another-submit --json
+```
+
+Both routes stop before upload. Review the project and files in
+`directory`, save the inventory digest in `expect` and verify it as
+described below. Check existing TestFlight groups for automatic
+distribution before an iOS upload. Run the returned `argv` from that
+directory only when ready. It selects the approved package, disables
+automatic TestFlight setup on iOS and requests an internal draft on Android.
+
 ## Choose a service
 
 Run these optional recipes from the checkout. They print JSON and never

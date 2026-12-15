@@ -729,3 +729,95 @@ component Child:
     let file = contract_syntax::parse(&valid).unwrap();
     crate::check(&file, |_| false).unwrap();
 }
+
+#[test]
+fn unrelated_enum_errors_survive_an_unknown_type() {
+    for bad in ["other", "`?`"] {
+        let source = format!(
+            r#"component App:
+  state broken: number = "wrong"
+  state mode: enum<"on", "off"> = "on"
+  action flip:
+    mode = "{bad}"
+    if broken:
+      mode = "off"
+  view:
+    button "Flip" press=flip
+"#
+        );
+        let file = contract_syntax::parse(&source).unwrap();
+        let errors = crate::check_all(&file, false, |_| false, None)
+            .err()
+            .unwrap();
+        let ids: Vec<_> = errors.iter().map(|e| (e.id, e.span.line)).collect();
+        assert_eq!(
+            ids,
+            [("type-state-initializer", 2), ("type-assign", 5)],
+            "{errors:?}"
+        );
+    }
+}
+
+#[test]
+fn provider_error_survives_the_held_action_limit() {
+    for count in [1, crate::MAX_REFUSALS] {
+        let bindings: String = (0..count)
+            .map(|i| format!("  derive x{i} = bump\n"))
+            .collect();
+        let source = format!("component App\n  state n = 0\n  action bump\n    n = n + 1\n{bindings}  provide\n    tap = x0\n  view\n    Child()\ncomponent Child\n  inject\n    tap: action\n  view\n    button \"Go\" press=tap\n");
+        let file = contract_syntax::parse(&source).unwrap();
+        let errors = crate::check_all(&file, false, |_| false, None)
+            .err()
+            .unwrap();
+        assert_eq!(errors.len(), (count + 1).min(crate::MAX_REFUSALS));
+        assert_eq!(errors[0].id, "type-action-provide-shape");
+        assert!(errors[1..].iter().all(|e| e.id == "type-action-held"));
+    }
+}
+
+fn expression_errors(body: &str, before: &str) -> Vec<crate::TypeError> {
+    let source = format!("component App\n{before}  state count = 0\n  action save\n    count = count + 2\n  derive out = {body}\n  view\n    text \"ready\"\n");
+    let file = contract_syntax::parse(&source).unwrap();
+    crate::check_all(&file, false, |_| false, None)
+        .err()
+        .unwrap_or_default()
+}
+
+#[test]
+fn mapped_actions_cannot_be_stored_or_counted() {
+    for body in ["[12].map(row => save)", "[12].map(row => save()).length"] {
+        let errors = expression_errors(body, "");
+        assert!(
+            errors
+                .iter()
+                .any(|e| e.id == "type-action-held" && e.span.line == 5),
+            "{body}: {errors:?}"
+        );
+    }
+    assert!(expression_errors("[12].map(row => row + 2)", "").is_empty());
+}
+
+#[test]
+fn equality_with_an_unresolved_payload_still_checks_the_action() {
+    for comparison in ["save == maybe", "maybe != save()"] {
+        let body = format!("match none {{ case some(maybe) => {comparison}, case none => true }}");
+        for before in ["", "  state broken: number = \"not a number\"\n"] {
+            let errors = expression_errors(&body, before);
+            assert!(
+                errors
+                    .iter()
+                    .any(|e| e.id == "type-operand" && e.message.contains("has no equality")),
+                "{comparison}: {errors:?}"
+            );
+            assert_eq!(
+                errors.iter().any(|e| e.id == "type-state-initializer"),
+                !before.is_empty()
+            );
+        }
+    }
+    assert!(expression_errors(
+        "match none { case some(v) => v == 1, case none => false }",
+        ""
+    )
+    .is_empty());
+}

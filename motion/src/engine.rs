@@ -297,6 +297,8 @@ pub struct Engine {
     // Each node's `-exact-layout-transition` declaration (LLP 1063): the only thing
     // that moves `Property::Layout`, so `transition: all` never covers layout.
     layout: BTreeMap<u64, Transition>,
+    // A host that owns layout may know the reference box without a Layout slot.
+    translate_boxes: BTreeMap<u64, (f64, f64)>,
     // The appearance a keyframe's `light-dark()` colour takes (LLP 1062 D9),
     // and the nodes whose own appearance differs from it.
     dark: bool,
@@ -451,6 +453,7 @@ impl Engine {
     pub fn remove(&mut self, node: u64) {
         self.transitions.remove(&node);
         self.layout.remove(&node);
+        self.translate_boxes.remove(&node);
         self.node_dark.remove(&node);
         self.animations.remove(&node);
         self.animating.remove(&node);
@@ -556,12 +559,36 @@ impl Engine {
         observed
     }
 
+    /// Supply the untransformed reference box for percentage translation springs.
+    /// Clearing it restores the layout target, or component-wise settling if unknown.
+    pub fn set_translate_box(&mut self, node: u64, size: Option<(f64, f64)>) {
+        if let Some((width, height)) =
+            size.filter(|&(w, h)| w.is_finite() && h.is_finite() && w >= 0.0 && h >= 0.0)
+        {
+            self.translate_boxes.insert(node, (width, height));
+        } else {
+            self.translate_boxes.remove(&node);
+        }
+    }
+
+    fn translate_box(&self, node: u64, property: Property) -> Option<(f64, f64)> {
+        if property != Property::Translate {
+            return None;
+        }
+        self.translate_boxes.get(&node).copied().or_else(|| {
+            self.slots
+                .get(&(node, Property::Layout))
+                .map(|s| (s.target.z, s.target.w))
+        })
+    }
+
     fn observe_slot(&mut self, change: Change, cause: LayoutCause) -> Result<(), EngineError> {
         validate_value(change.property, change.value)?;
         if let Some(velocity) = change.velocity {
             validate_value(change.property, velocity)?;
         }
         let key = (change.node, change.property);
+        let basis = self.translate_box(change.node, change.property);
         let now = self.sample_time();
         let pend = self.start_on_frame.then_some(now);
         // Environment cause snaps idle targets immediately and shifts running
@@ -680,8 +707,15 @@ impl Engine {
                 match declaration {
                     Some(declaration) => {
                         let velocity = change.velocity.unwrap_or(Value::ZERO);
-                        let mut running =
-                            Running::start(&declaration, before, after, velocity, now, before, 1.0);
+                        let mut running = Running::start(
+                            &declaration,
+                            (before, velocity),
+                            after,
+                            now,
+                            before,
+                            1.0,
+                            basis,
+                        );
                         running.pending = pend;
                         let presented = running.sample(now).value;
                         slot.set_running(Some(running));
@@ -730,22 +764,22 @@ impl Engine {
                         .clamp(0.0, 1.0);
                     Running::start(
                         &declaration,
-                        current.value,
+                        (current.value, inherited),
                         after,
-                        inherited,
                         now,
                         running.to,
                         factor,
+                        basis,
                     )
                 } else {
                     Running::start(
                         &declaration,
-                        current.value,
+                        (current.value, inherited),
                         after,
-                        inherited,
                         now,
                         current.value,
                         1.0,
+                        basis,
                     )
                 };
                 next.pending = pend;

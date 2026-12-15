@@ -99,6 +99,15 @@ pub(crate) fn role_named(name: &str) -> Option<(u8, String)> {
     Some((id, row))
 }
 
+fn profile_color(value: &str) -> bool {
+    let text = value.trim();
+    forma::within_bounds(value)
+        && text
+            .get(..8)
+            .is_some_and(|s| s.eq_ignore_ascii_case("color(--"))
+        && parses(text)
+}
+
 /// A colour the kernel reads with no theme bound.
 fn parses(text: &str) -> bool {
     ColorValue::parse_light_dark(text).is_some() || Color::parse(text).is_some()
@@ -508,6 +517,11 @@ impl Lowerer<'_> {
             )
         } else if d.line >= SYNTHETIC {
             let s = &synthetic[(d.line - SYNTHETIC) as usize];
+            // The row checker can also see the missing word in this color.
+            // Keep the fold's diagnostic at the literal where it was written.
+            if d.id == "forma-unknown-token" {
+                self.cx.refused_colors.insert(s.span);
+            }
             (s.span, format!("`{}`: {}", s.expr, d.message))
         } else {
             (
@@ -890,8 +904,7 @@ pub(crate) fn inline_design(theme: &contract_syntax::ThemeDecl) -> forma::Design
 /// folds the design outside the build reads.
 pub(crate) fn stand_in_profiles(design: &mut forma::Design) {
     for t in &mut design.tokens {
-        let profiled = |v: &str| v.to_ascii_lowercase().contains("color(--");
-        if profiled(&t.value.value) || t.whens.iter().any(|w| profiled(&w.value.value)) {
+        if profile_color(&t.value.value) || t.whens.iter().any(|w| profile_color(&w.value.value)) {
             t.value.value = "transparent".into();
             t.whens.clear();
             t.meta.clear();
@@ -1150,15 +1163,7 @@ pub(crate) fn measure_row(
     Ok(())
 }
 
-/// `forma-unknown-token` and `forma-kind` (LLP 1121 D3) for a row's
-/// literal the kernel refused, while a theme is bound: a name no token has,
-/// in a colour row; a token's name in a row that takes no colour.
-pub(crate) fn token_error(
-    cx: &LowerCx,
-    a: &Attr,
-    rows: &[exact_kernel_style::StyleId],
-    e: LowerError,
-) -> LowerError {
+fn refused_literal(a: &Attr, span: Span) -> Option<(&str, Span)> {
     // The literal refused: the value, or the branch of `?:` or `match` at
     // the refusal's span.
     fn at(v: &Expr, span: Span) -> Option<(&str, Span)> {
@@ -1170,14 +1175,106 @@ pub(crate) fn token_error(
             _ => None,
         }
     }
-    let found = match &a.value {
+    match &a.value {
         Expr::Str(text, s) => Some((text.as_str(), *s)),
-        other => at(other, e.span),
+        other => at(other, span),
+    }
+}
+
+/// A shorthand is checked a side at a time. Quote the source value when
+/// the failing side names a missing token.
+pub(crate) fn shorthand_error(a: &Attr, part: &Attr, mut error: LowerError) -> LowerError {
+    if error.id == "forma-unknown-token" {
+        if let (Some((whole, _)), Some((side, _))) = (
+            refused_literal(a, error.span),
+            refused_literal(part, error.span),
+        ) {
+            error.message = error.message.replacen(
+                &format!("`{}=\"{side}\"`", a.name),
+                &format!("`{}=\"{whole}\"`", a.name),
+                1,
+            );
+        }
+    }
+    error
+}
+
+/// Classify a missing measure only if substituting a value of that kind
+/// makes the row valid. Leave malformed dimensions and other CSS errors alone.
+fn missing_measure<'a>(
+    cx: &LowerCx,
+    text: &'a str,
+    span: Span,
+    rows: &[exact_kernel_style::StyleId],
+    accepts: impl Fn(Expr) -> bool,
+) -> Option<&'a str> {
+    if !text.contains('.') || rows.iter().any(|r| scan::colour_codec(*r)) {
+        return None;
+    }
+    let absent = |name: &str| {
+        scan::dotted_name(name)
+            && !exact_kernel_style::style::scale::is_base(name)
+            && !theme::names(name)
+            && !cx.scale_declared.iter().any(|n| n == name)
+            && measure_named(cx, name).is_none()
     };
+    if rows.iter().all(|r| theme::admits(theme::Kind::Number, *r))
+        && absent(text)
+        && accepts(Expr::Number(1.0, span))
+    {
+        return Some(text);
+    }
+    if !rows.iter().all(|r| theme::admits(theme::Kind::Length, *r)) {
+        return None;
+    }
+    let mut first = None;
+    let mut replaced = String::new();
+    let mut start = 0;
+    for (end, ch) in text.char_indices().chain([(text.len(), ' ')]) {
+        if ch.is_ascii_whitespace() || matches!(ch, ',' | '(' | ')' | '*' | '/') {
+            let word = &text[start..end];
+            if ch != '(' && absent(word) {
+                first.get_or_insert(word);
+                replaced.push_str("1px");
+            } else {
+                replaced.push_str(word);
+            }
+            if end < text.len() {
+                replaced.push(ch);
+                start = end + 1;
+            }
+        }
+    }
+    first.filter(|_| accepts(Expr::Str(replaced, span)))
+}
+
+/// `forma-unknown-token` and `forma-kind` (LLP 1121 D3) for a row's
+/// literal the kernel refused, while a theme is bound: a name no token has,
+/// in a colour row; a token's name in a row that takes no colour.
+pub(crate) fn token_error(
+    cx: &LowerCx,
+    a: &Attr,
+    rows: &[exact_kernel_style::StyleId],
+    e: LowerError,
+    accepts: impl Fn(Expr) -> bool,
+) -> LowerError {
+    let found = refused_literal(a, e.span);
     let Some((text, span)) = found else {
         return e;
     };
     let text = text.trim();
+    if e.id == "lower-attr-value" {
+        if let Some(missing) = missing_measure(cx, text, span, rows, accepts) {
+            return LowerError {
+                id: "forma-unknown-token",
+                message: format!(
+                    "`{}=\"{text}\"`: the design has no token named `{missing}`",
+                    a.name
+                ),
+                span,
+            };
+        }
+    }
     let name_like = text.starts_with(|c: char| c.is_ascii_alphabetic() || c == '-')
         && text
             .chars()

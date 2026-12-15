@@ -34,7 +34,7 @@ fn same(a: &[(String, String)], b: &[(String, String)]) -> bool {
 /// writes it: its default and its own `when` lines on line [`LAID`] + its
 /// index, the design's kept `when` lines at their own; and each axis of
 /// `axes`.
-fn laid(
+pub(super) fn laid(
     design: &Design,
     tokens: &[Mapped],
     skip: &[bool],

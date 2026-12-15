@@ -217,15 +217,15 @@ pub(super) fn unknown_props(component: &Component, args: &[Attr], span: Span) ->
         }
         _ => String::new(),
     };
-    TypeError {
-        id: "type-unknown-prop",
-        message: format!(
+    TypeError::new(
+        "type-unknown-prop",
+        format!(
             "`{}` has no {noun} {}; {choices}{hint}",
             component.name,
             unknown.join(", ")
         ),
         span,
-    }
+    )
 }
 
 impl Shapes {
@@ -247,11 +247,7 @@ impl Shapes {
         } else {
             format!("unknown type `{name}`; known named types: {names}")
         };
-        TypeError {
-            id: "type-unknown",
-            message,
-            span,
-        }
+        TypeError::new("type-unknown", message, span)
     }
 
     pub(super) fn unknown_field(&self, shape: &str, field: &str, span: Span) -> TypeError {
@@ -269,11 +265,11 @@ impl Shapes {
         let guess = contract_syntax::suggestion(field, fields.iter().map(|(n, _)| n.as_str()))
             .map(|name| format!("; did you mean `{name}`?"))
             .unwrap_or_default();
-        TypeError {
-            id: "type-unknown-field",
-            message: format!("`{shape}` has no field `{field}`; {hint}{guess}"),
+        TypeError::new(
+            "type-unknown-field",
+            format!("`{shape}` has no field `{field}`; {hint}{guess}"),
             span,
-        }
+        )
     }
 }
 
@@ -912,7 +908,7 @@ pub(super) fn check_command(
                 HOST_COMMANDS.join(", ")
             ),
         };
-        return err("type-unknown-command", message, span);
+        return crate::err_dependent(name == "?", "type-unknown-command", message, span);
     }
     if super::frame_commands::is(name) {
         return super::frame_commands::command_args(name, args, scope, shapes, span);
@@ -1191,11 +1187,10 @@ fn check_view_element(
 fn check_view_cond(cond: &Expr, scope: &Scope, shapes: &Shapes, sink: &mut Sink) {
     match infer(cond, scope, shapes) {
         Ok(Ty::Bool) => {}
-        Ok(_) => sink.push(TypeError {
-            id: "type-condition",
-            message: "`if` needs a bool".into(),
-            span: cond.span(),
-        }),
+        Ok(t) => sink.push(
+            TypeError::new("type-condition", "`if` needs a bool".into(), cond.span())
+                .dependent_if(matches!(t, crate::Ty::Unknown)),
+        ),
         Err(e) => sink.push(e),
     }
 }
@@ -1367,7 +1362,7 @@ pub(super) fn check_attr(a: &Attr, scope: &Scope, shapes: &Shapes) -> Result<(),
             {
                 let tc = infer(cond, scope, shapes)?;
                 if tc != Ty::Bool {
-                    return err(
+                    return crate::err_for_type(&tc,
                         "type-condition",
                         format!("a condition must be a bool, given `{tc}`"),
                         cond.span(),
@@ -1474,11 +1469,11 @@ pub(crate) fn option_field_error(
         ),
         _ => String::new(),
     };
-    TypeError {
-        id: "type-not-a-record",
-        message: format!("`{opt_ty}` has no fields{fix}"),
+    TypeError::new(
+        "type-not-a-record",
+        format!("`{opt_ty}` has no fields{fix}"),
         span,
-    }
+    )
 }
 
 pub(crate) fn option_compare_error(ta: &Ty, tb: &Ty, span: Span) -> TypeError {
@@ -1491,9 +1486,9 @@ pub(crate) fn option_compare_error(ta: &Ty, tb: &Ty, span: Span) -> TypeError {
         }
         _ => "",
     };
-    TypeError {
-        id: "type-operand",
-        message: format!("cannot compare `{ta}` with `{tb}`{hint}"),
+    TypeError::new(
+        "type-operand",
+        format!("cannot compare `{ta}` with `{tb}`{hint}"),
         span,
-    }
+    )
 }

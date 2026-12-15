@@ -10,16 +10,9 @@ function touchActionCss(mask) {
   if (m === 0) return 'none';
   if (m === 0x3f) return 'auto';
   if (m === 0x1f) return 'manipulation';
-  const parts = [];
-  const lr = m & 0x03, ud = m & 0x0c;
-  if (lr === 0x03) parts.push('pan-x');
-  else if (lr === 0x01) parts.push('pan-left');
-  else if (lr === 0x02) parts.push('pan-right');
-  if (ud === 0x0c) parts.push('pan-y');
-  else if (ud === 0x04) parts.push('pan-up');
-  else if (ud === 0x08) parts.push('pan-down');
-  if (m & 0x10) parts.push('pinch-zoom');
-  return parts.length ? parts.join(' ') : 'none';
+  const horizontal = ['', 'pan-left', 'pan-right', 'pan-x'][m & 3];
+  const vertical = ['', 'pan-up', 'pan-down', 'pan-y'][(m >> 2) & 3];
+  return [horizontal, vertical, m & 0x10 && 'pinch-zoom'].filter(Boolean).join(' ') || 'none';
 }
 
 function defaultInertAncestor(el) {
@@ -29,23 +22,31 @@ function defaultInertAncestor(el) {
   return false;
 }
 
+function translationAxis(px, percent) {
+  if (!percent) return `${px}px`;
+  if (!px) return `${percent}%`;
+  return `calc(${px}px ${percent < 0 ? '-' : '+'} ${Math.abs(percent)}%)`;
+}
+
 function defaultController(views) {
   const active = new Map();
+  function cancel(key) {
+    const anim = active.get(key);
+    if (!anim) return;
+    try { anim.cancel(); } catch {}
+    active.delete(key);
+  }
   return {
     animate(op) {
       const el = views.get(op.id);
       if (!el || typeof el.animate !== 'function') return;
       const key = `${op.id}:${op.property}`;
-      const prev = active.get(key);
-      if (prev) {
-        try { prev.cancel(); } catch {}
-        active.delete(key);
-      }
+      cancel(key);
       if (!op.values?.length || !(op.duration > 0)) return;
       const frames = op.values.map((v) => {
         if (op.property === 'translate') {
-          const [x, y] = Array.isArray(v) ? v : [v, 0];
-          return { translate: `${x}px ${y}px` };
+          const [x, y, xPercent, yPercent] = Array.isArray(v) ? v : [v, 0];
+          return { translate: `${translationAxis(x, xPercent)} ${translationAxis(y, yPercent)}` };
         }
         if (op.property === 'rotate') return { rotate: `${v}deg` };
         if (op.property === 'height') return { height: `${v}px` };
@@ -54,21 +55,10 @@ function defaultController(views) {
       const anim = el.animate(frames, { duration: op.duration, delay: op.delay || 0, fill: 'backwards' });
       active.set(key, anim);
     },
-    retire(id, property) {
-      const key = `${id}:${property}`;
-      const prev = active.get(key);
-      if (prev) {
-        try { prev.cancel(); } catch {}
-        active.delete(key);
-      }
-    },
+    retire(id, property) { cancel(`${id}:${property}`); },
     destroy(id) {
-      for (const [k, a] of active) {
-        if (k.startsWith(`${id}:`)) {
-          try { a.cancel(); } catch {}
-          active.delete(k);
-        }
-      }
+      const prefix = `${id}:`;
+      for (const key of active.keys()) if (key.startsWith(prefix)) cancel(key);
     },
   };
 }
@@ -180,9 +170,17 @@ export async function engine({
       n.transition = transition;
       if (!w.m_transitions(id, put(transition ?? '')) && transition) say(`motion: transition ${JSON.stringify(transition)} refused`);
     }
-    const speed = typeof velocity === 'string' ? velocity.trim().split(/\s+/).map((v) => (/^[+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?$/i.test(v) ? Math.fround(Number(v)) : NaN)) : [];
+    const speed = typeof velocity === 'string' ? velocity.split(/[ \t\r\n\f]+/).filter(Boolean)
+      .map(v => /^[+-]?(?:\d*\.)?\d+(?:e[+-]?\d+)?$/i.test(v) ? Math.fround(Number(v)) : NaN) : [];
     const supplied = speed.length === 2 && speed.every(Number.isFinite);
     n.velocity = velocity;
+    // A spring returning from a percentage still needs its untransformed box.
+    const relative = px !== 0 || py !== 0;
+    if ((relative || n.relative) && /-exact-spring\(/i.test(transition)) {
+      const el = views.get(id);
+      w.m_translate_box(id, el?.offsetWidth ?? NaN, el?.offsetHeight ?? NaN);
+    }
+    n.relative = relative;
     const ok = cause === 'environment' && w.m_observe_cause
       ? w.m_observe_cause(id, x, y, px, py, num(scale, 1), num(rotate, 0), num(opacity, 1), supplied ? 1 : 0, supplied ? speed[0] : 0, supplied ? speed[1] : 0, 1, now() / 1000)
       : w.m_observe(id, x, y, px, py, num(scale, 1), num(rotate, 0), num(opacity, 1), supplied ? 1 : 0, supplied ? speed[0] : 0, supplied ? speed[1] : 0, now() / 1000);

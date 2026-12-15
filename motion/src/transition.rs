@@ -294,12 +294,12 @@ impl Running {
     /// Start a transition under `declaration` at `now`.
     pub fn start(
         declaration: &Transition,
-        from: Value,
+        (from, velocity): (Value, Value),
         to: Value,
-        velocity: Value,
         now: f64,
         reversing_adjusted_start: Value,
         reversing_shortening: f64,
+        translate_box: Option<(f64, f64)>,
     ) -> Running {
         let (curve, delay) = match &declaration.timing {
             TimingFunction::Easing(easing) => (
@@ -348,7 +348,7 @@ impl Running {
             } => Curve::Spring {
                 config,
                 velocity,
-                settle: settle_time(&config, from - to, velocity),
+                settle: settle_time(&config, from - to, velocity, translate_box),
             },
             easing => easing,
         };
@@ -503,8 +503,23 @@ impl Running {
 
 /// Seconds until a spring released at `displacement` with `velocity`
 /// settles: the latest of its components' settle times on the sample grid.
-fn settle_time(config: &SpringConfig, displacement: Value, velocity: Value) -> f64 {
-    let (d, v) = (displacement.components(), velocity.components());
+fn settle_time(
+    config: &SpringConfig,
+    displacement: Value,
+    velocity: Value,
+    translate_box: Option<(f64, f64)>,
+) -> f64 {
+    // Rest thresholds are in points. Keep the original four components for sampling.
+    let resolved = |value: Value| match translate_box {
+        Some((width, height)) => [
+            value.x + value.z * (width / 100.0),
+            value.y + value.w * (height / 100.0),
+            0.0,
+            0.0,
+        ],
+        None => value.components(),
+    };
+    let (d, v) = (resolved(displacement), resolved(velocity));
     (0..4)
         .filter(|&i| d[i] != 0.0 || v[i] != 0.0)
         .map(|i| config.settle_time(d[i], v[i]))

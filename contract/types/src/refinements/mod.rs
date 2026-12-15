@@ -30,15 +30,15 @@ pub(crate) fn check(
     for r in refinements {
         if let Some(ty) = target_ty(file, types, &r.target) {
             if !kind_matches_ty(&r.kind, &ty) {
-                sink.push(TypeError {
-                    id: "type-refinement-type",
-                    message: format!(
+                sink.push(TypeError::new(
+                    "type-refinement-type",
+                    format!(
                         "`{}` has type `{ty}`, which does not admit `where {}`",
                         r.target.describe(),
                         describe_kind(&r.kind)
                     ),
-                    span: r.span,
-                });
+                    r.span,
+                ));
                 continue;
             }
         }
@@ -255,14 +255,10 @@ fn walk_ingress_ty(
                 for r in refs {
                     let desc = r.target.describe();
                     if reported.insert(desc.clone()) {
-                        sink.push(TypeError {
-                            id: "type-refinement-untrusted-ingress",
-                            message: format!(
+                        sink.push(TypeError::new("type-refinement-untrusted-ingress", format!(
                                 "{label} decodes `{desc}` (`where {}`) from untrusted external data, which is not validated against `where` refinements: decode into an unrefined wire shape and validate or clamp at the boundary",
                                 describe_kind(&r.kind)
-                            ),
-                            span,
-                        });
+                            ), span));
                     }
                 }
             }
@@ -941,13 +937,11 @@ impl<'a> Checker<'a, '_> {
                         .keys()
                         .any(|k| matches!(k, RefinementTarget::ShapeField { .. }))
                     {
-                        self.sink.push(TypeError {
-                            id: "type-refinement-unproved",
-                            message:
-                                "cannot resolve record shape for `with { … }` refinement check"
-                                    .into(),
-                            span: *span,
-                        });
+                        self.sink.push(TypeError::new(
+                            "type-refinement-unproved",
+                            "cannot resolve record shape for `with { … }` refinement check".into(),
+                            *span,
+                        ));
                     }
                     return;
                 };
@@ -1008,20 +1002,18 @@ impl<'a> Checker<'a, '_> {
                     return; // Proved!
                 }
                 if iv.not_nan && (iv.hi < *min || iv.lo > *max) {
-                    self.sink.push(TypeError {
-                        id: "type-refinement-violated",
-                        message: format!(
+                    self.sink.push(TypeError::new(
+                        "type-refinement-violated",
+                        format!(
                             "`{}` requires `{}`, got `{}`",
                             r.target.describe(),
                             describe_kind(&r.kind),
                             iv.describe()
                         ),
-                        span: inner.span(),
-                    });
+                        inner.span(),
+                    ));
                 } else {
-                    self.sink.push(TypeError {
-                        id: "type-refinement-unproved",
-                        message: format!(
+                    self.sink.push(TypeError::new("type-refinement-unproved", format!(
                             "cannot prove `{}` satisfies `{}` (inferred `{}`): clamp with `max({}, min({}, …))` or guard with `if x >= {} && x <= {}`",
                             r.target.describe(),
                             describe_kind(&r.kind),
@@ -1030,32 +1022,26 @@ impl<'a> Checker<'a, '_> {
                             exact_num::js(*max),
                             exact_num::js(*min),
                             exact_num::js(*max),
-                        ),
-                        span: inner.span(),
-                    });
+                        ), inner.span()));
                 }
             }
             RefinementKind::NonEmpty => match fact.seq {
                 SeqFact::NonEmpty => {} // Proved!
                 SeqFact::Empty => {
-                    self.sink.push(TypeError {
-                        id: "type-refinement-violated",
-                        message: format!(
+                    self.sink.push(TypeError::new(
+                        "type-refinement-violated",
+                        format!(
                             "`{}` requires `!isEmpty`, got empty value",
                             r.target.describe()
                         ),
-                        span: inner.span(),
-                    });
+                        inner.span(),
+                    ));
                 }
                 SeqFact::Unknown => {
-                    self.sink.push(TypeError {
-                        id: "type-refinement-unproved",
-                        message: format!(
+                    self.sink.push(TypeError::new("type-refinement-unproved", format!(
                             "cannot prove `{}` is `!isEmpty`: guard with `if !x.isEmpty()` before passing",
                             r.target.describe()
-                        ),
-                        span: inner.span(),
-                    });
+                        ), inner.span()));
                 }
             },
         }

@@ -28,22 +28,25 @@ pub(crate) fn args_scope(
     let item = match infer(&each.list, scope, shapes) {
         Ok(Ty::List(item) | Ty::BoundedList(item, _)) if item.is_complete() => *item,
         Ok(Ty::List(_) | Ty::BoundedList(_, _)) => {
-            errors.push(TypeError {
-                id: "type-cannot-infer",
-                message: format!(
+            errors.push(TypeError::new(
+                "type-cannot-infer",
+                format!(
                     "cannot infer what `{}` holds: a resource over a list needs a typed list",
                     each.item
                 ),
-                span: each.list.span(),
-            });
+                each.list.span(),
+            ));
             Ty::Unknown
         }
         Ok(t) => {
-            errors.push(TypeError {
-                id: "type-resource-for-list",
-                message: format!("`{}`'s `for` needs a list, given `{t}`", r.name),
-                span: each.list.span(),
-            });
+            errors.push(
+                TypeError::new(
+                    "type-resource-for-list",
+                    format!("`{}`'s `for` needs a list, given `{t}`", r.name),
+                    each.list.span(),
+                )
+                .dependent_if(matches!(t, crate::Ty::Unknown)),
+            );
             Ty::Unknown
         }
         Err(e) => {
@@ -59,17 +62,13 @@ pub(crate) fn args_scope(
     };
     match key {
         Ok((Ty::String | Ty::Enum(_) | Ty::Id(..) | Ty::Number | Ty::Bool | Ty::Unknown, _)) => {}
-        Ok((t, span)) => errors.push(TypeError {
-            id: "type-resource-for-key",
-            message: match &each.key {
+        Ok((t, span)) => errors.push(TypeError::new("type-resource-for-key", match &each.key {
                 Some(_) => format!("a key must be a string, number, or bool, not `{t}`"),
                 None => format!(
                     "`{}`'s elements are `{t}`: add `key={}.<its id field>`, a string, number or bool no two elements share",
                     r.name, each.item
                 ),
-            },
-            span,
-        }),
+            }, span)),
         Err(e) => errors.push(e),
     }
     (Some(inner), errors)
@@ -104,10 +103,11 @@ pub(crate) fn gate(r: &ResourceDecl, scope: &Scope, shapes: &Shapes) -> Result<(
     let Some(gate) = &r.gate else { return Ok(()) };
     match infer(gate, scope, shapes)? {
         Ty::Bool => Ok(()),
-        t => Err(TypeError {
-            id: "type-when-not-bool",
-            message: format!("`{}`'s `when` is a `bool`, given `{t}`", r.name),
-            span: gate.span(),
-        }),
+        t => Err(TypeError::new(
+            "type-when-not-bool",
+            format!("`{}`'s `when` is a `bool`, given `{t}`", r.name),
+            gate.span(),
+        )
+        .dependent_if(matches!(t, crate::Ty::Unknown))),
     }
 }

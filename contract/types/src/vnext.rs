@@ -44,23 +44,18 @@ pub(crate) fn check_children(file: &File, types: &mut Types, sink: &mut Sink) {
         });
         if let Some(r) = host.filter(|_| !is_route_comp) {
             let root = &file.components[0].name;
-            sink.push(TypeError {
-                id: "type-child-resource",
-                message: format!(
+            sink.push(TypeError::new("type-child-resource", format!(
                     "`{}` is the host's, one answer for the app, so only the root (`{root}`) may declare a resource of it; `{}` is a child. Declare `resource {} = {}(…)` in `{root}` and pass `{}` its value as a prop",
                     r.source, c.name, r.name, r.source, c.name
-                ),
-                span: r.span,
-            });
+                ), r.span));
         }
         if let Some(task) = c.tasks.first() {
-            sink.push(TypeError {
-                id: "type-child-resource",
-                // The rule and the root lead: a root written
+            sink.push(TypeError::new(
+                "type-child-resource", // The rule and the root lead: a root written
                 // below its helpers reads as the child.
-                message: crate::tasks::child_owns(&file.components[0].name, c),
-                span: task.span,
-            });
+                crate::tasks::child_owns(&file.components[0].name, c),
+                task.span,
+            ));
         }
         if is_route_comp && data {
             let state_names: BTreeSet<&str> = c.states.iter().map(|s| s.name.as_str()).collect();
@@ -80,14 +75,14 @@ pub(crate) fn check_children(file: &File, types: &mut Types, sink: &mut Sink) {
                 .filter(|r| !contract_syntax::inline::reads_device(r))
             {
                 if r.keep {
-                    sink.push(TypeError {
-                        id: "type-route-resource-keep",
-                        message: format!(
+                    sink.push(TypeError::new(
+                        "type-route-resource-keep",
+                        format!(
                             "route resource `{}` is visit-owned and cannot declare `keep`",
                             r.name
                         ),
-                        span: r.span,
-                    });
+                        r.span,
+                    ));
                 }
                 let reads = r.request_reads();
                 for expr in r
@@ -106,14 +101,10 @@ pub(crate) fn check_children(file: &File, types: &mut Types, sink: &mut Sink) {
                         }
                         _ => None,
                     }) {
-                        sink.push(TypeError {
-                            id: "type-route-resource-state",
-                            message: format!(
+                        sink.push(TypeError::new("type-route-resource-state", format!(
                                 "route resource `{}` cannot read visit-local state `{}`: pass it as a route query parameter or root state",
                                 r.name, bad.0
-                            ),
-                            span: bad.1,
-                        });
+                            ), bad.1));
                         break;
                     }
                 }
@@ -159,7 +150,6 @@ pub(crate) fn check_root(
     });
     let root = &file.components[0];
     uses::check_uses(&root.view, &scope, types, file, sink);
-    crate::held::root_derives(&expanded.root, &types.components[0], sink);
     for b in &root.provides {
         sink.keep(infer(&b.expr, &scope, &types.shapes));
     }
@@ -171,6 +161,8 @@ pub(crate) fn check_root(
         file,
         &expanded.unexpanded,
     ));
+    // Report the provider before repeated errors can fill the diagnostic limit.
+    crate::held::root_derives(&expanded.root, &types.components[0], sink);
     independent
 }
 
@@ -322,15 +314,15 @@ fn walk_uses_for_typed_actions(
                         continue;
                     };
                     let Ty::Action(actual_opt) = actual_ty else {
-                        sink.push(TypeError {
-                            id: "type-action-signature",
-                            message: format!(
+                        sink.push(TypeError::new(
+                            "type-action-signature",
+                            format!(
                                 "prop `{}` expects `{}`, given `{actual_ty}`",
                                 p.name,
                                 Ty::Action(Some(expected))
                             ),
-                            span: arg.span,
-                        });
+                            arg.span,
+                        ));
                         continue;
                     };
                     // Legacy bare `action` prop (`Ty::Action(None)`) is an untyped wildcard.
@@ -343,16 +335,16 @@ fn walk_uses_for_typed_actions(
                             .zip(&actual)
                             .all(|(e, a)| e.unify(a).is_some())
                     {
-                        sink.push(TypeError {
-                            id: "type-action-signature",
-                            message: format!(
+                        sink.push(TypeError::new(
+                            "type-action-signature",
+                            format!(
                                 "prop `{}` expects `{}`, given `{}`",
                                 p.name,
                                 Ty::Action(Some(expected)),
                                 Ty::Action(Some(actual))
                             ),
-                            span: arg.span,
-                        });
+                            arg.span,
+                        ));
                     }
                 }
             }
@@ -586,28 +578,28 @@ fn check_handler_expr(
     };
     let checked_attr = contract_syntax::typed_event(attr, control);
     if !crate::payload::handler_accepts(checked_attr, args.len(), expected) {
-        sink.push(TypeError {
-            id: "type-action-signature",
-            message: format!(
+        sink.push(TypeError::new(
+            "type-action-signature",
+            format!(
                 "`{name}` is declared `{}`, but `{attr}=` calls it with {} explicit argument(s)",
                 Ty::Action(Some(expected.clone())),
                 args.len()
             ),
             span,
-        });
+        ));
         return;
     }
     for (i, (arg, want)) in args.iter().zip(expected).enumerate() {
         if let Ok(got) = infer(arg, scope, shapes) {
             if want.unify(&got).is_none() {
-                sink.push(TypeError {
-                    id: "type-action-signature",
-                    message: format!(
+                sink.push(TypeError::new(
+                    "type-action-signature",
+                    format!(
                         "argument {} of `{name}` expects `{want}`, given `{got}`",
                         i + 1
                     ),
-                    span: arg.span(),
-                });
+                    arg.span(),
+                ));
             }
         }
     }
@@ -625,27 +617,23 @@ fn check_child_action_calls_in_stmts(
             Stmt::Command { name, args, span } => {
                 if let Some(expected) = typed_props.get(name.as_str()) {
                     if args.len() != expected.len() {
-                        sink.push(TypeError {
-                            id: "type-action-signature",
-                            message: format!(
+                        sink.push(TypeError::new(
+                            "type-action-signature",
+                            format!(
                                 "`{name}` is declared `{}`, but called with {} argument(s)",
                                 Ty::Action(Some(expected.clone())),
                                 args.len()
                             ),
-                            span: *span,
-                        });
+                            *span,
+                        ));
                     } else {
                         for (i, (arg, want)) in args.iter().zip(expected).enumerate() {
                             if let Ok(got) = infer(arg, scope, shapes) {
                                 if want.unify(&got).is_none() {
-                                    sink.push(TypeError {
-                                        id: "type-action-signature",
-                                        message: format!(
+                                    sink.push(TypeError::new("type-action-signature", format!(
                                             "argument {} of `{name}` expects `{want}`, given `{got}`",
                                             i + 1
-                                        ),
-                                        span: arg.span(),
-                                    });
+                                        ), arg.span()));
                                 }
                             }
                         }
@@ -700,18 +688,18 @@ fn check_asserts(file: &File, types: &Types, sink: &mut Sink) {
                 }
             };
             if tl.unify(&tr).is_none() {
-                sink.push(TypeError {
-                    id: "type-assert-mismatch",
-                    message: format!("cannot assert `{tl}` === `{tr}`: sides have different types"),
-                    span: a.span,
-                });
+                sink.push(TypeError::new(
+                    "type-assert-mismatch",
+                    format!("cannot assert `{tl}` === `{tr}`: sides have different types"),
+                    a.span,
+                ));
             }
         } else if tl != Ty::Bool && tl != Ty::Unknown {
-            sink.push(TypeError {
-                id: "type-assert-mismatch",
-                message: format!("`assert` expects a `bool`, given `{tl}`"),
-                span: a.span,
-            });
+            sink.push(TypeError::new(
+                "type-assert-mismatch",
+                format!("`assert` expects a `bool`, given `{tl}`"),
+                a.span,
+            ));
         }
     }
 }
@@ -726,11 +714,11 @@ fn check_assert_scenarios(
     let top_scope = Scope::default();
     for sc in file.assert_scenarios() {
         let Some(ci) = file.components.iter().position(|c| c.name == sc.component) else {
-            sink.push(TypeError {
-                id: "type-unknown-component",
-                message: file.unknown_component_message(&sc.component),
-                span: sc.span,
-            });
+            sink.push(TypeError::new(
+                "type-unknown-component",
+                file.unknown_component_message(&sc.component),
+                sc.span,
+            ));
             continue;
         };
         let comp = &file.components[ci];
@@ -741,25 +729,25 @@ fn check_assert_scenarios(
         for arg in &sc.args {
             provided.insert(arg.name.as_str());
             let Some(pi) = comp.props.iter().position(|p| p.name == arg.name) else {
-                sink.push(TypeError {
-                    id: "type-unknown-prop",
-                    message: format!("component `{}` has no prop `{}`", comp.name, arg.name),
-                    span: arg.span,
-                });
+                sink.push(TypeError::new(
+                    "type-unknown-prop",
+                    format!("component `{}` has no prop `{}`", comp.name, arg.name),
+                    arg.span,
+                ));
                 continue;
             };
             match infer(&arg.value, &top_scope, &types.shapes) {
                 Ok(got) => {
                     let expected = &ct.props[pi];
                     if !matches!(expected, Ty::Action(_)) && got.unify(expected).is_none() {
-                        sink.push(TypeError {
-                            id: "type-mismatch",
-                            message: format!(
+                        sink.push(TypeError::new(
+                            "type-mismatch",
+                            format!(
                                 "prop `{}.{}` expects `{expected}`, got `{got}`",
                                 comp.name, arg.name
                             ),
-                            span: arg.span,
-                        });
+                            arg.span,
+                        ));
                     }
                 }
                 Err(e) => sink.push(e),
@@ -776,14 +764,14 @@ fn check_assert_scenarios(
             if file.prop_default(&comp.name, &p.name).is_some() {
                 continue;
             }
-            sink.push(TypeError {
-                id: "type-missing-prop",
-                message: format!(
+            sink.push(TypeError::new(
+                "type-missing-prop",
+                format!(
                     "`assert {}` is missing required prop `{}`",
                     comp.name, p.name
                 ),
-                span: sc.span,
-            });
+                sc.span,
+            ));
         }
 
         let comp_scope = if ci == 0 {
@@ -796,39 +784,35 @@ fn check_assert_scenarios(
             match step {
                 contract_syntax::ast::vnext::AssertStep::Do { action, args, span } => {
                     let Some(ai) = comp.actions.iter().position(|a| a.name == *action) else {
-                        sink.push(TypeError {
-                            id: "type-unknown-action",
-                            message: format!("component `{}` has no action `{action}`", comp.name),
-                            span: *span,
-                        });
+                        sink.push(TypeError::new(
+                            "type-unknown-action",
+                            format!("component `{}` has no action `{action}`", comp.name),
+                            *span,
+                        ));
                         continue;
                     };
                     let expected_params = ct.actions.get(ai).map(Vec::as_slice).unwrap_or(&[]);
                     if args.len() != expected_params.len() {
-                        sink.push(TypeError {
-                            id: "type-action-arity",
-                            message: format!(
+                        sink.push(TypeError::new(
+                            "type-action-arity",
+                            format!(
                                 "action `{}.{action}` expects {} argument(s), got {}",
                                 comp.name,
                                 expected_params.len(),
                                 args.len()
                             ),
-                            span: *span,
-                        });
+                            *span,
+                        ));
                         continue;
                     }
                     for (arg, expected) in args.iter().zip(expected_params) {
                         match infer(arg, &top_scope, &types.shapes) {
                             Ok(got) => {
                                 if got.unify(expected).is_none() {
-                                    sink.push(TypeError {
-                                        id: "type-mismatch",
-                                        message: format!(
+                                    sink.push(TypeError::new("type-mismatch", format!(
                                             "argument to `{}.{action}` expects `{expected}`, got `{got}`",
                                             comp.name
-                                        ),
-                                        span: arg.span(),
-                                    });
+                                        ), arg.span()));
                                 }
                             }
                             Err(e) => sink.push(e),
@@ -852,20 +836,20 @@ fn check_assert_scenarios(
                             }
                         };
                         if tl.unify(&tr).is_none() {
-                            sink.push(TypeError {
-                                id: "type-assert-mismatch",
-                                message: format!(
+                            sink.push(TypeError::new(
+                                "type-assert-mismatch",
+                                format!(
                                     "cannot expect `{tl}` === `{tr}`: sides have different types"
                                 ),
-                                span: *span,
-                            });
+                                *span,
+                            ));
                         }
                     } else if tl != Ty::Bool && tl != Ty::Unknown {
-                        sink.push(TypeError {
-                            id: "type-assert-mismatch",
-                            message: format!("`expect` expects a `bool`, given `{tl}`"),
-                            span: *span,
-                        });
+                        sink.push(TypeError::new(
+                            "type-assert-mismatch",
+                            format!("`expect` expects a `bool`, given `{tl}`"),
+                            *span,
+                        ));
                     }
                 }
             }
@@ -898,11 +882,11 @@ fn check_preview_nodes(nodes: &[Node], scope: &Scope, types: &Types, file: &File
             } => {
                 check_preview_nodes(children, scope, types, file, sink);
                 let Some(ci) = file.components.iter().position(|c| &c.name == name) else {
-                    sink.push(TypeError {
-                        id: "type-preview-unknown-component",
-                        message: file.unknown_component_message(name),
-                        span: *span,
-                    });
+                    sink.push(TypeError::new(
+                        "type-preview-unknown-component",
+                        file.unknown_component_message(name),
+                        *span,
+                    ));
                     continue;
                 };
                 let target_c = &file.components[ci];
@@ -914,14 +898,14 @@ fn check_preview_nodes(nodes: &[Node], scope: &Scope, types: &Types, file: &File
                         {
                             continue;
                         }
-                        sink.push(TypeError {
-                            id: "type-preview-prop",
-                            message: format!(
+                        sink.push(TypeError::new(
+                            "type-preview-prop",
+                            format!(
                                 "preview of `{name}` is missing required prop `{}`",
                                 prop.name
                             ),
-                            span: *span,
-                        });
+                            *span,
+                        ));
                         continue;
                     };
                     if matches!(target_t.props[i], Ty::Action(_)) {
@@ -936,14 +920,14 @@ fn check_preview_nodes(nodes: &[Node], scope: &Scope, types: &Types, file: &File
                                 scope,
                                 &types.shapes,
                             ) {
-                                sink.push(TypeError {
-                                    id: "type-preview-prop",
-                                    message: format!(
+                                sink.push(TypeError::new(
+                                    "type-preview-prop",
+                                    format!(
                                         "preview prop `{}` expects `{}`, given `{got}`",
                                         prop.name, target_t.props[i]
                                     ),
-                                    span: arg.span,
-                                });
+                                    arg.span,
+                                ));
                             }
                         }
                         Err(e) => sink.push(e),

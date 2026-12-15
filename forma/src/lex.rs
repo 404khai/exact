@@ -18,11 +18,19 @@ pub(crate) struct Line {
 
 /// The source's lines, or the first refusal on each line that has one.
 pub(crate) fn lines(src: &str) -> (Vec<Line>, Vec<Diagnostic>) {
+    lines_with_comments(src, |_, _| {})
+}
+
+pub(crate) fn lines_with_comments(
+    src: &str,
+    mut on_comment: impl FnMut(u32, &str),
+) -> (Vec<Line>, Vec<Diagnostic>) {
     let mut out = Vec::new();
     let mut errors = Vec::new();
     for (i, raw) in src.lines().enumerate() {
         let line = i as u32 + 1;
-        let body = strip_comment(raw).trim_end();
+        let (code, comment) = split_comment(raw);
+        let body = code.trim_end();
         let text = body.trim_start_matches(' ');
         if text.is_empty() {
             continue;
@@ -36,6 +44,9 @@ pub(crate) fn lines(src: &str) -> (Vec<Line>, Vec<Diagnostic>) {
                 indent as u32 + 1,
             ));
             continue;
+        }
+        if let Some(comment) = comment {
+            on_comment(line, comment.trim_end());
         }
         out.push(Line {
             indent,

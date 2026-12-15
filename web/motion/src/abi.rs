@@ -56,6 +56,14 @@ pub extern "C" fn m_transitions(node: f64, len: u32) -> u32 {
     state().transitions(node as u64, &text) as u32
 }
 
+/// The DOM owns layout. Nonfinite dimensions mean the box is unavailable.
+#[no_mangle]
+pub extern "C" fn m_translate_box(node: f64, width: f64, height: f64) {
+    state()
+        .engine
+        .set_translate_box(node as u64, Some((width, height)));
+}
+
 /// A node's four targets after a commit at `now` seconds: translate as its
 /// lengths and its percentages of the box.
 #[no_mangle]

@@ -61,28 +61,21 @@ pub(crate) fn root_derives(root: &Component, types: &ComponentTypes, sink: &mut 
     }
 }
 
-/// `==` or `!=` on operands of types `ta` and `tb`, refused when both are
-/// actions: an action is code, not a value, so it has no equality (even when
-/// their parameter signatures differ).
+/// One known action rules out equality, even while the other operand is unresolved.
 pub(crate) fn compared(ta: &Ty, tb: &Ty, span: Span) -> Result<(), TypeError> {
-    if matches!(ta, Ty::Action(_)) && matches!(tb, Ty::Action(_)) {
-        return Err(TypeError {
-            id: "type-operand",
-            message: format!(
-                "cannot compare `{ta}` with `{tb}`: an action is code, not a value, and has no equality"
-            ),
-            span,
-        });
+    if matches!(ta, Ty::Action(_)) || matches!(tb, Ty::Action(_)) {
+        let message = if matches!(ta, Ty::Unknown) || matches!(tb, Ty::Unknown) {
+            "an action has no equality and cannot be compared".to_owned()
+        } else {
+            format!("cannot compare `{ta}` with `{tb}`: an action has no equality")
+        };
+        return Err(TypeError::new("type-operand", message, span));
     }
     Ok(())
 }
 
 fn refusal(lead: &str, span: Span) -> TypeError {
-    TypeError {
-        id: "type-action-held",
-        message: format!(
+    TypeError::new("type-action-held", format!(
             "{lead}: an action is passed to a component only as a prop or an inject (`run: action` under `props`) and bound by a handler (`press=run`); to act on a row, write one action that takes the row's id (`press=open(item.id)`)"
-        ),
-        span,
-    }
+        ), span)
 }

@@ -1083,10 +1083,12 @@ pub fn expand_path<'a>(
     scope: &Scope,
     shapes: &Shapes,
 ) -> Result<Vec<PathPart<'a>>, TypeError> {
-    let unknown = || TypeError {
-        id: "route-unknown",
-        message: "`path()` needs a known route name and its exact parameter count".into(),
-        span,
+    let unknown = || {
+        TypeError::new(
+            "route-unknown",
+            "`path()` needs a known route name and its exact parameter count".into(),
+            span,
+        )
     };
     let Some(table) = &shapes.routes else {
         return err("route-unknown", "declare `routes` to use `path()`", span);
@@ -1132,11 +1134,7 @@ pub fn expand_path<'a>(
                 })
                 .collect::<Vec<_>>(),
         )
-        .map_err(|e| TypeError {
-            id: "route-unknown",
-            message: e.message,
-            span,
-        })?;
+        .map_err(|e| TypeError::new("route-unknown", e.message, span))?;
     let route = table
         .routes
         .iter()

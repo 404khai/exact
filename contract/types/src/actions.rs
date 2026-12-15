@@ -440,11 +440,10 @@ impl Cx<'_, '_> {
             } => {
                 match infer(cond, scope, shapes) {
                     Ok(Ty::Bool) => {}
-                    Ok(_) => self.sink.push(TypeError {
-                        id: "type-condition",
-                        message: "`if` needs a bool".into(),
-                        span: cond.span(),
-                    }),
+                    Ok(t) => self.sink.push(
+                        TypeError::new("type-condition", "`if` needs a bool".into(), cond.span())
+                            .dependent_if(matches!(t, crate::Ty::Unknown)),
+                    ),
                     Err(e) => self.sink.push(e),
                 }
                 self.block(then, scope, lets);
@@ -458,7 +457,8 @@ impl Cx<'_, '_> {
             } => {
                 let ts = infer(subject, scope, shapes)?;
                 let Ty::Option(inner) = ts else {
-                    return err(
+                    return crate::err_for_type(
+                        &ts,
                         "type-match-subject",
                         format!("`match` needs an option, given `{ts}`"),
                         subject.span(),
@@ -554,14 +554,10 @@ fn read_too_early(stmt: &Stmt, scope: &Scope, lets: &Lets<'_>) -> Option<TypeErr
     }
     reads.into_iter().find_map(|(name, span)| {
         let (_, at) = lets.later.iter().find(|(n, _)| *n == name)?;
-        scope.lookup(name).is_none().then(|| TypeError {
-            id: "type-let-before-declaration",
-            message: format!(
+        scope.lookup(name).is_none().then(|| TypeError::new("type-let-before-declaration", format!(
                 "`{name}` is read before the `let` on line {} declares it: a local is visible only to the statements after it",
                 at.line
-            ),
-            span,
-        })
+            ), span))
     })
 }
 

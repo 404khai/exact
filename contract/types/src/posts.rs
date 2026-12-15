@@ -64,11 +64,7 @@ fn stmts(body: &[Stmt], targets: &Targets<'_>, ambiguous: &BTreeSet<Span>, sink:
                     _ => Some((*span, "sendGameMessage needs a literal canvas name, a literal nonempty topic and a payload, with an optional string request ID".into())),
                 };
                 if let Some((span, message)) = issue {
-                    sink.push(TypeError {
-                        id: "type-game-message",
-                        span,
-                        message,
-                    });
+                    sink.push(TypeError::new("type-game-message", message, span));
                 }
             }
             Stmt::Command { name, args, span }
@@ -76,11 +72,7 @@ fn stmts(body: &[Stmt], targets: &Targets<'_>, ambiguous: &BTreeSet<Span>, sink:
             {
                 let Some(Expr::Str(target, target_span)) = args.get(1) else {
                     if !targets.has_frames {
-                        sink.push(TypeError {
-                            id: "type-post-message",
-                            message: "a canvas target is named literally; string expressions address iframe ids".into(),
-                            span: *span,
-                        });
+                        sink.push(TypeError::new("type-post-message", "a canvas target is named literally; string expressions address iframe ids".into(), *span));
                     }
                     continue;
                 };
@@ -96,11 +88,7 @@ fn stmts(body: &[Stmt], targets: &Targets<'_>, ambiguous: &BTreeSet<Span>, sink:
                     None
                 };
                 if let Some(message) = message {
-                    sink.push(TypeError {
-                        id: "type-post-message",
-                        message,
-                        span: *target_span,
-                    });
+                    sink.push(TypeError::new("type-post-message", message, *target_span));
                 }
             }
             Stmt::If {

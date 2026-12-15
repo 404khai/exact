@@ -939,13 +939,15 @@ impl<'a> JsonParser<'a> {
                                 }
                                 let scalar = 0x10000
                                     + (((code as u32 - 0xD800) << 10) | (low as u32 - 0xDC00));
-                                char::from_u32(scalar).ok_or_else(|| TypeError {
-                                    id: "data-invalid-json",
-                                    message: format!(
-                                        "`{}`: invalid Unicode scalar in JSON string",
-                                        self.display
-                                    ),
-                                    span: self.span,
+                                char::from_u32(scalar).ok_or_else(|| {
+                                    TypeError::new(
+                                        "data-invalid-json",
+                                        format!(
+                                            "`{}`: invalid Unicode scalar in JSON string",
+                                            self.display
+                                        ),
+                                        self.span,
+                                    )
                                 })?
                             } else if (0xDC00..=0xDFFF).contains(&code) {
                                 return self.err(
@@ -953,13 +955,15 @@ impl<'a> JsonParser<'a> {
                                     "unpaired UTF-16 low surrogate in JSON string",
                                 );
                             } else {
-                                char::from_u32(code as u32).ok_or_else(|| TypeError {
-                                    id: "data-invalid-json",
-                                    message: format!(
-                                        "`{}`: invalid Unicode escape in JSON string",
-                                        self.display
-                                    ),
-                                    span: self.span,
+                                char::from_u32(code as u32).ok_or_else(|| {
+                                    TypeError::new(
+                                        "data-invalid-json",
+                                        format!(
+                                            "`{}`: invalid Unicode escape in JSON string",
+                                            self.display
+                                        ),
+                                        self.span,
+                                    )
                                 })?
                             };
                             out.push(ch);
@@ -994,10 +998,12 @@ impl<'a> JsonParser<'a> {
                 "incomplete `\\uXXXX` escape in JSON string",
             );
         };
-        let value = u16::from_str_radix(slice, 16).map_err(|_| TypeError {
-            id: "data-invalid-json",
-            message: format!("`{}`: invalid `\\uXXXX` hex escape `{slice}`", self.display),
-            span: self.span,
+        let value = u16::from_str_radix(slice, 16).map_err(|_| {
+            TypeError::new(
+                "data-invalid-json",
+                format!("`{}`: invalid `\\uXXXX` hex escape `{slice}`", self.display),
+                self.span,
+            )
         })?;
         self.pos += 4;
         Ok(value)
@@ -1051,14 +1057,16 @@ impl<'a> JsonParser<'a> {
             }
         }
         let raw = &self.src[start..self.pos];
-        let num: f64 = raw.parse().map_err(|_| TypeError {
-            id: "data-invalid-json",
-            message: format!(
-                "`{}` at `{}`: invalid JSON number `{raw}`",
-                self.display,
-                shown_ptr(ptr)
-            ),
-            span: self.span,
+        let num: f64 = raw.parse().map_err(|_| {
+            TypeError::new(
+                "data-invalid-json",
+                format!(
+                    "`{}` at `{}`: invalid JSON number `{raw}`",
+                    self.display,
+                    shown_ptr(ptr)
+                ),
+                self.span,
+            )
         })?;
         if !num.is_finite() {
             return err(
@@ -1122,10 +1130,12 @@ impl<'a> InlineEval<'a> {
                         *span,
                     );
                 }
-                return Value::from_bytes(bytes).map_err(|e| TypeError {
-                    id: "data-invalid-value",
-                    message: format!("`{}`: failed to decode `data {name}`: {e:?}", self.display),
-                    span: *span,
+                return Value::from_bytes(bytes).map_err(|e| {
+                    TypeError::new(
+                        "data-invalid-value",
+                        format!("`{}`: failed to decode `data {name}`: {e:?}", self.display),
+                        *span,
+                    )
                 });
             }
         }

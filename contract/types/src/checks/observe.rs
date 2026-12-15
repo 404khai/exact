@@ -37,7 +37,8 @@ pub(super) fn args(
             matches!(ty, Ty::String)
         };
         if !ok {
-            return err(
+            return crate::err_for_type(
+                &ty,
                 "type-observe",
                 format!("{usage}: argument {} is `{ty}`", i + 1),
                 arg.span(),
