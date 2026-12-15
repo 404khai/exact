@@ -323,6 +323,52 @@ final class DialogHost: NSObject, UIAdaptivePresentationControllerDelegate {
     }
     return owner
   }
+  private final class SheetController: UIViewController {
+    var heights: String?
+  }
+
+  private func configure(_ controller: SheetController, _ row: ExactSceneDialog) {
+    guard let sheet = controller.sheetPresentationController else { return }
+    let id = row.node
+    let heights = row.has_detents == 0 ? "" : text(id)
+    // Replacing detents on an unrelated revision can reset the user's selected height.
+    if controller.heights != heights {
+      var detents: [UISheetPresentationController.Detent] = []
+      for word in (heights.isEmpty ? "fit-content" : heights).split(separator: " ") {
+        switch word {
+        case "medium": detents.append(.medium())
+        case "large": detents.append(.large())
+        case "fit-content":
+          detents.append(
+            .custom(identifier: .init("exact.dialog")) { [weak self] context in
+              let height =
+                self?.host?.snapshot?.node(id).map { CGFloat($0.height) }
+                ?? context.maximumDetentValue
+              return min(max(1, height.rounded(.up)), context.maximumDetentValue)
+            })
+        default:
+          let percent = word.hasSuffix("%")
+          guard let value = Double(percent ? word.dropLast() : word), value.isFinite,
+            value > 0, !percent || value <= 100
+          else {
+            host?.refuse("invalid sheet height; publish the admitted navigationDetent")
+            return
+          }
+          detents.append(
+            .custom(identifier: .init("exact.dialog.\(word)")) { context in
+              let maximum = context.maximumDetentValue
+              return percent
+                ? max(1, maximum * CGFloat(value / 100)) : min(max(1, CGFloat(value)), maximum)
+            })
+        }
+      }
+      sheet.detents = detents
+      controller.heights = heights
+    }
+    let visible = row.grabber == 1 || (row.grabber == 0 && sheet.detents.count > 1)
+    if sheet.prefersGrabberVisible != visible { sheet.prefersGrabberVisible = visible }
+  }
+
   func make(_ id: UInt32) -> UIViewController? {
     guard let host = host, let s = host.snapshot, let r = row(id) else { return nil }
     if r.kind == 0 || r.kind == 2 {
@@ -387,7 +433,7 @@ final class DialogHost: NSObject, UIAdaptivePresentationControllerDelegate {
       }
       return alert
     }
-    let controller = UIViewController()
+    let controller = r.kind == 1 ? SheetController() : UIViewController()
     let content = SceneContent()
     content.host = host
     content.tag = Int(id)
@@ -396,14 +442,8 @@ final class DialogHost: NSObject, UIAdaptivePresentationControllerDelegate {
     if r.kind == 1 { content.accessibilityLabel = s.name(id) }
     controller.view = content
     controller.modalPresentationStyle = r.kind == 3 ? .popover : .pageSheet
-    if r.kind == 1 {
-      controller.sheetPresentationController?.detents = [
-        .custom(identifier: .init("exact.dialog")) { [weak self] context in
-          let height =
-            self?.host?.snapshot?.node(id).map { CGFloat($0.height) } ?? context.maximumDetentValue
-          return min(max(1, height.rounded(.up)), context.maximumDetentValue)
-        }
-      ]
+    if let sheet = controller as? SheetController {
+      configure(sheet, r)
     } else if r.kind == 4 {
       controller.sheetPresentationController?.detents = [.medium(), .large()]
       controller.sheetPresentationController?.prefersGrabberVisible = true
@@ -673,8 +713,9 @@ final class DialogHost: NSObject, UIAdaptivePresentationControllerDelegate {
           }
         }
         DialogHost.scheduleAlertActionDeduplication(alert)
-      } else if row(id)?.kind == 1 {
-        controllers[id]?.viewIfLoaded?.accessibilityLabel = s.name(id)
+      } else if let sheet = controllers[id] as? SheetController, let r = row(id), r.kind == 1 {
+        sheet.viewIfLoaded?.accessibilityLabel = s.name(id)
+        if !fresh { configure(sheet, r) }
       }
       if fresh && row(id)?.commanded == 0 { show(id, animated: animated) }
     }

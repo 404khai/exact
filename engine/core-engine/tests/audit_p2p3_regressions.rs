@@ -907,6 +907,42 @@ fn native_gestures_are_published_from_dataset_keys_even_after_matching_values() 
 
 #[cfg(exact_native)]
 #[test]
+fn dialog_sheet_heights_and_grabber_follow_closed_bindings() {
+    let plan = contract::compile(
+        r#"component App
+  state compact = false
+  action toggle
+    compact = !compact
+  view
+    column
+      button "Toggle" press=toggle testId="toggle"
+      dialog id="sheet" testId="sheet" closedby="none" navigationDetent=(compact ? "240" : "medium large") navigationGrabber=(compact ? "visible" : "hidden")
+        text "Contents"
+"#,
+    ).unwrap();
+    let mut inputs = host(VIEWPORT);
+    inputs.column = exact_core_plan::StyleColumn::Ios;
+    let mut engine = CoreEngine::new(&plan, 1, inputs).unwrap();
+    engine.open("/").unwrap();
+    let mut snap = Snapshot::default();
+    for (heights, grabber) in [("medium large", 2), ("240", 1)] {
+        if heights == "240" {
+            let node = find_node(&mut engine, "toggle");
+            assert_eq!(engine.post(Event::Press { node }), Verdict::Queued);
+            assert_eq!(engine.run(), Verdict::Accepted);
+        }
+        let rev = engine.take_revision().unwrap().unwrap();
+        snap.apply(&rev).unwrap();
+        ack(&mut engine, &rev);
+        let id = find_node(&mut engine, "sheet");
+        let (row, text) = snap.row::<exact_scene::Dialog>(id).unwrap();
+        assert_eq!((row.kind, row.closedby, row.has_detents), (1, 0, 1));
+        assert_eq!((text.as_str(), row.grabber), (heights, grabber));
+    }
+}
+
+#[cfg(exact_native)]
+#[test]
 fn native_request_close_preserves_prior_commands_and_cancel_haptics() {
     let dlg_src = r#"component App
   state closedCount = 0

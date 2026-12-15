@@ -48,6 +48,8 @@ struct ExactSceneDialog {
   var kind: UInt32
   var commanded: UInt32
   var closedby: UInt32
+  var has_detents: UInt32 = 0
+  var grabber: UInt32 = 0
 }
 struct ExactSceneDialogPart {
   var node: UInt32
@@ -68,8 +70,10 @@ struct ExactSceneNativeDecision {
 func exact_snapshot_side_text(
   _ raw: UnsafeRawPointer?, _ table: UInt32, _ id: UInt64, _ count: UnsafeMutablePointer<Int>?
 ) -> UnsafePointer<UInt8>? {
-  count?.pointee = 0
-  return nil
+  guard let raw, table == SceneTable.dialog.rawValue else { return nil }
+  let text = Unmanaged<Snapshot>.fromOpaque(raw).takeUnretainedValue().dialogText
+  count?.pointee = text.lengthOfBytes(using: String.Encoding.utf8.rawValue)
+  return text.utf8String.map { UnsafeRawPointer($0).assumingMemoryBound(to: UInt8.self) }
 }
 func exact_session_native_decision(
   _ session: UnsafeMutableRawPointer?, _ out: UnsafeMutablePointer<ExactSceneNativeDecision>?
@@ -78,8 +82,8 @@ func exact_session_native_decision(
 final class SceneContent: UIView { weak var host: SessionView? }
 
 final class Snapshot {
-  let raw = UnsafeMutableRawPointer.allocate(byteCount: 1, alignment: 1)
-  deinit { raw.deallocate() }
+  var raw: UnsafeMutableRawPointer { Unmanaged.passUnretained(self).toOpaque() }
+  var dialogText: NSString = ""
   var header = ExactSceneHeader()
   var all: [UInt32] = [1, 2, 3, 4]
   var dialogs: [UInt32: ExactSceneDialog] = [:]
@@ -150,7 +154,51 @@ struct DialogsMain {
     }
   }
 
+  static func checkSheet() {
+    let host = SessionView(frame: .zero)
+    let s = host.snapshot!
+    s.all = [1]
+    s.nodes[1] = ExactSceneNode(
+      node: 1, generation: 1, kind: SceneKind.box.rawValue, flags: 0, width: 300, height: 180)
+    s.dialogs[1] = ExactSceneDialog(node: 1, kind: 1, commanded: 1, closedby: 1)
+    s.dialogText = "Sheet title"
+    host.dialogues.refresh(replaced: [])
+    guard let sheet = host.dialogues.controllers[1]?.sheetPresentationController else {
+      check(false, "expected a sheet controller")
+      return
+    }
+    check(sheet.detents.map(\.identifier) == [.init("exact.dialog")], "default content height")
+    check(!sheet.prefersGrabberVisible, "a single height defaults to no grabber")
+    s.dialogs[1]!.grabber = 1
+    host.dialogues.refresh(replaced: [])
+    check(sheet.prefersGrabberVisible, "explicit grabber with the default height")
+    s.dialogs[1]!.grabber = 0
+    s.dialogs[1]!.has_detents = 1
+    s.dialogText = "medium large"
+    host.dialogues.refresh(replaced: [])
+    check(sheet.detents.map(\.identifier) == [.medium, .large], "named heights in order")
+    check(sheet.prefersGrabberVisible, "auto shows a grabber on a resizable sheet")
+    s.dialogs[1]!.grabber = 2
+    host.dialogues.refresh(replaced: [])
+    check(!sheet.prefersGrabberVisible, "explicitly hidden grabber")
+    s.dialogs[1]!.grabber = 1
+    s.dialogText = "128.5"
+    host.dialogues.refresh(replaced: [])
+    check(sheet.detents.count == 1 && sheet.prefersGrabberVisible, "visible at one point height")
+    for heights in ["45% large", "fit-content large"] {
+      s.dialogText = heights as NSString
+      host.dialogues.refresh(replaced: [])
+      check(sheet.detents.count == 2 && sheet.detents.last?.identifier == .large, heights)
+    }
+    s.dialogs[1]!.has_detents = 0
+    s.dialogs[1]!.grabber = 0
+    host.dialogues.refresh(replaced: [])
+    check(sheet.detents.count == 1 && !sheet.prefersGrabberVisible, "return to the default height")
+    check(host.refusals.isEmpty, "sheet configuration refused")
+  }
+
   static func main() {
+    checkSheet()
     let owner = TransitioningOwner()
     owner.view.backgroundColor = .systemBackground
     let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 390, height: 844))

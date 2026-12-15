@@ -37,16 +37,14 @@ admission! {
         AtomFaces,
         KeepMounted,
         NavigationSource,
-        NavigationDetent,
         NavigationInitialDetent,
-        NavigationGrabber,
         NavigationHistory,
     }
     native_readers {
         (1, [Autocapitalize, Autocomplete, Autocorrect, EnterKeyHint, InputMode, Markup, Multiple, Spellcheck, SmartQuotes, SmartDashes, TextReplacement]),
         (2, [ViewportFit]),
         (8, [DisabledStyled]),
-        (16, [Closedby]),
+        (16, [Closedby, NavigationDetent, NavigationGrabber]),
         (32, [Destructive, AlertPart, Commandfor, Command, Popover, Popovertarget, Popovertargetaction]),
     }
     scene_readers {
