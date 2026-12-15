@@ -1,6 +1,7 @@
 # The compiler refuses a step at a single scroll offset
 
-**Status:** Open
+**Status:** Closed
+**Resolution:** The range parser accepts equal endpoints. Tests cover equal percentages, round-trip equal named edges and place equal lengths at a single offset.
 **Systems:** Kernel style, Contract lowering
 **Author:** Compiler and motion audit
 **Date:** 2026-12-14

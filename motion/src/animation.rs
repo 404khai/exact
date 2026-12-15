@@ -482,6 +482,18 @@ impl Animation {
         self.directed(t).map(|(p, _)| p)
     }
 
+    /// Fill and step easing depend on the phase even when the active time is unchanged.
+    pub(crate) fn sample_time(&self, t: f64) -> (Phase, f64) {
+        let phase = self.phase(t);
+        let elapsed = t - self.delay;
+        let active = match phase {
+            Phase::Before => elapsed.max(0.0),
+            Phase::Active => elapsed,
+            Phase::After => elapsed.min(self.active_duration()).max(0.0),
+        };
+        (phase, active)
+    }
+
     /// [`Animation::directed_progress`], and CSS Easing 1 §3.2's before flag:
     /// set in the before phase going forwards and in the after phase going
     /// backwards (Web Animations 1, "calculating the transformed progress").
@@ -491,23 +503,12 @@ impl Animation {
         if t.is_nan() {
             return None;
         }
-        let ad = self.active_duration();
-        let phase = self.phase(t);
-        let active = match phase {
-            Phase::Before => {
-                if !self.fill.backwards() {
-                    return None;
-                }
-                (t - self.delay).max(0.0)
-            }
-            Phase::Active => t - self.delay,
-            Phase::After => {
-                if !self.fill.forwards() {
-                    return None;
-                }
-                (t - self.delay).min(ad).max(0.0)
-            }
-        };
+        let (phase, active) = self.sample_time(t);
+        if (phase == Phase::Before && !self.fill.backwards())
+            || (phase == Phase::After && !self.fill.forwards())
+        {
+            return None;
+        }
         let overall = if self.duration == 0.0 {
             if phase == Phase::Before {
                 0.0
@@ -522,7 +523,11 @@ impl Animation {
         } else {
             overall % 1.0
         };
-        if simple == 0.0 && phase != Phase::Before && active == ad && self.iterations != 0.0 {
+        if simple == 0.0
+            && phase != Phase::Before
+            && active == self.active_duration()
+            && self.iterations != 0.0
+        {
             simple = 1.0;
         }
         let iteration = if phase == Phase::After && self.iterations.is_infinite() {

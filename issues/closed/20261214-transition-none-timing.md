@@ -1,6 +1,7 @@
 # A disabled transition rejects duration and easing
 
-**Status:** Open
+**Status:** Closed
+**Resolution:** The parser checks duration, easing and delay for a single disabled transition. The motion tests cover property order, invalid timings and mixed lists.
 **Systems:** Motion, Contract lowering
 **Author:** Compiler and motion audit
 **Date:** 2026-12-14

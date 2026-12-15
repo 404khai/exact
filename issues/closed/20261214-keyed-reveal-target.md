@@ -1,6 +1,7 @@
 # Keyed scrollIntoView compiles with no matching virtualized list
 
-**Status:** Open
+**Status:** Closed
+**Resolution:** Lowering checks literal keyed targets and row context when the view is known. Tests cover absent targets, ordinary scroll containers, virtualized lists and unkeyed reveals.
 **Systems:** Contract lowering, virtual lists
 **Author:** Compiler and motion audit
 **Date:** 2026-12-14

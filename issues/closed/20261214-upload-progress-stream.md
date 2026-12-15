@@ -1,6 +1,7 @@
 # Generated fetch types allow upload progress without a stream
 
-**Status:** Open
+**Status:** Closed
+**Resolution:** The ordinary request type permits only disabled progress. The streaming overload requires a callback and infers its result. Strict TypeScript rejected the missing callback and accepted both valid forms.
 **Systems:** Contract TypeScript declarations
 **Author:** Compiler and motion audit
 **Date:** 2026-12-14

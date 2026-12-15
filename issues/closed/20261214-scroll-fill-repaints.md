@@ -1,6 +1,7 @@
 # Scrolling beyond a filled animation keeps emitting unchanged frames
 
-**Status:** Open
+**Status:** Closed
+**Resolution:** The scroll sampler stores the true hold time and skips repeated samples with the same phase and active time. The motion test checks both fills and reentry.
 **Systems:** Motion
 **Author:** Compiler and motion audit
 **Date:** 2026-12-14

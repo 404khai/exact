@@ -1,6 +1,7 @@
 # A state initializer can call a function with the wrong list type
 
-**Status:** Open
+**Status:** Closed
+**Resolution:** The type checker revisits initializers in declaration order after writes refine a slot. Tests cover direct and copied lists, handler writes and child components.
 **Systems:** Contract types
 **Author:** Compiler and motion audit
 **Date:** 2026-12-14

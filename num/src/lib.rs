@@ -90,21 +90,40 @@ pub fn roundtrip_basis_points(percent: f32) -> Option<i32> {
     ((f64::from(points) / 100.) as f32 == percent).then_some(points)
 }
 
-/// `"125%"` as `1.25`: a percentage above 0 in CSS's number syntax
-/// (`[+-]?(\d+|\d*\.\d+)(e[+-]?\d+)?%`), so a runner and a page read the
-/// same text the same way (LLP 1121 D6's `setRootFontSize("125%")`).
-pub fn css_percent(s: &str) -> Option<f64> {
-    let n = s.strip_suffix('%')?;
+/// Whether `word` is in CSS's number syntax,
+/// `[+-]?(\d+|\d*\.\d+)(e[+-]?\d+)?`, with `e` in either case.
+pub fn is_css_number(word: &str) -> bool {
     let digits = |t: &str| !t.is_empty() && t.bytes().all(|b| b.is_ascii_digit());
-    let unsigned = n.strip_prefix(['+', '-']).unwrap_or(n);
+    let unsigned = word.strip_prefix(['+', '-']).unwrap_or(word);
     let (mantissa, exponent) = unsigned.split_once(['e', 'E']).unwrap_or((unsigned, "0"));
     let exponent = exponent.strip_prefix(['+', '-']).unwrap_or(exponent);
     let number = match mantissa.split_once('.') {
         Some((int, frac)) => (int.is_empty() || digits(int)) && digits(frac),
         None => digits(mantissa),
     };
-    let ratio = parse_f64(n).ok().filter(|_| number && digits(exponent))? / 100.0;
-    (ratio.is_finite() && ratio > 0.0).then_some(ratio)
+    number && digits(exponent)
+}
+
+/// Parse a finite CSS number directly at the precision of a native style row.
+pub fn css_f32(word: &str) -> Option<f32> {
+    if !is_css_number(word) {
+        return None;
+    }
+    parse_f32(word).ok().filter(|n| n.is_finite())
+}
+
+/// Parse a finite CSS number before units or property-specific range checks.
+pub fn css_f64(word: &str) -> Option<f64> {
+    if !is_css_number(word) {
+        return None;
+    }
+    parse_f64(word).ok().filter(|n| n.is_finite())
+}
+
+/// A positive CSS percentage as a ratio (LLP 1121 D6).
+pub fn css_percent(s: &str) -> Option<f64> {
+    let ratio = css_f64(s.strip_suffix('%')?)? / 100.0;
+    (ratio > 0.0).then_some(ratio)
 }
 
 /// An IEEE 754 binary format, as the one code path both widths share.

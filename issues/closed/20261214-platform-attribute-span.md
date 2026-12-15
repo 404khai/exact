@@ -1,6 +1,7 @@
 # Dotted platform attributes lose their suffix in diagnostics and wrap incorrectly
 
-**Status:** Open
+**Status:** Closed
+**Resolution:** The parser retains the entire dotted name and the formatter wraps the assignment as a unit. The syntax tests check the duplicate span and formatting twice.
 **Systems:** Contract syntax and formatter
 **Author:** Compiler and motion audit
 **Date:** 2026-12-14

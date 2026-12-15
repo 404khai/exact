@@ -1,6 +1,7 @@
 # Contract accepts incomplete decimals in CSS values
 
-**Status:** Open
+**Status:** Closed
+**Resolution:** Contract, motion and the kernel now share the CSS number grammar. The lowering tests pair malformed decimals with valid values for fourteen cases, including rotate axes and percentages.
 **Systems:** Contract lowering, kernel style, rotation
 **Author:** Compiler and motion audit
 **Date:** 2026-12-14

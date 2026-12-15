@@ -1,6 +1,7 @@
 # Forma rejects mixed-case easing keywords
 
-**Status:** Open
+**Status:** Closed
+**Resolution:** Forma now uses the motion parser’s case-insensitive keyword lookup for both inferred and declared easing tokens. The parity test checks canonical output.
 **Systems:** Forma
 **Author:** Compiler and motion audit
 **Date:** 2026-12-14

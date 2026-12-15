@@ -13,7 +13,7 @@ fn angle(word: &str) -> Option<f32> {
     .into_iter()
     .find_map(|(unit, k)| lower.strip_suffix(unit).map(|n| (n, k)))
     .unwrap_or((&lower, 1.0));
-    let n = exact_num::parse_f32(number).ok()? * per_degree;
+    let n = exact_num::css_f32(number)? * per_degree;
     n.is_finite().then_some(n)
 }
 
@@ -34,12 +34,12 @@ pub fn parse(text: &str) -> Option<([f32; 3], f32)> {
         }
         [first, second, third, last] => {
             // Four bare numbers use the existing axis-first order.
-            let (axis, a) = if exact_num::parse_f32(first).is_ok() {
+            let (axis, a) = if exact_num::is_css_number(first) {
                 ([first, second, third], last)
             } else {
                 ([second, third, last], first)
             };
-            let v = axis.map(|n| exact_num::parse_f32(n).ok().filter(|n| n.is_finite()));
+            let v = axis.map(exact_num::css_f32);
             let [Some(x), Some(y), Some(z)] = v else {
                 return None;
             };

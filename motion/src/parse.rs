@@ -97,7 +97,8 @@ impl Transitions {
             return Ok(Transitions::NONE);
         }
         let mut out = Vec::new();
-        for decl in split_top_level(text, ',') {
+        let declarations = split_top_level(text, ',');
+        for decl in &declarations {
             let parts: Vec<&str> = split_top_level(decl.trim(), ' ')
                 .into_iter()
                 .filter(|p| !p.is_empty())
@@ -112,6 +113,7 @@ impl Transitions {
                 return Err(ParseError::BadShape(format!("`{decl}` has more than four parts: a transition is a property, a duration, an easing and a delay")));
             }
             let mut property = None;
+            let mut disabled = false;
             let mut duration = 0.0;
             let mut delay = 0.0;
             let mut timing = None;
@@ -130,10 +132,17 @@ impl Transitions {
                     // A number is never a property or an easing here: a time
                     // written without its unit.
                     return Err(ParseError::BadTime((*part).to_string()));
+                } else if part.eq_ignore_ascii_case("none") {
+                    if declarations.len() != 1 || property.is_some() || disabled {
+                        return Err(ParseError::BadShape(format!(
+                            "`{text}` must name `none` as its only transition property"
+                        )));
+                    }
+                    disabled = true;
                 } else if let Some(named) =
                     TransitionProperty::from_name(&part.to_ascii_lowercase())
                 {
-                    if property.is_some() {
+                    if property.is_some() || disabled {
                         return Err(ParseError::BadShape(format!("`{decl}` names two properties: a transition names one (`all` for every one)")));
                     }
                     property = Some(named);
@@ -145,7 +154,7 @@ impl Transitions {
                                 "`{decl}` has two easings: a transition takes one"
                             )))
                         }
-                        Err(ParseError::BadEasing(_)) if property.is_none() => {
+                        Err(ParseError::BadEasing(_)) if property.is_none() && !disabled => {
                             return Err(ParseError::UnknownProperty((*part).to_string()))
                         }
                         Err(error) => return Err(error),
@@ -159,6 +168,9 @@ impl Transitions {
                 timing: timing.unwrap_or(TimingFunction::Easing(Easing::Ease)),
             };
             t.validate().map_err(ParseError::Invalid)?;
+            if disabled {
+                return Ok(Transitions::NONE);
+            }
             out.push(t);
         }
         let ts = Transitions(out);

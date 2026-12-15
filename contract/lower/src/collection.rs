@@ -143,6 +143,56 @@ pub fn check_collection_port(file: &contract_syntax::File) -> Result<(), LowerEr
     })
 }
 
+fn is_virtual_list(tag: &str, attrs: &[Attr]) -> bool {
+    tag == "list"
+        && matches!(
+            literal(attrs, "virtualized").map(|a| &a.value),
+            Some(Expr::Bool(true, _))
+        )
+}
+
+/// Only the keyed overload seeks a virtualized list. A host can resolve
+/// dynamic ids and components that have not been expanded here.
+pub(super) fn check_reveal(view: &[Node], args: &[Option<&Expr>]) -> Result<(), LowerError> {
+    let [Some(Expr::Str(target, span)), _, _, _, _, row, _] = args else {
+        return Ok(());
+    };
+    let needs_row = matches!(
+        row,
+        Some(Expr::Number(..) | Expr::Str(..) | Expr::Bool(..) | Expr::Template(..))
+    );
+    let mut stack = vec![(view, false)];
+    while let Some((nodes, in_row)) = stack.pop() {
+        for node in nodes {
+            match node {
+                Node::Use { .. } | Node::Children { .. } | Node::Slot { .. } => return Ok(()),
+                Node::Element { tag, attrs, .. }
+                    if is_virtual_list(tag, attrs) && (!needs_row || in_row) =>
+                {
+                    if let Some(id) = literal(attrs, "id") {
+                        if crate::routes::matches_id(&id.value, target) != Some(false) {
+                            return Ok(());
+                        }
+                    }
+                }
+                _ => {}
+            }
+            let nested = in_row || matches!(node, Node::Each { .. });
+            stack.extend(
+                node.child_lists()
+                    .filter(|children| !children.is_empty())
+                    .map(|children| (children, nested)),
+            );
+        }
+    }
+    let location = if needs_row {
+        " inside a row (or remove `row=`)"
+    } else {
+        ""
+    };
+    err("type-scroll-into-view", format!("a keyed reveal needs a `list virtualized=true` with `id={target:?}`{location}. To reveal an element, use `scrollIntoView({target:?})` without a key"), *span)
+}
+
 fn literal<'a>(attrs: &'a [Attr], name: &str) -> Option<&'a Attr> {
     attrs.iter().find(|a| a.name == name)
 }
@@ -333,10 +383,7 @@ impl Lowerer<'_> {
         // Reorder is a collection's (LLP 1010 §6, LLP 1043.000): every host drags only a
         // virtualized list's measured rows, so anywhere else `reorderdrop` would never fire,
         // on any host.
-        let virtualized = tag == "list"
-            && attrs
-                .iter()
-                .any(|a| a.name == "virtualized" && matches!(a.value, Expr::Bool(true, _)));
+        let virtualized = is_virtual_list(tag, attrs);
         if !virtualized {
             if let Some(edge) = attrs
                 .iter()
