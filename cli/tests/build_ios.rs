@@ -303,8 +303,36 @@ fn mobile_plans_admit_the_source_without_running_a_builder() {
         assert_eq!(r["distributable"], false);
         assert!(r["blockers"].as_array().unwrap().len() >= 1);
         assert!(r["symbol_archive"].is_null());
+        if profile == "app-store" || profile == "play" {
+            let refusal = mobile(
+                app,
+                &format!("build {host} --release --profile {profile} --out output"),
+                false,
+            );
+            let finding = &refusal["findings"][0];
+            assert_eq!(finding["id"], "build.producer-unavailable", "{refusal}");
+            assert_eq!(finding["message"], r["blockers"][0]);
+            let repair = format!("exact build {host} --plan --json --release --profile {profile}");
+            let argv: Vec<_> = repair.split_whitespace().collect();
+            assert_eq!(
+                finding["fixes"][0]["action"]["argv"],
+                serde_json::json!(argv)
+            );
+            if host == "ios" {
+                assert!(finding["message"]
+                    .as_str()
+                    .unwrap()
+                    .contains("prepared device archive"));
+            }
+        }
     }
+    let device = mobile(app, "build ios --profile app-drop --plan", false);
+    assert_eq!(device["verdict"], "pass", "{device}");
+    assert_eq!(device["result"]["profile"], "app-drop");
+    assert_eq!(device["result"]["distributable"], false);
     for args in [
+        "ios --profile app-drop --sdk simulator",
+        "android --profile app-drop",
         "ios --release --profile play",
         "android --release --profile app-store",
         "ios --profile app-store",
@@ -339,8 +367,6 @@ fn mobile_refuses_missing_producers_and_empty_pushes() {
     for args in [
         "build android",
         "build android --release",
-        "build android --release --profile play --out output",
-        "build ios --release --profile app-store --out output",
         "push",
         "push --profile app-store",
         "push --stage",
@@ -376,5 +402,26 @@ fn store_input_needs_an_independent_approval_and_matching_profile() {
                 .contains("--store-input"),
             "{env}"
         );
+    }
+}
+
+#[test]
+fn release_is_read_only_until_approval_and_a_fresh_destination() {
+    let dir = TempDir::new().unwrap();
+    make_app(dir.path());
+    for platform in ["android", "ios"] {
+        let command = format!("release {platform}");
+        let report = mobile(dir.path(), &command, false);
+        assert_eq!(report["verdict"], "pass", "{report}");
+        assert_eq!(report["result"]["target"], platform);
+        assert_eq!(report["result"]["state"], "inspection");
+        assert_eq!(report["result"]["signed"], false);
+        assert!(report["result"]["store"]["blockers"].is_array());
+        for flags in ["--out result", "--store-input source", "--expect abc"] {
+            let refused = mobile(dir.path(), &format!("{command} {flags}"), false);
+            assert_ne!(refused["verdict"], "pass", "{refused}");
+            assert_ne!(refused["exit_code"], 4, "{refused}");
+        }
+        assert!(!dir.path().join("result").exists());
     }
 }
