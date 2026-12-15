@@ -402,6 +402,27 @@ fn list_fields_on_main() {
     exercise_fields(false);
 }
 
+#[test]
+#[ignore = "grows a controlled editor on the worker"]
+fn growing_on_appkit() {
+    exercise_growth(true);
+}
+
+#[test]
+#[ignore = "grows a controlled editor on a direct session"]
+fn growing_on_main() {
+    exercise_growth(false);
+}
+
+fn exercise_growth(worker: bool) {
+    exercise_list_fixture(
+        worker,
+        "Growing",
+        include_str!("growing.contract"),
+        include_str!("GrowingWindow.swift"),
+    );
+}
+
 fn exercise_fields(worker: bool) {
     exercise_list_fixture(
         worker,

@@ -821,7 +821,10 @@ fn stateful<const DATA: bool, const SELECT: u32, const CARRY: bool>(
             } else {
                 None
             };
-            bindings.push((field, value, body, image.reads, forms, index));
+            field.push_binding(
+                &mut bindings,
+                (field, value, body, image.reads, forms, index),
+            );
         }
         fields.push(bindings);
     }
