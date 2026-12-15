@@ -154,6 +154,39 @@ pub struct ScrollBounds {
     pub padding: [i32; 4],
 }
 
+impl super::LayoutRow {
+    pub(super) fn scroll_flags(&self) -> u8 {
+        let present = matches!(self.interior, Some(super::LayoutInterior::Scroll(_)));
+        let mut flags = u8::from(present) << 1;
+        if self.kind == LayoutKind::Scroll {
+            use crate::style_ir::{StylePropId, StyleValue};
+            if let Some(StyleValue::Keyword(width)) =
+                self.style.get().extension(StylePropId::SCROLLBAR_WIDTH)
+            {
+                flags |= (width as u8) << 4;
+            }
+        }
+        flags
+    }
+}
+
+impl super::Extended {
+    /// A box without its own scroll geometry is its own port.
+    pub fn scroll(&self) -> Option<ScrollBounds> {
+        (self.scroll_flags & 2 != 0).then_some(self.scroll_bounds)
+    }
+
+    pub fn scrollbar_width(&self) -> u8 {
+        self.scroll_flags >> 4
+    }
+
+    #[cfg(test)]
+    pub(crate) fn clear_scroll(&mut self) {
+        self.scroll_flags &= !2;
+        self.scroll_bounds = ScrollBounds::default();
+    }
+}
+
 impl ScrollBounds {
     /// The main-axis offset is a magnitude, even when overflow starts before the port.
     pub fn travel(self) -> (f64, f64) {

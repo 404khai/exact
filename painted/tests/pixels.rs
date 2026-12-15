@@ -20,23 +20,11 @@ const FIXTURES: [&str; 6] = [
 /// Fixtures whose list cannot draw exact2's pixels: where they differ, and what the list
 /// lacks. A listed fixture must differ, inside that frame only; one that matches while
 /// listed fails until its entry is removed.
-const AWAITED: [(&str, Frame, &str); 3] = [
-    (
-        "round-clip",
-        (12., 12., 40., 28.),
-        "a clip has no radii, and a rounded scroller clips its content at its rounded padding edge",
-    ),
-    (
-        "hidden",
-        (8., 8., 60., 50.),
-        "`overflow=\"hidden\"` on a box that does not scroll publishes no clip",
-    ),
-    (
-        "dashed",
-        (8., 8., 56., 36.),
-        "paint has no border style, so a dashed border is drawn solid",
-    ),
-];
+const AWAITED: [(&str, Frame, &str); 1] = [(
+    "round-clip",
+    (12., 12., 40., 28.),
+    "a clip has no radii, and a rounded scroller clips its content at its rounded padding edge",
+)];
 
 /// Horizontal and vertical radius of each corner: top-left, top-right, bottom-right, bottom-left.
 type Radii = [(f32, f32); 4];
@@ -46,6 +34,7 @@ type Shape = (Frame, Radii);
 struct Fill {
     outer: Shape,
     hole: Option<Shape>,
+    dash_width: Option<f32>,
     /// 0xRRGGBBAA, as the scene carries a colour.
     colour: u32,
     clip: Option<Frame>,
@@ -84,6 +73,7 @@ fn fills(list: &[Drawing]) -> Vec<Fill> {
             node,
             rectangle,
             paint,
+            patterns,
             text,
             font,
             heading,
@@ -129,6 +119,7 @@ fn fills(list: &[Drawing]) -> Vec<Fill> {
             out.push(Fill {
                 outer,
                 hole: None,
+                dash_width: None,
                 colour: background_light,
                 clip,
             });
@@ -145,6 +136,14 @@ fn fills(list: &[Drawing]) -> Vec<Fill> {
                 out.push(Fill {
                     outer,
                     hole: Some(inset(outer, widths)),
+                    dash_width: (*patterns != 0).then(|| {
+                        let dash = exact_scene::KernelBorderStyle::Dashed as u8;
+                        assert_eq!(patterns.to_le_bytes(), [dash; 4]);
+                        assert_eq!(radii, [(0., 0.); 4]);
+                        assert_eq!(widths, [top; 4]);
+                        assert!(top >= 3.);
+                        top
+                    }),
                     colour,
                     clip,
                 });
@@ -177,6 +176,44 @@ fn outline(path: &mut PathBuilder, ((x, y, w, h), [tl, tr, br, bl]): Shape) {
     path.close();
 }
 
+/// A wide uniform dashed border with square corners. Each side owns half of
+/// both corner squares, so the joins still have two antialiased edges.
+fn dashed(frame: Frame, width: f32, mut draw: impl FnMut(tiny_skia::Path, tiny_skia::Path)) {
+    let (x, y, w, h) = frame;
+    let dash = 2. * width;
+    for side in 0..4 {
+        let length = if side % 2 == 0 { w } else { h };
+        let point = |u: f32, v: f32| match side {
+            0 => (x + u, y + v),
+            1 => (x + w - v, y + u),
+            2 => (x + u, y + h - v),
+            _ => (x + v, y + u),
+        };
+        let span = length - dash;
+        let spaces = (span / (dash + width)).round() as u32;
+        assert!(spaces > 0 && span > spaces as f32 * dash);
+        let mut clip = PathBuilder::new();
+        let (px, py) = point(0., 0.);
+        clip.move_to(px, py);
+        for (x, y) in [
+            point(width, width),
+            point(length - width, width),
+            point(length, 0.),
+        ] {
+            clip.line_to(x, y);
+        }
+        clip.close();
+        let mut path = PathBuilder::new();
+        for i in 0..=spaces {
+            let start = span * i as f32 / spaces as f32;
+            let (a, b) = point(start, 0.);
+            let (c, d) = point(start + dash, width);
+            path.push_rect(Rect::from_ltrb(a.min(c), b.min(d), a.max(c), b.max(d)).unwrap());
+        }
+        draw(path.finish().unwrap(), clip.finish().unwrap());
+    }
+}
+
 /// tiny-skia calls in exact2's order: an antialiased path a fill, under a mask of its clip.
 fn rasterize(fills: &[Fill], width: u32, height: u32, scale: f32) -> Pixmap {
     let mut pixels = Pixmap::new(width, height).unwrap();
@@ -191,6 +228,24 @@ fn rasterize(fills: &[Fill], width: u32, height: u32, scale: f32) -> Pixmap {
             }
             mask
         });
+        let [r, g, b, a] = fill.colour.to_be_bytes();
+        let mut paint = tiny_skia::Paint::default();
+        paint.set_color(Color::from_rgba8(r, g, b, a));
+        paint.anti_alias = true;
+        if let Some(stroke) = fill.dash_width {
+            dashed(fill.outer.0, stroke, |side, join| {
+                let band = if let Some(mut band) = mask.clone() {
+                    band.intersect_path(&join, FillRule::Winding, true, device);
+                    band
+                } else {
+                    let mut band = Mask::new(width, height).unwrap();
+                    band.fill_path(&join, FillRule::Winding, true, device);
+                    band
+                };
+                pixels.fill_path(&side, &paint, FillRule::EvenOdd, device, Some(&band));
+            });
+            continue;
+        }
         let ((x, y, w, h), radii) = fill.outer;
         let mut path = PathBuilder::new();
         let rule = match fill.hole {
@@ -208,10 +263,6 @@ fn rasterize(fills: &[Fill], width: u32, height: u32, scale: f32) -> Pixmap {
                 FillRule::Winding
             }
         };
-        let [r, g, b, a] = fill.colour.to_be_bytes();
-        let mut paint = tiny_skia::Paint::default();
-        paint.set_color(Color::from_rgba8(r, g, b, a));
-        paint.anti_alias = true;
         pixels.fill_path(&path.finish().unwrap(), &paint, rule, device, mask.as_ref());
     }
     pixels
@@ -326,4 +377,12 @@ fn seeded_child_clipped_against_the_wrong_box_is_refused() {
             within(child, p) && !within(clip, p)
         });
     }
+}
+
+#[test]
+fn seeded_solid_in_place_of_dashes_is_refused() {
+    let mut list = list("dashed");
+    let border = list.iter_mut().find(|d| d.patterns != 0).unwrap();
+    border.patterns = 0;
+    refused(&fills(&list), "dashed", |p| within((8., 8., 56., 36.), p));
 }

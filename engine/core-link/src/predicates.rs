@@ -1,6 +1,6 @@
 //! Plan-level capability predicates shared across build tools and `exact-core-link` (`P9`).
 
-use exact_plan::{Plan, Value};
+use exact_plan::{BindingsRow, Plan, Value};
 
 /// Whether `p` declares any `Image` node (`LLP 1224.000` D2).
 pub fn plan_uses_images(p: &Plan) -> bool {
@@ -210,6 +210,55 @@ pub fn plan_uses_accent_color(p: &Plan) -> bool {
         .any(|b| b.kind == exact_plan::BindingKind::Style && b.id == accent_color)
 }
 
+fn each_expanded(p: &Plan, b: &BindingsRow, value: &Value, check: impl Fn(&Value) -> bool) -> bool {
+    use exact_kernel_style::style::metrics;
+    if !b.written && value.as_str().and_then(metrics::named).is_some() {
+        return crate::METRIC_COLUMNS.iter().all(|&column| {
+            crate::style::in_column(p, b, value, column)
+                .as_ref()
+                .is_some_and(&check)
+        });
+    }
+    check(value)
+}
+
+fn all_closed(p: &Plan, b: &BindingsRow, check: &dyn Fn(&BindingsRow, &Value) -> bool) -> bool {
+    exact_core_plan::binding_closed_values(p, b, |v| {
+        each_expanded(p, b, &v, |ev| check(b, ev)).then_some(())
+    })
+    .is_some()
+}
+
+/// An unresolved border style can draw a pattern after the initial paint.
+pub fn plan_uses_border_patterns(p: &Plan) -> bool {
+    use exact_core::style_ir::StyleValue;
+    use exact_core_plan::Declaration;
+    use exact_kernel_style::StyleId::*;
+    use exact_scene::KernelBorderStyle as Style;
+
+    let plain = |b: &BindingsRow, v: &Value| {
+        if matches!(v, Value::Option(None)) {
+            return true;
+        }
+        match crate::style::parse(p, b, v) {
+            Some(Declaration::Clear) => true,
+            Some(Declaration::Set(StyleValue::Keyword(k))) => matches!(
+                Style::of(k.into()),
+                Some(Style::None | Style::Hidden | Style::Solid | Style::Inset)
+            ),
+            _ => false,
+        }
+    };
+    p.bindings.iter().any(|b| {
+        b.kind == exact_plan::BindingKind::Style
+            && matches!(
+                exact_kernel_style::StyleId::from_bit(b.id.into()),
+                Some(BorderStyleTop | BorderStyleRight | BorderStyleBottom | BorderStyleLeft)
+            )
+            && !all_closed(p, &b, &plain)
+    })
+}
+
 /// Whether `p` can emit `Table::ColourRoles` or `ColourScope.accent` at runtime (`P9`, `P13`).
 ///
 /// Delegates declaration parsing to [`crate::style::parse_with_roles`] (`P11`) and enumerates
@@ -218,24 +267,16 @@ pub fn plan_uses_accent_color(p: &Plan) -> bool {
 /// host bytes, failing closed (`true`) on open/non-literal colour expressions, metric roles,
 /// sliced or role-bound theme tokens, and drawn border sides without a provably literal colour.
 pub fn plan_uses_colour_roles(p: &Plan) -> bool {
-    use crate::style::{in_column, parse_with_roles, parse_with_roles_and_themes};
+    use crate::style::{parse_with_roles, parse_with_roles_and_themes};
     use exact_core::style_ir::StyleValue;
     use exact_core_plan::paint::{PaintField, PaintValue};
     use exact_core_plan::Declaration;
-    use exact_kernel_style::style::metrics::{self, Column};
     use exact_kernel_style::StyleId;
     use exact_plan::BindingKind;
 
     if plan_uses_accent_color(p) {
         return true;
     }
-    const COLUMNS: [Column; 5] = [
-        Column::Material,
-        Column::Web,
-        Column::Ios,
-        Column::Mac,
-        Column::Neutral,
-    ];
     let theme_needs_role = |raw: &str| -> bool {
         let trimmed = raw.trim();
         p.theme.iter().any(|row| {
@@ -258,20 +299,6 @@ pub fn plan_uses_colour_roles(p: &Plan) -> bool {
         }
         Some(decl)
     };
-    let each_expanded =
-        |b: &exact_plan::BindingsRow, v: &Value, f: &dyn Fn(&Value) -> bool| -> bool {
-            if !b.written {
-                if let Some(text) = v.as_str() {
-                    if metrics::named(text).is_some() {
-                        return COLUMNS.iter().all(|&col| match in_column(p, b, v, col) {
-                            Some(expanded) => f(&expanded),
-                            None => false,
-                        });
-                    }
-                }
-            }
-            f(v)
-        };
     let non_border_value_role_free = |b: &exact_plan::BindingsRow, v: &Value| -> bool {
         if matches!(v, Value::Option(None)) {
             return true;
@@ -359,15 +386,6 @@ pub fn plan_uses_colour_roles(p: &Plan) -> bool {
                 )
         })
     };
-    let all_closed = |b: &exact_plan::BindingsRow,
-                      pred: &dyn Fn(&exact_plan::BindingsRow, &Value) -> bool|
-     -> bool {
-        exact_core_plan::binding_closed_values(p, b, |v| {
-            each_expanded(b, &v, &|ev| pred(b, ev)).then_some(())
-        })
-        .is_some()
-    };
-
     // `parse_checked` enforces both role/platform refusal (`allow_roles = true` rejects shadow
     // colour roles in `core-link::style`) and `theme_needs_role` for sliced or role-overridden
     // theme tokens.
@@ -389,11 +407,11 @@ pub fn plan_uses_colour_roles(p: &Plan) -> bool {
                 | StyleId::TintColor
                 | StyleId::Fill
                 | StyleId::Stroke
-        ) && !all_closed(&b, &non_border_value_role_free)
+        ) && !all_closed(p, &b, &non_border_value_role_free)
         {
             return true;
         }
-        if sid == StyleId::BoxShadow && !all_closed(&b, &box_shadow_role_free) {
+        if sid == StyleId::BoxShadow && !all_closed(p, &b, &box_shadow_role_free) {
             return true;
         }
     }
@@ -421,7 +439,7 @@ pub fn plan_uses_colour_roles(p: &Plan) -> bool {
             };
             let set_style =
                 |side: usize, can_draw: &mut [bool; 4], always_inset: &mut [bool; 4]| {
-                    can_draw[side] = !all_closed(&b, &border_style_value_silent);
+                    can_draw[side] = !all_closed(p, &b, &border_style_value_silent);
                     // `eligibility::tree_gaps` (`!role_paint`) recognizes `inset` only from static
                     // literal border-style bindings (`BoxStyle::inspect`).
                     always_inset[side] = exact_core_plan::binding_literal_value(p, &b)
@@ -436,15 +454,15 @@ pub fn plan_uses_colour_roles(p: &Plan) -> bool {
                 // `plan_uses_colour_roles == false` implies literal-colour admission succeeds.
                 let admitted_fixed =
                     exact_core_plan::binding_literal_value(p, &b).is_some_and(|v| {
-                        each_expanded(&b, &v, &|ev| border_color_value_literal(&b, ev))
+                        each_expanded(p, &b, &v, |ev| border_color_value_literal(&b, ev))
                     }) || exact_core_plan::closed_values(p, &b, |v| {
-                        each_expanded(&b, &v, &|ev| border_color_value_literal(&b, ev))
+                        each_expanded(p, &b, &v, |ev| border_color_value_literal(&b, ev))
                             .then_some(())
                     })
                     .is_some();
-                always_lit[side] = admitted_fixed && all_closed(&b, &border_color_value_literal);
-                lit_or_cur[side] = all_closed(&b, &border_color_value_literal_or_current);
-                role_free[side] = all_closed(&b, &border_color_value_role_free);
+                always_lit[side] = admitted_fixed && all_closed(p, &b, &border_color_value_literal);
+                lit_or_cur[side] = all_closed(p, &b, &border_color_value_literal_or_current);
+                role_free[side] = all_closed(p, &b, &border_color_value_role_free);
             };
             match sid {
                 StyleId::TextColor => {
@@ -452,7 +470,7 @@ pub fn plan_uses_colour_roles(p: &Plan) -> bool {
                     // literal `color` bindings, never computed expressions.
                     text_always_literal = exact_core_plan::binding_literal_value(p, &b)
                         .is_some_and(|v| {
-                            each_expanded(&b, &v, &|ev| text_color_value_literal(&b, ev))
+                            each_expanded(p, &b, &v, |ev| text_color_value_literal(&b, ev))
                         });
                 }
                 StyleId::BorderStyleTop => {

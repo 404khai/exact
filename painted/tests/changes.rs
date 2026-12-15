@@ -50,6 +50,100 @@ fn a_paint_only_change_changes_only_its_table() {
 }
 
 #[test]
+fn switching_patterns_leaves_paint_alone_and_retires_the_last_pattern() {
+    let mut app = source(
+        r##"component Borders:
+  state line = "dashed"
+  action change:
+    line = (line == "dashed" ? "dotted" : (line == "dotted" ? "solid" : "dashed"))
+  view:
+    button aria-label="Change line" appearance="none" testId="change" press=change:
+      view testId="sample" width=232 height=20 border-color="#112233" border-width=1 border-top-style=line border-right-style=(line == "dashed" ? "dotted" : "solid") border-bottom-style="solid" border-left-style="hidden"
+"##,
+    );
+    let id = app.find("sample");
+    let paint = |app: &Harness| app.snapshot().row::<Paint>(id).unwrap().0;
+    let styles = |app: &Harness| {
+        app.snapshot()
+            .row::<BorderPattern>(id)
+            .map(|(row, _)| row.styles.to_le_bytes())
+    };
+    let first = paint(&app);
+    let dash = KernelBorderStyle::Dashed as u8;
+    let dot = KernelBorderStyle::Dotted as u8;
+    assert_eq!(
+        [first.top, first.right, first.bottom, first.left],
+        [1., 1., 1., 0.]
+    );
+    assert_eq!(styles(&app), Some([dash, dot, 0, 0]));
+    for expected in [Some([dot, 0, 0, 0]), None, Some([dash, dot, 0, 0])] {
+        press(&mut app, "change");
+        let change = app.last_revision.as_ref().unwrap();
+        assert_eq!(
+            change.header.tables,
+            Header::table_bit(Table::BorderPattern as u32)
+        );
+        assert!(change.raising().is_empty());
+        assert_eq!(app.snapshot().tier(id, Host::Uikit), Some(Tier::View));
+        assert_eq!(app.snapshot().tier(id, Host::Painted), Some(Tier::Layer));
+        assert!(change.paints.is_empty());
+        assert_eq!(paint(&app), first);
+        assert_eq!(styles(&app), expected);
+        if expected.is_some() {
+            assert_eq!(change.border_patterns.len(), 1);
+            assert_eq!(change.children.len(), change.header.roots as usize);
+            let frame = std::mem::size_of::<Header>() + std::mem::size_of_val(&change.children[..]);
+            assert_eq!(change.size(), frame + std::mem::size_of::<BorderPattern>());
+        } else {
+            assert_eq!(
+                change.removals,
+                [Removal::new(id.into(), Table::BorderPattern as u32)]
+            );
+        }
+    }
+}
+
+#[test]
+fn chart_pays_only_for_visible_patterned_lines() {
+    let chart = r##"component Chart:
+  state alternate = false
+  action sample:
+    alternate = !alternate
+  view:
+    button appearance="none" testId="sample" press=sample aria-label="New sample":
+      column gap=6:
+        for metric in ["CPU", "Memory", "Network"] key=metric:
+          column width=240 border-radius=14 background-color="#f0f0f3" overflow="hidden":
+            view position="relative" height=48 margin=4:
+              view position="absolute" left=0 right=0 top="55%" height=0 border-top-style="dashed" border-top-width=1 border-top-color="#0588f0" opacity=0.45
+              view position="absolute" width=7 height=7 left="40%" top="15%" border-radius=3.5 border-style="solid" border-width=1.5 border-color="#0588f0"
+              view position="absolute" right=-2.5 top="30%" width=5 height=5 border-radius=2.5 background-color=(alternate ? "#8347b9" : "#0588f0")
+            text metric
+"##;
+    let sizes = ["solid", "dashed"].map(|style| {
+        let mut app = source(&chart.replace("dashed", style));
+        let first = app.last_revision.as_ref().unwrap();
+        assert_eq!(first.paints.len(), 12);
+        assert_eq!(
+            first.border_patterns.len(),
+            if style == "dashed" { 3 } else { 0 }
+        );
+        let bytes = first.size();
+        let marks = first.paints.iter().filter(|p| p.top == 1.).count();
+        press(&mut app, "sample");
+        let change = app.last_revision.as_ref().unwrap();
+        assert!(change.border_patterns.is_empty());
+        assert_eq!(marks, 3);
+        assert_eq!(change.paints.len(), 3);
+        (bytes, change.size())
+    });
+    let [(plain, update), (dashed, next)] = sizes;
+    assert_eq!(dashed - plain, 3 * std::mem::size_of::<BorderPattern>());
+    assert_eq!(next, update);
+    println!("three charts with 12 paint rows, solid {plain} bytes, dashed {dashed} bytes, update {update} bytes");
+}
+
+#[test]
 fn seeded_paint_row_dropped_on_a_change_is_refused() {
     let (s, mut r, t) = paint_change();
     let mut normal = s.clone();
@@ -101,7 +195,7 @@ fn seeded_unused_paint_row_grows_hello_and_is_refused() {
     let r = boot("apps/hello/app.contract");
     let mut revision = r.last_revision.clone().unwrap();
     let check = |r: &Revision| {
-        if r.size() <= 115 {
+        if r.size() <= support::HELLO_BYTES {
             Ok(())
         } else {
             Err("hello snapshot grows")
@@ -153,6 +247,7 @@ fn generated_boundary_exposes_sparse_arrays() {
     assert!(C_HEADER.contains("int64_t rank;"));
     assert!(SWIFT.contains("var stacking: UnsafeBufferPointer<ExactScenePaintOrder>"));
     assert_eq!(std::mem::size_of::<Paint>(), 92);
+    assert_eq!(std::mem::size_of::<BorderPattern>(), 8);
     assert_eq!(std::mem::size_of::<PaintOrder>(), 24);
     assert_eq!(std::mem::size_of::<TextColour>(), 12);
 }

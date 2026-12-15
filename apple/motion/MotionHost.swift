@@ -8,6 +8,11 @@ import UIKit
 private let pressDuration: CFTimeInterval = 0.12
 private let maxGhostPixels: CGFloat = 2048.0
 
+@inline(__always)
+private func drawExitShadows<T: UIView>(
+  _: T, over _: CALayer?, from _: CALayer?, bounds _: CGRect, in _: CGContext
+) -> Bool { false }
+
 /// Opt-in native iOS tactile press feedback (`Table::PressFeedback`, `LLP 1061` D1/D7) and
 /// Core Animation CSS keyframe / exit animation presenter (`Table::KeyframeAnim`, `LLP 1055` D5,
 /// `LLP 1063`). Session-scoped via associated object on `SessionView` (`P12`), `0 B` on apps
@@ -243,8 +248,9 @@ final class MotionHost: NSObject {
     if maxEnd <= 0 { return }
 
     let bounds = sourceLayer.bounds
-    let liveTransform = sourceLayer.presentation()?.transform ?? sourceLayer.transform
-    let liveOpacity = sourceLayer.presentation()?.opacity ?? sourceLayer.opacity
+    let presented = sourceLayer.presentation()
+    let liveTransform = presented?.transform ?? sourceLayer.transform
+    let liveOpacity = presented?.opacity ?? sourceLayer.opacity
     let exitHasBg = state.exitSpecs.contains { spec in
       spec.stops.contains { $0.background != nil }
     }
@@ -285,12 +291,14 @@ final class MotionHost: NSObject {
       format.opaque = false
       let renderer = UIGraphicsImageRenderer(size: bounds.size, format: format)
       let image = renderer.image { ctx in
-        if let paintLayer {
-          paintLayer.render(in: ctx.cgContext)
+        if let view, liveOpacity == 1, savedViewOp == 1, !exitHasBg,
+          drawExitShadows(
+            view, over: paintLayer, from: presented, bounds: bounds, in: ctx.cgContext)
+        {
+          return
         }
-        if let view {
-          view.layer.render(in: ctx.cgContext)
-        }
+        paintLayer?.render(in: ctx.cgContext)
+        view?.layer.render(in: ctx.cgContext)
       }
       ghost.contents = image.cgImage
 
