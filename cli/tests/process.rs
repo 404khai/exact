@@ -845,7 +845,8 @@ fn web_checks_the_saved_or_overlaid_contract_against_the_typescript_export() {
         let mut cmd = Command::new(env!("CARGO_BIN_EXE_exact"));
         cmd.current_dir(&app);
         if build {
-            cmd.args(["--static-web", "build", ".", "--out", "../site", "--json"]);
+            let out = if no_tools { "../unchecked" } else { "../site" };
+            cmd.args(["--static-web", "build", ".", "--out", out, "--json"]);
         } else {
             cmd.args(["check", "web", "app.contract", "--json"]);
         }
