@@ -585,7 +585,10 @@ fn module_link(plan: &Plan, reasons: &[NativeReason]) -> bool {
     reasons.iter().all(|r| match r.kind.as_str() {
         "native_module_dir" => r.path.as_deref() == Some("modules"),
         "manifest_native_binary" => {
-            matches!(r.key.as_deref(), Some("/apple" | "/grants" | "/packages"))
+            matches!(
+                r.key.as_deref(),
+                Some("/apple" | "/grants" | "/packages" | "/protocol_handlers")
+            )
         }
         "surface_not_linked"
         | "native_views_unsupported"

@@ -4427,7 +4427,7 @@ Usage: exact build [host] [--store-input <string>] [--expect <string>] [--profil
 
 Use --release with play or app-store, --store-input, --expect and a fresh
 --out. --plan checks inputs offline without signing. A blocked plan exits zero.
-Xcode links local Swift modules. Use --profile app-drop for a device IPA.
+Xcode links Swift modules. Use --profile app-drop for an IPA or APK.
 
 Hosts: web, ios, android, macos, windows; optional (with none, serves the app interactively).
 Target: none.
@@ -4437,7 +4437,7 @@ Arguments:
   --profile <string>  optional. E7 distribution profile: app-store, play, enterprise, app-drop, or direct.
   --sdk <string>  optional. iOS SDK family: device (default) or simulator.
   --out <string>  optional. Output directory for built or stamped artifacts.
-  --host-pack <string>  optional. Trusted unpacked iOS host pack or matching macOS release MacHostPack directory.
+  --host-pack <string>  optional. Trusted unpacked iOS host pack or matching macOS MacHostPack directory.
   --bundle-id <string>  optional. Override CFBundleIdentifier without mutating app.json.
   --version <string>  optional. Override CFBundleShortVersionString without mutating app.json.
   --build-number <string>  optional. Override CFBundleVersion without mutating app.json.
@@ -4448,7 +4448,7 @@ Flags:
   --plan                      Show the host and blockers without building or downloading.
   --unsigned                  Emit an unsigned .app and entitlements.plist.
   --allow-unpinned-host-pack  Allow an iOS --host-pack whose commit differs from core.commit (ABI and digest checks still apply).
-  --export-host-pack          Save this macOS release Core archive and manifest in MacHostPack.
+  --export-host-pack          Save this macOS Core archive and manifest in MacHostPack.
   --dmg                       Package a macOS --release .app bundle into a UDZO .dmg image.
 Global flags: --json, --strict, --help.
 Side effects: writes-files, network, spawns.

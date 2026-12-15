@@ -151,6 +151,28 @@ the selected inputs. Warm the cache or include a local Maven repository
 in the SDK. Use the host Kotlin standard library. Resolve conflicting
 versions of a shared dependency before building.
 
+### Build for a phone
+
+Start with the toolchain pinned by the app. Use Xcode on a Mac for iOS
+modules or the Android SDK, NDK, Kotlin and JDK 17 for Android. The first
+build fetches the matching platform part. Later builds reuse verified files.
+
+```sh
+exact build ios --profile app-drop
+exact build android --profile app-drop
+```
+
+These commands prepare a device IPA and a test-signed APK. Upload the file
+shown by the command to AppDrop when ready to share it. Omit `--release`
+for an iOS preview. Use `--sdk simulator` with the direct profile to test
+locally on an iOS simulator. Run `exact build macos` for a development
+build. Add `--release` for a Mac release. Choose a toolchain that publishes
+the matching host recipe.
+
+The pinned release determines available native features. If the required
+host is missing, select a release that includes it. A build plan inspects
+the pin without downloading a host. A build checks the actual native links.
+
 With a source toolchain, set `ANDROID_HOME` to the installed Android SDK
 and select JDK 17. Run `exact build android --release --out dist`.
 The builder compiles the native host and verifies `dist/app.apk`.
@@ -162,6 +184,66 @@ For streams, return an async iterator on web or an `AsyncStream` on Apple.
 The Kotlin function takes a final suspending `emit` callback and returns
 its terminal value. Keep work scoped to the supplied context. Never route
 a result to whichever screen happens to be current.
+
+### Build a widget
+
+Use [the input declaration](../apps/shop/modules/item-entry/module.contract)
+and its four providers to see the same prop, `prompt`, and event, `entered`,
+on each host. The binding names below follow the package `local/item-entry`
+and exported view `item-entry`.
+
+- On web, export a `roster` with an entry for each declared view. The view
+  must be constructible with `new`. Use a class or ordinary function.
+  It receives its mount element, initial props and event sink. A package with
+  operations also exports `implementation(context)`. Resolve a presentation
+  after the SDK has dismissed its UI, including on cancel.
+- On iOS and macOS, import `ExactAppModules`. Register the generated view
+  factory in `ItemEntryModule.views`. Subclass `LocalItemEntry_ItemEntry`,
+  return the native control from `view`, update it in `update(_ props: Props)`
+  and call `try emitEntered(value)` from its action. An operation returning
+  `string` uses `async throws -> String`, as in [ItemCode](../apps/shop/modules/item-code/ios/ItemCode.swift).
+- On Android, export `fun exactModule(context: ExactModuleContext): ExactModule`.
+  Override `views` with a map from the tag to an `ExactNativeFactory`.
+  The factory receives the module, props and events. Return an
+  `ExactNativeInstance` whose `view` is the Android control.
+
+For a command, implement `command(name, args)` on web,
+`override fun command(name: String, arguments: Map<String, Any?>)` on
+Android, and `override func perform(_ command: Command) throws` on Apple.
+Switch on the generated Swift cases. A `command shutter(delay: boolean) once`
+declaration produces `case .shutter(let delay)`.
+
+For a presented Swift operation, give the awaited result an explicit type.
+A Boolean result uses `let accepted: Bool = try await self.context.present(context) { presenter, reply in … }`.
+The callback receives an `ExactSDKReply<Bool>`. Call `reply.send(true)`
+after dismissal, or `reply.send(false)` on cancel. Return a closure from the
+presentation block to dismiss the UI if the request is revoked.
+
+A web widget can mount a native input and remove it when its screen closes.
+
+```js
+class ItemEntry {
+  constructor({ element, props, events }) {
+    this.input = element.ownerDocument.createElement("input")
+    this.input.onchange = () => events.emit("entered", this.input.value)
+    this.setProps(props)
+    element.append(this.input)
+  }
+  setProps({ prompt }) {
+    this.input.setAttribute("aria-label", prompt)
+  }
+  destroy() {
+    this.input.remove()
+  }
+}
+
+export const roster = { "item-entry": { view: ItemEntry } }
+```
+
+`exact check` checks the declaration and its callers. Build each target to
+compile its provider. Exercise the widget in the built app to check mounting,
+event payloads, commands and cleanup. If a hostless walk reaches a call it cannot
+answer, `exact verify` reports `verify.incomplete`. Test that call on its target.
 
 For widgets, follow [the web roster](../apps/shop/modules/item-entry/web/index.mjs),
 [the UIKit provider](../apps/shop/modules/item-entry/ios/ItemEntry.swift),
