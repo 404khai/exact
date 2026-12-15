@@ -228,10 +228,18 @@ impl std::fmt::Display for BuildError {
     }
 }
 
+struct PresentedApp {
+    plan: Plan,
+    plan_bytes: Vec<u8>,
+    origin_envelope: Option<Vec<u8>>,
+    native_sources: Vec<PathBuf>,
+    resources: crate::resources::Resources,
+}
+
 fn compile_presented_app(
     app_dir: &Path,
     inputs: Option<&mut Vec<PathBuf>>,
-) -> Result<(Plan, Vec<u8>, Option<Vec<u8>>), BuildError> {
+) -> Result<PresentedApp, BuildError> {
     let (plan, map, envelope) =
         compile_mapped_app(app_dir, inputs).map_err(BuildError::Admission)?;
     let (mut refusals, _) = crate::admit::presentation_refusals(&plan);
@@ -243,8 +251,14 @@ fn compile_presented_app(
             refusals,
         })));
     }
-    let bytes = plan.encode();
-    Ok((plan, bytes, envelope))
+    Ok(PresentedApp {
+        resources: crate::resources::plan(app_dir).map_err(BuildError::Admission)?,
+        native_sources: crate::native_views::sources(&plan, app_dir)
+            .map_err(BuildError::Admission)?,
+        plan_bytes: plan.encode(),
+        plan,
+        origin_envelope: envelope,
+    })
 }
 
 impl From<String> for BuildError {
@@ -298,8 +312,9 @@ pub fn build_artifacts(
     config.validate()?;
 
     let compiled = compile_presented_app(&app_dir, None)?;
-    let documents = crate::reader::documents(&compiled.0, &app_dir, compiled.2.is_some())
-        .map_err(BuildError::Admission)?;
+    let documents =
+        crate::reader::documents(&compiled.plan, &app_dir, compiled.origin_envelope.is_some())
+            .map_err(BuildError::Admission)?;
     build_compiled(
         &app_dir, config, options, compiled, release, None, documents,
     )
@@ -310,7 +325,13 @@ fn build_compiled(
     app_dir: &Path,
     config: MacosAppConfig,
     options: &MacosBuildOptions,
-    (plan, plan_bytes, origin_envelope): (Plan, Vec<u8>, Option<Vec<u8>>),
+    PresentedApp {
+        plan,
+        plan_bytes,
+        origin_envelope,
+        native_sources,
+        resources,
+    }: PresentedApp,
     release: &ReleaseOptions<'_>,
     generation: Option<u64>,
     documents: Vec<(usize, String)>,
@@ -318,6 +339,7 @@ fn build_compiled(
     let use_pack = release.host_pack.is_some() || release.export_host_pack;
     let plan_digest = sha256_hex(origin_envelope.as_deref().unwrap_or(&plan_bytes));
     config.validate_workspace(&plan)?;
+    let launch_sources = crate::launch::sources(app_dir, &config.launch)?;
     let ibc = crate::calls::compile(
         &plan,
         app_dir,
@@ -359,6 +381,7 @@ fn build_compiled(
         .out_dir
         .clone()
         .unwrap_or_else(|| app_dir.join(".exact/build/macos"));
+    resources.check_output(&out_dir)?;
     // Keep build caches outside the disposable generation.
     let work_dir = compiler_work_dir(&out_dir)?;
     if let Some(id) = generation {
@@ -589,6 +612,11 @@ fn build_compiled(
     {
         swift_sources.push(swift_dir.join("WorkspaceRules.swift"));
     }
+    if selected.native_views {
+        swift_sources.push(ws.join("apple/native-views/NativeViewHost.swift"));
+        swift_sources.extend(native_sources);
+    }
+    swift_sources.extend(launch_sources);
     swift_sources.extend(delivery_sources);
     if selected.workspace {
         swift_sources.push(swift_dir.join("Workspace.swift"));
@@ -875,6 +903,7 @@ fn build_compiled(
     if assets_src.is_dir() {
         copy_dir_recursive(&assets_src, &resources_dir.join("assets"))?;
     }
+    resources.stage(&contents_dir)?;
     let has_bundled_fonts = selected.custom_fonts && resources_dir.join("assets/fonts").is_dir();
     let plist_xml = render_plan_plist(&config, has_bundled_fonts, &plan)?;
     fs::write(contents_dir.join("Info.plist"), plist_xml).map_err(|e| e.to_string())?;
@@ -1051,13 +1080,17 @@ pub fn build_dev_generation_observing(
 
     let config = MacosAppConfig::load(&app_dir)?;
     let compiled = compile_presented_app(&app_dir, inputs).map_err(|e| e.to_string())?;
-    let (plan, _, origin_envelope) = &compiled;
+    let plan = &compiled.plan;
+    let origin_envelope = &compiled.origin_envelope;
     let needs_tier2 = selection::needs_tier2_text(plan);
     let has_worlds = app_has_worlds(&app_dir)?;
     // These capabilities need a per-app archive or generated bindings (LLP 1258.002 D2).
     if needs_tier2
         || exact_core_plan::clipboard_writer_required(plan)
         || crate::reader::selected(plan)
+        || !compiled.native_sources.is_empty()
+        || !compiled.resources.is_empty()
+        || !config.launch.is_empty()
         || origin_envelope.is_some()
         || has_worlds
         || config.store
@@ -1084,7 +1117,9 @@ pub fn build_dev_generation_observing(
         .map(|(product, _)| product);
     }
 
-    let (plan, plan_bytes, _) = compiled;
+    let PresentedApp {
+        plan, plan_bytes, ..
+    } = compiled;
     let plan_digest = sha256_hex(&plan_bytes);
     fs::create_dir_all(cache_dir).map_err(|e| e.to_string())?;
     let ws = root();

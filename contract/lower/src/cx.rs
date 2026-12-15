@@ -36,11 +36,15 @@ pub struct LowerOptions {
     pub keep_design_scan: bool,
     /// Previously validated design scan offered for reuse.
     pub offered_design_scan: Option<DesignScan>,
+    /// Collect SVG lookups for a live preview, including unsuccessful reads.
+    pub observe_icon_paths: bool,
 }
 
-/// Design-server side outputs captured during lowering when requested via [`LowerOptions`].
+/// Lowering outputs requested by design tools and live previews.
 #[derive(Clone, Default)]
 pub struct LowerCapture {
+    /// Authored SVG paths, before following links.
+    pub icon_paths: Vec<std::path::PathBuf>,
     /// The last design's view retention and native-param roots (D7).
     pub retention: Option<forma::Retention>,
     /// Synthetic token expressions before dropping those that do not fold.
@@ -58,6 +62,7 @@ pub struct LowerCapture {
 pub(crate) struct LowerCx {
     /// Resolved icons for this design, and the targets the app ships.
     pub icons: Vec<ResolvedIcon>,
+    pub icon_paths: Option<Vec<std::path::PathBuf>>,
     /// Shipped targets for the app being lowered.
     pub targets: Vec<IconTarget>,
     /// Icons named by literal sources, and whether any `symbol:` source was computed.
@@ -107,6 +112,7 @@ impl LowerCx {
     /// Build a fresh compilation context from `options`.
     pub(crate) fn from_options(options: LowerOptions) -> Self {
         Self {
+            icon_paths: options.observe_icon_paths.then(Vec::new),
             declared_views: options.declared_views,
             stop: options.stop,
             keep_design_scan: options.keep_design_scan,
@@ -136,6 +142,7 @@ impl LowerCx {
     /// Drain design-server outputs into a [`LowerCapture`].
     pub(crate) fn take_capture(&mut self) -> LowerCapture {
         LowerCapture {
+            icon_paths: self.icon_paths.take().unwrap_or_default(),
             retention: self.retention.take(),
             synthetic_candidates: std::mem::take(&mut self.candidates),
             rows: std::mem::take(&mut self.rows),

@@ -95,6 +95,7 @@ where
             matches!(name, "setScheme" | "focus" | "blur")
                 || (cfg!(any(exact_host_appkit, target_os = "ios")) && name == "share")
                 || (cfg!(target_os = "ios") && name == "scrollBy" && n == 3)
+                || (cfg!(target_os = "ios") && name == "openURL" && n == 1)
                 || (Self::HOST_REVEALS && name == "scrollIntoView")
                 || (cfg!(exact_host_appkit) && exact_core_plan::appkit_command(name))
         });
@@ -119,6 +120,10 @@ where
                         continue;
                     }
                     PendingHostCommand::ScrollBy(id.to_owned(), delta.map(f32::to_bits))
+                }
+                ("openURL", [url]) => {
+                    let Some(url) = url.as_str() else { continue };
+                    PendingHostCommand::OpenUrl(url.to_owned())
                 }
                 ("scrollIntoView", args) => {
                     let Some(command) = reveal(session, args) else {
@@ -308,6 +313,7 @@ where
                         pictures,
                     }))
                 })),
+                PendingHostCommand::OpenUrl(url) => HostCommand::OpenUrl(url),
                 PendingHostCommand::Blur => HostCommand::Blur,
                 PendingHostCommand::FocusWindow => HostCommand::FocusWindow,
                 PendingHostCommand::HideWindow => HostCommand::HideWindow,

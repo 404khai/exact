@@ -29,6 +29,11 @@ fn seeded_worker_and_window_lifetimes_are_bounded() {
     assert!(inputs.contains("deactivateAppWindowMenus(sessionView)"));
     assert!(windows.contains("host.window?.performClose(nil)"));
     assert!(hooks.contains("markAbnormalExit"));
+    let (_, launch) = setup
+        .split_once("guard launchParts.start() else {")
+        .unwrap();
+    let (refusal, _) = launch.split_once('}').unwrap();
+    assert!(refusal.contains("macDeliveryRefused()") && !refusal.contains("closeMacUpdates"));
     assert!(!include_str!("../src/calls.rs").contains("Bundle.main.url(forResource: \"app\""));
 }
 

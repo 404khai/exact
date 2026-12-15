@@ -661,6 +661,7 @@ pub(super) fn metric_with_roles(
             | StyleValue::Auto
             | StyleValue::Keyword(_)
             | StyleValue::Factor(_)
+            | StyleValue::Hairline
             | StyleValue::NamedFont(_)
             | StyleValue::CappedFont(..)
             | StyleValue::Color(_)

@@ -312,18 +312,24 @@ fn a_bounded_import_refusal_names_the_local_check_even_in_a_truncated_response()
     assert!(report.to_string().len() <= MIN_RESPONSE_BYTES);
     assert_eq!(report["truncated"], true);
 
-    let unsaved = call_tool(
-        &mut session,
-        3,
-        "check_source",
-        json!({"path":"app.contract", "source":root, "max_bytes":MIN_RESPONSE_BYTES}),
-    );
-    let report = &unsaved["result"]["structuredContent"];
-    assert_eq!(
-        report["local_check"],
-        "exact check web <entry> --overlays-stdin --json"
-    );
-    assert!(report.to_string().len() <= MIN_RESPONSE_BYTES);
+    let long_path = format!("{}.contract", "a".repeat(220));
+    for (id, path) in [(3, "app.contract"), (4, long_path.as_str())] {
+        let unsaved = call_tool(
+            &mut session,
+            id,
+            "check_source",
+            json!({"path":path, "source":root, "max_bytes":MIN_RESPONSE_BYTES}),
+        );
+        let report = &unsaved["result"]["structuredContent"];
+        if path == long_path {
+            assert_eq!(report["error"], "base_envelope_exceeds_max_bytes");
+        }
+        assert_eq!(
+            report["local_check"],
+            "exact check web <entry> --overlays-stdin --json"
+        );
+        assert!(report.to_string().len() <= MIN_RESPONSE_BYTES);
+    }
 }
 
 #[test]

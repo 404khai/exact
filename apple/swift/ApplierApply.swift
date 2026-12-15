@@ -503,7 +503,7 @@ extension SessionView {
           let size = snapshot.scrollExtent(id)
           if scroll.contentSize != size {
             #if VIEWPORT && SCROLL
-              if usesScrollPadding(self) { positions[id] = .init(scroll) }
+              if scrollInsets.cover || usesScrollPadding(self) { positions[id] = .init(scroll) }
             #endif
             scroll.contentSize = size
           }
