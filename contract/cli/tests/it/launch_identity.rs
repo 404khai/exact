@@ -144,3 +144,41 @@ component App:
         "unexpected warning when rendering from kept data directly: {warnings:?}"
     );
 }
+
+#[test]
+fn a_repeated_resource_gets_one_repair_using_its_own_parameters() {
+    let src = r#"type Clock = {
+  epochAtZero: number,
+}
+type ResultInfo = {
+  ready: bool,
+}
+component App
+  resource clock = exactTime() as shape Clock
+  view
+    column
+      Row(time=clock, item=3)
+      Row(time=clock, item=4)
+component Row
+  props
+    time: Clock
+    item: number
+  resource result = fetchPage(item, time.epochAtZero) as shape ResultInfo
+  view
+    text "Row"
+"#;
+    let (plan, warnings) = contract::compile_warned(src);
+    plan.unwrap();
+    let rows: Vec<_> = warnings
+        .iter()
+        .filter(|w| w.id == "lower-resource-launch-identity")
+        .collect();
+    assert_eq!(rows.len(), 1, "{rows:?}");
+    assert_eq!(rows[0].span.line, 17);
+    assert!(
+        rows[0]
+            .message
+            .contains("resource result = fetchPage(item) with time.epochAtZero"),
+        "{rows:?}"
+    );
+}

@@ -184,17 +184,37 @@ impl<'a> Names<'a> {
     }
 }
 
-pub(super) fn launch_identity(root: &Component, fns: &[FnDecl], out: &mut Vec<LowerError>) {
-    let names = Names::of(root, fns);
+pub(super) fn launch_identity(
+    root: &Component,
+    file: &contract_syntax::File,
+    out: &mut Vec<LowerError>,
+) {
+    let names = Names::of(root, &file.fns);
+    // Use the expanded arguments to detect clock dependence. A repair must
+    // refer to the arguments in scope where the author declared the resource.
+    let declarations = std::cell::LazyCell::new(|| {
+        file.components
+            .iter()
+            .flat_map(|c| &c.resources)
+            .map(|r| (r.span, r))
+            .collect::<std::collections::HashMap<_, _>>()
+    });
+    let mut warned = BTreeSet::new();
     // A `transient` resource keeps no answer to show (LLP 1156.005 D4).
     for r in root.resources.iter().filter(|r| !r.transient) {
         let identity = &r.args[..r.identity.unwrap_or(r.args.len())];
         for (k, arg) in identity.iter().enumerate() {
-            if names.of_launch(arg, &[], 4) {
+            if names.of_launch(arg, &[], 4) && warned.insert((r.span, k)) {
+                let source = declarations
+                    .get(&r.span)
+                    .copied()
+                    .filter(|d| d.args.len() == r.args.len())
+                    .unwrap_or(r);
+                let written = &source.args[..identity.len()];
                 out.push(LowerError {
                     id: "lower-resource-launch-identity",
-                    message: message(r, identity, k),
-                    span: arg.span(),
+                    message: message(source, written, k),
+                    span: written[k].span(),
                 });
             }
         }

@@ -40,6 +40,19 @@ pub(crate) struct UseFix {
     pub(crate) error: CompileError,
 }
 
+/// Offer the formatter only for files it will edit.
+fn editable(sources: &Sources, unit: usize, root: &Path) -> bool {
+    // The compiler keeps the path as entered for diagnostics. The formatter
+    // loads the same file by its canonical path, including the entry itself.
+    let path = &sources.paths[unit];
+    sources.origins[unit] == Origin::App
+        && path
+            .canonicalize()
+            .as_deref()
+            .unwrap_or(path)
+            .starts_with(root)
+}
+
 impl Loader<'_, '_> {
     /// The module name for data code alone (`"contract": false`, LLP
     /// 1133.011 D12) that a `use` would bring, if one of `found` is.
@@ -158,13 +171,16 @@ impl Loader<'_, '_> {
             .file_name()
             .map(|n| n.to_string_lossy().into_owned())
             .unwrap_or_else(|| "app.contract".into());
+        let offer = editable(&self.sources, index, self.app_root);
         match (lines.as_slice(), unresolved.as_slice()) {
             ([one], []) => {
                 message.push_str(&match one.line {
                     Some(line) => format!(": change line {line} to `{}`", one.text),
                     None => format!(": add `{}`", one.text),
                 });
-                message.push_str(&format!("; `contract fmt --uses {root}` writes it"));
+                if offer {
+                    message.push_str(&format!("; `contract fmt --uses {root}` writes it"));
+                }
             }
             _ => {
                 message.push_str(". This file needs:");
@@ -177,7 +193,7 @@ impl Loader<'_, '_> {
                 for why in &unresolved {
                     message.push_str(&format!("\n  by hand: {why}"));
                 }
-                if !lines.is_empty() {
+                if offer && !lines.is_empty() {
                     message.push_str(&format!("\n`contract fmt --uses {root}` writes the lines"));
                 }
             }
@@ -507,8 +523,7 @@ pub(crate) fn use_fixes(
                     .map(|mut fix| {
                         // Only the app's own files are written: a package's,
                         // or one a link leads outside the app to, is said.
-                        let own = sources.origins[fix.unit] == Origin::App;
-                        if !own || !fix.path.starts_with(app_root) {
+                        if !editable(sources, fix.unit, app_root) {
                             fix.lines.clear();
                         }
                         fix.error = sources.resolve(fix.error);

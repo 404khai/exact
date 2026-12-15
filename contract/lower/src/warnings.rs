@@ -173,7 +173,7 @@ pub(crate) fn with_text_styles(
         transform_drag::check(&root.view, &checked.file.styles, &mut out);
     }
     // @ref LLP 1027.005 D6 — an identifying argument of the launch's own.
-    launch::launch_identity(root, &checked.file.fns, &mut out);
+    launch::launch_identity(root, checked.file, &mut out);
     // @ref LLP 1240.002 D4 — gating a `keep` resource on `!pending(r)` / `r is Ok` hides commit 0.
     launch::keep_gated_by_pending(root, &mut out);
     width::width_padding(&root.view, &checked.file.styles, &mut out);
