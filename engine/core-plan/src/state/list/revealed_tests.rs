@@ -390,16 +390,21 @@ fn mac_changed_row_heights_still_refill_a_nested_window_at_rest() {
 }
 
 #[cfg(exact_host_appkit)]
-#[test]
-fn mac_fast_turn_covers_three_clip_steps_before_the_worker_catches_up() {
-    let mut s = boot(
+fn dense_mac_list() -> Session {
+    boot(
         r#"component App
   view
     list listStyle="none" virtualized=true estimated-item-height=5 height=96 width=120 testId="window"
       for i in range(200) key=i
         view height=5 testId=`row-${i}`
 "#,
-    );
+    )
+}
+
+#[cfg(exact_host_appkit)]
+#[test]
+fn mac_fast_turn_covers_three_clip_steps_before_the_worker_catches_up() {
+    let mut s = dense_mac_list();
     let id = s.target("window").unwrap();
     settle(&mut s, id, 0.);
     // The clip moved 805 points per callback in a 758 point viewport.
@@ -455,15 +460,63 @@ fn mac_fast_turn_covers_three_clip_steps_before_the_worker_catches_up() {
 
 #[cfg(exact_host_appkit)]
 #[test]
+fn mac_sustained_scroll_covers_two_steps_just_under_a_viewport() {
+    let mut s = dense_mac_list();
+    let id = s.target("window").unwrap();
+    for (edge, direction) in [(0., 1.), (904., -1.)] {
+        let at = |distance: f64| edge + direction * distance;
+        settle(&mut s, id, edge);
+        for distance in [74., 148.] {
+            settle(&mut s, id, at(distance));
+        }
+        // Two steps exceed the 144-point buffer by less than one row.
+        assert!(mounted_rows(&s, id).len() <= 69);
+        for distance in [228., 308.] {
+            settle(&mut s, id, at(distance));
+        }
+        let rows = mounted_rows(&s, id);
+        let start = at(468.) as usize;
+        for i in start / 5..(start + 96).div_ceil(5) {
+            assert!(rows.contains(&i), "missing row {i} at {start}");
+        }
+        assert!(rows.len() <= 88, "oversized window of {} rows", rows.len());
+    }
+}
+
+#[cfg(exact_host_appkit)]
+#[test]
+fn mac_full_speed_return_keeps_the_fast_window_across_a_quiet_turn() {
+    let mut s = dense_mac_list();
+    let id = s.target("window").unwrap();
+    settle(&mut s, id, 0.);
+    for (edge, direction) in [(0., 1.), (904., -1.)] {
+        let at = |distance: f64| edge + direction * distance;
+        for distance in [742., 622., 502., 382., 262., 142.] {
+            settle(&mut s, id, at(distance));
+        }
+        let before = mounted_rows(&s, id);
+        let (lo, hi) = s.window_quiet_interval(id).unwrap();
+        assert!(lo <= edge && edge <= hi);
+        // The clip moved to the edge and back in the quiet band. Two
+        // 119-point steps away look like a single 96-point report.
+        settle(&mut s, id, at(238.));
+        let rows = mounted_rows(&s, id);
+        assert!(rows.len() <= before.len(), "grew the fast window");
+        for distance in [357., 476.] {
+            let start = at(distance) as usize;
+            for i in start / 5..(start + 96).div_ceil(5) {
+                assert!(rows.contains(&i), "missing row {i} at {start}");
+            }
+        }
+        settle(&mut s, id, at(248.));
+        assert!(mounted_rows(&s, id).len() <= 59, "release on a slow step");
+    }
+}
+
+#[cfg(exact_host_appkit)]
+#[test]
 fn mac_second_turn_keeps_the_edge_ready_in_both_directions() {
-    let mut s = boot(
-        r#"component App
-  view
-    list listStyle="none" virtualized=true estimated-item-height=5 height=96 width=120 testId="window"
-      for i in range(200) key=i
-        view height=5 testId=`row-${i}`
-"#,
-    );
+    let mut s = dense_mac_list();
     let id = s.target("window").unwrap();
     settle(&mut s, id, 0.);
     for (edge, direction, row) in [(0., 1., "row-0"), (904., -1., "row-199")] {

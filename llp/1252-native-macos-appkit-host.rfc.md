@@ -1931,10 +1931,13 @@ can keep that placement (LLP 1190 C10). AppKit still receives the
 quiet interval for the committed measurements.
 
 A delayed display callback can be followed immediately by another.
-During sustained travel over a viewport per step, Core reserves space for a burst
-within the existing maximum lead (LLP 1190 C10). As the document
-ends, keeping the unused part behind the clip lets a fast return
-reuse those rows. AppKit continues to report the actual clip position.
+During sustained travel over a viewport per step, Core reserves space for a
+burst within the existing maximum lead (LLP 1190 C10). As the document
+ends, keeping the unused part behind the clip lets a fast return reuse
+those rows. A turn inside the quiet interval can hide part of that
+movement from Core. In a dense list, prepare for the burst even on a
+shorter step if two steps would leave at least a row uncovered.
+AppKit continues to report the actual clip position.
 
 The mail test holds the quiet interval fixed near the end of the list.
 Small steps and a reversal stay quiet. Two successive movements of 0.17
