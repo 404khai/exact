@@ -8,7 +8,6 @@ function gameSend(name,[topic,value,requestId]){
       return state.refused(error);
     }
     state.input({type:'inputBlocked',topic,requestId,limit:error.limit});
-    // Only one wake per batch, even if the app sent several revisions.
     if(state.capacity===error.ready)return;
     state.capacity=error.ready;
     error.ready.then(()=>{

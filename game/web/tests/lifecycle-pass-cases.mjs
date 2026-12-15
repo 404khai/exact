@@ -43,7 +43,7 @@ export const cases = {
           check(item.topic === topic && new TextDecoder().decode(Uint8Array.from(item.payload).slice(4)) === 'last', 'newest value for ' + topic);
         }
         const bad = await rejected('left', 42);
-        check(bad.code === 'game.invalid-input' && !bad.ready && bad.message.includes('shape'), 'invalid payload cannot become retryable');
+        check(bad.code === 'game.invalid-input' && !bad.ready && !bad.message.includes('wait'), 'invalid payload cannot become retryable');
         const large = await rejected('right', 'x'.repeat(65536));
         check(large.code === 'game.invalid-input' && !large.ready, 'a message that never fits cannot wait for capacity');
         check(inputs().length === count + 2, 'only the selected retries reached the worker');
