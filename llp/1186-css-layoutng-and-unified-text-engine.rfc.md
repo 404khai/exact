@@ -344,6 +344,17 @@ synthesizes one from its border box. A line aligns an inline-flex or
 inline-grid box on its first baseline and an inline-block on its last. A
 tree without a button builds no such frame. A button that establishes columns fits its outer box to the intrinsic widths of its tracks and gaps. Each anonymous column uses its assigned track width. The style writer sets the control’s sizing mode to `LeafSizing::Button` without allocating a column style so an enclosing column break moves the control as one box. Its own forced break reaches the outer row. Breaks inside its formatting context stay inside. A supplied font permits automatic block, flex and grid labels. Compound labels across an intervening scroller or a dependent nested control retain the mixed-formatting refusal. A direct flex or grid label inside a percentage-height button needs its own sizing offer. A label with fixed lengths on one or both axes can use its button’s inner layout when the in-flow button has a fixed width and height. The outer block, flex or grid lays out the button, including any flex shrink. An empty button without columns reads its own style once to validate its contents. For a button with H ancestors and D visible or skipped descendant roots visited before reaching another button or a hidden subtree, each validation reads at most 1 + H + D styles. A fitted frame validates once across its sizing passes. A reused frame needs no validation.
 
+A fixed-width, fixed-height block button supplies a definite inner
+width to a direct Tier-2 block text leaf. An in-flow caption can use a
+percentage of this width with automatic height. For an absolute caption
+the button must itself be relatively positioned. Accept fixed top and
+left offsets and an automatic, fixed or percentage width with automatic
+height. Resolve the caption against that button even in the second and
+later cells of a row. Keep the refusal for a dependent button size,
+fragmentation, intervening scrollers and a missing containing block.
+Check the caption’s local origin, glyphs, reflow and rollback in the
+reviewed core layout tests.
+
 **Host containing blocks.** A host supplies the outer size through an
 immutable `MeasureLeaf` snapshot. `HostBlock::measure` reads it once. Each
 axis is definite, a maximum, or a fitting offer that caps only an automatic
