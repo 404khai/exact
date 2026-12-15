@@ -1,6 +1,7 @@
 # A missing callback causes a second error about an action named ?
 
-**Status:** Open
+**Status:** Closed
+**Resolution:** Action expansion ignores the missing-binding placeholder after the caller has been refused. Tests keep the original prop refusal and an independent unknown call.
 **Systems:** Contract syntax, diagnostics
 **Author:** Compiler and motion audit
 **Date:** 2026-12-15

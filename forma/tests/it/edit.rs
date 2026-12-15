@@ -1257,3 +1257,105 @@ fn a_keyframes_role_spelling_folds_its_override() {
         assert_eq!(class(&[]), exact_forma::Class::Live, "{name}, no keyframe");
     }
 }
+
+#[test]
+fn renaming_uses_the_modes_left_by_the_whole_edit() {
+    let v = vocab();
+    let src = "forma demo\n\naxes\n  size = small | normal | wide\n\ntheme\n  ink = #111111\n    when size=wide: #222222\n  title = ink\n";
+    exact_forma::check(src, &v).unwrap();
+    let remove = Op::RemoveAxisValue {
+        axis: "size".into(),
+        value: "wide".into(),
+    };
+    let rename = Op::RenameToken {
+        from: "ink".into(),
+        to: "paint".into(),
+    };
+    let unset = |name: &str| Op::UnsetTokenWhen {
+        name: name.into(),
+        when: conds(&[("size", "wide")]),
+    };
+    let expected = apply_all(src, &[unset("ink"), remove.clone(), rename.clone()], &v).unwrap();
+    let edited = apply_all(src, &[remove.clone(), rename.clone(), unset("paint")], &v).unwrap();
+    assert_eq!(edited.text, expected.text);
+    assert!(edited.text.contains("title = paint"));
+    assert_eq!(undo(&edited.text, &edited.inverse, &v).unwrap().text, src);
+
+    let errors = apply_all(src, &[remove, rename.clone()], &v).unwrap_err();
+    assert!(errors.iter().any(|e| e.id == "forma-unknown-axis"));
+
+    let add = Op::AddAxisValue {
+        axis: "size".into(),
+        value: "wide".into(),
+        before: None,
+    };
+    let set = Op::SetToken {
+        name: "ink".into(),
+        when: conds(&[("size", "wide")]),
+        value: "#222222".into(),
+        at: None,
+        comment: None,
+    };
+    let small = src
+        .replace(" | wide", "")
+        .replace("    when size=wide: #222222\n", "");
+    assert_eq!(
+        apply_all(&small, &[set, rename, add], &v).unwrap().text,
+        src.replace("ink", "paint")
+    );
+}
+
+#[test]
+fn a_rename_does_not_expand_the_intermediate_mode_product() {
+    let v = vocab();
+    let src = "forma demo\n\naxes\n  size = aa | bb | cc | dd | ee | ff | gg | hh\n  tone = aa | bb | cc | dd | ee | ff | gg | hh\n\ntheme\n  ink = #111111\n  title = ink\n";
+    let add = Op::AddAxisValue {
+        axis: "size".into(),
+        value: "ii".into(),
+        before: None,
+    };
+    let rename = Op::RenameToken {
+        from: "ink".into(),
+        to: "paint".into(),
+    };
+    let remove = Op::RemoveAxisValue {
+        axis: "tone".into(),
+        value: "hh".into(),
+    };
+    // 64 modes before the edit, temporarily 72, finally 63.
+    let edited = apply_all(src, &[add.clone(), rename.clone(), remove], &v).unwrap();
+    assert_eq!(exact_forma::check(&edited.text, &v).unwrap().tuples, 63);
+    assert_eq!(undo(&edited.text, &edited.inverse, &v).unwrap().text, src);
+    assert!(apply_all(src, &[add, rename], &v).is_err());
+}
+
+#[test]
+fn removing_the_only_axis_value_names_the_conditions_using_it() {
+    let v = vocab();
+    let src = "forma demo\n\naxes\n  size = small\n  tone = calm | vivid\n\ntheme\n  ink = #111111\n    when size=small: #222222\n    when tone=calm size=small: #333333\n\nparams\n  Card.fill = #ff0000\n    when size=small tone=vivid: #0000ff\n";
+    exact_forma::check(src, &v).unwrap();
+    let remove = Op::RemoveAxisValue {
+        axis: "size".into(),
+        value: "small".into(),
+    };
+    let errors = apply(src, &remove, &v).unwrap_err();
+    assert!(errors.iter().all(|e| e.id == "forma-edit"), "{errors:?}");
+    assert_eq!(
+        errors.iter().map(|e| e.line).collect::<Vec<_>>(),
+        [4, 9, 10, 14]
+    );
+    assert!(errors[0].message.contains("at least one value"));
+    assert!(errors[1].message.contains("ink"));
+    assert!(errors[2].message.contains("tone=calm size=small"));
+    assert!(errors[3].message.contains("Card.fill"));
+
+    let bare = "forma demo\n\naxes\n  size = small\n";
+    assert_eq!(apply(bare, &remove, &v).unwrap_err().len(), 1);
+    let add = Op::AddAxisValue {
+        axis: "size".into(),
+        value: "normal".into(),
+        before: None,
+    };
+    let edited = apply_all(bare, &[add, remove], &v).unwrap();
+    assert_eq!(edited.text, bare.replace("small", "normal"));
+}

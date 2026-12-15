@@ -134,7 +134,7 @@ impl Lowerer<'_> {
 /// shorthand and its longhand) are paired row by row, so neither side's
 /// unset clears what it set under the other name. Rows the node itself sets
 /// are left out. `style` finds a style's rows by name.
-pub(crate) fn rows<'s>(
+pub fn rows<'s>(
     attrs: &[Attr],
     style: &dyn Fn(&str) -> Option<&'s [Attr]>,
     unwritten: &[(StyleId, Expr)],

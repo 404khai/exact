@@ -1,6 +1,7 @@
 # A named class conceals pixel lengths in terminal layouts
 
-**Status:** Open
+**Status:** Closed
+**Resolution:** Terminal admission uses the compiler’s class row selection, including overrides. Tests compare cell and pixel widths, multi-value padding and an explicit override.
 **Systems:** Contract terminal admission
 **Author:** Compiler and motion audit
 **Date:** 2026-12-15

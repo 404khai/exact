@@ -1,6 +1,7 @@
 # Valid terminal cell calculations are split at spaces
 
-**Status:** Open
+**Status:** Closed
+**Resolution:** The terminal checker preserves balanced length expressions and uses the kernel’s calculation parser with a cell unit restriction. Tests cover nesting, percentages, shorthands and canceled pixel terms.
 **Systems:** Terminal admission, kernel style
 **Author:** Compiler and motion audit
 **Date:** 2026-12-15

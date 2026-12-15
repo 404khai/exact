@@ -714,7 +714,7 @@ pub(crate) fn check_pins(text: &str, axes: &[(String, Vec<String>)]) -> Result<(
 }
 
 /// The design and its packages folded for admission and linting before lowering.
-pub(crate) fn lint_folding(file: &File) -> Option<forma::Folding> {
+pub fn lint_folding(file: &File) -> Option<forma::Folding> {
     let mut params = crate::params::tokens(file);
     let unkinded = crate::params::declared(&params).1;
     let mut i = 0;

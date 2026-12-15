@@ -686,6 +686,10 @@ impl Cx<'_> {
             start,
         }) = callee
         else {
+            // A missing action prop was already refused at the component call.
+            if target == "?" {
+                return Vec::new();
+            }
             self.refuse(
                 "syntax-call-target",
                 format!("`{target}` is not an action"),

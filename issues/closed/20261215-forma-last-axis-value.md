@@ -1,6 +1,7 @@
 # Removing the last design mode blames valid syntax and hides its uses
 
-**Status:** Open
+**Status:** Closed
+**Resolution:** Before writing an empty axis, the editor explains that one value must remain and reports each dependent token or parameter condition at its source line. Tests cover used and unused modes and a valid replacement.
 **Systems:** Forma editor
 **Author:** Compiler and motion audit
 **Date:** 2026-12-15

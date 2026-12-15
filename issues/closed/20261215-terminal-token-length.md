@@ -1,6 +1,7 @@
 # Terminal layout accepts a pixel override and rejects a cell scale alias
 
-**Status:** Open
+**Status:** Closed
+**Resolution:** Admission reads folded design values across modes and checks unresolved scale names in the terminal column. Tests cover overrides, aliases and conditional pixel values.
 **Systems:** Terminal admission, Forma
 **Author:** Compiler and motion audit
 **Date:** 2026-12-15

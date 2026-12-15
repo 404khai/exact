@@ -1,6 +1,7 @@
 # Token rename rejects a design mode removed in the same edit
 
-**Status:** Open
+**Status:** Closed
+**Resolution:** Rename checks use the transaction’s final axis values, with obsolete branches excluded only from the rename comparison. The final checker still rejects dangling conditions. Tests compare edit orders, value preservation and undo.
 **Systems:** Forma editor
 **Author:** Compiler and motion audit
 **Date:** 2026-12-15
