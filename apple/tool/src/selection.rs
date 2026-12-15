@@ -628,6 +628,11 @@ pub(crate) fn switch_control(plan: &exact_plan::Plan, canvas: bool, all_controls
     !canvas && (all_controls || native(plan, "Switch"))
 }
 
+/// Whether this UIKit product links the shared date and time picker.
+pub(crate) fn date_picker(plan: &exact_plan::Plan, canvas: bool, all_controls: bool) -> bool {
+    !canvas && (all_controls || native(plan, "Date") || native(plan, "Time"))
+}
+
 /// Select Swift sources with the complete catalogue. The base catalogue omits Image.
 pub fn native(plan: &exact_plan::Plan, kind: &str) -> bool {
     let Some(want) = exact_scene_images::Kind::named(kind).filter(|k| k.name() == kind) else {

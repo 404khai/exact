@@ -1142,7 +1142,7 @@ impl<const SELECT: u32> Sites<SELECT> {
                     || (cfg!(all(
                         exact_native,
                         any(not(exact_core_product), exact_date_input)
-                    )) && kind == Kind::Date),
+                    )) && matches!(kind, Kind::Date | Kind::Time)),
             )
             .map_err(fault)?;
         if kind == Kind::Text

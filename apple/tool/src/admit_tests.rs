@@ -48,6 +48,24 @@ fn date_picker_admits_a_controlled_time_and_refuses_canvas() {
 }
 
 #[test]
+fn date_picker_rejects_unsupported_clock_precision_and_overnight_bounds() {
+    for attrs in [
+        r#"value="10:20:30""#,
+        r#"min="20:00" max="06:00""#,
+        r#"step="30""#,
+    ] {
+        let source = format!(
+            "component App:\n  view:\n    input type=\"time\" {attrs} aria-label=\"Time\"\n"
+        );
+        let (dir, plan) = compile_ios_plan(&source);
+        let refusals = admit_ios_plan(&plan, dir.path(), false).unwrap_err();
+        assert!(refusals
+            .iter()
+            .any(|r| r.key.as_deref() == Some("host.ios.time-precision")));
+    }
+}
+
+#[test]
 fn date_picker_admits_a_controlled_date_and_refuses_canvas() {
     let source = r#"component App:
   state day = "2024-02-29"
