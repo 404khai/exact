@@ -12,15 +12,32 @@
 //! bound by `name=action` on the root (`module_events.rs`).
 
 use crate::CompileError;
-use contract_syntax::scope::Scope;
+use contract_syntax::scope::{Kind, Scope};
 use contract_syntax::{Expr, Field, File, ModuleDecl, ModuleKind, ShapeDecl, Span, Stmt, TypeExpr};
 use std::collections::{BTreeMap, HashMap};
 
 /// What a call's literals are checked against: the canvases' surface names
 /// the file places, and its shapes, by name.
-struct Known {
+struct Known<'a> {
+    scopes: &'a [Scope],
     surfaces: Vec<String>,
     shapes: HashMap<String, ShapeDecl>,
+}
+
+impl Known<'_> {
+    /// A repair needs a call the author can write in this file. If several
+    /// aliases name one declaration, pick a stable spelling from the scope.
+    fn repair_name<'a>(&'a self, span: Span, module: &'a ModuleDecl) -> &'a str {
+        self.scopes
+            .get(span.source_id as usize)
+            .into_iter()
+            .flat_map(|s| &s.names)
+            .filter_map(|((kind, name), target)| {
+                (*kind == Kind::Call && *target == module.name).then_some(name.as_str())
+            })
+            .min()
+            .unwrap_or(&module.declared)
+    }
 }
 
 /// Rewrite every call of a module name in `file`, and declare the records
@@ -40,6 +57,7 @@ pub(crate) fn desugar(file: &mut File, scopes: &[Scope]) -> Result<(), Vec<Compi
     let mut errors = Vec::new();
     declare(file, &modules, &mut errors);
     let surfaces = Known {
+        scopes,
         surfaces: surfaces(file),
         shapes: file
             .shapes
@@ -74,7 +92,9 @@ pub(crate) fn desugar(file: &mut File, scopes: &[Scope]) -> Result<(), Vec<Compi
                     "contract-module-kind",
                     format!(
                         "`{}` is a send of `{}`: a mutation sends it, `send m = {}(…)`",
-                        m.declared, m.package, r.source
+                        m.declared,
+                        m.package,
+                        surfaces.repair_name(r.span, m)
                     ),
                     r.span,
                 ));
@@ -115,7 +135,7 @@ fn stmts(
     body: &mut [Stmt],
     modules: &HashMap<String, ModuleDecl>,
     shapes: &HashMap<String, TypeExpr>,
-    surfaces: &Known,
+    surfaces: &Known<'_>,
     errors: &mut Vec<CompileError>,
 ) {
     for stmt in body {
@@ -137,8 +157,9 @@ fn stmts(
                     errors.push(error(
                         "contract-module-answers",
                         format!(
-                            "`{}` answers nothing: call it as a statement, `{source}(…)`",
-                            m.declared
+                            "`{}` answers nothing: call it as a statement, `{}(…)`",
+                            m.declared,
+                            surfaces.repair_name(*span, m)
                         ),
                         *span,
                     ));
@@ -148,8 +169,8 @@ fn stmts(
                     errors.push(error(
                         "contract-module-kind",
                         format!(
-                            "`{}` is a source of `{}`: a resource reads it, `resource r = {source}(…) as shape …`",
-                            m.declared, m.package
+                            "`{}` is a source of `{}`: a resource reads it, `resource r = {}(…) as shape …`",
+                            m.declared, m.package, surfaces.repair_name(*span, m)
                         ),
                         *span,
                     ));
@@ -170,12 +191,12 @@ fn stmts(
                 let refusal = match (m.kind, &m.answers) {
                     (ModuleKind::Send, None) => None,
                     (ModuleKind::Send, Some(_)) => Some(format!(
-                        "`{}` answers: a mutation sends it, `send m = {name}(…)`",
-                        m.declared
+                        "`{}` answers: a mutation sends it, `send m = {}(…)`",
+                        m.declared, surfaces.repair_name(*span, m)
                     )),
                     (ModuleKind::Source, _) => Some(format!(
-                        "`{}` is a source of `{}`: a resource reads it, `resource r = {name}(…) as shape …`",
-                        m.declared, m.package
+                        "`{}` is a source of `{}`: a resource reads it, `resource r = {}(…) as shape …`",
+                        m.declared, m.package, surfaces.repair_name(*span, m)
                     )),
                     (ModuleKind::Event, _) => {
                         errors.push(event_kind(m, *span));
@@ -270,7 +291,7 @@ fn call(
     m: &ModuleDecl,
     args: Vec<Expr>,
     span: Span,
-    known: &Known,
+    known: &Known<'_>,
 ) -> Result<Vec<Expr>, Vec<CompileError>> {
     let surfaces = &known.surfaces;
     let mut errors = Vec::new();

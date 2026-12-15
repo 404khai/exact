@@ -1,7 +1,7 @@
 //! LLP 1017 P8: `use Name from "./file.contract"`, resolved by path.
 
-use crate::exact_runner::{DataError, DataSource, Runner};
 use crate::exact_runner::Kernel;
+use crate::exact_runner::{DataError, DataSource, Runner};
 use exact_plan::Value;
 #[cfg(unix)]
 use std::os::unix::fs::symlink as symlink_file;
@@ -523,4 +523,62 @@ fn a_file_reached_only_through_a_refused_cycle_is_not_written() {
         "{refused:?}"
     );
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn missing_use_only_offers_the_formatter_for_app_files() {
+    for (name, package, root, card, label) in [
+        (
+            "pkg-import",
+            true,
+            "node_modules/@demo/ui",
+            "@demo/ui/panel",
+            "@demo/ui",
+        ),
+        (
+            "app-import",
+            false,
+            "ui",
+            "./ui/panel.contract",
+            "./ui/index.contract",
+        ),
+    ] {
+        let app = crate::diagnostics::App::new(name);
+        if package {
+            app.write(&format!("{root}/package.json"), r#"{"name":"@demo/ui","version":"1.0.0","exports":{".":"./index.contract","./panel":"./panel.contract"}}"#);
+        }
+        app.write(
+            &format!("{root}/panel.contract"),
+            "component Panel\n  view\n    Label()\n",
+        );
+        app.write(
+            &format!("{root}/index.contract"),
+            "component Label\n  view\n    text \"Hi\"\n",
+        );
+        let path = app.write("app.contract", &format!("use Panel from \"{card}\"\nuse Label from \"{label}\"\ncomponent App\n  view\n    Panel()\n    Label()\n"));
+        let issue = contract::compile_path(&path).unwrap_err();
+        assert_eq!(issue.id, "contract-use-missing");
+        assert!(issue.message.contains("use Label from"), "{issue:?}");
+        assert_eq!(
+            issue.message.contains("contract fmt --uses"),
+            !package,
+            "{issue:?}"
+        );
+    }
+}
+
+#[test]
+fn child_resource_errors_name_the_component_at_its_declaration() {
+    let app = crate::diagnostics::App::new("child-declaration");
+    let main = app.write("app.contract", "use Comments as Viewer from \"./ui.contract\"\ncomponent App\n  view\n    column\n      Viewer()\n      Comments()\ncomponent Comments\n  view\n    text \"Hi\"\n");
+    for body in [
+        "resource now = exactTime() as shape Time",
+        "state count = 0\n  action tick\n    count = count + 1\n  task timer mount\n    every(1000, tick)",
+    ] {
+        app.write("ui.contract",&format!("type Time = {{\n  epochAtZero: number,\n}}\ncomponent Comments\n  {body}\n  view\n    text \"Hi\"\n"));
+        let issue = contract::compile_path(&main).unwrap_err();
+        assert_eq!(issue.id,"type-child-resource");
+        assert!(issue.message.contains("`Comments` is a child"),"{issue:?}");
+        assert!(!issue.message.contains("__ui"),"{issue:?}");
+    }
 }

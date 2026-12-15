@@ -578,7 +578,7 @@ fn compile_loaded_lowered_with_holes(
         )
     })?;
     if !surface.is_empty() {
-        return Err(surface);
+        return Err(cap_diagnostics(surface));
     }
     let lowered = match lowered {
         LoweredPlan::Ordinary(mut plan) => {
