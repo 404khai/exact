@@ -4,7 +4,12 @@ final class SessionView: UIView {
   let identity: UInt64
   let label = UILabel()
   private var laidOut: CGFloat = 0
-  init(frame: CGRect, identity: UInt64, openAtCreation: Bool = true) {
+  // The scene and screen construct and call every app's session alike; a hand-built screen
+  // has one window, no shared app and nothing to restore.
+  init(
+    frame: CGRect, identity: UInt64, openAtCreation: Bool = true,
+    exactApp: UnsafeMutableRawPointer? = nil, isPrimary: Bool = true, rooted: Bool = false
+  ) {
     self.identity = identity
     super.init(frame: frame)
     backgroundColor = .systemBackground
@@ -18,6 +23,10 @@ final class SessionView: UIView {
   }
   required init?(coder: NSCoder) { fatalError("create a reference view with a viewport") }
   func open(_ location: String, launching: Bool = false) {}
+  func exportWindowRestorationActivity() -> NSUserActivity? { nil }
+  func restoreWindowActivity(_ activity: NSUserActivity) -> Bool { false }
+  func syncWindowAuthFence() {}
+  func isWindowAtURL(_ location: String) -> Bool { false }
   func dispose() { label.removeFromSuperview() }
   // A hand-built screen lays its label out again when its size or text size changes.
   func resize(_ frame: CGRect) -> Bool {

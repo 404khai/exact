@@ -10,7 +10,8 @@ pub(super) fn add_launch_sources(
     audit_launch: Option<&Path>,
 ) -> Result<()> {
     if options.reference {
-        let hooks = swift_hooks::launch_hooks(false, false, false, false, options.simulator);
+        let hooks = swift_hooks::launch_hooks(false, false, false, false, options.simulator)
+            .replace(swift_hooks::OPEN_APP_SESSION, "");
         fs::write(out.join("Links.swift"), hooks).map_err(|e| e.to_string())?;
         sources.push(out.join("Links.swift"));
     }
