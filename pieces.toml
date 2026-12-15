@@ -3176,6 +3176,7 @@ grow = [
   [12, "Deliver unhandled keys to the foreground AppKit route sheet. LLP 1252 D3."],
   [66, "Keep full-screen route groups in the presenting AppKit pane and restore their invoking control. LLP 1252 D3."],
   [42, "Use the document Tab rules inside each active AppKit sheet. LLP 1252 D3."],
+  [51, "Move pointer tracking, hit testing and gesture delivery with the active AppKit route sheet. LLP 1252 D3."],
 ]
 
 [[piece]]

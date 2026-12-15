@@ -68,6 +68,7 @@ func postAppNativeEvent(
   return true
 }
 final class SessionView: NSView {
+  var pointerRoot: NSView { self }
   var session: SessionView? { self }
   var refuseStart = false
   var actions: [SceneNativeEvent] = []
