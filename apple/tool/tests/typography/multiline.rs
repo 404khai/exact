@@ -203,12 +203,13 @@ struct MultilineLineHeightMain {
   static func measure(
     _ text: String, fontSize: Float, lineHeight: Float?, width: Float,
     whitespace: UInt32 = SceneKernelWhiteSpace.normal.rawValue, hyphens: SceneKernelHyphens = .manual,
-    wrap: UInt32 = 0
+    wrap: UInt32 = 0, numeric: UInt32 = 0
   ) -> ExactSceneMetrics {
     let arena = Array(text.utf8)
     var style = ExactSceneResolvedStyle()
     style.size = fontSize
     style.weight = 400
+    style.numeric = numeric
     if let lineHeight {
       style.line_height_set = 1
       style.line_height = lineHeight
@@ -433,6 +434,27 @@ struct MultilineLineHeightMain {
     }
   }
 
+  static func fractionalAdvances() {
+    let numeric = SceneKernelFontVariantNumeric.tabularnums.rawValue
+    let font = typographyFont(.systemFont(ofSize: 13.8125), 0, numeric)
+    var fractional = false
+    for text in ["7d ago", "22h ago", "1,234", "72.50%"] {
+      let line = CTLineCreateWithAttributedString(
+        NSAttributedString(string: text, attributes: [.font: font]))
+      let advance = CTLineGetTypographicBounds(line, nil, nil, nil)
+      let expected = Float(ceil(advance * 64) / 64)
+      fractional = fractional || expected < ceil(expected)
+      // Ask at the exact boundary before the cache knows the unbounded answer.
+      for width: Float in [expected, .infinity] {
+        let m = measure(text, fontSize: 13.8125, lineHeight: 19.125,
+          width: width, numeric: numeric)
+        check(m.width == expected && m.height == 19.125,
+          "fractional advance \(m) vs \(expected) for \(text)")
+      }
+    }
+    check(fractional, "the advance cases must distinguish layout units from whole points")
+  }
+
   static func intrinsicWidths() {
     func metrics(_ text: String, _ width: Float, _ wrap: UInt32 = 0) -> ExactSceneMetrics {
       measure(text, fontSize: 28, lineHeight: 42, width: width, wrap: wrap)
@@ -484,6 +506,7 @@ struct MultilineLineHeightMain {
   }
 
   static func main() {
+    fractionalAdvances()
     intrinsicWidths()
     // Stack a body and caption across many rows. Rounding each box changes the last baseline.
     for scale: CGFloat in [3, 2, 1, 3] {

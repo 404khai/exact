@@ -171,6 +171,14 @@ func measurementText(_ run: ExactSceneMeasureRun, _ bytes: UnsafeBufferPointer<U
     as: UTF8.self)
 }
 
+// Intrinsic advances round up to one core layout unit. A whole-point
+// ceiling here can shift a trailing label by three device pixels.
+func layoutAdvance(_ value: CGFloat) -> Float {
+  let width = ceil(value * 64) / 64
+  let answer = Float(width)
+  return CGFloat(answer) < width ? answer.nextUp : answer
+}
+
 // Resolve min-content after joining runs, so a font change within a word
 // cannot introduce a break. Foundation and Core Text use UTF-16 offsets.
 func fittingWidth(_ offer: Float, _ content: NSAttributedString, _ wrap: UInt32) -> Float {
@@ -200,7 +208,7 @@ func fittingWidth(_ offer: Float, _ content: NSAttributedString, _ wrap: UInt32)
       measure(CFStringTokenizerGetCurrentTokenRange(tokens))
     }
   }
-  return Float(ceil(widest))
+  return layoutAdvance(widest)
 }
 
 final class StyledTextMeasurer {
