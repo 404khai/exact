@@ -361,6 +361,7 @@ final class SceneScrollView: NSScrollView {
 
   private var primary = false
   private var creditLimit = NSEdgeInsets()
+  private var readsInset = false
   private var documentPadding = NSEdgeInsets()
   private var navigationGeneration: UInt32?
   private var navigationRows = 0
@@ -392,7 +393,8 @@ final class SceneScrollView: NSScrollView {
   private var beforeResize: ClipPosition?
 
   func setNavigationInsets(
-    primary: Bool, creditLimit: NSEdgeInsets, padding: NSEdgeInsets = NSEdgeInsets()
+    primary: Bool, creditLimit: NSEdgeInsets, padding: NSEdgeInsets = NSEdgeInsets(),
+    readsInset: Bool = false
   ) {
     let adjusting = adjustingGeometry
     adjustingGeometry = true
@@ -403,12 +405,14 @@ final class SceneScrollView: NSScrollView {
       navigationRows = listRowCount
     }
     guard
-      self.primary != primary || !NSEdgeInsetsEqual(self.creditLimit, creditLimit)
+      self.primary != primary || self.readsInset != readsInset
+        || !NSEdgeInsetsEqual(self.creditLimit, creditLimit)
         || !NSEdgeInsetsEqual(documentPadding, padding)
     else { return }
     let continuing = self.primary && primary && navigationGeneration == listAnchor?.generation
     let previous = continuing ? documentPadding : nil
     self.primary = primary
+    self.readsInset = readsInset
     self.creditLimit = creditLimit
     documentPadding = padding
     applyNavigationInsets(previous: previous)
@@ -466,7 +470,9 @@ final class SceneScrollView: NSScrollView {
 
   private func applyNavigationInsets(previous: NSEdgeInsets? = nil) {
     defer { sectionHeaders.position(self) }
-    let automatic = primary && NSEdgeInsetsEqual(creditLimit, NSEdgeInsets())
+    // An inset can grow from zero before the next measurement arrives.
+    // Keep the same writer while the padding still reads that edge.
+    let automatic = primary && !readsInset && NSEdgeInsetsEqual(creditLimit, NSEdgeInsets())
     let safe = primary ? safeAreaInsets : NSEdgeInsets()
     let credit = NSEdgeInsets(
       top: min(creditLimit.top, safe.top), left: min(creditLimit.left, safe.left),

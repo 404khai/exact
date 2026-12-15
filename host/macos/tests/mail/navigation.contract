@@ -173,11 +173,13 @@ component App:
             link href="/compose/proof/page/options" testId="open-options":
               text "Options"
         if e.name == "options":
-          column navigationKey=`${e.id}` position="absolute" inset=0 testId="options":
+          column navigationKey=`${e.id}` position="absolute" inset=0 navigationBar="auto" navigationScroll="choices" testId="options":
             header:
               h1 "Options"
               button press=previous testId="close-options":
                 text "Close"
+            scroll id="choices" testId="options-list" position="absolute" inset=0 padding-top="max(96px, var(--exact-safe-area-inset-top, 0px))":
+              column height=1200 testId="option-row"
         if e.name == "sent":
           column navigationKey=`${e.id}` position="absolute" inset=0 testId="receipt":
             header:

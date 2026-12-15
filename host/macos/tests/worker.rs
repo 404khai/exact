@@ -839,7 +839,7 @@ fn routed_lists_post_navigation_and_read_only_the_shown_viewport() {
             "native",
             "resize_with_insets",
             "update_owner",
-            "scroll_clearance",
+            "navigation_clearance",
             "viewport_cover",
         ] {
             let symbol = format!("exact_worker_{entry}");

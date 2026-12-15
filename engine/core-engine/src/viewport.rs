@@ -3,6 +3,16 @@ use exact_engine_api::{
     ContentOwnerId, EnvViewport, InsetViewport, OwnerSample, SafeAreaInsets, ViewportSample,
 };
 
+fn inset_points(edges: [i32; 4]) -> SafeAreaInsets {
+    let [top, right, bottom, left] = edges.map(|v| v as f32 / 64.);
+    SafeAreaInsets {
+        top,
+        right,
+        bottom,
+        left,
+    }
+}
+
 /// Layout policy declared by the document's first interactive-widget binding.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum KeyboardPolicy {
@@ -347,33 +357,43 @@ where
         revision: u64,
         node: u32,
     ) -> Option<exact_engine_api::ScrollClearance> {
+        self.navigation_clearance(revision, node)
+            .map(|v| exact_engine_api::ScrollClearance {
+                padding: v.padding,
+                credit: v.credit,
+            })
+    }
+
+    pub fn navigation_clearance(
+        &self,
+        revision: u64,
+        node: u32,
+    ) -> Option<exact_engine_api::NavigationClearance> {
         let slot = self.published_scroll(revision, node)?;
         let core = self.session.as_ref()?.core();
         let style = core.computed_style(slot)?;
         let (used, limits) = core.layout_driver()?.scroll_padding(slot);
         let direct = style.window_inset_padding();
         let safe = self.window.layout_env().safe_area;
-        let credit = |i: usize| {
+        let mut edges = 0;
+        let mut credit = |i: usize| {
             if matches!(style.padding[i], exact_core::style_ir::StyleValue::Math(_)) {
-                used[i].min(limits[i]) as f32 / 64.
+                limits[i].map(|limit| used[i].min(limit) as f32 / 64.)
             } else {
-                (direct[i] as f32 / 64.).min(safe[i])
+                direct[i].map(|units| (units as f32 / 64.).min(safe[i]))
             }
+            .inspect(|_| edges |= 1 << i)
+            .unwrap_or_default()
         };
-        let [top, right, bottom, left] = used.map(|v| v as f32 / 64.);
-        Some(exact_engine_api::ScrollClearance {
-            padding: SafeAreaInsets {
-                top,
-                right,
-                bottom,
-                left,
-            },
+        Some(exact_engine_api::NavigationClearance {
+            padding: inset_points(used),
             credit: SafeAreaInsets {
                 top: credit(0),
                 right: credit(1),
                 bottom: credit(2),
                 left: credit(3),
             },
+            edges,
         })
     }
 
@@ -405,18 +425,9 @@ where
                 keyboard.bottom = (height - gap as f32 / 64.).max(0.);
             }
         }
-        let points = |edges: [i32; 4]| {
-            let [top, right, bottom, left] = edges.map(|v| v as f32 / 64.);
-            SafeAreaInsets {
-                top,
-                right,
-                bottom,
-                left,
-            }
-        };
         Some(exact_engine_api::ScrollTerms {
-            reach: points(reach),
-            overlap: points(overlap),
+            reach: inset_points(reach),
+            overlap: inset_points(overlap),
             keyboard,
         })
     }
@@ -852,7 +863,9 @@ where
 
     /// Project only the primary scroll views referenced by the published route bars.
     #[cfg(exact_native)]
-    pub fn navigation_scroll_clearances(&self) -> Vec<(u32, exact_engine_api::ScrollClearance)> {
+    pub fn navigation_scroll_clearances(
+        &self,
+    ) -> Vec<(u32, exact_engine_api::NavigationClearance)> {
         let snapshot = self.view.scene.snapshot();
         if snapshot.rows::<exact_scene::ViewportFit>().is_empty() {
             return Vec::new();
@@ -865,7 +878,10 @@ where
                 if node == 0 {
                     return None;
                 }
-                Some((node, self.scroll_clearance(snapshot.header.revision, node)?))
+                Some((
+                    node,
+                    self.navigation_clearance(snapshot.header.revision, node)?,
+                ))
             })
             .collect()
     }

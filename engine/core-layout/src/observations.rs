@@ -17,7 +17,7 @@ pub(super) struct Depths {
 #[derive(Clone, Default)]
 pub(super) struct Observations {
     expansions: BTreeMap<SlotId, Expansion>,
-    padding: BTreeMap<SlotId, [i32; 4]>,
+    padding: BTreeMap<SlotId, [Option<i32>; 4]>,
     pub(super) containers: BTreeMap<SlotId, (i32, Option<i32>)>,
     pub(super) queries: BTreeMap<SlotId, PaneQuery>,
     pub(super) owners: BTreeMap<SlotId, OwnerBlock>,
@@ -25,7 +25,7 @@ pub(super) struct Observations {
 }
 
 impl CoreLayoutDriver {
-    pub(super) fn record_padding(&mut self, slot: SlotId, limits: [i32; 4]) {
+    pub(super) fn record_padding(&mut self, slot: SlotId, limits: [Option<i32>; 4]) {
         let previous = self
             .observations
             .as_ref()
@@ -35,14 +35,14 @@ impl CoreLayoutDriver {
             return;
         }
         let state = Rc::make_mut(self.observations.get_or_insert_with(Default::default));
-        if limits == [0; 4] {
+        if limits == [None; 4] {
             state.padding.remove(&slot);
         } else {
             state.padding.insert(slot, limits);
         }
     }
 
-    pub(super) fn settled_padding(&self, slot: SlotId) -> Option<([i32; 4], [i32; 4])> {
+    pub(super) fn settled_padding(&self, slot: SlotId) -> Option<([i32; 4], [Option<i32>; 4])> {
         let key = self.nodes.find(&slot_key(slot))?.key?;
         let fragment = self.job.accepted_fragment(key)?;
         let p = self.job.arena().with(fragment, |f| f.padding);

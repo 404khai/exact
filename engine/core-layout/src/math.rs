@@ -64,7 +64,7 @@ struct InsetReads {
     window: u8,
     local_edges: u8,
     region_credit: [i32; 4],
-    regional: bool,
+    region_edges: u8,
     container: bool,
 }
 
@@ -138,7 +138,7 @@ impl MathEnv<'_> {
         if let Some(read) = self.read {
             let mut sources = read.get();
             sources.region_credit[edge] = sources.region_credit[edge].max(value);
-            sources.regional = true;
+            sources.region_edges |= 1 << edge;
             read.set(sources);
         }
         Some(f64::from(value) / 64.)
@@ -671,7 +671,7 @@ impl CoreLayoutDriver {
         signed: bool,
         initial: LengthValue,
         padding: Option<usize>,
-    ) -> Result<(LengthValue, i32), CoreFault> {
+    ) -> Result<(LengthValue, Option<i32>), CoreFault> {
         self.resolve_before_extension((id, 0.), signed, initial, padding, [0; 4])
     }
 
@@ -682,7 +682,7 @@ impl CoreLayoutDriver {
         initial: LengthValue,
         padding: Option<usize>,
         by: [i32; 4],
-    ) -> Result<(LengthValue, i32), CoreFault> {
+    ) -> Result<(LengthValue, Option<i32>), CoreFault> {
         let math = self.math.as_deref().ok_or(CoreFault::MalformedStyle)?;
         let vp = [
             self.viewport_space.width as f32 / 64.,
@@ -740,12 +740,15 @@ impl CoreLayoutDriver {
             let slot = slot.ok_or(CoreFault::InvalidPlan)?;
             self.observe_query(slot);
         }
-        if sources.local_edges != 0 || sources.regional {
+        if sources.local_edges != 0 || sources.region_edges != 0 {
             let slot = slot.ok_or(CoreFault::InvalidPlan)?;
-            self.observe_reader(slot, sources.regional);
+            self.observe_reader(slot, sources.region_edges != 0);
         }
         let mut limit = 0;
+        let mut matched = false;
         if let Some(edge) = padding {
+            matched =
+                (sources.local_edges | sources.window | sources.region_edges) & (1 << edge) != 0;
             if sources.window & (1 << edge) != 0 {
                 limit = self.safe_area[edge];
             }
@@ -755,10 +758,11 @@ impl CoreLayoutDriver {
             // The part beyond the safe band is an ordinary layout margin.
             limit = limit.max(sources.region_credit[edge].min(local[edge]));
             if edge == 2 && sources.local_edges & (1 << 4) != 0 {
+                matched = true;
                 limit = limit.max(local[4]);
             }
         }
-        Ok((resolved.unwrap_or(initial), limit))
+        Ok((resolved.unwrap_or(initial), matched.then_some(limit)))
     }
 
     pub(crate) fn update_safe_area(&mut self, values: [i32; 4]) -> Result<(), CoreFault> {
