@@ -1,6 +1,6 @@
 import AppKit
 
-/// One window per presented group. The scene determines page order and visibility.
+/// A sheet starts a new window. A fullscreen route fills its presenting window.
 final class AppRouteSheets {
   private(set) var windows: [MacRouteSheet] = []
   var front: NSWindow? { windows.last }
@@ -14,30 +14,38 @@ final class AppRouteSheets {
 
   var transitioning: Bool { applying || ending != nil || pending != nil }
 
+  // AppKit can finish presentation before the page receives its first local allocation.
+  @MainActor var probePending: Bool {
+    transitioning || windows.contains { $0.measuring }
+  }
+
   func deferTake() -> Bool {
     if applying { takeAgain = true }
     return applying
   }
 
-  func prepare(_ entries: [ExactSceneEntry]) -> Bool {
-    let tabbed = entries.contains { entryPresentedStack($0) != 0 }
-    let groups = Dictionary(
-      grouping: entries.filter {
-        $0.modal_group != 0 && (!tabbed || entryPresentedStack($0) != 0)
-      }, by: \.modal_group)
-    let stacks = groups.keys.sorted().compactMap { groups[$0] }
-    // Keep a mixed full-screen chain together in the document.
-    for pages in stacks {
+  // Return the first group outside the document, if any.
+  func prepare(_ groups: [[ExactSceneEntry]]) -> UInt32? {
+    var stacks: [[ExactSceneEntry]] = []
+    for pages in groups {
       guard let root = pages.first, pages.allSatisfy({ $0.node != 0 }),
-        let presentation = ScenePresentation(rawValue: root.presentation),
-        [.sheet, .modaloncompact, .inspector].contains(presentation)
+        let presentation = ScenePresentation(rawValue: root.presentation)
       else {
         pending = []
-        return false
+        return nil
+      }
+      switch presentation {
+      case .sheet, .modaloncompact, .inspector:
+        stacks.append(pages)
+      case .fullscreen:
+        if !stacks.isEmpty { stacks[stacks.count - 1].append(contentsOf: pages) }
+      default:
+        pending = []
+        return nil
       }
     }
     pending = stacks
-    return !stacks.isEmpty
+    return stacks.first?.first?.modal_group
   }
 
   // AppKit can synchronously move focus while beginning or ending a sheet.
@@ -50,6 +58,8 @@ final class AppRouteSheets {
     applying = true
     defer {
       applying = false
+      // A dialog can defer settlement until after the last scene.
+      host.routeRoots.restoreFocus(host)
       if takeAgain {
         takeAgain = false
         DispatchQueue.main.async { [weak host] in host?.take() }
@@ -125,11 +135,12 @@ final class MacRouteSheet: NSWindow {
   private(set) var visit: UInt64 = 0
   private var pages: [ExactContentOwnerId] = []
   private var observation: NSKeyValueObservation?
-  private var measuring = false
+  private var appearanceObservation: NSKeyValueObservation?
+  fileprivate var measuring = false
   private(set) weak var presenter: NSWindow?
   private(set) weak var previous: NSView?
   var route: UInt32? { pages.last?.node }
-  var pushed: Bool { pages.count > 1 }
+  private(set) var pushed = false
 
   func start(_ host: SessionView, _ root: ExactSceneEntry, _ parent: NSWindow) {
     self.host = host
@@ -137,6 +148,12 @@ final class MacRouteSheet: NSWindow {
     presenter = parent
     previous = parent.firstResponder as? NSView
     isReleasedWhenClosed = false
+    // A new sheet otherwise inherits from the app, even with a window override.
+    appearanceObservation = parent.observe(\.appearance, options: [.initial, .new]) {
+      [weak self] presenter, _ in
+      self?.appearance = presenter.appearance
+    }
+    autorecalculatesKeyViewLoop = false
     contentView = pane
     observation = pane.observe(\.safeAreaInsets) { view, _ in view.needsLayout = true }
     pane.onLayout = { [weak self] in self?.measure() }
@@ -158,6 +175,9 @@ final class MacRouteSheet: NSWindow {
     for id in pages where retained[id.node] != id.generation {
       releasePage(host, id)
     }
+    // A fullscreen root shares the pane but starts a new Back history.
+    pushed =
+      entries.count > 1 && entries[entries.count - 2].modal_group == entries.last?.modal_group
     pages = next
     for id in pages
     where host.views[id.node]?.superview !== pane
@@ -194,6 +214,7 @@ final class MacRouteSheet: NSWindow {
   }
 
   func end(live: Bool) {
+    appearanceObservation = nil
     observation = nil
     pane.onLayout = nil
     if let host, live {
@@ -204,14 +225,55 @@ final class MacRouteSheet: NSWindow {
     if !live { orderOut(nil) }
   }
 
+  private var inputHost: SessionView? {
+    guard let host, !host.routeSheets.transitioning, macInputWindow(host) === self else {
+      return nil
+    }
+    return host
+  }
+
+  // The document's SessionView is outside the sheet's responder chain.
+  override func keyDown(with event: NSEvent) {
+    guard let host = inputHost, event.window == nil || event.window === self else { return }
+    if handleRootTab(event, host, from: pane) { return }
+    if event.keyCode == 53 && appOpenDialogsCount(host) == 0 {
+      cancelOperation(nil)
+      return
+    }
+    if !host.dispatchMacKeyEvent(event) { super.keyDown(with: event) }
+  }
+
+  override func selectKeyView(following view: NSView) {
+    guard let host = inputHost else { return }
+    super.selectKeyView(following: host.traversalOrigin(view, forward: true))
+  }
+
+  override func selectKeyView(preceding view: NSView) {
+    guard let host = inputHost else { return }
+    super.selectKeyView(preceding: host.traversalOrigin(view, forward: false))
+  }
+
+  override func selectNextKeyView(_ sender: Any?) {
+    guard let host = inputHost else { return }
+    if firstResponder === self { return selectKeyView(following: pane) }
+    host.rebuildKeyViewLoopIfNeeded()
+    super.selectNextKeyView(sender)
+  }
+
+  override func selectPreviousKeyView(_ sender: Any?) {
+    guard let host = inputHost else { return }
+    if firstResponder === self { return selectKeyView(preceding: pane) }
+    host.rebuildKeyViewLoopIfNeeded()
+    super.selectPreviousKeyView(sender)
+  }
+
   override func cancelOperation(_ sender: Any?) {
-    guard let host, !host.routeSheets.transitioning, macInputWindow(host) === self else { return }
-    _ = host.performNavigationBack()
+    _ = inputHost?.performNavigationBack()
   }
 
   override func performKeyEquivalent(with event: NSEvent) -> Bool {
     if event.modifierFlags.intersection(.deviceIndependentFlagsMask) == .command,
-      let host, !host.routeSheets.transitioning, macInputWindow(host) === self
+      let host = inputHost
     {
       if event.charactersIgnoringModifiers == "." {
         cancelOperation(nil)

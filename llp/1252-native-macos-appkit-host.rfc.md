@@ -23,7 +23,8 @@
 | `1252/transition` | D3 keeps the scaled corner fixed on presented frames, reverses from the displayed pose, runs independent translation, opacity and background color clocks, and stops at the model values on `none`. | `cargo test -p exact-macos --test appkit_hardware mail::collection_sides -- --ignored --test-threads=1` | holds |
 | `1252/collection-sides` | A change to the safe sides of a covering window changes column count while preserving the vertical reading position, zero horizontal travel and the cover’s drawing and hit area (D3). | `cargo test -p exact-macos --test appkit_hardware mail::collection_sides -- --ignored --test-threads=1` | holds |
 | `1252/navigation-scroll` | A named primary scroll view keeps its first row and indicator clear of window chrome once. Its resting position reports zero (D3). | `cargo test -p exact-macos --test navigation_insets appkit_navigation_scroll_keeps_native_range_and_indicator_clearance` | holds |
-| `1252/header-back` | D3 keeps Back disabled in an editor and preserves the toolbar and reading position. | `cargo test -p exact-macos --test appkit_hardware mail::list_navigation_on_ -- --ignored --test-threads=1` | holds |
+| `1252/header-back` | D3 displays each header once, restores inline actions and preserves Back validation and reading position. | `cargo test -p exact-macos --test appkit_hardware mail::list_navigation_on_ -- --ignored --test-threads=1` | holds |
+| `1252/fullscreen-dialog` | D3 restores focus after a native dialog releases its presenting window in a build without route sheets. | `cargo test -p exact-macos --test appkit_hardware mail::fullscreen_dialog_on_main -- --ignored --exact` | holds |
 | `1252/appkit-safe-area` | A cover window reports the content view’s safe area when the toolbar changes at fixed size (D3). | `cargo test -p exact-macos --test appkit_hardware appkit_reports_title_and_toolbar_bands_at_fixed_size` | holds |
 | `1252/appkit-work-laws-and-input-safety` | The AppKit presenter enforces four structural performance and input invariants: (1) lazy `nextKeyView` rebuild hooked at AppKit's native traversal entry points (`NSWindow.selectKeyView(following:/preceding:)` / `selectNextKeyView` / `selectPreviousKeyView` with `autorecalculatesKeyViewLoop = false` and explicit `initialFirstResponder`, O(N) top-down inert propagation, zero rebuilds on non-Tab key turns); (2) zero per-node `NSTrackingArea`s and zero per-node `resetCursorRects()` overrides (one viewport-level tracking area with `.cursorUpdate` + published-snapshot hit-testing refreshed on mouse move, revision apply, and scroll rest); (3) synchronous owed-`focusout` flush at the single session input funnel before any subsequent key/pointer/IME/paste/shortcut input, plus AppKit field-editor (`currentEditor() as? NSTextView`) `hasMarkedText()` composition & selection fencing; and (4) layer-backed views (`wantsUpdateLayer = true`, zero `draw(_:)` bitmaps on uniform painted boxes) paired with `Revision::replaces` subtree recycling on both scroll and full-dataset swaps, verified by counted work laws at 8× size ratio (`W10`) and W1 seeded negative controls (D3). | `cargo test -p exact-macos --test hostless seeded_macos_swift_source_contract_enforces_perf_and_ownership_laws` | holds |
 | `1252/slice1a-real-macos-bundle-and-floor` | `exact build macos` (preserving `--plan` side-effect-free classification and `operations.toml` output schema) produces an atomic, ad-hoc-signed `aarch64-apple-darwin` `.app` bundle for `apps/hello` (including `no_std` release link proof) and interactive Slice 1a apps (`apps/apple-appearance`, `apps/apple-text`), verified outside the process on macOS (`P16`), with packaged zip size, cold/warm launch (`exact_process_start` to first frame), and memory at rest recorded alongside a minimal AppKit floor binary (`host/macos/bench/floor.swift`, `LLP 1158.003`) before Slice 1b opens (D4, D5). | `cargo test -p exact-macos --test hostless seeded_manifest_and_plist_validation_refuses_bad_bounds_and_escapes_xml` | holds |
@@ -265,12 +266,17 @@ Refuse another invocation until that field’s edit settles, even if
 focus moves in the meantime.
 
 The control’s identifier invokes native Back. The router still dispatches
-the action. The covered header does not become a content hit target.
+the action. When the scene covers a header for the native toolbar, hide
+the header view as a unit. AppKit can draw a button bezel outside a
+zero-size frame. The original controls must neither paint nor receive
+input in the document or a sheet. A coverage change refreshes inherited
+input and accessibility for that subtree. When the header returns to
+the page, restore its controls subject to the usual visibility rules.
 When several outlets could go back, leave target selection to the router.
 
 Derive page visibility and the toolbar together when the route entries
-change. Keep the top page of each split column and each modal stack
-visible. A push inside a modal hides the preceding page of that stack
+change. Show the top page of each split column until a full-screen
+route covers the document. A push inside a modal hides the preceding page of that stack
 and leaves its views mounted. While a modal is open, only the foreground
 modal stack supplies route actions. Follow the scene’s input boundary
 even if the stack underneath has more pages. A push inside that stack
@@ -280,7 +286,7 @@ router. On return, restore the previous page and its toolbar together.
 
 #### Route content measurements
 
-A sheet group has one presentation. Each page that occupies it reports
+A sheet has one presentation. Each page that occupies it reports
 the settled content view’s bounds and safe area under its own mounted
 identity (LLP 1263.000 D3). Refresh the revealed page after a push or
 pop. Exclude space already occupied by native rows from the measured
@@ -317,8 +323,23 @@ or entry changes needs no further scan of the changed nodes.
 Keep a common prefix, dismiss obsolete windows deepest first and
 consult the latest selection when each dismissal completes. A nested sheet can open on a live parent
 immediately. A replacement at the same level waits for the old sheet
-to finish. A chain containing a full-screen presentation stays together
-in the document. Tear down retired sessions without waiting for callbacks.
+to finish. Tear down retired sessions without waiting for callbacks.
+
+On macOS a full-screen route fills its presenting window’s content.
+It leaves the user's window mode unchanged. A sheet starts a new
+window. A full-screen route opened there keeps the same sheet, with
+its current size and local safe area. The document remains visible
+behind it. Dismissing the sheet to cover the document would interrupt
+the presentation and discard the user's sizing. A subsequent sheet
+attaches to the current window.
+
+Hide the previous pages in that window even if the new page is
+transparent. In the document this includes all split columns. Each
+full-screen group starts a fresh history. The toolbar shows Back for
+a push within that group. The group root has its own actions.
+On return, measure the revealed page in the current pane. Restore
+the previous focus only if the page and target are still mounted,
+eligible and in the foreground window, and focus is free.
 
 Fit the initial page to the presenting content. Let a resizable presenter
 on a screen open resizable sheets. Without a screen AppKit can constrain
@@ -335,14 +356,54 @@ dismissal before closing or replacing the presenter, even if the same
 revision removed both from the scene. On return, restore the
 previous responder only if its window is exposed and still owns it.
 
+A sheet has its own responder chain. Let the focused control handle
+the key first. Pass remaining keys from the foreground sheet to the
+session's key dispatcher. Ignore keys from a covered or closing sheet.
+Escape cancels the topmost dialog or, if none is open, invokes Back.
+
+Keep a sheet's Tab cycle inside its pane. Use the same rank and
+reading order rules as the document. When the sheet window holds
+focus, give its page one chance to handle Tab. Otherwise start at
+the first control or the last for Shift-Tab. Rebuild the cycle only
+when traversal needs it, including after a change to the ranks.
+
 The direct and worker `mail::list_navigation` exercises open Compose
 through a route, push an address picker and open a nested confirmation.
 Check actual AppKit windows, independent sizes and insets, toolbar
 buttons, enabled and disabled Back, focus on return and reopening.
+Type in the message editor, press Space on the focused button and send
+J with and without a focused control. Check which page receives each J
+before and after Escape closes the nested sheet. Check that a handled
+Tab leaves focus in place. On the Recent page, exercise both directions
+and wraparound before and after reordering the same controls. Start
+from the window and from a button with a negative rank.
 Switch the picker between all and recent addresses on the same visit.
 The page and actions change while the sheet retains its window and
 responds to local inset and size changes. Exercise a generation-only
 removal separately at the host boundary.
+
+Open a sheet over a full-screen document page. Also open a full-screen
+page inside a resized sheet, resize it again, push, present a nested
+sheet and return step by step. Check window identity, content visibility,
+toolbars, local insets, Back and the invoking control’s focus. Close
+the full-screen page from a native dialog. Restore focus when
+dismissal finishes even when no further scene arrives. Exercise the same
+return without any sheet routes in `mail::fullscreen_dialog_on_main`.
+A queued dismissal callback must leave focus alone after retirement.
+
+A route sheet follows its presenter's explicit window appearance for
+the life of the presentation. When the presenter clears the override,
+clear it on the sheet so AppKit can follow the application. A nested
+sheet follows its own presenter. Release the observation on dismissal.
+
+Before taking the next scripted step or reporting a sheet, wait for
+presentation, deferred measurements and the resulting local work.
+A new sheet may still have the document's allocation on its first
+turn. Capture the front route sheet at its own size and appearance.
+As nested sheets close, return to the presenting sheet and finally to
+the document. Capture only the content view. Exclude the system
+window frame and toolbar.
+
 These offscreen checks do not establish frontmost VoiceOver behavior.
 
 #### Opacity keyframes
@@ -530,8 +591,20 @@ moved away.
 An increase in the clip’s top inset can extend the scroll range without
 changing the document height. Check the end before applying the inset.
 For the same list and row count, settle at the new end on release. A
-move away, an append or a replacement cancels this adjustment. Exercise
-each case at fixed height in the navigation inset test.
+move away or a replacement cancels this adjustment. An append cancels it
+on an ordinary list. Exercise each case at fixed height in the navigation
+inset test.
+
+For a list with `scrollFollowEnd=true`, carry the index’s end tolerance
+with the count and keyed displacement in the displayed frame. Zero
+disables following. Compare the native clip against its old measured
+end before increasing the document height. This includes a short or
+empty list that first overflows. Keep following through consecutive
+appends during a stationary gesture and move once on release. A movement
+away or a new node generation cancels that pending move. The AppKit
+placement bridge owns this until the scene cutover in LLP 1172.002.001.
+Exercise both policies in the navigation inset test and both link paths
+in the worker selection test.
 
 The two Mac scroll action tests swap 24 points of padding between the
 ends, reveal a distant key and remove the padding. Check the position
@@ -1288,6 +1361,14 @@ outside the timed interval. It runs the page down to zero rows and
 undoes the final removal. On a separate archive and undo, twelve
 surviving views must shift by one row and keep their identity. Only
 the one whose selection changes should request a repaint.
+
+Keep the mailbox header controls in place while the selection changes.
+Reserve room for both mailbox names, five digits in a thread number,
+three digits in each count and the longest mode name. Use tabular
+digits for the numbers. Once the natural image has loaded, check the
+native frames through mailbox switches, selection, opening a thread,
+composition, archive and undo. The frames must fit the minimum window
+width and the labels must fit their frames to within a pixel of rounding.
 
 External links can share the list worker. AppKit resolves them from the
 displayed frame without borrowing Core. The mail test substitutes a

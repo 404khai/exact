@@ -329,6 +329,17 @@ double exact_clock_now(void) { return 0.0; }
 void *exact_snapshot_create(void) { return &g_scene; }
 bool exact_snapshot_admits_canvas(void) { return false; }
 bool exact_snapshot_apply(void *s, const void *r) { (void)s; (void)r; return true; }
+const uint32_t *exact_snapshot_grid_update(
+    void *s, const void *revision, double scale, const uint32_t *dirty, size_t len, size_t *count
+) {
+    (void)s; (void)revision; (void)scale; (void)dirty; (void)len;
+    *count = 0;
+    return NULL;
+}
+ExactPixelRect exact_snapshot_pixel_rect(const void *s, int64_t parent, ExactPixelRect rect) {
+    (void)s; (void)parent;
+    return rect;
+}
 const ExactSceneHeader *exact_snapshot_header(const void *s) { (void)s; return &g_scene.header; }
 const ExactSceneNode *exact_snapshot_node(const void *s, uint32_t id) {
     (void)s;
@@ -471,6 +482,8 @@ func commit(
   }
 }
 
+@MainActor func bindLinkMenu(_: SessionView, _: UIView, _: ExactSceneNode?) {}
+
 @MainActor func reorderCredit(_ view: SessionView, _ id: UInt32) -> UIEdgeInsets {
   UIEdgeInsets(top: 6, left: 0, bottom: 0, right: 0)
 }
@@ -485,10 +498,10 @@ typealias ReceiveCommand = @convention(c) (UnsafeMutableRawPointer?, UInt32, UIn
   for (kind, bits) in pendingScroll { receive(buffer, kind, bits) }
   return UInt32(pendingScroll.count)
 }
-func acknowledgeFieldCommands(
-  _: UnsafeMutableRawPointer, _: inout ExactSceneAcknowledgement, _: UnsafeMutableRawPointer,
-  _: ReceiveCommand
-) -> UInt32 { 0 }
+@MainActor func acknowledgeFieldCommands(
+  _ session: UnsafeMutableRawPointer, _: inout ExactSceneAcknowledgement, _ buffer: UnsafeMutableRawPointer,
+  _ receive: ReceiveCommand
+) -> UInt32 { takeFieldCommands(session, buffer, receive) }
 
 @main
 struct ScrollEdgeProbe {
@@ -645,9 +658,11 @@ struct ScrollEdgeProbe {
     // content inset and the safe edge already paid by padding each count once.
     test_scene_set_node(13, 1, SceneKind.box.rawValue, 0, 0, 430, 390, 200, 10, SceneRole.none.rawValue)
     test_scene_set_node(14, 1, SceneKind.box.rawValue, 0, 0, 70, 100, 40, 13, SceneRole.none.rawValue)
+    scrollA.contentInsetAdjustmentBehavior = .never
+    pendingScroll = [(30, 14)]
     commit(revision: 11, whole: false, nodes: [13, 14])
     takeAndAck()
-    scrollA.contentInsetAdjustmentBehavior = .never
+    require(scrollA.contentOffset.y == 240, "acknowledged reveal sees the newly mounted target")
     scrollA.contentInset = UIEdgeInsets(top: 14, left: 0, bottom: 10, right: 0)
     scrollA.contentSize = CGSize(width: 390, height: 1200)
     session.revealElement([
@@ -683,6 +698,12 @@ struct ScrollEdgeProbe {
       && scrollA.contentOffset.y == 1210 - scrollA.bounds.height, "trailing clamping")
     move(10, -9999, -9999)
     require(scrollA.contentOffset == CGPoint(x: 0, y: -14), "leading clamping")
+
+    for offset: Float in [-7, 0, 9] {
+      pendingScroll = [(offset.bitPattern ^ Float.infinity.bitPattern, 14)]
+      session.applyFieldCommands(session.session!, nil)
+      require(scrollA.contentOffset.y == 500 + CGFloat(offset) - 14, "signed offset in the row")
+    }
 
     // 8. SessionView.dispose() -> closeScrollEdgeHost resets active views and detaches host (P12)
     test_scene_set_scroll_edge(10, 1)

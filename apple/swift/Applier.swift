@@ -109,6 +109,10 @@ final class SessionView: UIView {
   #if COLOUR_SCOPES
     var installedColourScopes = Set<UInt32>()
     private var needsAppearanceRefresh = false
+    func scheduleAppearanceRefresh() {
+      needsAppearanceRefresh = true
+      setNeedsLayout()
+    }
   #endif
   var failure: UILabel?
   var orderIndex: [ObjectIdentifier: [ObjectIdentifier: Int]]?
@@ -235,6 +239,11 @@ final class SessionView: UIView {
   #endif
   #if VIEWPORT
     var viewportInsets = UIEdgeInsets.zero, viewportUpdatePending = false
+    // https://developer.apple.com/documentation/uikit/uiview/safeareainsetsdidchange()
+    override func safeAreaInsetsDidChange() {
+      super.safeAreaInsetsDidChange()
+      scheduleViewportUpdate()
+    }
   #endif
   #if SCROLL && VIEWPORT
     var scrollInsets = ViewportScrollInsets()
@@ -501,9 +510,11 @@ final class SessionView: UIView {
     let colourChanged = traitCollection.hasDifferentColorAppearance(comparedTo: previous)
     #if COLOUR_SCOPES
       // UIKit updates descendants after this callback. Resolve their layer colours at layout.
-      needsAppearanceRefresh = true
+      if previous?.userInterfaceStyle != traitCollection.userInterfaceStyle {
+        needsAppearanceRefresh = true
+      }
     #else
-      refreshAppearance()
+      if colourChanged { refreshAppearance() }
     #endif
     setNeedsLayout()
     #if CANVAS
@@ -538,13 +549,6 @@ final class SessionView: UIView {
     #endif
     _ = resize(frame)
   }
-  #if VIEWPORT
-    // https://developer.apple.com/documentation/uikit/uiview/safeareainsetsdidchange()
-    override func safeAreaInsetsDidChange() {
-      super.safeAreaInsetsDidChange()
-      scheduleViewportUpdate()
-    }
-  #endif
   func resize(_ frame: CGRect) -> Bool {
     let changed = frame != self.frame
     if changed { self.frame = frame }

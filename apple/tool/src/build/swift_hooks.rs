@@ -261,6 +261,7 @@ pub(super) struct SwiftHooks {
     pub field_input: bool,
     pub field_keys: bool,
     pub textarea: bool,
+    pub growing_textarea: bool,
     pub native_hints: bool,
     pub vectors: bool,
     pub hrefs: bool,
@@ -688,7 +689,7 @@ impl SwiftHooks {
         }
         if self.field {
             if !self.padded_fields {
-                out.push_str("  typealias PlatformTextField = UITextField\n  @inline(__always) func applyFieldInsets(_ field: UITextField, _ id: UInt32) {}\n");
+                out.push_str("  typealias PlatformTextField = UITextField\n  @inline(__always) func applyFieldInsets(_ field: UITextField, _ id: UInt32) {}\n  @inline(__always) func fieldContentInsets(_ id: UInt32) -> UIEdgeInsets { .zero }\n");
             }
             let listens = self.field_input
                 || self.development
@@ -1009,9 +1010,9 @@ impl SwiftHooks {
             );
         }
         if self.field && self.textarea {
+            self.emit_textarea_type(out);
             out.push_str(
-                "@MainActor @inline(__always) func textAreaViewType(_ view: SessionView) -> UIView.Type? { SceneTextArea.self }\n\
-                 @MainActor @inline(__always) func installTextAreaView(_ view: SessionView, _ child: UIView) { if let area = child as? SceneTextArea { view.installTextArea(area) } }\n\
+                "@MainActor @inline(__always) func installTextAreaView(_ view: SessionView, _ child: UIView) { if let area = child as? SceneTextArea { view.installTextArea(area) } }\n\
                  @MainActor @inline(__always) func retireTextArea(_ view: SessionView, _ id: UInt32, _ child: UIView) { if let area = child as? SceneTextArea { view.retireTextInput(id, area) } }\n\
                  @MainActor @inline(__always) func disposeTextArea(_ view: SessionView, _ id: UInt32, _ child: UIView) { if let area = child as? SceneTextArea { area.textInputRetireDelegate(); view.retireTextInput(id, area) } }\n\
                  @MainActor @inline(__always) func applyTextAreaGate(_ view: SessionView, _ child: UIView, enabled: Bool, node: ExactSceneNode) { if let area = child as? SceneTextArea { area.textInputApplyEnabled(enabled, editable: node.flags & SceneFlag.editable != 0, readonly: node.flags & SceneFlag.fieldReadonly != 0) } }\n",

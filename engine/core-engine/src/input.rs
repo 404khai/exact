@@ -1273,11 +1273,7 @@ where
         session: &mut exact_core_plan::Session<DATA, SELECT>,
         webpage_origin: Option<&str>,
     ) -> (bool, Vec<(String, Option<String>, bool)>) {
-        if const {
-            SELECT & exact_core_plan::WINDOWS != 0
-                && !(cfg!(all(exact_host_appkit, not(exact_core_no_std)))
-                    && SELECT & exact_core_plan::HOST_COMMANDS != 0)
-        } {
+        if const { SELECT & exact_core_plan::WINDOWS != 0 && !Self::HOST_REVEALS } {
             for (_, args) in
                 session.drain_command_overloads(|name, n| name == "scrollIntoView" && n == 7)
             {

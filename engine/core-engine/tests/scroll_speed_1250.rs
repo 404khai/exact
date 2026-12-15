@@ -805,7 +805,8 @@ fn native_scroll_range_reports_the_key_preserved_by_reachstart() {
         writes.iter().any(|w| w.value.contains("143:r0:23:3404")),
         "{writes:?}"
     );
-    assert_eq!(engine.list_placement(list.node), Some((83, 120.)));
+    let p = engine.list_placement(list.node).unwrap();
+    assert_eq!((p.count, p.shift, p.end_slack), (83, 120., 0.));
     assert_eq!(
         report(&mut engine, list, "143/3204", Completed),
         Verdict::Accepted
@@ -817,6 +818,8 @@ fn native_scroll_range_reports_the_key_preserved_by_reachstart() {
 fn native_scroll_range_accepts_a_fractional_position_in_the_follow_end_margin() {
     let source = VIRTUAL_LIST.replace("virtualized=true", "virtualized=true scrollFollowEnd=true");
     let (mut engine, list) = boot_report(&source);
+    #[cfg(exact_host_appkit)]
+    assert_eq!(engine.list_placement(list.node).unwrap().end_slack, 1.);
     for offset in ["0/3000", "2999.5/3000", "3000/3000"] {
         assert_eq!(
             report(&mut engine, list, offset, exact_scene::Phase::Changed),

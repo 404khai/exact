@@ -165,8 +165,9 @@ extension SessionView {
       return true
     }
   #endif
-  func packedColour(_ light: UInt32, _ dark: UInt32) -> UIColor {
-    let n = traitCollection.userInterfaceStyle == .dark ? dark : light
+  func packedColour(_ light: UInt32, _ dark: UInt32, in traits: UITraitCollection? = nil) -> UIColor
+  {
+    let n = (traits ?? traitCollection).userInterfaceStyle == .dark ? dark : light
     return UIColor(
       red: CGFloat(n >> 24 & 255) / 255, green: CGFloat(n >> 16 & 255) / 255,
       blue: CGFloat(n >> 8 & 255) / 255, alpha: CGFloat(n & 255) / 255)
@@ -492,7 +493,6 @@ extension SessionView {
     CATransaction.begin()
     CATransaction.setDisableActions(true)
     defer { CATransaction.commit() }
-    paintCache.removeAll(keepingCapacity: true)
     for id in Set(views.keys).union(layers.keys) { style(id) }
     refreshHeaderGrounds(self)
     refreshMaterialAppearanceHook(self)
@@ -504,13 +504,11 @@ extension SessionView {
       let scoped = layer as? ScopedPaintLayer
       let traits = scoped?.traitOwner?.traitCollection ?? traitCollection
       scoped?.paintedScheme = traits.userInterfaceStyle
-      let scheme = traits.userInterfaceStyle.rawValue
-      let colour: (UInt32, UInt32) -> UIColor = {
-        self.packedControlColour($0, $1).resolvedColor(with: traits)
-      }
     #else
-      let (scheme, colour) = (traitCollection.userInterfaceStyle.rawValue, packedColour)
+      let traits = traitCollection
     #endif
+    let scheme = traits.userInterfaceStyle.rawValue
+    let colour: (UInt32, UInt32) -> UIColor = { self.packedColour($0, $1, in: traits) }
     let key = ObjectIdentifier(layer)
     if let prev = paintCache[key], prev.1 == size, prev.2 == scheme,
       var a = Optional(prev.0), var b = Optional(p),

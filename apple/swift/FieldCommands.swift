@@ -2,6 +2,7 @@ import UIKit
 
 extension SessionView {
   // Concrete overloads are linked only for the commands the plan uses.
+  @inline(__always) private func applyWindowScheme<T>(_ argument: T) {}
   @inline(__always) private func revealElement<T>(_ batch: T) {}
 
   @discardableResult
@@ -28,10 +29,12 @@ extension SessionView {
       guard session == owner else { return true }
       let (kind, argument) = command
       switch kind {
+      case 1:
+        applyWindowScheme(argument)
       case 2, 3:
         explicit = true
         applyEditorCommand(kind, argument)
-      case 16...47, 56:
+      case 16...47, 56, Float.leastNormalMagnitude.bitPattern...:
         revealElement(commands[start...index])
       case 48...52, 54, 55:
         continue

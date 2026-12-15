@@ -564,7 +564,8 @@ fn build_at(
         document_head |= crate::selection::native(&plan, "Head");
         landmarks |= crate::selection::landmarks(&plan);
         colour_scopes |= crate::selection::colour_scopes(&plan);
-        scene_admission = canvas || document_head || landmarks || colour_scopes;
+        let scheme = exact_core_link::plan_uses_set_scheme(&plan);
+        scene_admission = canvas || document_head || landmarks || colour_scopes || scheme;
         if colour_scopes {
             sources.push(root().join("apple/swift/ColourScopes.swift"));
         }
@@ -624,6 +625,11 @@ fn build_at(
         keyboard_host = field || fold_env || native_views;
         let padded_fields = field && (reloadable || crate::selection::field_insets(&plan));
         let textarea = field && (reloadable || crate::selection::textarea(&plan));
+        let growing_textarea =
+            textarea && (reloadable || crate::selection::growing_textarea(&plan));
+        if growing_textarea {
+            sources.push(root().join("apple/swift/GrowingTextArea.swift"));
+        }
         captured_inputs::add_editor_sources(&mut sources, keyboard_host, padded_fields, textarea);
         field_policy = reloadable || crate::selection::field_policy(&plan);
         let resident_submit = resident.is_some() && !canvas;
@@ -675,6 +681,7 @@ fn build_at(
             field && origin.is_none(),
             reloadable || canvas_field_events,
             native_interactions
+                || growing_textarea
                 || canvas_field_events
                 || native_views
                 || image_events.any()
@@ -976,9 +983,12 @@ fn build_at(
         }
         sharing::emit(
             selected_inputs,
-            field && field_commands,
-            share,
-            owner.element_scroll,
+            sharing::Commands {
+                field_drain: field && field_commands,
+                share,
+                reveal: owner.element_scroll,
+                scheme: (scheme || reloadable) && !canvas && origin.is_none(),
+            },
             &mut sources,
             &mut header,
             &mut registry,
@@ -1084,6 +1094,7 @@ fn build_at(
             field_input: field_input || resident.is_some_and(|(_, _, kind)| kind.draws()),
             field_keys,
             textarea,
+            growing_textarea,
             native_hints,
             vectors,
             hrefs,

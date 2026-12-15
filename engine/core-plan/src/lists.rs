@@ -872,7 +872,21 @@ pub(super) fn repair<const SELECT: u32>(missing: &crate::Counts, reason: &mut St
         reason
             .push_str(". Use an eager list when a row renders the enclosing component’s children");
     }
-    for (key, repair) in [
+    for (key, repair) in repairs() {
+        if missing.contains_key(key) {
+            reason.push_str(". ");
+            reason.push_str(repair);
+        }
+    }
+}
+
+/// Return the same advice for one ranged diagnostic as for a refused plan.
+pub fn repair_for(key: &str) -> Option<&'static str> {
+    repairs().find_map(|(name, fix)| (name == key).then_some(fix))
+}
+
+fn repairs() -> impl Iterator<Item = (&'static str, &'static str)> {
+    [
         ("list.window-unlinked", "Regenerate the product links with the virtual-window entry"),
         (
             "list.window-content",
@@ -957,7 +971,7 @@ pub(super) fn repair<const SELECT: u32>(missing: &crate::Counts, reason: &mut St
         ),
         (
             "list.window-policy",
-            "Use the default scroll origin, end-follow and retained-row policies with a vertical estimate",
+            "Use `scroll-start=\"start\"` and omit `scroll-restoration`, `keep-mounted` and `estimated-item-width`. `scrollFollowEnd` controls later updates separately.",
         ),
         (
             "list.edge-without-window",
@@ -995,10 +1009,5 @@ pub(super) fn repair<const SELECT: u32>(missing: &crate::Counts, reason: &mut St
             "value.prop.reachMargin",
             "Set reachMargin on a virtualized list",
         ),
-    ] {
-        if missing.contains_key(key) {
-            reason.push_str(". ");
-            reason.push_str(repair);
-        }
-    }
+    ].into_iter()
 }

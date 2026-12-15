@@ -76,6 +76,17 @@ pub use state::{
 };
 pub use vocab::Column as StyleColumn;
 
+/// A single observation of a mounted list, shared by direct and worker presentation.
+#[cfg(exact_host_appkit)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct ListPlacement {
+    pub count: usize,
+    /// Cumulative displacement of the reading row across keyed edits.
+    pub shift: f64,
+    /// Exclusive distance from the native end that follows growth. Zero disables following.
+    pub end_slack: f64,
+}
+
 mod columns;
 mod links;
 pub use columns::{carried_kind, needs_columns, ColumnLink, COLUMNS};

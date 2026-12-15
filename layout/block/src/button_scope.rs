@@ -21,7 +21,7 @@ pub(crate) fn check_button_contents_with_clamped_labels(
 fn check<'a>(
     tree: &'a dyn LayoutTree,
     owner: NodeKey,
-    allow_clamped_labels: bool,
+    tier2_labels: bool,
     mut read: impl FnMut(NodeKey) -> &'a BoxStyle,
 ) -> Result<(), LayoutRefusal> {
     let button = read(owner);
@@ -112,11 +112,38 @@ fn check<'a>(
         }
         let direct = *parent == owner;
         let auto = style.size == [LengthValue::Auto; 2];
+        // A direct text leaf can use the final inner width without affecting
+        // an intrinsic button offer. Absolute offsets also need this button
+        // to establish the containing block, or adjacent tiles share an origin.
+        if tier2_labels
+            && direct
+            && fixed
+            && *compound
+            && !*fragmented
+            && button.display == Display::Block
+            && style.display == Display::Block
+            && style.size[1] == LengthValue::Auto
+            && !style.is_scroll_container()
+            && tree.children(node).is_empty()
+            && !tree.text(node).is_empty()
+        {
+            let percent = style.size[0].is_percentage();
+            let inset_label = style.position == Position::Absolute
+                && button.position == Position::Relative
+                && (auto || percent || matches!(style.size[0], LengthValue::Px(_)))
+                && matches!(style.inset[0], LengthValue::Px(_))
+                && matches!(style.inset[3], LengthValue::Px(_));
+            if inset_label
+                || percent && matches!(style.position, Position::Static | Position::Relative)
+            {
+                continue;
+            }
+        }
         if (!tree.text(node).is_empty() || crate::is_inline(style))
             && (*fragmented
                 || !*compound && !(direct && style.display == Display::Block && auto)
                 || !(style.display == Display::Block
-                    || (allow_clamped_labels
+                    || (tier2_labels
                         && style.display == Display::Inline
                         && !direct
                         && read(*parent).display == Display::Block)
@@ -130,7 +157,7 @@ fn check<'a>(
                             .size
                             .iter()
                             .all(|s| matches!(s, LengthValue::Px(_) | LengthValue::Auto)))
-                || (!allow_clamped_labels && tree.paragraph_limit(node).is_some()))
+                || (!tier2_labels && tree.paragraph_limit(node).is_some()))
         {
             return Err(LayoutRefusal::UnsupportedFragmentation(
                 "button label in a nested formatting context",

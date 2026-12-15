@@ -527,16 +527,19 @@ macro_rules! host_entries {
         }
         /// # Safety
         /// Supply the live, exclusive session for this constructor family
-        /// and a null or writable pointer for the reading row displacement.
+        /// and a null or writable pointer for each placement output.
         #[cfg(exact_host_appkit)]
-        #[export_name = concat!($prefix, "list_placement")]
-        pub unsafe extern "C" fn list_placement(raw: *mut c_void, node: u32, shift: *mut f64) -> usize {
+        #[export_name = concat!($prefix, "list_placement_v2")]
+        pub unsafe extern "C" fn list_placement(raw: *mut c_void, node: u32, shift: *mut f64, end_slack: *mut f64) -> usize {
             let s = &mut *raw.cast::<Session<$e>>();
-            let (count, delta) = s.engine().ok().and_then(|e| e.engine.list_placement(node)).unwrap_or_default();
+            let placement = s.engine().ok().and_then(|e| e.engine.list_placement(node)).unwrap_or_default();
             if !shift.is_null() {
-                *shift = delta;
+                *shift = placement.shift;
             }
-            count
+            if !end_slack.is_null() {
+                *end_slack = placement.end_slack;
+            }
+            placement.count
         }
         /// # Safety
         /// Session is live and exclusive.

@@ -550,8 +550,10 @@ component App:
                 lookup("style.press_haptic"),
                 Some(Lower::Metadata)
             ));
-            assert!(expected.remove("style.filter"));
-            assert!(lookup("style.filter").is_none());
+            for key in ["style.filter", "style.field_sizing"] {
+                assert!(expected.remove(key), "{key}");
+                assert!(lookup(key).is_none(), "{key}");
+            }
         }
         if host != AdmissionHost::AppKit {
             assert!(expected.remove("style.caret_color"));

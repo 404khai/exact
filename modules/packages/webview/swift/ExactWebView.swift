@@ -168,9 +168,25 @@ public final class ExactWebViewNavigationGate: NSObject, WKNavigationDelegate {
       (() => {
         const body = document.body;
         if (!body) return 0;
-        const style = getComputedStyle(body);
-        return Math.max(1, Math.ceil(body.getBoundingClientRect().top + scrollY
-          + Math.max(body.scrollHeight, body.offsetHeight) + (parseFloat(style.marginBottom) || 0)));
+        const html = document.documentElement;
+        const margin = node => parseFloat(getComputedStyle(node).marginBottom) || 0;
+        const box = body.getBoundingClientRect();
+        let bottom = box.top + Math.max(box.height, body.clientTop + body.scrollHeight)
+          + margin(body);
+        // The root encloses floats and collapsed margins. A viewport-sized
+        // root would keep the previous frame height when text reflows.
+        const style = html.computedStyleMap?.();
+        if (style && String(style.get("height")) === "auto"
+            && !parseFloat(style.get("min-height"))) {
+          bottom = Math.max(bottom, html.getBoundingClientRect().bottom + margin(html));
+        }
+        // A body made entirely of out-of-flow elements can have no box height.
+        if (!box.height) {
+          for (const child of body.children) {
+            bottom = Math.max(bottom, child.getBoundingClientRect().bottom);
+          }
+        }
+        return Math.max(1, Math.ceil(scrollY + bottom));
       })()
       """
       : "Math.max(document.documentElement?.scrollHeight || 0, document.body?.scrollHeight || 0)"

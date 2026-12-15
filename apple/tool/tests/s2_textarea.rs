@@ -179,7 +179,7 @@ const TEXTAREA_HARNESS_SWIFT: &str = r#"
 import Foundation
 import UIKit
 
-enum SceneTable: UInt32 { case fieldhints = 1, textcolour = 2 }
+enum SceneTable: UInt32 { case fieldhints = 1, textcolour = 2, fieldinsets = 3 }
 enum SceneNativeEvent: UInt32 { case focus = 4, blur = 5 }
 enum SceneFlag {
   static let pressable: UInt32 = 1 << 0
@@ -207,7 +207,9 @@ struct ExactSceneHeader { var revision: UInt64 = 1; var generation: UInt32 = 1 }
 struct ExactSceneTarget { var revision: UInt64; var node: UInt32; var generation: UInt32 }
 struct ExactSceneNode { var node: UInt32; var generation: UInt32; var flags: UInt32 }
 struct ExactSceneTextColour { var light: UInt32; var dark: UInt32 }
+struct ExactSceneFieldInsets { let top, right, bottom, left: Float }
 struct ExactSceneFieldHints {
+  var content_sizing: UInt32 = 0
   var capitalization: UInt32 = 1
   var keyboard: UInt32 = 0
   var returnkey: UInt32 = 0
@@ -269,6 +271,7 @@ final class Snapshot {
   var texts: [UInt32: String] = [:]
   var fonts: [UInt32: Float] = [:]
   var colours: [UInt32: ExactSceneTextColour] = [:]
+  var insets: [UInt32: ExactSceneFieldInsets] = [:]
   var hints: [UInt32: ExactSceneFieldHints] = [:]
   var placeholders: [UInt32: String] = [:]
   var inertIds = Set<UInt32>()
@@ -286,6 +289,7 @@ final class Snapshot {
     switch table {
     case .fieldhints: return hints[id] as? T
     case .textcolour: return colours[id] as? T
+    case .fieldinsets: return insets[id] as? T
     }
   }
 }
@@ -303,7 +307,6 @@ final class SessionView: UIView {
 
   deinit { session?.deallocate() }
   func worked(_ kind: String, _ id: UInt32) {}
-  func applyFieldInsets(_ field: UITextField, _ id: UInt32) {}
   func listensToFieldEdits() -> Bool { true }
   func refuse(_ msg: String) {}
   func rememberFloatingSearch(_ field: UITextField) {}
@@ -391,7 +394,7 @@ struct TextAreaProbeMain {
     host.fieldFace(1)
     check(single.text == "Single", "UITextField initial controlled sync failed")
 
-    let area = SceneTextArea(frame: CGRect(x: 16, y: 80, width: 300, height: 120))
+    let area = GrowingTextArea(frame: CGRect(x: 16, y: 80, width: 300, height: 120))
     area.tag = 2
     host.views[2] = area
     host.addSubview(area)
@@ -404,17 +407,45 @@ struct TextAreaProbeMain {
     s.fonts[2] = 18
     s.colours[2] = ExactSceneTextColour(light: 0x112233FF, dark: 0x112233FF)
     s.hints[2] = ExactSceneFieldHints(capitalization: 1, keyboard: 0, returnkey: 0, coloured: 1, light: 0x8899AAFF, dark: 0x8899AAFF)
+    s.insets[2] = ExactSceneFieldInsets(top: 3, right: 7, bottom: 5, left: 19)
     s.placeholders[2] = "Write, then fold"
     s.texts[2] = ""
     host.fieldFace(2)
     area.layoutIfNeeded()
     check(area.font?.pointSize == 18, "textarea font size must sync to 18pt")
 
+    s.hints[2]!.content_sizing = 1
+    area.setNeedsLayout()
+    area.layoutIfNeeded()
+    check(!area.isScrollEnabled, "a fitting composer must leave scrolling to its parent")
+    area.text = Array(repeating: "line", count: 14).joined(separator: "\n")
+    area.setNeedsLayout()
+    area.layoutIfNeeded()
+    check(area.isScrollEnabled, "an overflowing composer must scroll to keep its caret visible")
+    area.contentOffset.y = 24
+    area.text = ""
+    area.setNeedsLayout()
+    area.layoutIfNeeded()
+    check(!area.isScrollEnabled && area.contentOffset == .zero, "a cleared composer must return to its origin")
+    s.hints[2]!.content_sizing = 0
+    area.setNeedsLayout()
+    area.layoutIfNeeded()
+    check(area.isScrollEnabled, "a fixed textarea keeps native scrolling")
+
     // Placeholder is visible when text is empty, and hides once multiline text is synced.
     let placeholderLabel = area.subviews.compactMap { $0 as? UILabel }.first
     check(placeholderLabel != nil, "SceneTextArea must host placeholder UILabel")
     check(placeholderLabel?.isHidden == false, "placeholder must be visible when textarea text is empty")
     check(placeholderLabel?.text == "Write, then fold", "placeholder text mismatch")
+
+    check(area.textContainerInset == UIEdgeInsets(top: 3, left: 19, bottom: 5, right: 7)
+      && area.textContainer.lineFragmentPadding == 0, "textarea must edit inside its scene content box")
+    check(placeholderLabel?.frame.origin == CGPoint(x: 19, y: 3), "placeholder must use the same content origin")
+    s.insets[2] = nil
+    host.fieldFace(2)
+    area.layoutIfNeeded()
+    check(area.textContainerInset == .zero && placeholderLabel?.frame.origin == .zero,
+      "removing the scene insets must clear the editor and placeholder together")
 
     // 2. Controlled multiline value sync with embedded newlines hides placeholder.
     s.texts[2] = "Line 1\nLine 2"
@@ -564,7 +595,12 @@ fn textarea_shared_protocol_ime_readonly_and_w1_seeds_on_simulator_1245_s2() {
     let events = fs::read_to_string(root.join("apple/swift/FieldEvents.swift")).unwrap();
     let without_events = field_src;
     let field_src = format!("{without_events}\n{events}");
-    let area_src = fs::read_to_string(root.join("apple/swift/TextArea.swift")).unwrap();
+    let insets = fs::read_to_string(root.join("apple/swift/InsetTextField.swift")).unwrap();
+    let growing = fs::read_to_string(root.join("apple/swift/GrowingTextArea.swift")).unwrap();
+    let area_src = format!(
+        "{}\n{insets}\n{growing}",
+        fs::read_to_string(root.join("apple/swift/TextArea.swift")).unwrap()
+    );
 
     let tmp = tempfile::tempdir().unwrap();
     let field_path = tmp.path().join("Field.swift");

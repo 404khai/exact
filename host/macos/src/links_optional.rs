@@ -23,11 +23,13 @@ pub(crate) fn emit_optional_host_links(
                 captured.prefix()
             };
             header.push_str(&format!(
-                "size_t {prefix}list_placement(void *, uint32_t, double *);\n"
+                "size_t {prefix}list_placement_v2(void *, uint32_t, double *, double *);\n"
             ));
-            swift.push_str(&format!("let appListPlacement = {prefix}list_placement\n"));
+            swift.push_str(&format!(
+                "let appListPlacement = {prefix}list_placement_v2\n"
+            ));
         } else {
-            swift.push_str("func appListPlacement(_ session: UnsafeMutableRawPointer, _ node: UInt32, _ shift: UnsafeMutablePointer<Double>?) -> Int { 0 }\n");
+            swift.push_str("func appListPlacement(_ session: UnsafeMutableRawPointer, _ node: UInt32, _ shift: UnsafeMutablePointer<Double>?, _ endSlack: UnsafeMutablePointer<Double>?) -> Int { 0 }\n");
         }
     }
     if selected.archive_plan.images && selected.symbol_paint {
@@ -570,25 +572,25 @@ func adoptAppRecycledViews(_ host: SessionView, _ detached: MacRecycledViews) {
 }
 
 fn emit_router_and_href_links(selected: &SelectedPlan, swift: &mut String) {
-    if selected.route_sheets && selected.captured.is_some() && !selected.origin {
-        swift.push_str(include_str!("../swift/RouteOwners.swift"));
-        swift.push_str(include_str!("../swift/RoutePlacement.swift"));
-        swift.push_str(include_str!("../swift/RouteSheets.swift"));
-        if selected.dialogs && selected.native_hints {
-            swift.push_str(
-                r#"@MainActor func waitingForDialog(_ host: SessionView) -> Bool {
+    if selected.router && selected.dialogs && selected.native_hints {
+        swift.push_str(
+            r#"@MainActor func waitingForDialog(_ host: SessionView) -> Bool {
   guard let dialogs = host.dialogHostStorage as? MacDialogHost else { return false }
   return dialogs.transitions.waitForDismissal { [weak host] in
     if let host { host.routeSheets.settle(host) }
   }
 }
 "#,
-            );
-        } else {
-            swift.push_str(
-                "@inline(__always) func waitingForDialog(_ host: SessionView) -> Bool { false }\n",
-            );
-        }
+        );
+    } else {
+        swift.push_str(
+            "@inline(__always) func waitingForDialog(_ host: SessionView) -> Bool { false }\n",
+        );
+    }
+    if selected.route_sheets && selected.captured.is_some() && !selected.origin {
+        swift.push_str(include_str!("../swift/RouteOwners.swift"));
+        swift.push_str(include_str!("../swift/RoutePlacement.swift"));
+        swift.push_str(include_str!("../swift/RouteSheets.swift"));
         if !(selected.nav_chrome && selected.native_hints) {
             swift.push_str("@inline(__always) func syncRouteToolbars(_ host: SessionView, _ snapshot: Snapshot) {}\n");
         }
@@ -597,10 +599,11 @@ fn emit_router_and_href_links(selected: &SelectedPlan, swift: &mut String) {
             r#"struct AppRouteSheets {
   @inline(__always) var front: NSWindow? { nil }
   @inline(__always) var toolbar: AnyObject? { nil }
-  @inline(__always) func prepare(_ entries: [ExactSceneEntry]) -> Bool { false }
+  @inline(__always) func prepare(_ groups: [[ExactSceneEntry]]) -> UInt32? { nil }
   @inline(__always) var transitioning: Bool { false }
+  @inline(__always) var probePending: Bool { false }
   @inline(__always) func deferTake() -> Bool { false }
-  @inline(__always) func settle(_ host: SessionView) {}
+  @MainActor @inline(__always) func settle(_ host: SessionView) { host.routeRoots.restoreFocus(host) }
   @inline(__always) func changedChrome() {}
   @inline(__always) func retire() {}
 }
@@ -616,6 +619,7 @@ struct AppRouteOwners {
     if !selected.router {
         swift.push_str(
             r#"struct AppRouteRoots {
+  @inline(__always) func restoreFocus(_ host: SessionView) {}
   var toolbarRoutes: Set<UInt32> { [] }
   var showBack: Bool { false }
   var backRoute: UInt32? { nil }

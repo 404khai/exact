@@ -81,7 +81,9 @@ final class BoxShadowHost {
       entry.inset.append(l)
     }
 
-    let frame = session.placement(id)?.1 ?? node.frame
+    let placement = session.placement(id)
+    let frame = placement?.1 ?? node.frame
+    let traits = (session.views[id] ?? placement?.0 ?? session).traitCollection
     let paint: ExactScenePaint? = snapshot.row(id, .paint)
 
     let targetHostLayer: CALayer? = session.layers[id] ?? session.views[id]?.layer
@@ -100,7 +102,7 @@ final class BoxShadowHost {
       if layer.zPosition != z { layer.zPosition = z }
       layer.backgroundColor = nil
       layer.masksToBounds = false
-      let color = session.packedColour(spec.lightRgba, spec.darkRgba)
+      let color = session.packedColour(spec.lightRgba, spec.darkRgba, in: traits)
       var alpha: CGFloat = 0
       color.getRed(nil, green: nil, blue: nil, alpha: &alpha)
       layer.shadowColor = color.withAlphaComponent(1).cgColor
@@ -144,7 +146,7 @@ final class BoxShadowHost {
         shape.masksToBounds = true
         shape.cornerRadius = baseCorner
         shape.cornerCurve = .continuous
-        let color = session.packedColour(spec.lightRgba, spec.darkRgba)
+        let color = session.packedColour(spec.lightRgba, spec.darkRgba, in: traits)
         var alpha: CGFloat = 0
         color.getRed(nil, green: nil, blue: nil, alpha: &alpha)
         let opaqueColor = color.withAlphaComponent(1).cgColor

@@ -5,6 +5,32 @@ import Foundation
 /// paint, so AppKit can hide every descendant while retaining local state.
 final class AppRouteRoots {
   private var nodes = Set<UInt32>()
+  private struct ReturnFocus {
+    let page: UInt32
+    let generation: UInt32
+    let target: UInt32
+    let targetGeneration: UInt32
+  }
+  private var coveredFocus: [UInt32: ReturnFocus] = [:]
+  private var returning: ReturnFocus?
+
+  @MainActor func restoreFocus(_ host: SessionView) {
+    guard let focus = returning, !host.retired, !host.routeSheets.transitioning,
+      !waitingForDialog(host)
+    else {
+      return
+    }
+    returning = nil
+    guard let snapshot = host.snapshot, visible.contains(focus.page),
+      snapshot.node(focus.page)?.generation == focus.generation,
+      snapshot.node(focus.target)?.generation == focus.targetGeneration,
+      let root = host.views[focus.page], let view = host.views[focus.target],
+      view.isDescendant(of: root), let owner = root.window,
+      owner === macInputWindow(host),
+      owner.firstResponder === owner || owner.firstResponder === host
+    else { return }
+    host.focusMacNodeById(focus.target, notifyEngine: false)
+  }
 
   private(set) var visible = Set<UInt32>()
   private(set) var toolbarRoutes = Set<UInt32>()
@@ -35,12 +61,26 @@ final class AppRouteRoots {
         })
     else { return [] }
     let entries = snapshot.entries
-    select(entries, sheets: host.routeSheets.prepare(entries))
+    let before = visible
+    select(entries, sheets: host.routeSheets) { page in
+      guard before.contains(page), let root = host.views[page],
+        let target = host.activeFocusedMacNodeId(), let view = host.views[target],
+        view.isDescendant(of: root), let node = snapshot.node(target),
+        let parent = snapshot.node(page)
+      else { return }
+      coveredFocus[page] = ReturnFocus(
+        page: page, generation: parent.generation, target: target, targetGeneration: node.generation
+      )
+    }
+    for page in visible where !before.contains(page) {
+      if let focus = coveredFocus.removeValue(forKey: page) { returning = focus }
+    }
     host.routeOwners.retainMounted(snapshot)
     let next = Set(entries.map(\.node).filter { $0 != 0 })
     let changed = nodes.symmetricDifference(next)
     nodes = next
     for id in changed where !next.contains(id) {
+      coveredFocus[id] = nil
       host.views[id]?.isHidden = false
     }
     return changed
@@ -48,7 +88,9 @@ final class AppRouteRoots {
 
   // A split shows one page per column,
   // but the window has a single toolbar for its foreground stack.
-  private func select(_ entries: [ExactSceneEntry], sheets: Bool) {
+  private func select(
+    _ entries: [ExactSceneEntry], sheets: AppRouteSheets, covering: (UInt32) -> Void
+  ) {
     struct SlotKey: Hashable {
       let outlet: UInt32
       let column: UInt32
@@ -60,24 +102,39 @@ final class AppRouteRoots {
     let tabbed = entries.contains { entryPresentedStack($0) != 0 }
     var columns: [SlotKey: UInt32] = [:]
     var stacks: [UInt32: Stack] = [:]
-    var modals: [UInt32: Stack] = [:]
+    var modals: [UInt32: [ExactSceneEntry]] = [:]
     for e in entries where !tabbed || entryPresentedStack(e) != 0 {
       if e.modal_group == 0 {
         columns[SlotKey(outlet: e.outlet, column: e.column)] = e.node
         stacks[e.outlet] = Stack(top: e.node, pushed: stacks[e.outlet] != nil)
       } else {
-        modals[e.modal_group] = Stack(top: e.node, pushed: modals[e.modal_group] != nil)
+        modals[e.modal_group, default: []].append(e)
       }
     }
+    let groups = modals.keys.sorted().compactMap { modals[$0] }
+    let firstSheet = sheets.prepare(groups)
     visible = Set(columns.values)
-    visible.formUnion(modals.values.map(\.top))
-    visible.remove(0)
-
-    // The snapshot orders rows within each stack. Its input boundary
-    // follows the greatest modal group even when a lower stack is deeper.
-    if !sheets, let group = modals.keys.max(), let modal = modals[group] {
-      stacks = [group: modal]
+    var previous: UInt32?
+    for pages in groups {
+      guard let root = pages.first, let top = pages.last else { continue }
+      let inDocument = firstSheet.map { root.modal_group < $0 } ?? true
+      if root.presentation == ScenePresentation.fullscreen.rawValue {
+        // Hide the previous content even when the new page is transparent.
+        if inDocument {
+          for page in visible { covering(page) }
+          visible.removeAll()
+        } else if let previous {
+          covering(previous)
+          visible.remove(previous)
+        }
+      }
+      if inDocument {
+        stacks = [root.modal_group: Stack(top: top.node, pushed: pages.count > 1)]
+      }
+      visible.insert(top.node)
+      previous = top.node
     }
+    visible.remove(0)
     toolbarRoutes = Set(stacks.values.map(\.top))
     let pushed = stacks.values.filter(\.pushed)
     showBack = !pushed.isEmpty

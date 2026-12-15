@@ -149,6 +149,29 @@ extension SessionView {
         }
       }
     }
+    if macosHasNavChrome {
+      // Only lift a cover that hid this view. Placement reapplies zero scale.
+      func uncover(_ id: UInt32) {
+        if let view = views[id], view.isHidden,
+          let old: ExactSceneCovered = snapshot.row(id, .covered), old.whole != 0
+        {
+          view.isHidden = false
+        }
+      }
+      if whole {
+        for id in views.keys { uncover(id) }
+      } else {
+        for row in revision.covered {
+          if row.whole == 0 { uncover(row.node) }
+          inertRoots.append(row.node)
+        }
+        for removal in revision.removals where removal.table == SceneTable.covered.rawValue {
+          let id = UInt32(truncatingIfNeeded: removal.key)
+          uncover(id)
+          inertRoots.append(id)
+        }
+      }
+    }
     restoreMacScaleVisibility(self, snapshot, revision)
     accessibilityRoots += try snapshot.apply(revision)
     fades.retire(self, snapshot, removed, whole) { appRowRecycleContainsOld(recyclePlan, $0) }
@@ -576,6 +599,12 @@ extension SessionView {
   ) {
     let disabled = (node.flags & SceneFlag.disabled) != 0
     let inert = snapshot.inert(id)
+    // AppKit can draw a button bezel beyond a zero-size projected header.
+    if macosHasNavChrome, inert, !view.isHidden,
+      let cover: ExactSceneCovered = snapshot.row(id, .covered), cover.whole != 0
+    {
+      view.isHidden = true
+    }
     let axHidden = inert || snapshot.hiddenByAuthor(id)
     let pressable = (node.flags & SceneFlag.pressable) != 0
     let focusable = (node.flags & SceneFlag.focusable) != 0
