@@ -13,10 +13,17 @@ fn reads_the_paint_order_fixtures() {
         exact_painted::read(runner.snapshot()).unwrap();
     }
 }
-// ac97ba7 adds two 16-byte TextStyle rows. 1267fda adds a route to Entry,
-// growing it from 32 to 40 bytes: one in the list, two in detail (431/721 before).
+// Each catalogue caps both the whole revision and the bytes left after
+// removing TextStyle rows and the part of each Entry beyond its first 32 bytes.
 fn notes_bytes(r: &exact_scene::Revision, detail: bool) -> Result<(), String> {
-    let (ceiling, before) = if detail { (769, 721) } else { (471, 431) };
+    let (ceiling, before) = match (cfg!(exact_native), cfg!(exact_typography), detail) {
+        (false, _, false) => (471, 431),
+        (false, _, true) => (769, 721),
+        (true, false, false) => (543, 527),
+        (true, false, true) => (566, 550),
+        (true, true, false) => (695, 527),
+        (true, true, true) => (718, 550),
+    };
     let added = r.typography.len() * std::mem::size_of::<exact_scene::TextStyle>()
         + r.entries.len() * (std::mem::size_of::<exact_scene::Entry>() - 32);
     if r.size() > ceiling || r.size() - added > before {
@@ -32,7 +39,7 @@ fn notes_bytes(r: &exact_scene::Revision, detail: bool) -> Result<(), String> {
 fn snapshot_bytes() {
     let runner = boot("apps/hello/app.contract");
     let hello_size = runner.last_revision.as_ref().unwrap().size();
-    assert_eq!(hello_size, 115);
+    assert_eq!(hello_size, support::HELLO_BYTES);
     println!("hello whole bytes {hello_size}");
     let plan = contract::compile_path(
         &Path::new(env!("CARGO_MANIFEST_DIR")).join("../apps/notes/app.contract"),

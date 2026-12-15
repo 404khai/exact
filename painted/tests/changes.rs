@@ -147,7 +147,7 @@ fn seeded_unused_paint_row_grows_hello_and_is_refused() {
     let r = boot("apps/hello/app.contract");
     let mut revision = r.last_revision.clone().unwrap();
     let check = |r: &Revision| {
-        if r.size() <= 115 {
+        if r.size() <= support::HELLO_BYTES {
             Ok(())
         } else {
             Err("hello snapshot grows")
