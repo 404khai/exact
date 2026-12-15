@@ -1705,6 +1705,7 @@ grow = [
   [16, "Reuse empty evaluation buffers while refreshing keyed numeric bindings (LLP 1190 C9.2)."],
   [45, "Reuse solver inputs when only pixel offsets of an absolute container change (LLP 1190 C4)."],
   [220, "Stage integral offsets for passive clipped leaves and fall back as one group (LLP 1190 C9.2)."],
+  [1, "Distinguish a URL reply from an AppKit open request (LLP 1258.001 D3)."],
 ]
 
 [[piece]]
@@ -3374,6 +3375,7 @@ grow = [
   [28, "Select text in an active or newly focused Mac editor and preserve marked text. LLP 1258.001 D3."],
   [2, "Leave UIKit button measurements out of both AppKit archive recipes (LLP 1258.004)."],
   [27, "Check the Mac store library during admission and select it for local builds. LLP 1252 D1."],
+  [60, "Deliver URL commands in both AppKit drains and share the external link policy (LLP 1258.001 D3)."],
 ]
 
 [[piece]]
