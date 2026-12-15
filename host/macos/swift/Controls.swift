@@ -528,8 +528,10 @@ class SceneBoxView: SceneIdentifiedView {
       if let s = v as? SessionView { return s }
       cur = v.superview
     }
-    if let parentWin = window?.sheetParent ?? window?.parent {
+    var ancestor = window?.sheetParent ?? window?.parent
+    while let parentWin = ancestor {
       if let s = parentWin.contentView as? SessionView { return s }
+      ancestor = parentWin.sheetParent
     }
     if let app = NSApp {
       for win in app.windows {
