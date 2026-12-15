@@ -630,8 +630,9 @@ struct ImageLoadMain {
         check(hero.frame == box && hero.convert(photo.bounds, from: photo) == hero.bounds, "sharp box moved")
         let top = host.safeAreaInsets.top, left = host.safeAreaInsets.left
         check(top >= height && left >= 10, "owner safe area")
+        check(hero.image == nil, "two image owners can paint the same photo after a fold")
         check(bg.frame == CGRect(x: -left, y: -top, width: 320 + left, height: 160 + top), "edge bands \(bg.frame)")
-        check(photo.image === bitmap && hero.image === bitmap, "replaced decoded bitmap")
+        check(photo.image === bitmap && resolvedSceneImage(hero) === bitmap, "replaced decoded bitmap")
         let shared = renderSharePicture(hero)
         check(shared.size == box.size && shared.scale == hero.traitCollection.displayScale,
           "share the sharp box at display scale")
@@ -647,10 +648,10 @@ struct ImageLoadMain {
         check(photo.contentMode == .scaleAspectFill && photo.clipsToBounds && !hero.clipsToBounds, "crop")
         check(!bg.isUserInteractionEnabled && bg.accessibilityElementsHidden && hero.accessibilityLabel == "Photo", "extra target")
       }
-      hero.image = symbol
+      hero.displayedImage = symbol
       window.layoutIfNeeded()
       check(hero.convert(photo.bounds, from: photo) == hero.bounds, "symbol alignment changed crop")
-      hero.image = bitmap
+      hero.displayedImage = bitmap
       let scroll = UIScrollView(frame: host.bounds.offsetBy(dx: 0, dy: 12))
       scroll.contentSize = CGSize(width: 390, height: 1800)
       host.addSubview(scroll)

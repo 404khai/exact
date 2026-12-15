@@ -881,6 +881,7 @@ fn glass_link_covers_each_native_button_style_and_leaves_plain_boxes_alone() {
         "component App:\n  view:\n    column backgroundMaterial=\"none\":\n      text \"Title\"\n",
     );
     assert!(!plain.contains("NSGlassEffectView"));
+    assert!(!plain.contains("view is MacMaterialView"));
     assert!(!plain.contains("NSGlassEffectContainerView"));
     let dialog = r#"component App:
   action show:
@@ -915,6 +916,8 @@ fn glass_link_covers_each_native_button_style_and_leaves_plain_boxes_alone() {
         );
         let links = emit(&source);
         assert!(!links.contains(panel));
+        let clip = links.split_once("struct MacMaterialCapture").expect(name).1;
+        assert!(clip.contains("view is MacMaterialView"), "{name}");
         let buttons = links.split_once("switch row.button_style").expect(name).1;
         let ordinal = exact_schema::BUTTON_STYLES
             .iter()

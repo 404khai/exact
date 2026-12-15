@@ -4,6 +4,22 @@ private enum MacMaterial {
   case glass(clear: Bool, prominent: Bool)
 }
 
+// AppKit can clear the whole visible rect behind a glass effect during
+// cacheDisplay. Bound just its decoration while copying the window.
+@MainActor struct MacMaterialCapture {
+  private var changed: [NSView] = []
+
+  mutating func prepare(_ view: NSView) {
+    guard view is MacMaterialView, !view.clipsToBounds else { return }
+    changed.append(view)
+    view.clipsToBounds = true
+  }
+
+  func restore() {
+    for view in changed { view.clipsToBounds = false }
+  }
+}
+
 private final class MacMaterialView: NSView {
   fileprivate private(set) var effect: NSView?
   private var tint: (UInt32, UInt32)?

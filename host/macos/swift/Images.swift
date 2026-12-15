@@ -659,9 +659,12 @@ final class SceneImageView: SceneIdentifiedView {
   private var tintColor: NSColor?
   var symbolPaintConfiguration: NSImage.SymbolConfiguration?
   private var symbolAppearance: NSAppearance?
-  private var symbolGeneration: UInt32 = 0
+  private var imageGeneration: UInt32 = 0
+  private var needsMeasurement = false
+  private var requestedPointSize: CGFloat = 0
   private struct SymbolDrawing: Equatable {
     let size: CGSize
+    let pointSize: CGFloat
     let scale: CGFloat
     let appearance: NSAppearance
     let tint: NSColor?
@@ -739,6 +742,7 @@ final class SceneImageView: SceneIdentifiedView {
     loadingRaster = false
     currentImage = nil
     natural = .zero
+    needsMeasurement = false
     imageLayer.contents = nil
   }
 
@@ -752,6 +756,7 @@ final class SceneImageView: SceneIdentifiedView {
     tintColor = nil
     symbolPaintConfiguration = nil
     symbolAppearance = nil
+    requestedPointSize = 0
     if !axLabel.isEmpty {
       axLabel = ""
       setAccessibilityLabel(nil)
@@ -765,16 +770,16 @@ final class SceneImageView: SceneIdentifiedView {
 
   func configure(
     source: String, kind: UInt32, fit: UInt32, tint: NSColor?, drawing: NSAppearance? = nil,
-    generation: UInt32 = 0, label: String,
+    generation: UInt32 = 0, label: String, symbolPointSize: CGFloat? = nil,
     hintSize: CGSize = .zero, scale: CGFloat, loader: MacImageLoader,
     onNatural: ((CGSize?) -> Void)?
   ) {
     self.onNatural = onNatural
     self.tintColor = tint
     symbolAppearance = kind == 2 ? drawing : nil
-    if kind == 2 && symbolGeneration != generation {
-      natural = .zero
-      symbolGeneration = generation
+    if imageGeneration != generation {
+      imageGeneration = generation
+      needsMeasurement = true
     }
     if !axLabel.utf8.elementsEqual(label.utf8) {
       axLabel = label
@@ -800,10 +805,11 @@ final class SceneImageView: SceneIdentifiedView {
     }
     displayScale = scale
     if kind == 2 {
+      requestedPointSize = symbolPointSize ?? NSFont.systemFontSize
       renderSymbol(source, tint: tint, hintSize: hintSize)
       return
     }
-    if !changed { applyImageLayer() }
+    if !changed { displayImage(natural) }
     // The scene configures a recycled view before placing its new frame.
     let size = CGSize(
       width: hintSize.width > 0 ? hintSize.width : bounds.width,
@@ -837,11 +843,8 @@ final class SceneImageView: SceneIdentifiedView {
       self.loadingRaster = false
       switch result {
       case .success(let loaded):
-        let resized = self.natural != loaded.natural
         self.currentImage = loaded.cgImage
-        self.natural = loaded.natural
-        self.applyImageLayer()
-        if resized { self.onNatural?(loaded.natural) }
+        self.displayImage(loaded.natural)
         // Collapse intervening resizes into at most one follow-up request.
         if self.incarnation == expected && self.rasterTarget != target { self.loadRaster() }
       case .failure:
@@ -879,30 +882,33 @@ final class SceneImageView: SceneIdentifiedView {
     loadRaster()
   }
 
-  private func renderSymbol(_ name: String, tint: NSColor?, hintSize: CGSize) {
+  private func renderSymbol(
+    _ name: String, tint: NSColor?, hintSize: CGSize
+  ) {
+    let pointSize = requestedPointSize
     let drawing = symbolAppearance ?? effectiveAppearance
     // The scene hint can differ from the placed frame by a fraction of a pixel.
     let placed = superview != nil && bounds.width > 1 && bounds.height > 1
     let size = placed || hintSize.width <= 1 || hintSize.height <= 1 ? bounds.size : hintSize
     let next = SymbolDrawing(
-      size: size, scale: displayScale, appearance: drawing, tint: tint,
+      size: size, pointSize: pointSize, scale: displayScale, appearance: drawing, tint: tint,
       paint: symbolPaintConfiguration)
     if symbolDrawing == next && currentImage != nil && natural != .zero {
-      applyImageLayer()
+      displayImage(natural)
       return
     }
     drawing.performAsCurrentDrawingAppearance {
       // Opaque template ink preserves the entire mask. Recolor it without
       // keeping another bitmap or asking AppKit to draw the symbol again.
       if let previous = symbolDrawing, previous.paint == nil, next.paint == nil,
-        previous.size == size, previous.scale == displayScale,
+        previous.size == size, previous.pointSize == pointSize, previous.scale == displayScale,
         previous.tint?.cgColor.alpha == 1, let tint, let image = currentImage, natural != .zero
       {
         let result = tintedRasterImage(image, tint: tint.cgColor)
         if result !== image {
           symbolDrawing = next
           currentImage = result
-          applyImageLayer()
+          displayImage(natural)
           return
         }
       }
@@ -913,10 +919,8 @@ final class SceneImageView: SceneIdentifiedView {
   private func drawSymbol(_ name: String, _ drawing: SymbolDrawing) {
     let refSize = drawing.size
     let symbolName = name.hasPrefix("sf/") ? String(name.dropFirst(3)) : name
-    let ptSize =
-      refSize.width > 1 && refSize.height > 1
-      ? max(12, min(refSize.width, refSize.height) * 0.85) : 16
-    var cfg = NSImage.SymbolConfiguration(pointSize: ptSize, weight: .regular)
+    // Feeding the placed frame into AppKit's measurement can make the next frame grow.
+    var cfg = NSImage.SymbolConfiguration(pointSize: drawing.pointSize, weight: .regular)
     let paint = drawing.paint
     if let paint { cfg = cfg.applying(paint) }
     guard
@@ -934,10 +938,10 @@ final class SceneImageView: SceneIdentifiedView {
     if let cg = symbolBitmap(img, size: targetSize, tint: paint == nil ? effectiveTint : nil) {
       symbolDrawing = drawing
       currentImage = cg
-      let resized = natural != img.size
-      natural = img.size
-      applyImageLayer()
-      if resized && natural.width > 0 && natural.height > 0 { onNatural?(natural) }
+      displayImage(img.size)
+    } else {
+      // Keep the previous pixels visible but retry even if placement is unchanged.
+      symbolDrawing = nil
     }
   }
 
@@ -1007,6 +1011,20 @@ final class SceneImageView: SceneIdentifiedView {
     ctx.setFillColor(tint)
     ctx.fill(rect)
     return ctx.makeImage() ?? cg
+  }
+
+  // Core retires the size on a generation change. Keep valid pixels, but
+  // wait for a successful drawing before reporting a replacement's size.
+  private func displayImage(_ size: CGSize) {
+    if natural != size {
+      natural = size
+      needsMeasurement = true
+    }
+    applyImageLayer()
+    if needsMeasurement, let onNatural, size.width > 0, size.height > 0 {
+      needsMeasurement = false
+      onNatural(size)
+    }
   }
 
   private func applyImageLayer() {

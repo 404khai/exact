@@ -188,9 +188,12 @@ pub(super) fn inspect_selected<const DATA: bool, const SELECT: u32>(
             }
             if i.op == exact_plan::Opcode::Command {
                 let name = p.str(i.string.unwrap());
-                // Named actions without a UIKit entry point contribute no host commands.
+                // Named actions without a native host entry point contribute no host commands.
                 let dormant_copy = name == "copyText"
-                    && host == AdmissionHost::UIKit
+                    && matches!(
+                        host,
+                        AdmissionHost::UIKit | AdmissionHost::AppKit | AdmissionHost::AndroidCanvas
+                    )
                     && p.module_named(name).is_none()
                     && !*clipboard_writer.get_or_insert_with(|| clipboard_writer_required(p));
                 if !dormant_copy && (!controls() || name == support::ROOT_FONT_COMMAND) {
@@ -406,6 +409,7 @@ pub(super) fn inspect_selected<const DATA: bool, const SELECT: u32>(
         refused_axis: Option<AxisGap>,
         themed_display: bool,
         block_choice: Option<bool>,
+        check_press_target: bool,
     }
     let mut bindings = Vec::with_capacity(p.bindings.len());
     let block_guard = if SELECT & BOUND_STYLE != 0 {
@@ -530,6 +534,7 @@ pub(super) fn inspect_selected<const DATA: bool, const SELECT: u32>(
                 refused_axis,
                 themed_display: false,
                 block_choice: None,
+                check_press_target: false,
             });
             continue;
         }
@@ -537,7 +542,10 @@ pub(super) fn inspect_selected<const DATA: bool, const SELECT: u32>(
         let mut computed_style = false;
         let mut themed_display = false;
         let mut block_choice = None;
-        if let Some(rule) = rule {
+        let mut check_press_target = false;
+        if host != AdmissionHost::UIKit && key == "style.press_haptic" {
+            check_press_target = crate::active_press_cue(p, &b);
+        } else if let Some(rule) = rule {
             match scan.literal(p.code(b.expr)) {
                 Ok(value) => {
                     constant = translate::binding::<SELECT>(p, &b, rule, value, links);
@@ -754,6 +762,7 @@ pub(super) fn inspect_selected<const DATA: bool, const SELECT: u32>(
             refused_axis,
             themed_display,
             block_choice,
+            check_press_target,
         });
     }
     if missing_typography {
@@ -803,6 +812,19 @@ pub(super) fn inspect_selected<const DATA: bool, const SELECT: u32>(
             children[parent.0 as usize] += 1;
         }
     }
+    // Region arms, component bodies and slot fills mount children outside the direct node table.
+    let mount_parents = core::cell::LazyCell::new(|| {
+        p.regions
+            .iter()
+            .filter_map(|r| r.parent)
+            .chain(p.component_uses.iter().filter_map(|u| u.parent))
+            .chain(p.component_slots.iter().filter_map(|s| s.parent))
+            .collect::<alloc::collections::BTreeSet<_>>()
+    });
+    let fixed_children = |i: usize, count| {
+        children[i] == count && !mount_parents.contains(&exact_plan::NodesId(i as u32))
+    };
+    let is_leaf = |i| fixed_children(i, 0);
     let control_ancestors = if SELECT & BOUND_STYLE != 0 && bindings.iter().any(|b| b.computed) {
         computed::control_ancestors(p)
     } else {
@@ -821,40 +843,29 @@ pub(super) fn inspect_selected<const DATA: bool, const SELECT: u32>(
     let filters = host == AdmissionHost::UIKit
         && rules.contains_key(&(BindingKind::Style, exact_schema::StyleId::Filter as u16));
     #[cfg(not(exact_core_no_std))]
-    let android_rotation = host == AdmissionHost::AndroidCanvas
-        && rules.contains_key(&(BindingKind::Style, exact_schema::StyleId::Rotate as u16));
+    let android_motion = host == AdmissionHost::AndroidCanvas
+        && [
+            exact_schema::StyleId::Rotate,
+            exact_schema::StyleId::RotateAxis,
+            exact_schema::StyleId::LayoutTransition,
+        ]
+        .iter()
+        .any(|style| rules.contains_key(&(BindingKind::Style, *style as u16)));
     for (i, n) in p.nodes.iter().enumerate() {
         #[cfg(not(exact_core_no_std))]
-        if android_rotation {
+        if android_motion {
             use crate::vocab::NodeType;
+            let painted_leaf = is_leaf(i)
+                && matches!(
+                    NodeType::from_wire(n.node_type),
+                    Some(NodeType::Text | NodeType::Image | NodeType::View | NodeType::Pressable)
+                );
             for id in n.bindings.iter() {
-                let b = p.binding(id);
-                if b.kind == BindingKind::Style
-                    && matches!(
-                        exact_schema::StyleId::from_bit(b.id.into()),
-                        Some(exact_schema::StyleId::Rotate | exact_schema::StyleId::RotateAxis)
-                    )
+                if let Some(key) =
+                    presentation::android_motion_refusal(p, &p.binding(id), painted_leaf)
                 {
-                    let angle = presentation::planar_rotation(p, &b);
-                    let painted_leaf = children[i] == 0
-                        && matches!(
-                            NodeType::from_wire(n.node_type),
-                            Some(
-                                NodeType::Text
-                                    | NodeType::Image
-                                    | NodeType::View
-                                    | NodeType::Pressable
-                            )
-                        );
-                    if !angle.is_some_and(|a| a % 360. == 0. || painted_leaf) {
-                        let key = if b.id == exact_schema::StyleId::Rotate as u16 {
-                            "value.style.rotate"
-                        } else {
-                            "value.style.rotate_axis"
-                        };
-                        site(AdmissionSite::Binding(id), key);
-                        mapped(key.into(), 1);
-                    }
+                    site(AdmissionSite::Binding(id), key);
+                    mapped(key.into(), 1);
                 }
             }
         }
@@ -863,7 +874,7 @@ pub(super) fn inspect_selected<const DATA: bool, const SELECT: u32>(
                 let b = p.binding(*id);
                 b.kind == BindingKind::Style && b.id == exact_schema::StyleId::Filter as u16
             }) {
-                if children[i] != 0 || !sites::foreground_text(p, exact_plan::NodesId(i as u32)) {
+                if !is_leaf(i) || !sites::foreground_text(p, exact_plan::NodesId(i as u32)) {
                     let key = "value.style.filter";
                     site(AdmissionSite::Binding(id), key);
                     mapped(key.into(), 1);
@@ -1083,6 +1094,13 @@ pub(super) fn inspect_selected<const DATA: bool, const SELECT: u32>(
         for id in n.bindings.iter() {
             let b = p.binding(id);
             let location = AdmissionSite::NodeBinding(exact_plan::NodesId(i as u32), id);
+            if bindings[id.0 as usize].check_press_target
+                && (name != Some("Text") || crate::has_press_action(p, &n))
+            {
+                let key = "value.style.press_haptic";
+                site(location, key);
+                mapped(key.into(), 1);
+            }
             if name != Some("View")
                 && b.kind == BindingKind::Style
                 && b.id == exact_schema::StyleId::BackgroundImage as u16
@@ -1169,7 +1187,7 @@ pub(super) fn inspect_selected<const DATA: bool, const SELECT: u32>(
                     || native_tables::uikit_scene(host, links.style_column))
                     && selection_binding(p, &b)
                     && selectable_text::<SELECT>(p, exact_plan::NodesId(i as u32))
-                    && children[i] == 0
+                    && is_leaf(i)
                     && sites::native_paragraph(p, exact_plan::NodesId(i as u32), &mut glyph_sites))
             {
                 let key = format!("value.{}", bindings[id.0 as usize].name);
@@ -1255,13 +1273,7 @@ pub(super) fn inspect_selected<const DATA: bool, const SELECT: u32>(
             {
             }
             if SELECT & links.property_mask & HIDDEN_TEXT != 0 && visibility::declaration(&b) {
-                let node = exact_plan::NodesId(i as u32);
-                if !visibility::hidden_label(p, &n)
-                    || children[i] != 0
-                    || p.regions.iter().any(|r| r.parent == Some(node))
-                    || p.component_uses.iter().any(|u| u.parent == Some(node))
-                    || p.component_slots.iter().any(|s| s.parent == Some(node))
-                {
+                if !visibility::hidden_label(p, &n) || !is_leaf(i) {
                     let key = format!("value.{}", support::VISIBILITY_KEY);
                     site(location, &key);
                     mapped(key, 1);
@@ -1354,8 +1366,8 @@ pub(super) fn inspect_selected<const DATA: bool, const SELECT: u32>(
         caption_gaps(&boxes, layout_parent, |button, text| {
             let centered = links.property_mask & CENTERED_CAPTION != 0
                 && boxes[button].button
-                && children[button] == 1
-                && children[text] == 0
+                && fixed_children(button, 1)
+                && is_leaf(text)
                 && style_selection::centered_caption(p, button, text, |id| {
                     bindings[id.0 as usize].literal.as_ref()
                 });

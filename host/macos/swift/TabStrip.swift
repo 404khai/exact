@@ -58,7 +58,7 @@ final class MacTabStrip: NSSegmentedControl {
     for button in restored { button.isHidden = false }
     if let window, window.firstResponder === self {
       let eligible = restored.filter { $0.acceptsFirstResponder && !$0.isHiddenOrHasHiddenAncestor }
-      let target = eligible.first { $0.isAccessibilitySelected() } ?? eligible.first
+      let target = eligible.first { $0.choiceSelected } ?? eligible.first
       window.makeFirstResponder(target)
     }
     removeFromSuperview()

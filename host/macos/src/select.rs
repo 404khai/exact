@@ -54,6 +54,7 @@ pub struct SelectedPlan {
     pub tooltips: bool,
     pub tab_indices: bool,
     pub return_presses: bool,
+    pub retain_focus: bool,
     pub dialogs: bool,
     pub dialog_commands: bool,
     pub shortcuts: bool,
@@ -310,6 +311,7 @@ pub fn select_for_plan(plan: &Plan, config: &MacosAppConfig, release: bool) -> S
     let tooltips = plan_uses_prop(plan, PropId::Title);
     let tab_indices = plan_uses_prop(plan, PropId::TabIndex);
     let return_presses = plan_uses_prop(plan, PropId::ReturnPresses);
+    let retain_focus = plan_uses_prop(plan, PropId::RetainFocus);
     let menus = plan_uses_prop(plan, PropId::MenuPlacement)
         || plan_uses_prop(plan, PropId::MenuRemove)
         || plan_uses_prop(plan, PropId::MenuKeys)
@@ -394,6 +396,7 @@ pub fn select_for_plan(plan: &Plan, config: &MacosAppConfig, release: bool) -> S
         || tooltips
         || tab_indices
         || return_presses
+        || retain_focus
         || scene_admission
         || dialogs
         || form_controls
@@ -466,7 +469,7 @@ pub fn select_for_plan(plan: &Plan, config: &MacosAppConfig, release: bool) -> S
             || test_identifiers,
         ibex_carrier,
         worker_haptics: false,
-        clipboard_writer: false,
+        clipboard_writer: exact_core_plan::clipboard_writer_required(plan),
         bar_menus: false,
         mac_store: config.store.then(|| "store.rs".into()),
         mac_store_sources: if config.store && config.store_sources.is_empty() {
@@ -596,6 +599,7 @@ pub fn select_for_plan(plan: &Plan, config: &MacosAppConfig, release: bool) -> S
         tooltips,
         tab_indices,
         return_presses,
+        retain_focus,
         dialogs,
         dialog_commands,
         shortcuts,
@@ -708,6 +712,7 @@ pub(crate) fn dynamic_dev_selection(minimum_os: &str) -> SelectedPlan {
         tooltips: true,
         tab_indices: true,
         return_presses: true,
+        retain_focus: true,
         dialogs: true,
         dialog_commands: true,
         shortcuts: true,

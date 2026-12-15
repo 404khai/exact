@@ -1,6 +1,5 @@
 package exact.android
 
-import android.app.Activity
 import android.widget.FrameLayout
 import exact.android.images.ImageStore
 import java.nio.ByteBuffer
@@ -10,7 +9,7 @@ import java.nio.ByteBuffer
  * nodes (`P9`). Replaced by `dialogs/ExactDialogHost.kt` when `--has-dialogs` is `1`.
  */
 internal class ExactDialogHost(
-    @Suppress("UNUSED_PARAMETER") activity: Activity,
+    @Suppress("UNUSED_PARAMETER") activity: ExactActivity,
     @Suppress("UNUSED_PARAMETER") scene: SceneState,
     @Suppress("UNUSED_PARAMETER") measurer: TextMeasurer,
     @Suppress("UNUSED_PARAMETER") images: ImageStore,
@@ -37,6 +36,7 @@ internal class ExactDialogHost(
     fun hasOpenDialog(): Boolean = false
     fun applyTail(@Suppress("UNUSED_PARAMETER") buf: ByteBuffer) {}
     fun sync(@Suppress("UNUSED_PARAMETER") darkMode: Boolean) {}
+    fun layoutFrame() {}
     fun invalidateCanvases() {}
     fun onThemeChanged(@Suppress("UNUSED_PARAMETER") darkMode: Boolean) {}
     fun onPausePredictiveBack() {}

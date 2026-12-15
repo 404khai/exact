@@ -23,9 +23,11 @@ extension SessionView {
   // An explicitly focused negative rank has no link in the closed loop. Resume
   // at its reading-order neighbour and let AppKit validate the destination.
   func traversalOrigin(_ view: NSView, forward: Bool) -> NSView {
+    // The session points into the cycle but has no predecessor of its own.
+    if !forward, view === self, let first = nextKeyView { return first }
     guard macHasTabRanks, let snapshot, let owner = macInputWindow(self),
       let id = activeFocusedMacNodeId(),
-      macTabRank(snapshot, id) < 0,
+      (macTabRank(snapshot, id) ?? 0) < 0,
       view === owner.firstResponder || view === eligibleKeyView(id, in: snapshot, owner: owner)
     else { return view }
     let order = snapshot.order
@@ -33,7 +35,7 @@ extension SessionView {
     for step in 1..<order.count {
       let other = order[(current + (forward ? step : order.count - step)) % order.count]
       guard let target = eligibleKeyView(other, in: snapshot, owner: owner),
-        macTabRank(snapshot, other) >= 0, target.canBecomeKeyView
+        (macTabRank(snapshot, other) ?? 0) >= 0, target.canBecomeKeyView
       else { continue }
       return (forward ? target.previousKeyView : target.nextKeyView) ?? view
     }
@@ -52,7 +54,7 @@ extension SessionView {
     // The scene's reading order already excludes inert and covered subtrees.
     for id in snapshot.order {
       guard let view = eligibleKeyView(id, in: snapshot, owner: owner) else { continue }
-      let rank = macTabRank(snapshot, id)
+      let rank = macTabRank(snapshot, id) ?? 0
       if rank > 0 {
         ranked.append((rank, view))
       } else if rank == 0 {
@@ -285,12 +287,12 @@ extension SessionView {
     // this command without losing the keys waiting behind it.
     guard let node = pressTarget(id, in: snapshot) else { return queuedGeneration != nil }
     if let queuedGeneration, queuedGeneration != node.generation { return true }
-    if finishAppFieldComposition(self) {
-      // The edit can remove or disable the command before the press is posted.
-      guard !macWorkspaceComposing(self), self.session == session, self.snapshot === snapshot,
-        pressTarget(id, in: snapshot)?.generation == node.generation
-      else { return shortcut }
+    // The edit can remove or disable the command before the press is posted.
+    let ready = prepareAppFieldPress(self) {
+      self.session == session && self.snapshot === snapshot
+        && pressTarget(id, in: snapshot)?.generation == node.generation
     }
+    guard ready else { return shortcut }
     guard stillEligible() else { return false }
     // 1. Check dialog invoker or dialog action part first (`apps/apple-alerts`).
     if macosHasDialogs && handleAppDialogPress(self, id, snapshot) {
@@ -425,6 +427,29 @@ final class ExactWindow: NSWindow {
     return accepted
   }
 
+  private var traversalRoot: SessionView? {
+    guard let host = sessionView, firstResponder === self || firstResponder === host,
+      macInputWindow(host) === self
+    else { return nil }
+    return host
+  }
+
+  override func keyDown(with event: NSEvent) {
+    guard event.keyCode == 48, event.modifierFlags.isDisjoint(with: [.command, .control, .option]),
+      let host = traversalRoot
+    else {
+      super.keyDown(with: event)
+      return
+    }
+    // The content view has already offered Tab to the app when it is the responder.
+    if firstResponder === self && host.dispatchMacKeyEvent(event) { return }
+    if event.modifierFlags.contains(.shift) {
+      selectKeyView(preceding: host)
+    } else {
+      selectKeyView(following: host)
+    }
+  }
+
   override func selectKeyView(following view: NSView) {
     sessionView?.rebuildKeyViewLoopIfNeeded()
     super.selectKeyView(following: sessionView?.traversalOrigin(view, forward: true) ?? view)
@@ -436,11 +461,13 @@ final class ExactWindow: NSWindow {
   }
 
   override func selectNextKeyView(_ sender: Any?) {
+    if let root = traversalRoot { return selectKeyView(following: root) }
     sessionView?.rebuildKeyViewLoopIfNeeded()
     super.selectNextKeyView(sender)
   }
 
   override func selectPreviousKeyView(_ sender: Any?) {
+    if let root = traversalRoot { return selectKeyView(preceding: root) }
     sessionView?.rebuildKeyViewLoopIfNeeded()
     super.selectPreviousKeyView(sender)
   }

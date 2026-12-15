@@ -46,6 +46,11 @@ internal fun requireThrows(label: String, block: () -> Unit) {
 object AndroidHybridRegressionTest {
     @JvmStatic
     fun main(args: Array<String>) {
+        if (args.singleOrNull() == "owner-delivery") {
+            testOwnerDelivery()
+            println("Owner delivery passed")
+            return
+        }
         testNativeButtonCaption()
         testRecycledNodeDropsText()
         testTruncatedEntriesTailThrowsFailClosed()
@@ -54,6 +59,7 @@ object AndroidHybridRegressionTest {
         testCanvasMotion()
         testTranslationHitTargets()
         testParagraphRuns()
+        testPlainLineWidth()
         // A 40px trailing span puts the baseline below the requested 20px line box.
         requireHybridEquals(48f, paragraphHeight(48, 1, 20f, true, true), "retain the larger run's descent")
         requireHybridEquals(71f, paragraphHeight(71, 2, 20f, true, true), "retain wrapped extents")
@@ -70,6 +76,34 @@ object AndroidHybridRegressionTest {
         testKeptSnapshotReplacement()
         Wave3AccessibilityTest.runAll()
         println("AndroidHybridRegressionTest passed")
+    }
+
+    // Run with "owner-delivery" on Android. The host SDK supplies only a stub queue.
+    private fun testOwnerDelivery() {
+        val thread = android.os.HandlerThread("owner-delivery")
+        thread.start()
+        try {
+            fun order(handler: android.os.Handler): List<Int> {
+                val seen = mutableListOf<Int>()
+                val done = CountDownLatch(2)
+                for (id in 1..2) {
+                    lateinit var message: android.os.Message
+                    message = android.os.Message.obtain(handler, Runnable {
+                        seen.add(if (message.isAsynchronous) id else -id)
+                        done.countDown()
+                    })
+                    requireHybridTrue(handler.sendMessage(message)) { "queue refused delivery" }
+                }
+                requireHybridTrue(done.await(2, TimeUnit.SECONDS)) { "delivery timed out" }
+                return seen
+            }
+            val looper = thread.looper
+            requireHybridEquals(listOf(-1, -2), order(android.os.Handler(looper)), "ordinary handler")
+            requireHybridEquals(listOf(1, 2), order(presentationHandler(looper)), "owner delivery")
+        } finally {
+            thread.quitSafely()
+            thread.join(2000)
+        }
     }
 
     private fun testKeptSnapshotReplacement() {
@@ -287,6 +321,30 @@ object AndroidHybridRegressionTest {
         }
     }
 
+    private fun testPlainLineWidth() {
+        val scratch = CharArray(64)
+        for (line in listOf(" W~", "Affi", "V".repeat(64), "X")) {
+            var calls = 0
+            val result = plainLineWidth(line, scratch, { error("missed short line") }) { chars, size ->
+                check(chars === scratch)
+                check(String(chars, 0, size) == line)
+                calls++
+                13.125f
+            }
+            check(calls == 1 && result == 14f)
+        }
+        check(plainLineWidth("AV", scratch, { error("short line") }) { _, _ -> 12f } == 12f)
+        for (line in listOf("", "X".repeat(65), "a\tb", "a\nb", "\r", "\u007f", "é", "א", "e\u0301", "🏔")) {
+            var calls = 0
+            val width = plainLineWidth(line, scratch, {
+                check(it === line)
+                calls++
+                9f
+            }) { _, _ -> error("ineligible line") }
+            check(calls == 1 && width == 9f)
+        }
+    }
+
     private fun testParagraphRuns() {
         val scene = SceneState()
         val paragraph = SceneNode(1).apply { kind = KIND_TEXT; children = intArrayOf(2, 3, 6) }
@@ -383,7 +441,7 @@ object AndroidHybridRegressionTest {
         requireThrows("bad pan") { apply(3, touch = 7) }
         requireThrows("bad scale") { apply(3, scale = Float.NaN) }
         apply(3, bezier = listOf(0.25f, -1f, 0.75f, 2f))
-        check(handle.motion?.curve == 6)
+        check(handle.motion?.timing?.curve == 6)
         requireThrows("cubic x out of range") { apply(3, bezier = listOf(-1f, 0f, 1f, 0f)) }
         requireThrows("nonfinite cubic y") { apply(3, bezier = listOf(0f, 0f, 1f, Float.NaN)) }
         apply(3, 24, 1)
@@ -432,6 +490,22 @@ object AndroidHybridRegressionTest {
         check(outer().pressableId == 2)
         clip.clipEnabled = true
         check(outer().pressableId == 0)
+
+        clip.clipEnabled = false
+        photo.layoutSample = doubleArrayOf(20.0, 5.0, 40.0, 20.0)
+        fun shownHit(x: Float) = hitTestScene(scene, clip.id, { null }, x, 12f).pressableId
+        check(shownHit(30f) == photo.id && shownHit(90f) == 0)
+        check(photo.x == 0f && photo.width == 230f)
+        val timed = CanvasTiming(4, 1f, 0f, 0f, 0f, 0f, 0f)
+        val updates = ArrayList<CanvasTiming?>()
+        timed.updateLayout(true, false, true, updates::add)
+        timed.updateLayout(false, true, true, updates::add)
+        timed.copy(duration = 0f).updateLayout(false, true, true, updates::add)
+        timed.updateLayout(false, true, false, updates::add)
+        timed.updateLayout(false, false, false, updates::add)
+        check(updates == listOf(timed, null, null))
+        photo.layoutSample = null
+        check(shownHit(90f) == photo.id)
     }
 
     private fun testReparentedGesture() {

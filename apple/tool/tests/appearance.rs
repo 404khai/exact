@@ -351,7 +351,8 @@ final class SessionView: UIView {
     func exportWindowRestorationActivity() -> NSUserActivity? { nil }
     func syncWindowAuthFence() {}
     func restoreWindowActivity(_ activity: NSUserActivity) -> Bool { false }
-    func splitColumnNavs() -> [UINavigationController] { [] }
+    var columns: [UINavigationController] = []
+    func splitColumnNavs() -> [UINavigationController] { columns }
 
     init(frame: CGRect, identity: UInt64, openAtCreation: Bool = true,
          exactApp: UnsafeMutableRawPointer?, isPrimary: Bool, rooted: Bool) {
@@ -778,6 +779,37 @@ final class SessionView: UIView {
         enclosing.removeFromSuperview()
         rail.removeFromSuperview()
 
+        // Two visible columns reach the same controls through the split root.
+        let split = UISplitViewController(style: .doubleColumn)
+        let shared = UIView()
+        let group = UIView()
+        addSubview(split.view)
+        split.view.addSubview(group)
+        split.view.addSubview(shared)
+        let rails = [UIView(), UIView()]
+        for local in rails {
+            let column = UINavigationController(rootViewController: UIViewController())
+            split.addChild(column)
+            group.addSubview(column.view)
+            column.didMove(toParent: split)
+            let page = column.topViewController!.view!
+            if !page.isDescendant(of: column.view) { column.view.addSubview(page) }
+            column.view.addSubview(local)
+            columns.append(column)
+        }
+        let both = published()
+        let count = both.filter { $0 === shared }.count
+        check(count == 1, "expected one shared group, got \(count)")
+        for local in rails {
+            check(both.filter { $0 === local }.count == 1, "column controls missing or repeated")
+        }
+        columns[0].view.accessibilityElementsHidden = true
+        let single = published()
+        check(single.filter { $0 === shared }.count == 1 && !single.contains(rails[0])
+              && single.contains(rails[1]), "covered column lost or repeated split controls")
+        columns.removeAll()
+        split.view.removeFromSuperview()
+
         check(rHover.isUserInteractionEnabled, "route setup: hover label should have interaction enabled")
         let hitRouteBtn = window.hitTest(center(of: rBtn, in: window), with: nil)
         check(hitRouteBtn === rBtn || hitRouteBtn?.isDescendant(of: rBtn) == true,
@@ -895,6 +927,10 @@ final class SessionView: UIView {
             dir.join("HitProbe.h").display().to_string(),
             dir.join("Scene.swift").display().to_string(),
             root().join("apple/swift/App.swift").display().to_string(),
+            root()
+                .join("apple/swift/NoTestIdentifiers.swift")
+                .display()
+                .to_string(),
             root()
                 .join("apple/swift/ScrollTouch.swift")
                 .display()

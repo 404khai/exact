@@ -1020,6 +1020,11 @@ pub unsafe extern "C" fn exact_worker_draft_ready(raw: *mut c_void) -> bool {
     if !meta.appkit.calls.is_empty() {
         return false;
     }
+    // A focus command can still commit another field after the frame is acknowledged.
+    #[cfg(exact_native)]
+    if !meta.appkit.updates.is_empty() {
+        return false;
+    }
     !meta.closed && meta.error.is_none() && meta.appkit.pending.is_none()
 }
 

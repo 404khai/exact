@@ -9,12 +9,14 @@ publish = false
 crate-type = ["cdylib", "rlib"]
 
 [features]
+clipboard-writer = ["dep:exact-pkg-clipboard"]
 inline-text = []
 back-to-first-tab = []
 tier2-text = ["dep:exact-text-android", "dep:exact-layout"]
 ibex-carrier = ["exact-core-engine/ibex-carrier", "dep:exact-js-api"]
 
 [dependencies]
+exact-pkg-clipboard = { path = "../../modules/packages/clipboard", optional = true }
 exact-text-android = { path = "../../text/android", optional = true }
 exact-layout = { path = "../../layout/api", optional = true }
 exact-js-api = { path = "../../js/api", optional = true }
@@ -41,6 +43,7 @@ exact-schema = { path = "../../kernel/schema" }
 exact-svg-parse = { path = "../../svg-parse" }
 
 [dev-dependencies]
+exact-pkg-clipboard = { path = "../../modules/packages/clipboard" }
 contract = { path = "../../contract/cli" }
 exact-core-link = { path = "../../engine/core-link" }
 exact-vector = { path = "../../vector" }
@@ -63,6 +66,7 @@ unexpected_cfgs = { level = "warn", check-cfg = [
   'cfg(exact_dynamic_colours)',
   'cfg(exact_no_scene_colours)',
   'cfg(exact_transforms)',
+  'cfg(exact_layout_motion)',
   'cfg(exact_android_canvas)',
   'cfg(exact_hrefs)',
   'cfg(exact_back_fence)',

@@ -51,12 +51,51 @@ class SceneBoxView: SceneIdentifiedView {
   override var isFlipped: Bool { true }
   override var wantsUpdateLayer: Bool { true }
   override var acceptsFirstResponder: Bool { isFocusableNode && !isDisabled }
-  /// Painted pressables in `.fullSizeContentView` titlebars must receive clicks instead of dragging
-  /// the window (`Exact2 #4124`).
+
+  // A click on a button leaves the editor alone, even when Tab can reach it.
+  override var needsPanelToBecomeKey: Bool {
+    guard acceptsFirstResponder, let snapshot = enclosingSessionView()?.snapshot else {
+      return false
+    }
+    if isPressable {
+      guard snapshot.node(nodeId)?.kind != SceneKind.button.rawValue,
+        listensKey || macTabRank(snapshot, nodeId) != nil
+      else { return false }
+    }
+    return !macRetainsFocus(snapshot, nodeId)
+  }
+
+  override var canBecomeKeyView: Bool {
+    guard acceptsFirstResponder, window != nil, !isHiddenOrHasHiddenAncestor else { return false }
+    if macHasTabRanks, let snapshot = enclosingSessionView()?.snapshot,
+      let rank = macTabRank(snapshot, nodeId)
+    {
+      return rank >= 0
+    }
+    return listensKey || (isPressable ? NSApp.isFullKeyboardAccessEnabled : super.canBecomeKeyView)
+  }
+
+  override func keyDown(with event: NSEvent) {
+    guard event.keyCode == 48, acceptsFirstResponder, let window, window.firstResponder === self,
+      event.modifierFlags.isDisjoint(with: [.command, .control, .option])
+    else {
+      super.keyDown(with: event)
+      return
+    }
+    if event.modifierFlags.contains(.shift) {
+      window.selectKeyView(preceding: self)
+    } else {
+      window.selectKeyView(following: self)
+    }
+  }
+
+  // A click on a control in the title bar must reach it without dragging the window.
   override var mouseDownCanMoveWindow: Bool {
     var cur: NSView? = self
     while let box = cur as? SceneBoxView {
-      if (box.isPressable || box.pointerTarget.listens) && !box.isDisabled { return false }
+      if (box.isPressable || box.isFocusableNode || box.pointerTarget.listens) && !box.isDisabled {
+        return false
+      }
       cur = box.superview
     }
     return true
@@ -547,7 +586,7 @@ class SceneBoxView: SceneIdentifiedView {
       }
     }
     guard !maskClipped, !pointerEventsNone, expandedHitBounds.contains(local),
-      isPressable || listensHover || pointerTarget.hits || headerFace.pinned
+      isPressable || isFocusableNode || listensHover || pointerTarget.hits || headerFace.pinned
         || (listensContextMenu && appContextClick(self)) || isLocalDropHit(self), !isDisabled
     else { return nil }
     return self
@@ -561,6 +600,22 @@ final class MacButtonFace: NSView {
   var reported: (UInt32, UInt32, String, NSSize)?
   var selectedBezel = false
   var titleInk: ExactSceneTextColour?
+
+  // The push bezel has a fixed height even when the button has ample space.
+  // Use the cell's own metrics so a later smaller caption can restore it.
+  func fitBezel() {
+    guard cell.isBordered else { return }
+    if cell.bezelStyle != .push { cell.bezelStyle = .push }
+    let bezel = NSRect(origin: .zero, size: cell.cellSize)
+    func reachesEdge(_ rect: NSRect) -> Bool {
+      !rect.isEmpty && (rect.minY <= 0 || rect.maxY >= bezel.maxY)
+    }
+    if reachesEdge(cell.titleRect(forBounds: bezel))
+      || reachesEdge(cell.imageRect(forBounds: bezel))
+    {
+      cell.bezelStyle = .flexiblePush
+    }
+  }
 
   override func draw(_ dirtyRect: NSRect) { cell.draw(withFrame: bounds, in: self) }
   override func hitTest(_ point: NSPoint) -> NSView? { nil }
@@ -579,6 +634,13 @@ class SceneControlView: MacChoiceBox {
   var onPress: (() -> Void)?
   private var pressed = false
   private var face: MacButtonFace?
+  private(set) var choiceSelected = false
+
+  // Native selection also affects the bezel of an ordinary button.
+  override func setAccessibilitySelected(_ value: Bool) {
+    choiceSelected = value
+    super.setAccessibilitySelected(value)
+  }
 
   override init(nodeId: UInt32, frame: NSRect = .zero) {
     super.init(nodeId: nodeId, frame: frame)
@@ -600,7 +662,7 @@ class SceneControlView: MacChoiceBox {
   func applyNativeButton(
     title: String, font: NSFont, ink: ExactSceneTextColour?, drawBezel: Bool
   ) -> MacButtonFace {
-    let selected = drawBezel && isAccessibilitySelected()
+    let selected = drawBezel && choiceSelected
     let bordered = drawBezel && !selected
     if let face, face.selectedBezel == selected, face.cell.isBordered == bordered,
       face.cell.isHighlighted == pressed, face.cell.font == font,
@@ -629,6 +691,7 @@ class SceneControlView: MacChoiceBox {
     } else {
       cell.title = title
     }
+    if cell.image == nil { view.fitBezel() }
     cell.isHighlighted = pressed
     view.needsDisplay = true
     return view
@@ -677,14 +740,6 @@ class SceneControlView: MacChoiceBox {
       return
     }
     let modifiers = event.modifierFlags.intersection([.command, .shift, .control, .option])
-    if event.keyCode == 48 && (modifiers.isEmpty || modifiers == .shift) {
-      if modifiers.contains(.shift) {
-        window?.selectKeyView(preceding: self)
-      } else {
-        window?.selectKeyView(following: self)
-      }
-      return
-    }
     let enter = event.keyCode == 36 || event.keyCode == 76
     if modifiers.isEmpty
       && (event.keyCode == 49 || (enter && (axRole == .link || macReturnPresses(self))))
@@ -700,6 +755,7 @@ class SceneControlView: MacChoiceBox {
     bindDragLink(self, nil, nil)
     onPress = nil
     pressed = false
+    if choiceSelected { setAccessibilitySelected(false) }
     clearNativeButton()
     isPressable = true
     isFocusableNode = true

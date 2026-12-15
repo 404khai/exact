@@ -190,3 +190,60 @@ fn development_templates_link_the_native_effects_a_stamped_plan_can_use() {
     assert!(readers(&painted, true, false, false).is_empty());
     assert!(readers(&selectable, true, false, false).is_empty());
 }
+
+#[test]
+fn a_clear_navigation_bar_tracks_the_scroll_even_without_inset_reads() {
+    let source = include_str!("../../tests/navigation/window_padding.contract").replace(
+        r#"padding-top="max(140px, env(safe-area-inset-top))" padding-bottom="max(90px, env(safe-area-inset-bottom))""#,
+        "padding=0",
+    );
+    let policy = |s: &str| owner_policy(&contract::compile(s).unwrap());
+    let clear = policy(&source);
+    assert!(!clear.inset_padding);
+    assert!(clear.enabled);
+    assert!(!policy(&source.replace("transparent", "auto")).enabled);
+    assert!(!policy(&source.replace("transparent", "none")).enabled);
+}
+
+#[test]
+fn a_clear_navigation_bar_preserves_clearance_for_scroll_consumers() {
+    let source = r#"routes nav:
+  home "/"
+component App:
+  state cards = [1, 2]
+  view:
+    main navigationBack="back" viewport-fit="cover":
+      for e in stack(nav) key=e.id:
+        column navigationKey=`${e.id}` navigationBar="transparent" navigationScroll="places":
+          header:
+            h1 "Places"
+          list id="places" virtualized=true estimated-item-height=40 height=200 padding=0:
+            for card in cards key=card:
+              box reorderFor="places" height=40
+"#;
+    for mode in ["transparent", "auto"] {
+        let plan = contract::compile(&source.replace("transparent", mode)).unwrap();
+        let owner = owner_policy(&plan);
+        assert!(!owner.inset_padding);
+        for (gestures, snap, reveal) in [
+            (true, false, false),
+            (false, true, false),
+            (false, false, true),
+        ] {
+            let mut out = String::new();
+            super::super::SwiftHooks {
+                owner: OwnerPolicy {
+                    element_scroll: reveal,
+                    ..owner
+                },
+                gestures,
+                snap,
+                scroll: true,
+                viewport: true,
+                ..Default::default()
+            }
+            .emit(&mut out);
+            assert_eq!(out.contains("scrollInsets.applied["), mode == "transparent");
+        }
+    }
+}

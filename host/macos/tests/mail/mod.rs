@@ -1,4 +1,5 @@
 //! Bounded mail workload for the production AppKit presenter (LLP 1252).
+pub(super) mod clipboard;
 mod load;
 mod network;
 mod store;
@@ -677,6 +678,12 @@ fn exercise_mail(ibex: bool) {
     .unwrap();
     eprintln!("{}", String::from_utf8_lossy(&bytes));
     assert_eq!(report["worker"], worker);
+    let [rows, key, ready] = ["launch_rows_ms", "launch_first_key_ms", "launch_ready_ms"]
+        .map(|stage| report[stage].as_f64().unwrap());
+    assert!(
+        0.0 < rows && rows <= key && key <= ready,
+        "{rows} {key} {ready}"
+    );
     assert_eq!(report["sweep_gaps"], 0);
     assert_eq!(report["covers_viewport"], true);
     assert_eq!(report["missed_moves"], 0);
