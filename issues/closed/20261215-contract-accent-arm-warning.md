@@ -1,6 +1,7 @@
 # A label on an accent background gets a false color warning
 
-**Status:** Open
+**Status:** Closed
+**Resolution:** The one-scheme check compares matching conditional foreground and background arms on the same node. Tests keep the warning when white can appear on the other fill.
 **Systems:** Contract warnings, Forma
 **Author:** Compiler and motion audit
 **Date:** 2026-12-15

@@ -1,6 +1,7 @@
 # A weaker CSS selector wins when importing a theme
 
-**Status:** Open
+**Status:** Closed
+**Resolution:** The importer ranks matching selectors per theme and scheme before resolving colors, aliases and other token kinds. Ties keep the later declaration.
 **Systems:** Forma imports
 **Author:** Compiler and motion audit
 **Date:** 2026-12-15

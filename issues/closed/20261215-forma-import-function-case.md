@@ -1,6 +1,7 @@
 # Changing the case of a CSS function loses imported tokens
 
-**Status:** Open
+**Status:** Closed
+**Resolution:** The import readers recognize CSS function names case-insensitively without folding variable names. Tests cover length expressions and references.
 **Systems:** Forma imports
 **Author:** Compiler and motion audit
 **Date:** 2026-12-15

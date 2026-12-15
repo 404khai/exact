@@ -1,6 +1,7 @@
 # An offered theme role cannot replace a fixed color
 
-**Status:** Open
+**Status:** Closed
+**Resolution:** An accepted role replacement removes the incompatible fixed scheme marker while retaining the declaration's name, position, other metadata and comment.
 **Systems:** Forma imports
 **Author:** Compiler and motion audit
 **Date:** 2026-12-15

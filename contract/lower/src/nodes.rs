@@ -728,7 +728,9 @@ impl Lowerer<'_> {
                 Some(*instance),
                 &font,
             ) {
-                self.errors.push(native::name_the_fix(n, e));
+                if e.id != "forma-unknown-token" || !self.cx.refused_colors.contains(&e.span) {
+                    self.errors.push(native::name_the_fix(n, e));
+                }
             }
             if let Some(origins) = &mut origins {
                 // A folded state part's (LLP 1121 D8): its class's where

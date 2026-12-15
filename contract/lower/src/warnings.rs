@@ -1192,12 +1192,15 @@ fn one_scheme(
             } => {
                 // The fill its class gives it counts, as its own does.
                 let rows = width::rows(attrs, styles).unwrap_or_else(|| attrs.iter().collect());
+                let mut paired = false;
                 if let Some(fill) = width::last(&rows, "background-color") {
                     accent = contrast::dark_accent_fill(&fill.value);
+                    paired = width::last(&rows, "color")
+                        .is_some_and(|label| contrast::paired_label(&label.value, &fill.value));
                 }
                 let first = sites.len();
                 colour_sites(attrs, &leaves, &locals, &mut sites);
-                if accent {
+                if accent || paired {
                     on_accent_fill(&mut sites, first);
                 }
                 (children.iter().collect(), locals)

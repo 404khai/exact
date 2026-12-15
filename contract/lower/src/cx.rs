@@ -86,6 +86,8 @@ pub(crate) struct LowerCx {
     pub axes: Vec<(String, Vec<String>)>,
     /// Synthetic token candidates collected before folding.
     pub candidates: Vec<(String, bool)>,
+    /// Synthetic color literals already refused for missing tokens.
+    pub refused_colors: std::collections::BTreeSet<Span>,
     /// Length, number, and other non-color tokens with distinct tuple values.
     pub measures: Vec<(String, forma::Kind, Vec<String>)>,
     /// View retention and native-param roots.

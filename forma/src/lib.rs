@@ -459,6 +459,13 @@ fn modes_of(design: &Design, tuple: usize) -> String {
 /// overrides the role or its colour is the host's.
 pub fn white_over(tokens: &[Checked], role: &str) -> Option<(f64, bool)> {
     let t = tokens.iter().find(|t| t.role.as_deref() == Some(role))?;
+    white_over_token(t)
+}
+
+/// Minimum contrast for a prominent control's white label (LLP 1116.019 D3).
+pub const LABEL_CONTRAST: f64 = 3.0;
+
+fn white_over_token(t: &Checked) -> Option<(f64, bool)> {
     let mut lowest: Option<(f64, bool)> = None;
     for v in t.values.iter().filter_map(Value::color) {
         let sides = match v {

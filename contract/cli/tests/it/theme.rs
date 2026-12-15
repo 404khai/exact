@@ -3,8 +3,8 @@
 //! table, and a colour string naming an entry reads its colour, in the
 //! compiler and when the runner sets the row.
 
-use crate::exact_runner::{DataError, DataSource, Runner};
 use crate::exact_runner::Kernel;
+use crate::exact_runner::{DataError, DataSource, Runner};
 use exact_kernel_style::{Color, ColorValue, RowValue, StyleId};
 use exact_plan::Value;
 
@@ -210,7 +210,11 @@ fn an_overridden_role_is_replaced_where_the_kernel_resolves_it() {
     assert_eq!(unsaid.resolve(true), Color::parse("#abcdef").unwrap());
     assert_eq!(unsaid.fallback(), parsed("light-dark(#123456, #abcdef)"));
     let mut wire = String::new();
-    exact_kernel_style::gradient::color_text(&mut wire, unsaid, exact_kernel_style::gradient::ColorText::Wire);
+    exact_kernel_style::gradient::color_text(
+        &mut wire,
+        unsaid,
+        exact_kernel_style::gradient::ColorText::Wire,
+    );
     assert_eq!(wire, "light-dark(#123456ff, #abcdefff)");
     // An override naming another role crosses as that role.
     assert_eq!(
@@ -262,8 +266,10 @@ fn two_plans_each_read_their_own_names() {
     // Unsaid text is `CanvasText`, each session's own.
     let unsaid = |r: &Runner<NoData>| {
         let _roles = r.bind_roles();
-        exact_kernel_style::ColorValue::Role(exact_kernel_style::style::roles::role("CanvasText").unwrap())
-            .resolve(false)
+        exact_kernel_style::ColorValue::Role(
+            exact_kernel_style::style::roles::role("CanvasText").unwrap(),
+        )
+        .resolve(false)
     };
     for _ in 0..2 {
         assert_eq!(unsaid(&red), Color::parse("#010101").unwrap());
@@ -327,6 +333,11 @@ fn white_on_an_accent_fill_is_not_one_scheme() {
     };
     let bubble = "      text \"Hi\" background-color=(mine ? \"AccentColor\" : \"-exact-fill\") color=(mine ? \"white\" : \"-exact-label\")\n";
     assert_eq!(lint(bubble), 0, "the bubble's own fill");
+    let reversed = bubble.replace(r#""white" : "-exact-label""#, r#""-exact-label" : "white""#);
+    assert!(lint(&reversed) > 0, "white on the other fill");
+    let independent = bubble.replace("color=(mine ?", "color=(!mine ?");
+    assert!(lint(&independent) > 0, "different conditions");
+
     assert_eq!(
         lint("      row background-color=\"AccentColor\"\n        text \"Hi\" color=\"#fff\"\n"),
         0,
@@ -403,7 +414,10 @@ fn a_plan_without_overrides_leaves_another_sessions_its_own() {
         );
     }
     let _roles = plain.bind_roles();
-    assert_eq!(exact_kernel_style::style::roles::overridden(canvas_text), None);
+    assert_eq!(
+        exact_kernel_style::style::roles::overridden(canvas_text),
+        None
+    );
 }
 
 /// A boot the runner refuses puts back the overrides it took: a session
@@ -495,7 +509,11 @@ fn a_refused_candidate_and_a_nested_boot_leave_the_live_sessions_roles() {
         .unwrap()
     };
     let canvas_text = exact_kernel_style::style::roles::role("CanvasText").unwrap();
-    let fixed = |text: &str| Some(exact_kernel_style::ColorValue::Fixed(Color::parse(text).unwrap()));
+    let fixed = |text: &str| {
+        Some(exact_kernel_style::ColorValue::Fixed(
+            Color::parse(text).unwrap(),
+        ))
+    };
     // What resolves outside any host's scope: the thread's newest installed
     // session's, read under it (several live here, which is no guess).
     let now = || {
@@ -558,4 +576,29 @@ fn an_unbound_resolve_beside_another_session_asserts() {
     // The bind a host path forgot.
     let _ = exact_kernel_style::style::roles::overridden(canvas_text);
     drop((first, second));
+}
+
+#[test]
+fn inline_digit_after_a_hyphen_names_the_rejected_spelling() {
+    let refusal = |name: &str| {
+        let src =
+            format!("theme\n  {name} = \"#000\"\ncomponent App\n  view\n    text \"title\"\n");
+        let e = contract::compile(&src).err().unwrap();
+        assert_eq!(e.id, "syntax-theme-entry");
+        e.message
+    };
+    let error = refusal("accent-22");
+    assert!(
+        error.contains("accent-22") && error.contains("accent22"),
+        "{error}"
+    );
+    assert!(!refusal("accent - 22").contains("accent22"));
+}
+
+#[test]
+fn displaying_a_shadow_preserves_its_authored_css() {
+    let source = "theme\n  ink = \"#232323\"\ncomponent App\n  derive shadow = \"0 1px 2px var(--ink)\"\n  view\n    text shadow box-shadow=shadow\n";
+    let runner = boot(source);
+    let tree = crate::exact_runner::agent::tree(&runner);
+    assert!(tree.contains("0 1px 2px var(--ink)"), "{tree}");
 }

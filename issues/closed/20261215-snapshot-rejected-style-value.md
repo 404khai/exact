@@ -1,6 +1,7 @@
 # The style snapshot silently drops an invalid bound color
 
-**Status:** Open
+**Status:** Closed
+**Resolution:** Development snapshots record the property and the rejected value when a style binding fails. The two-session color test now observes the invalid name.
 **Systems:** CoreEngine, style inspection
 **Author:** Compiler and motion audit
 **Date:** 2026-12-15

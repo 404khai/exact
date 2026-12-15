@@ -149,8 +149,7 @@ component App
     }
 }
 
-#[test]
-fn single_param_dial_only_when_still_reports_out_of_range_values() {
+fn radius_params() -> (Vec<contract_lower::params::ParamToken>, Vec<String>) {
     let src = "\
 component App
   params
@@ -167,6 +166,34 @@ component App
     let params = contract_lower::params::tokens(&file);
     let identities = contract_lower::params::identities(&file);
 
+    (params, identities)
+}
+
+#[test]
+fn radius_range_uses_just_the_winning_line() {
+    let (params, identities) = radius_params();
+    for (theme, repeat) in [
+        ("", "  App.radius = 6px"),
+        ("  type.body: type = 1rem \"color(--ink)\"", ""),
+    ] {
+        let text =
+            format!("forma app\n\ntheme\n{theme}\n\nparams\n  App.radius = 70px\n{repeat}\n");
+        let d = exact_forma::parse(&text).unwrap();
+        let errors = contract_lower::params::written_ranges(
+            &d,
+            &params,
+            &identities,
+            &contract_lower::forma_vocab(),
+            None,
+        );
+        let lines: Vec<_> = errors.iter().map(|(line, _, e)| (*line, e.id)).collect();
+        assert_eq!(lines, [(7, "forma-param-range")], "{text}");
+    }
+}
+
+#[test]
+fn single_param_dial_only_when_still_reports_out_of_range_values() {
+    let (params, identities) = radius_params();
     // The dial `roundness` is read ONLY by the `when` branch of the sole ranged param.
     // Probing the base value `99px` clears `whens`, leaving `roundness` unread unless
     // synthetic dial readers are attached even for single-entry probes.
@@ -540,5 +567,87 @@ component Label
                 assert_eq!(error.span.line, 3);
             }
         }
+    }
+}
+
+#[test]
+fn font_resets_write_both_inherited_variants() {
+    use exact_kernel_style::StyleId;
+    for keyword in ["inherit", "unset"] {
+        let source = format!("component App\n  view\n    text \"sample\" font=\"{keyword}\"\n");
+        let (plan, _) = lower_all_with_design(&source, None).unwrap();
+        let clear = |row: StyleId| {
+            plan.bindings
+                .iter()
+                .find(|b| {
+                    b.written && b.kind == exact_plan::BindingKind::Style && b.id == row as u16
+                })
+                .map(|b| b.expr)
+        };
+        let size = clear(StyleId::FontSize).expect("written font size reset");
+        for variant in [StyleId::FontVariantNumeric, StyleId::FontVariantLigatures] {
+            assert_eq!(clear(variant), Some(size), "{keyword} {variant:?}");
+        }
+    }
+}
+
+fn tone_value(ty: &str, expr: &str) -> Vec<LowerError> {
+    let source = format!("component App\n  state muted = true\n  state raw = \"soft\"\n  view\n    audio-panel tone={expr}\n");
+    let file = contract_syntax::parse(&source).unwrap();
+    let checked = contract_types::check(&file, contract_lower::tags::style).unwrap();
+    let analysis = contract_analyze::check(&checked).unwrap();
+    let mut options = contract_lower::LowerOptions::default();
+    let view = contract_lower::DeclaredView {
+        extension: "audio".into(),
+        props: [("tone".into(), ty.into())].into(),
+        ..Default::default()
+    };
+    options.declared_views.insert("audio-panel".into(), view);
+    contract_lower::lower_all_with_options(
+        &checked,
+        &analysis,
+        None,
+        false,
+        Profile::Web,
+        None,
+        contract_lower::ComponentTier::Inline,
+        options,
+        None,
+    )
+    .err()
+    .unwrap_or_default()
+}
+
+#[test]
+fn package_enum_props_check_each_possible_value() {
+    let pair = "enum<soft|bright>";
+    let choice = r#"(muted ? "soft" : "bright")"#;
+    for (ty, expr) in [
+        (pair, choice),
+        ("option<enum<soft|bright>>", choice),
+        (
+            "option<enum<soft|bright>>",
+            r#"some(muted ? "soft" : "bright")"#,
+        ),
+        (
+            "list<enum<soft|bright>>",
+            r#"["soft", muted ? "bright" : "soft"]"#,
+        ),
+        ("enum<soft|bright>[]", r#"["bright"]"#),
+    ] {
+        let errors = tone_value(ty, expr);
+        assert!(errors.is_empty(), "{ty} {expr}: {errors:?}");
+    }
+    for (ty, expr) in [
+        (pair, "raw"),
+        (pair, r#"(muted ? "soft" : "other")"#),
+        ("option<enum<soft|bright>>", r#"some("other")"#),
+        ("enum<soft|bright>[]", r#"["bright", raw]"#),
+    ] {
+        let errors = tone_value(ty, expr);
+        assert!(
+            errors.iter().any(|e| e.id == "contract-view-prop"),
+            "{ty} {expr}: {errors:?}"
+        );
     }
 }

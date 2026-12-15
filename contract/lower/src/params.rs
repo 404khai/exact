@@ -588,7 +588,8 @@ pub fn written_ranges(
 ) -> Vec<(u32, u32, LowerError)> {
     let resolver = Resolver::new(params, identities);
     let folds = folds(params, identities, file);
-    // Each ranged line: its index, its param, and its values.
+    // The fold uses only the first entry for a parameter. Duplicates get their own diagnostic.
+    let mut probed = std::collections::HashSet::new();
     let ranged: Vec<(usize, &ParamToken, Vec<&exact_forma::At<String>>)> = design
         .params
         .iter()
@@ -596,6 +597,9 @@ pub fn written_ranges(
         .filter_map(|(index, entry)| {
             let t = resolver.resolve(&entry.name.value).ok()?;
             let _ = range(&t.param)?;
+            if !probed.insert(t.token.as_str()) {
+                return None;
+            }
             let values = std::iter::once(&entry.value).chain(entry.whens.iter().map(|w| &w.value));
             Some((index, t, values.collect()))
         })

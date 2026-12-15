@@ -1,6 +1,7 @@
 # Web animation drops the percentage part of a translation
 
-**Status:** Open
+**Status:** Closed
+**Resolution:** The default web controller emits percentage translations and combines both units with CSS math in mixed frames. The regression inspects the frames passed to animate.
 **Systems:** Web motion
 **Author:** Compiler and motion audit
 **Date:** 2026-12-15

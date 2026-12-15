@@ -385,16 +385,20 @@ pub(crate) fn check_style_value(
         return crate::theme::mode_pins(cx, a);
     }
     // A length or number token in a row of another kind (LLP 1121 D3).
-    crate::theme::measure_row(cx, a, rows, ty.is_string(), &|alt| {
+    let check = |alt: &Attr| {
         let ty = match alt.value {
             Expr::Number(..) => Ty::Number,
             _ => Ty::String,
         };
         style_value(cx, alt, rows, &ty, fonts, scope, shapes, syntax)
-    })?;
+    };
+    crate::theme::measure_row(cx, a, rows, ty.is_string(), &check)?;
     // A name the design lacks, or a colour token in another row (LLP 1121 D3).
-    style_value(cx, a, rows, ty, fonts, scope, shapes, syntax)
-        .map_err(|e| crate::theme::token_error(cx, a, rows, e))
+    style_value(cx, a, rows, ty, fonts, scope, shapes, syntax).map_err(|e| {
+        crate::theme::token_error(cx, a, rows, e, |value| {
+            check(&Attr { value, ..a.clone() }).is_ok()
+        })
+    })
 }
 fn style_value(
     cx: &crate::cx::LowerCx,
@@ -613,7 +617,12 @@ fn style_value(
                 );
             }
             if rows.contains(&StyleId::TextIndent)
-                && (v.trim().ends_with('%') || v.contains("hanging") || v.contains("each-line"))
+                && crate::theme::measure_named(cx, v).is_none()
+                && (v.trim().ends_with('%')
+                    || v.split_ascii_whitespace().any(|word| {
+                        word.eq_ignore_ascii_case("hanging")
+                            || word.eq_ignore_ascii_case("each-line")
+                    }))
             {
                 return err("lower-attr-value", format!("`text-indent=\"{v}\"`: exact3 implements a length (a number of pixels, or `rem` or `em`; negative hangs the first line); a percentage of the containing block and the `hanging` and `each-line` keywords are not implemented. For a hanging indent write a negative length with the same `padding-left`"), span);
             }

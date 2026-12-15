@@ -1,6 +1,7 @@
 # Composite style variables bypass token resolution through bindings
 
-**Status:** Open
+**Status:** Closed
+**Resolution:** Style bindings resolve composite literals through state, derives and function results. The regression suite covers reassignment, missing names and preserving text outside style rows.
 **Systems:** Contract lowering, Forma
 **Author:** Compiler and motion audit
 **Date:** 2026-12-15

@@ -456,7 +456,8 @@ impl Lowerer<'_> {
                     if index < 2 && ty.is_string() {
                         return err("lower-attr-type", "a computed `flex` must be a number, a literal CSS shorthand or a choice of literal shorthands; for a computed basis write the longhands, as in `flex-grow=1 flex-shrink=1 flex-basis=w`", a.span);
                     }
-                    self.check_style(&component, &[row], &ty, font, scope)?;
+                    self.check_style(&component, &[row], &ty, font, scope)
+                        .map_err(|e| crate::theme::shorthand_error(a, &component, e))?;
                     bindings.push(style_row(row, code, a.written));
                 }
             }
@@ -488,7 +489,8 @@ impl Lowerer<'_> {
                         for (&row, value) in rows.iter().zip(sides) {
                             let (code, ty) = self.typed_code(&value, scope, locals)?;
                             let side = Attr { value, ..a.clone() };
-                            self.check_style(&side, &[row], &ty, font, scope)?;
+                            self.check_style(&side, &[row], &ty, font, scope)
+                                .map_err(|e| crate::theme::shorthand_error(a, &side, e))?;
                             bindings.push(style_row(row, code, a.written));
                         }
                         return Ok(());

@@ -1,6 +1,7 @@
 # Unsetting a parameter points to the wrong default location
 
-**Status:** Open
+**Status:** Closed
+**Resolution:** Default errors resolve through the source table. For declarations in the edited design they use the parameter location in the proposed text. Tests cover installed and local components.
 **Systems:** Forma server
 **Author:** Compiler and motion audit
 **Date:** 2026-12-15

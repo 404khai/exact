@@ -22,6 +22,8 @@
 //!   left as written, since it may be text; where it reaches a style row, a
 //!   `var()` in it naming no token is refused there ([`carried`]).
 
+mod bindings;
+
 use crate::{tags, LowerError};
 use contract_syntax::{Attr, DesignSource, Expr, File, Node, Span, TemplatePart, ThemeDecl};
 use contract_types::Checked;
@@ -157,6 +159,7 @@ pub fn rewrite(file: &mut File, tokens: &Tokens) -> Rewritten {
             rows(&mut frame.attrs, tokens, &mut out);
         }
     }
+    bindings::rewrite(file, tokens, &mut out);
     // A `fn`'s or a `derive`'s value that is one `var()` naming a token, through `?:` and `match`, is that token,
     // as a component's argument is: what reaches a row by a call (`background-color=typeColor(t)`) names it there.
     let mut refused = None;
@@ -694,8 +697,16 @@ fn text(
                 if fallback.is_some() && tokens.parsed {
                     fallbacks.push(text[range.clone()].to_string());
                 }
+                // A CSS substitution cannot join two tokens into a new design name.
+                let adjacent = |c: char| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-');
                 out.push_str(&text[at..range.start]);
+                if out.ends_with(adjacent) {
+                    out.push(' ');
+                }
                 out.push_str(&name);
+                if text[range.end..].starts_with(adjacent) {
+                    out.push(' ');
+                }
                 at = range.end;
             }
             Found::Bad(why) => return Err(why),
@@ -851,7 +862,7 @@ fn refusal(a: &Attr, why: Why, literal: &str, span: Span, tokens: &Tokens) -> Lo
                 .map(|(n, _)| n.as_str())
                 .collect();
             let listed = match declared.len() {
-                0 if !tokens.designed => "this app has no design: a `var(--name)` names a token its `app.forma` declares".to_string(),
+                0 if !tokens.designed => "this app has no design. Declare the token in `app.forma` or run `contract forma import css <stylesheet>`".to_string(),
                 0 => format!("the design declares no {said} token"),
                 n => {
                     let shown: Vec<String> = declared.iter().take(20).map(|n| format!("`{n}`")).collect();

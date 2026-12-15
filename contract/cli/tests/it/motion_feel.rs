@@ -370,3 +370,33 @@ fn migrate_keeps_the_scale_a_retired_press_factor_held() {
     assert_eq!(std::fs::read_to_string(&styles_path).unwrap(), styles);
     assert_eq!(std::fs::read_to_string(&consumer_path).unwrap(), consumer);
 }
+
+#[test]
+fn host_enum_accepts_every_possible_answer() {
+    let bake = |source: &str, field: &str, ty: &str| {
+        let src = format!("type Media = {{\n  {field}: {ty},\n}}\ncomponent Panel:\n  resource media = {source}() as shape Media\n  view:\n    text media.{field}\n");
+        contract::bake(contract::compile(&src).unwrap(), NoData)
+    };
+    for (source, field, narrow, missing) in [
+        ("exactViewport", "pointer", "fine", "coarse"),
+        ("exactViewport", "colorGamut", "srgb", "p3"),
+        ("exactPage", "visibilityState", "visible", "hidden"),
+        ("exactMIDI", "state", "denied", "granted"),
+        ("exactTransport", "state", "other", "stopped"),
+    ] {
+        let err = bake(source, field, &format!("enum<\"{narrow}\">"))
+            .err()
+            .expect("incomplete host enum");
+        assert!(
+            matches!(err, contract::BakeError::Lint { ref message, .. } if message.contains(missing) && message.contains(field)),
+            "{err:?}"
+        );
+        assert!(bake(source, field, "string").is_ok());
+    }
+    for ty in [
+        r#"enum<"none","coarse","fine">"#,
+        r#"enum<"coarse","none","fine","other">"#,
+    ] {
+        assert!(bake("exactViewport", "pointer", ty).is_ok());
+    }
+}

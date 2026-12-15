@@ -367,6 +367,12 @@ impl<'a> Builder<'a> {
                                 .unwrap_or_else(|| names_vec.first().cloned().unwrap_or_default());
                             self.tokens.insert((id, style_id), (names_vec, text));
                         }
+                    } else if !matches!(val, Value::Option(None)) && !bridge::unsets(b.id, &val) {
+                        let mut shown = String::new();
+                        exact_plan::value::untyped_json(&val, &mut shown);
+                        let name = style_id.name().replace('_', "-");
+                        self.journal
+                            .push(format!("view {id}: invalid {name} value {shown}; unset"));
                     }
                 }
             }

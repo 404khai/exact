@@ -1,6 +1,7 @@
 # The missing-design error omits the available CSS import command
 
-**Status:** Open
+**Status:** Closed
+**Resolution:** The no-design diagnostic names the CSS import command. The existing CLI regression now passes.
 **Systems:** Contract diagnostics, Forma
 **Author:** Compiler and motion audit
 **Date:** 2026-12-15

@@ -88,10 +88,7 @@ pub(crate) fn profiles(
         .tokens
         .iter()
         .enumerate()
-        .filter(|(_, t)| {
-            let text = t.value.value.trim();
-            bounded(t) && text.to_ascii_lowercase().starts_with("color(--") && parses(text)
-        })
+        .filter(|(_, t)| profile_color(&t.value.value))
         .map(|(i, _)| i)
         .collect();
     let mut taken = HashSet::new();

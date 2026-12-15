@@ -1,6 +1,7 @@
 # One missing color inside light-dark produces two errors
 
-**Status:** Open
+**Status:** Closed
+**Resolution:** The lowerer records failed synthetic expressions and skips the redundant style error at that literal. A regression checks separate rows with the same missing color.
 **Systems:** Contract lowering, Forma
 **Author:** Compiler and motion audit
 **Date:** 2026-12-15

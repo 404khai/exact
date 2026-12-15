@@ -1,6 +1,7 @@
 # The Contract test runner never binds its plan's color roles
 
-**Status:** Open
+**Status:** Closed
+**Resolution:** The CoreEngine test harness binds a candidate's plan roles during boot and refresh and installs them on success. Its scoped binding now restores the preceding session.
 **Systems:** Contract test runner, Forma
 **Author:** Compiler and motion audit
 **Date:** 2026-12-15

@@ -106,3 +106,22 @@ pub(super) fn dark_accent_fill(e: &Expr) -> bool {
         _ => false,
     }
 }
+
+/// A conditional label can be white only on the accent side of its own
+/// conditional fill. A shared identifier proves which arms can pair.
+pub(super) fn paired_label(foreground: &Expr, background: &Expr) -> bool {
+    let (Expr::Ternary(fg, yes, no, _), Expr::Ternary(bg, first, second, _)) =
+        (foreground, background)
+    else {
+        return false;
+    };
+    if !matches!((&**fg, &**bg), (Expr::Ident(a,_), Expr::Ident(b,_)) if a == b) {
+        return false;
+    }
+    let safe = |text: &Expr, fill: &Expr| match text {
+        Expr::Str(s, _) if super::white(s) => dark_accent_fill(fill),
+        Expr::Str(s, _) => exact_kernel_style::style::roles::role(s).is_some(),
+        _ => false,
+    };
+    safe(yes, first) && safe(no, second)
+}

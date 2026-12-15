@@ -1,6 +1,7 @@
 # Clippy rejects the direct derive alias loop
 
-**Status:** Open
+**Status:** Closed
+**Resolution:** The alias resolver checks its mode once before following identifier expressions. Clippy and the derive tests cover the change.
 **Systems:** Contract syntax
 **Author:** Compiler and motion audit
 **Date:** 2026-12-15
