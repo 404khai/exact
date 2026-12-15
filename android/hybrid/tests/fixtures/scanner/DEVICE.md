@@ -54,8 +54,8 @@ ordinary QR widget focused it. Double-tap produced event 1 with
 produced event 2 with `separate`. Opening the sheet, exploring over
 the covered surface, then activating Done left the count at two and
 returned focus to Sheet. In the camera fixture, activating Start moved
-focus to the system permission prompt. These checks cover focus and
-actions. Spoken feedback and physical touch exploration remain untested.
+focus to the system permission prompt. These emulator checks cover focus and
+actions. The phone measurements below cover touch exploration and playback.
 
 ## Shop, Frame and TalkBack on API 37
 
@@ -91,9 +91,41 @@ The scanner's `SurfaceView` passed the same sequence on API 37. It delivered
 one `separate` event per double tap and kept the same 540 × 300 surface
 through both clip changes.
 
-On physical phones, check TalkBack speech, touch exploration and the visible
-focus outline as the scanner scrolls. Verify camera permission, optical focus
-and capture in Frame.
+## Pixel 5 and Pixel 10a on 2026-12-15
+
+The Pixel 5 ran API 34 and the Pixel 10a ran API 36. Both ran signed
+arm64 builds. Frame and Shop used the host development profile.
+
+In Frame, grant camera access once and tap the live preview away from
+the center. Camera2 reported a metering region and `FOCUSED_LOCKED` on
+both phones. The shutter opened the color picker and disconnected the
+camera. Retake restored the preview. Pressing Home during the three-second
+timer and returning after the deadline reopened the live camera without
+a capture. Leaving Frame in front for the whole countdown opened the color
+picker. The test used camera state and accessible controls. It did not
+measure image sharpness or export a photo.
+
+In Shop, the native item field submitted `jkt-12` from the keyboard.
+The search request carried `JKT-12`. Selecting Hearthline Jacket sent
+`hearthline-jacket` and showed Add to cart at $123.58. A loopback server
+replayed `home.json`, `search-1.json` and `product-hearthline.json` from
+`apps/shop/data`. This covers the service and the view in the same app.
+The trial omitted product images and checkout.
+
+The scanner test mounted the ordinary QR image button and the separate
+surface in turn. With TalkBack enabled, Android's virtual touchscreen
+explored the exposed strip and sent two double taps. Each double tap delivered
+one event to the mounted widget. The green outline in screenshots matched
+the accessible bounds throughout. The widget stayed 540 × 300 pixels.
+
+| Phone | Initial vertical bounds | After one double tap | After two |
+| --- | --- | --- | --- |
+| Pixel 5 | 1818–1878 | 1578–1878 | 1818–1878 |
+| Pixel 10a | 1682–1742 | 1442–1742 | 1682–1742 |
+
+Android reported unmuted accessibility playback from the text-to-speech
+engine on both phones. Listening for wording and pronunciation and
+checking gestures by hand remain separate checks.
 
 ## Presentation checks
 
