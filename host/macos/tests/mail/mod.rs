@@ -1056,3 +1056,111 @@ fn exercise_list_share(worker: bool) {
         include_str!("ShareWindow.swift"),
     );
 }
+
+#[test]
+#[ignore = "builds and starts two signed AppKit windows"]
+fn mac_store_relinks_its_cargo_library() {
+    let app = tempfile::Builder::new()
+        .prefix("store app ")
+        .tempdir()
+        .unwrap();
+    let dir = app.path();
+    let out = workspace_root().join("target/macos-store-package");
+    fs::write(
+        dir.join("app.json"),
+        r#"{
+        "app":{"name":"StoreMail","id":"org.example.storemail"},
+        "host":{"macos":{"store":true,"workerEngine":true}},
+        "rust":{"module":{"package":"mail-data"}}
+    }"#,
+    )
+    .unwrap();
+    fs::write(
+        dir.join("app.contract"),
+        r#"component App:
+  resource title = subject() as shape string
+  view:
+    text title testId="subject"
+"#,
+    )
+    .unwrap();
+    fs::write(
+        dir.join("store.rs"),
+        r#"
+pub struct Store;
+impl Store {
+    pub fn open(_: std::path::PathBuf) -> Result<Self, String> { Ok(Self) }
+    pub fn call(&mut self, name: &str, _: &[u8]) -> exact_engine_api::Reply {
+        assert_eq!(name, "subject");
+        let reply = exact_plan::Value::str(mail_data::subject());
+        exact_engine_api::Reply::Called(Ok(reply.to_bytes()))
+    }
+}"#,
+    )
+    .unwrap();
+    fs::write(
+        dir.join("Cargo.toml"),
+        r#"[package]
+name='mail-data'
+version='1.0.0'
+edition='2021'
+[workspace]
+[dependencies]
+expose={path='expose'}
+"#,
+    )
+    .unwrap();
+    fs::create_dir_all(dir.join("expose/src")).unwrap();
+    fs::write(
+        dir.join("expose/Cargo.toml"),
+        "[package]\nname='expose'\nversion='1.0.0'\nedition='2021'\n[lib]\nproc-macro=true\n",
+    )
+    .unwrap();
+    fs::write(
+        dir.join("expose/src/lib.rs"),
+        r#"use proc_macro::TokenStream;
+#[proc_macro_attribute]
+pub fn entry(_: TokenStream, item: TokenStream) -> TokenStream {
+    item
+}
+"#,
+    )
+    .unwrap();
+    fs::create_dir(dir.join("src")).unwrap();
+    let source = dir.join("src/lib.rs");
+    for subject in ["First", "Revised"] {
+        fs::write(
+            &source,
+            format!("#[expose::entry]\npub fn subject() -> &'static str {{ {subject:?} }}"),
+        )
+        .unwrap();
+        if !dir.join("Cargo.lock").exists() {
+            assert!(Command::new("cargo")
+                .current_dir(dir)
+                .args(["generate-lockfile", "--offline"])
+                .status()
+                .unwrap()
+                .success());
+        }
+        let exercise = r#"
+extension ExactMacAppDelegate {
+  @MainActor func exerciseWindow() {
+    applicationDidFinishLaunching(Notification(name: NSApplication.didFinishLaunchingNotification))
+    guard let host = sessionView else { fatalError("missing session") }
+    let timeout = Date().addingTimeInterval(5)
+    while Date() < timeout {
+      if let node = host.testIds.first(where: { $0.value == "subject" })?.key,
+        let text = host.snapshot?.text(node), !text.isEmpty {
+        guard text == "EXPECTED" else { fatalError("stale subject \(text)") }
+        return
+      }
+      RunLoop.main.run(until: Date().addingTimeInterval(0.01))
+    }
+    fatalError("missing subject")
+  }
+}
+"#
+        .replace("EXPECTED", subject);
+        exercise_window(dir, &out, "StoreMail", &exercise, false);
+    }
+}
