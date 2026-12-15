@@ -1893,6 +1893,9 @@ If the clip turns within this interval, the distance between reports
 can be small even at high speed. Core uses the previous lead on the
 first step back within the limits of LLP 1190 C10. This lets AppKit
 recycle the rows leaving the window before the next large step.
+If the clip turns twice near the same edge, the second turn can need
+those edge rows immediately. Keep them within the existing window
+when the full buffer ahead still fits (LLP 1190 C10).
 
 If the worker queue fills, keep the unaccepted position in the window's
 pending reports. Retry after draining the worker, including a wake that
