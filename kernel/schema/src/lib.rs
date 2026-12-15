@@ -22,6 +22,7 @@ pub use generated::*;
 pub mod bars;
 pub mod confirmation;
 pub mod control;
+pub mod detents;
 mod enums;
 pub mod font_features;
 pub mod font_variations;

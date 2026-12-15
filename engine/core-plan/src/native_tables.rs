@@ -168,7 +168,7 @@ pub struct NativeTables {
     #[cfg(not(exact_native))]
     pub(crate) host: crate::AdmissionHost,
     #[cfg(exact_native)]
-    check: Option<fn(&Plan, &mut crate::Admission)>,
+    check: Option<fn(&Plan, bool, &mut crate::Admission)>,
     #[cfg(exact_native)]
     pub field: Option<rows::Field>,
     #[cfg(exact_native)]
@@ -238,7 +238,7 @@ impl NativeTables {
             },
             #[cfg(exact_native)]
             dialog: if MASK & DIALOG != 0 {
-                Some(rows::closedby)
+                Some(rows::dialog)
             } else {
                 None
             },
@@ -262,10 +262,67 @@ impl NativeTables {
     }
 
     #[cfg(exact_native)]
-    pub(crate) fn admit(self, plan: &Plan, admission: &mut crate::Admission) {
+    pub(crate) fn admit(self, plan: &Plan, uikit: bool, admission: &mut crate::Admission) {
         if let Some(check) = self.check {
-            check(plan, admission);
+            check(plan, uikit, admission);
         }
+    }
+}
+
+#[cfg(not(exact_core_no_std))]
+fn grabber(value: &str) -> Option<u32> {
+    match value {
+        "auto" => Some(0),
+        "visible" => Some(1),
+        "hidden" => Some(2),
+        _ => None,
+    }
+}
+
+/// The build tool checks the same closed choices as the mounted UIKit reader.
+#[cfg(not(exact_core_no_std))]
+pub(crate) fn check_sheet(
+    plan: &Plan,
+    node: &exact_plan::NodesRow,
+    binding: &exact_plan::BindingsRow,
+    uikit: bool,
+    admission: &mut crate::Admission,
+) {
+    use exact_schema::PropId;
+    let valid: fn(&str) -> bool = match PropId::from_wire(binding.id) {
+        Some(PropId::NavigationDetent) => |s| exact_schema::detents::validate(s).is_ok(),
+        Some(PropId::NavigationGrabber) => |s| grabber(s).is_some(),
+        _ => return,
+    };
+    if !uikit
+        || !crate::sites::dialog_block(plan, node)
+        || node.bindings.iter().any(|id| {
+            let b = plan.binding(id);
+            if b.kind != BindingKind::Prop {
+                return false;
+            }
+            match PropId::from_wire(b.id) {
+                Some(PropId::Popover) => true,
+                Some(PropId::AccessibilityRole) => {
+                    crate::code::binding_closed_values(plan, &b, |v| {
+                        (!is_alertdialog_role(v.as_str()?)).then_some(())
+                    })
+                    .is_none()
+                }
+                _ => false,
+            }
+        })
+    {
+        *admission
+            .missing
+            .entry(crate::binding_name(binding))
+            .or_default() += 1;
+    } else if crate::code::binding_closed_values(plan, binding, |v| {
+        valid(v.as_str()?).then_some(())
+    })
+    .is_none()
+    {
+        admission.count(format!("value.{}", crate::binding_name(binding)), 1, false);
     }
 }
 
@@ -300,7 +357,11 @@ mod rows {
     use exact_scene::{FieldHints, Side, Sides};
     use exact_schema::{NodeType, PropId};
 
-    pub(super) fn check<const MASK: u8>(plan: &super::Plan, admission: &mut crate::Admission) {
+    pub(super) fn check<const MASK: u8>(
+        plan: &super::Plan,
+        uikit: bool,
+        admission: &mut crate::Admission,
+    ) {
         let mut targets = None;
         for node in plan.nodes.iter() {
             for binding in node
@@ -344,6 +405,12 @@ mod rows {
                     }
                     Some(PropId::ViewportFit) if MASK & super::VIEWPORT != 0 => {
                         |s| viewport_cover(s).is_ok()
+                    }
+                    Some(PropId::NavigationDetent | PropId::NavigationGrabber)
+                        if MASK & super::DIALOG != 0 =>
+                    {
+                        super::check_sheet(plan, &node, &binding, uikit, admission);
+                        continue;
                     }
                     Some(PropId::Closedby) if MASK & super::DIALOG != 0 => {
                         |s| closedby_value(s).is_ok()
@@ -432,7 +499,7 @@ mod rows {
     pub type Field = fn(&Properties, &str, &mut FieldHints) -> Result<(), String>;
     pub type Effect = fn(u32, Option<f32>, Option<bool>, bool, &mut Sides);
 
-    pub type Dialog = fn(&Properties) -> Result<u32, String>;
+    pub type Dialog = fn(&Properties) -> Result<(u32, String, u32), String>;
     pub type Part = fn(&Properties) -> Result<(Option<u32>, bool), String>;
     pub type Snap = fn(
         &exact_core::CoreSession,
@@ -444,12 +511,19 @@ mod rows {
         &mut Sides,
     );
 
-    pub(super) fn closedby(props: &Properties) -> Result<u32, String> {
-        closedby_value(
+    pub(super) fn dialog(props: &Properties) -> Result<(u32, String, u32), String> {
+        let closes = closedby_value(
             word(props, PropId::Closedby)?
                 .as_deref()
                 .unwrap_or("closerequest"),
-        )
+        )?;
+        let detents = word(props, PropId::NavigationDetent)?
+            .filter(|s| !s.trim_matches(' ').is_empty())
+            .unwrap_or_default();
+        let grabber = word(props, PropId::NavigationGrabber)?;
+        let grabber = super::grabber(grabber.as_deref().unwrap_or("auto"))
+            .ok_or("navigationGrabber needs visible, hidden or auto")?;
+        Ok((closes, detents, grabber))
     }
 
     fn closedby_value(value: &str) -> Result<u32, String> {

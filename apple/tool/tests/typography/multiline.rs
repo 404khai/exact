@@ -686,7 +686,6 @@ struct MultilineLineHeightMain {
   }
 
   static func main() {
-    editorRectangles()
     intrinsicWidths()
     // Stack a body and caption across many rows. Rounding each box changes the last baseline.
     for scale: CGFloat in [3, 2, 1, 3] {
@@ -781,6 +780,9 @@ struct MultilineLineHeightMain {
     )
     check(tenMetrics.height == 400.0, "10 lines at 40pt must measure 400pt, got \(tenMetrics.height)")
 
+    // Run the editor comparison after the targeted checks so each deliberately
+    // broken measurement still fails at its own diagnostic.
+    editorRectangles()
     print("MULTILINE_LINE_HEIGHT_MEASURE_PASSED")
     exit(0)
   }
