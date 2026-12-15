@@ -63,12 +63,16 @@ macro_rules! initial_row {
 }
 // Exhaustive patterns make a new record field a compile error, even before the schema audit.
 macro_rules! rows {
-    ($ops:ident, $ty:ident, $table:ident, $id:expr, {$($field:ident: $value:expr),* $(,)?}, {$($wire:ident: $reason:expr),* $(,)?}) => {{
+    ($ops:ident, $ty:ident, $table:ident $(+ $companion:ident)?, $id:expr, {$($field:ident: $value:expr),* $(,)?}, {$($wire:ident: $reason:expr),* $(,)?}) => {{
         let $ty { node: _, $($field: _,)* $($wire: _,)* } = $ty::default();
+        let remove = |sides: &mut Sides, key: u64| {
+            sides.$table.remove(&key);
+            $(sides.$companion.remove(&key);)?
+        };
         $(for action in ["set", "change", "remove"] {
             add(&mut $ops, concat!(stringify!($ty), ".", stringify!($field)), action, move |t| {
                 let key = $id as u64;
-                if action == "remove" { t.sides.$table.remove(&key); }
+                if action == "remove" { remove(&mut t.sides, key); }
                 else {
                     let row = t.sides.$table.entry(key).or_insert((initial_row!($ty,$id), String::new()));
                     row.0.$field = if action == "set" { $value } else { $value + $value };
@@ -228,7 +232,7 @@ pub fn operations() -> Vec<Operation> {
     rows!(ops, ClipRect, clips, 50, {x:5.,y:5.,width:70.,height:30.}, {});
     rows!(ops, ScrollExtent, scroll_extents, 50, {width:100.,height:140.,keyboard_dismissal:1}, {});
     rows!(ops, PaintOrder, stacking, 1, {rank:1i64,isolated:1,policy:1}, {});
-    rows!(ops, Paint, paints, 1, {
+    rows!(ops, Paint, paints + border_patterns, 1, {
         background_light:0x11223344u32,background_dark:0x22334455u32,
         top:2.,top_light:0x11223344u32,top_dark:0x22334455u32,
         right:2.,right_light:0x11223344u32,right_dark:0x22334455u32,
@@ -311,6 +315,11 @@ pub fn operations() -> Vec<Operation> {
         let mut row = t.sides.paints.remove(&1).unwrap();
         row.0.node = 50;
         t.sides.paints.insert(50, row);
+        t.sides.border_patterns.remove(&50);
+        if let Some(mut pattern) = t.sides.border_patterns.remove(&1) {
+            pattern.0.node = 50;
+            t.sides.border_patterns.insert(50, pattern);
+        }
     });
     let Entry {
         visit: _,
@@ -568,6 +577,32 @@ fn case_with_coverage(
     }
     json!({"name":format!("schema-{}",sequence.iter().map(usize::to_string).collect::<Vec<_>>().join("-")),"revisions":revisions})
 }
+#[test]
+fn patterned_paint_moves_and_retires_with_its_style() {
+    let ops = operations();
+    let find = |field, action| {
+        ops.iter()
+            .position(|op| op.field == field && op.action == action)
+            .unwrap()
+    };
+    let dashed = find("BorderPattern.styles", "set");
+    for (next, moved) in [
+        (find("Paint.background_light", "remove"), false),
+        (find("Paint.node", "move"), true),
+    ] {
+        let mut scene = Snapshot::default();
+        for step in case(&ops, &[dashed, next])["revisions"].as_array().unwrap() {
+            scene
+                .apply(&serde_json::from_value(step.clone()).unwrap())
+                .unwrap();
+        }
+        assert!(scene.row::<Paint>(1).is_none());
+        assert!(scene.row::<BorderPattern>(1).is_none());
+        assert_eq!(scene.row::<Paint>(50).is_some(), moved);
+        assert_eq!(scene.row::<BorderPattern>(50).is_some(), moved);
+    }
+}
+
 #[test]
 fn schema_operations_cover_single_records() {
     let ops = operations();
