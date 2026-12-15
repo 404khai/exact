@@ -434,8 +434,8 @@ pub(crate) fn client(plan: &Plan) -> bool {
 pub(crate) fn scalar_session(plan: &Plan) -> bool {
     plan.router.is_some()
         && !crate::routes::expanded(plan)
-        && !plan.handlers.is_empty()
         && plan.mutations.is_empty()
         && !crate::admission::clock::enabled(plan)
-        && !crate::resource::slots(plan).is_empty()
+        && ((!plan.handlers.is_empty() && !crate::resource::slots(plan).is_empty())
+            || (!plan.resources.is_empty() && !plan.facts.replies.sites.is_empty()))
 }

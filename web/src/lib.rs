@@ -597,7 +597,7 @@ fn prepare_inner(
     if plan.facts.replies.enabled()
         && (snapshot.is_some()
             || options.fragment.is_some()
-            || plan.router.is_some() && !plan.facts.replies.routed_editor()
+            || plan.router.is_some() && plan.facts.replies.has_streams()
             || static_pages::has_static_pages(&plan))
     {
         return Err(refusal(
@@ -851,7 +851,9 @@ fn prepare_inner(
     let mut tabs_by_document = BTreeMap::new();
     let mut document_files = std::collections::BTreeSet::new();
     let client_shell = plan.facts.route_options.client_shell;
-    let full_documents = !client_shell
+    // Live readers use a per-document policy. Split regions require a separate module policy.
+    let can_split = !client_shell && !plan.facts.replies.enabled();
+    let full_documents = can_split
         && options.fragment.is_none()
         && census.embed.is_none()
         && snapshot.is_none()
@@ -878,7 +880,7 @@ fn prepare_inner(
         literal_regions,
         request_regions,
     ) && !uses_sdui
-        && !client_shell;
+        && can_split;
     census.tx_split = tx_split;
     let release_single_session = tx_opt::release_single_session(&plan, options, census, tx_split);
     census.data_regions = full_documents
@@ -1243,7 +1245,8 @@ fn prepare_inner(
         } else if let Some(root) = &options.fragment {
             embed_build::fragment_document(root, scheme, &mode_css, &layout_css, &page.html)
         } else {
-            if client_shell && !options.development {
+            // Keep the reader inline so the published policy includes its script digest.
+            if client_shell && !options.development && !plan.facts.replies.enabled() {
                 output::cache_session(&mut page, &mut files);
             }
             output::open_document(
