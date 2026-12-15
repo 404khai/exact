@@ -60,6 +60,7 @@ struct Probe {
     button.sendAction(items[1])
     precondition(host.choices == ["p"])
     precondition(button.titleLabel!.frame.minX > button.bounds.midX)
+    precondition(button.titleLabel!.textAlignment == .right)
     // Accessibility can apply the direction before the face is updated.
     button.semanticContentAttribute = .forceRightToLeft
     scene.select.flags = SceneFlag.layoutRtl
@@ -67,12 +68,14 @@ struct Probe {
     sync()
     precondition(button.effectiveUserInterfaceLayoutDirection == .rightToLeft)
     precondition(button.titleLabel!.frame.maxX < button.bounds.midX)
+    precondition(button.titleLabel!.textAlignment == .left)
     scene.select.flags = SceneFlag.disabled
     scene.style.alignment = SceneKernelTextAlign.center.rawValue + 1
     scene.size = 23
     scene.ink = ExactSceneTextColour()
     sync()
     precondition(!button.isEnabled && button.contentHorizontalAlignment == .center)
+    precondition(button.titleLabel!.textAlignment == .center)
     precondition(button.configuration?.baseForegroundColor == .purple)
     precondition(button.titleLabel!.font.pointSize == 23)
     scene.value = "other"

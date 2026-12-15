@@ -59,7 +59,8 @@ extension SessionView {
     }
     let style: ExactSceneTextStyle? = snapshot.row(id, .textstyle)
     let alignment = style?.alignment ?? 0
-    switch alignment == 0 ? .natural : textAlignment(alignment - 1) {
+    let position: NSTextAlignment = alignment == 0 ? .natural : textAlignment(alignment - 1)
+    switch position {
     case .left: select.contentHorizontalAlignment = .left
     case .right: select.contentHorizontalAlignment = .right
     case .center: select.contentHorizontalAlignment = .center
@@ -90,5 +91,6 @@ extension SessionView {
     select.menu = UIMenu(children: actions)
     select.showsMenuAsPrimaryAction = true
     select.changesSelectionAsPrimaryAction = chosen != nil
+    select.titleLabel?.textAlignment = position
   }
 }
