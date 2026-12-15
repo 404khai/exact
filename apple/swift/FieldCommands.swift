@@ -22,6 +22,7 @@ extension SessionView {
       return takeFieldCommands(owner, buffer, receive)
     }
     var sharing = shareCommands(self)
+    var opening = openURLCommands(self)
     var explicit = false
     var start = commands.startIndex
     for (index, command) in commands.enumerated() {
@@ -35,6 +36,8 @@ extension SessionView {
         revealElement(commands[start...index])
       case 48...52, 54, 55:
         continue
+      case 57...59:
+        opening.apply(kind, argument)
       default:
         sharing.apply(self, kind, argument)
       }
@@ -50,6 +53,14 @@ private struct NoShareCommands {
 
 @inline(__always) private func shareCommands<T: UIView>(_: T) -> NoShareCommands {
   NoShareCommands()
+}
+
+private struct NoOpenURLCommands {
+  @inline(__always) func apply(_: UInt32, _: UInt32) {}
+}
+
+@inline(__always) private func openURLCommands<T: UIView>(_: T) -> NoOpenURLCommands {
+  NoOpenURLCommands()
 }
 
 extension SessionView {

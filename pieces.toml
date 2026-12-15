@@ -501,6 +501,7 @@ grow = [
   [10, "Validate the deployment requirement once for stamped and linked iOS bundles. LLP 1242 D3."],
   [31, "Limit text box trimming to paragraphs drawn by a single label (LLP 1172.001 E11)."],
   [9, "Honor the iOS status bar preference for both stamped and linked apps. LLP 1242."],
+  [2, "Stamp open_url.schemes into the Info.plist of linked hosts too, where the UIKit opener reads them. LLP 1258.001 D3."],
 ]
 
 [[piece]]
@@ -1029,6 +1030,7 @@ grow = [
   [138, "Present native range sliders and deliver stepped input and change events only in products that select them."],
   [11, "Select option measurement with the UIKit pop-up in generated and reloadable products."],
   [26, "Bind the name to each AppKit session before its worker starts. LLP 1252 section 8."],
+  [156, "Open a one-argument openURL from UIKit after its frame is shown, only for allowed and declared schemes, with OpenURL.swift linked only when a plan uses it and one refusal shared by the build, exact check ios and the resident preflight. LLP 1258.001 D3."],
 ]
 
 [[piece]]
@@ -1569,6 +1571,7 @@ grow = [
   [4, "Publish the range control row when the bounds and step are implicit."],
   [117, "Measure the widest option in the native pop-up font and invalidate its flex width when labels change."],
   [49, "Resolve internal named links and the Settings shortcut on AppKit and publish the page name. LLP 1212.002 D3."],
+  [19, "Admit and drain a one-argument openURL on UIKit and refuse the reply form under its own key there. LLP 1258.001 D3."],
 ]
 
 [[piece]]

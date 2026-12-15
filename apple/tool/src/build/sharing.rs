@@ -5,6 +5,38 @@ pub(super) fn uses_share(plan: &exact_plan::Plan) -> bool {
     exact_core_plan::any_command(plan, |name, _| name == "share")
 }
 
+pub(super) fn uses_open_url(plan: &exact_plan::Plan) -> bool {
+    exact_core_plan::any_command(plan, |name, n| name == "openURL" && n == 1)
+}
+
+/// The admission key and reason when UIKit cannot run the sharing or URL commands `plan`
+/// issues. The build, `exact check ios` and the resident preflight refuse alike.
+pub(crate) fn command_refusal(
+    plan: &exact_plan::Plan,
+    canvas: bool,
+    origin: bool,
+) -> Option<(&'static str, &'static str)> {
+    if exact_core_plan::any_command(plan, |name, n| name == "openURL" && n == 2) {
+        return Some((
+            "command.openURL.reply",
+            "UIKit cannot report whether openURL(url, id) opened; call openURL(url)",
+        ));
+    }
+    if !canvas && !origin {
+        None
+    } else if uses_share(plan) {
+        Some((
+            "command.share",
+            "Sharing requires the captured UIKit session",
+        ))
+    } else {
+        uses_open_url(plan).then_some((
+            "command.openURL",
+            "openURL requires the captured UIKit session",
+        ))
+    }
+}
+
 pub(super) fn emit_drain(
     inputs: Option<CapturedInputs>,
     sources: &mut Vec<PathBuf>,
@@ -25,17 +57,22 @@ pub(super) fn emit_drain(
     );
 }
 
+#[allow(clippy::too_many_arguments)]
 pub(super) fn emit(
     inputs: Option<CapturedInputs>,
     has_drain: bool,
     share: bool,
     reveal: bool,
+    open_url: bool,
     sources: &mut Vec<PathBuf>,
     header: &mut String,
     swift: &mut String,
 ) {
-    if !has_drain && (share || reveal) {
+    if !has_drain && (share || reveal || open_url) {
         emit_drain(inputs, sources, header, swift);
+    }
+    if open_url {
+        sources.push(crate::root().join("apple/swift/OpenURL.swift"));
     }
     if share {
         sources.push(crate::root().join("apple/swift/ShareRequest.swift"));
@@ -72,6 +109,7 @@ fn a_share_without_a_field_selects_one_acknowledged_command_drain() {
             field_drain,
             true,
             true,
+            false,
             &mut sources,
             &mut header,
             &mut registry,
@@ -103,6 +141,7 @@ fn a_reveal_without_fields_or_sharing_selects_the_session_drain() {
         false,
         false,
         true,
+        false,
         &mut sources,
         &mut header,
         &mut registry,
@@ -113,3 +152,7 @@ fn a_reveal_without_fields_or_sharing_selects_the_session_drain() {
     assert!(header.contains("exact_session_take_host_commands"));
     assert!(registry.contains("exact_session_acknowledge_host_commands"));
 }
+
+#[cfg(test)]
+#[path = "open_url_tests.rs"]
+mod open_url_tests;

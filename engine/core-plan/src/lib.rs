@@ -266,7 +266,7 @@ impl Links {
                     (SELECT & self.property_mask & HOST_COMMANDS != 0
                         && ((matches!(host, AdmissionHost::UIKit | AdmissionHost::AppKit) && key == "command.share")
                             || ((appkit || uikit) && key == "command.scrollIntoView")
-                            || (uikit && key == "command.scrollBy")
+                            || (uikit && matches!(key, "command.scrollBy" | "command.openURL"))
                             || (appkit && key.strip_prefix("command.").is_some_and(appkit_command))))
                     .then_some(Lower::Metadata)
                 })

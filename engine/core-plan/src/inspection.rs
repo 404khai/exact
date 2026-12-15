@@ -197,7 +197,18 @@ pub(super) fn inspect_selected<const DATA: bool, const SELECT: u32>(
                     && p.module_named(name).is_none()
                     && !*clipboard_writer.get_or_insert_with(|| clipboard_writer_required(p));
                 if !dormant_copy && (!controls() || name == support::ROOT_FONT_COMMAND) {
-                    mapped(format!("command.{name}"), 1);
+                    // The form naming an element to hear `opened` or `failed` needs a reply
+                    // UIKit does not deliver, so it is counted apart where UIKit admits the
+                    // one-argument form. Elsewhere both forms share one key.
+                    if SELECT & HOST_COMMANDS != 0
+                        && name == "openURL"
+                        && i.second == 2
+                        && native_tables::uikit_scene(host, links.style_column)
+                    {
+                        mapped("command.openURL.reply".into(), 1);
+                    } else {
+                        mapped(format!("command.{name}"), 1);
+                    }
                 }
             }
             if DATA

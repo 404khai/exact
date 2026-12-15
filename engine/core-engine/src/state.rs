@@ -45,6 +45,8 @@ pub enum HostCommand<Id = u32, Target = u32> {
     Share(Option<Box<ShareRequest<Id>>>),
     /// Named scroll view and signed x/y distances as finite float bits.
     ScrollBy(Id, [u32; 2]),
+    /// The authored URL. The host checks it, since only the host knows its schemes.
+    OpenUrl(String),
 }
 
 #[cfg(not(exact_core_no_std))]
