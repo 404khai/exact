@@ -126,13 +126,7 @@ component App:
 
 An accepted action sends its captured values in statement order. Game-side value refusals, including a number outside the game’s integer range, reach the canvas’s `error=` handler. Use `message=` on the same canvas to receive game edits as JSON with `topic` and `payload`. An edit with a nonfinite float or a 64-bit integer outside the safe integer range raises a canvas error. Subsequent edits still arrive. An older bundle can still receive text through `postMessage`. Rebuild it with input declarations to use named sends.
 
-To retry a refused input, give the send a string ID such as `sendGameMessage("world", "edit", patch, revision.toString())`. Keep the value in app state. The canvas’s `message=` action receives these JSON messages for tagged sends.
-
-- `{"type":"inputBlocked","topic":"edit","requestId":"3","limit":"messages"}` identifies a send that would exceed 64 outstanding messages. The limit is `"bytes"` when the outstanding payloads would exceed 65,536 bytes.
-- `{"type":"inputReady"}` arrives once when the worker frees space. Retry the values you retained. A large send can still block again. A closed canvas cannot wake its replacement.
-- `{"type":"inputRefused","topic":"edit","requestId":"3"}` accompanies a non-capacity error. Check the canvas error before sending a corrected value.
-
-The host never replays messages automatically. A preview can retain just the newest revision per file. A command log can keep each refused command in order. Three-argument sends keep the ordinary canvas error path.
+For [app-controlled retries](GAME-INPUT.md), pass a fourth string argument such as `sendGameMessage("world", "edit", patch, revision.toString())`. The canvas reports a blocked send by topic and ID, then sends `inputReady` when space returns. The app chooses which values to retry.
 
 To resize the game's backing buffer from a control, bind `canvas surface=world(renderScale=scale)` to a numeric Contract state such as `state scale = 1`. Set `scale = 0.5` in an action to halve the pixel ratio. The same worker keeps running and the canvas keeps its CSS dimensions. A new mount starts at the current scale. The game accepts a finite scale greater than zero and at most four. Its canvas `error=` action receives a resize refusal.
 
