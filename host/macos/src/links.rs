@@ -829,14 +829,30 @@ func macWhitespaceWraps(_ raw: UInt32) -> Bool {
 "#,
         );
     }
+    swift.push_str(
+        "func snapshotDocumentTitle(_ host: SessionView, _ snapshot: Snapshot) -> String {\n",
+    );
+    if selected.nav_chrome && selected.multi_window {
+        swift.push_str(
+            r#"  if !host.isPrimaryWindow,
+    let app = NSApp.delegate as? ExactMacAppDelegate,
+    let registry = app.windowRegistryStorage as? MacWindowRegistry,
+    registry.windowName(host.sessionId) == "settings" {
+    for entry in snapshot.entries.reversed()
+      where entry.node != 0 && host.routeRoots.toolbarRoutes.contains(entry.node) {
+      let heading = stringBytes {
+        exact_snapshot_side_text(snapshot.raw, SceneTable.chrome.rawValue, UInt64(entry.node), $0)
+      }
+      if !heading.isEmpty { return heading }
+    }
+  }
+"#,
+        );
+    }
     if selected.scene_admission {
-        swift.push_str(
-            "func snapshotDocumentTitle(_ snapshot: Snapshot) -> String { stringBytes { exact_snapshot_title(snapshot.raw, $0) } }\n",
-        );
+        swift.push_str("  return stringBytes { exact_snapshot_title(snapshot.raw, $0) }\n}\n");
     } else {
-        swift.push_str(
-            "@inline(__always) func snapshotDocumentTitle(_ snapshot: Snapshot) -> String { \"\" }\n",
-        );
+        swift.push_str("  return \"\"\n}\n");
     }
     if selected.test_identifiers {
         swift.push_str(

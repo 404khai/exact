@@ -2,6 +2,28 @@
 use exact_plan::BindingKind;
 use exact_plan::Plan;
 
+/// The builder and mounted link resolve the same Settings command (LLP 1253.001).
+pub fn appkit_settings_shortcut(keys: &str) -> bool {
+    keys.split_whitespace().any(|token| {
+        let Some((modifier, key)) = token.split_once('+') else {
+            return false;
+        };
+        (key == "," || key.eq_ignore_ascii_case("comma"))
+            && ["meta", "cmd", "command"]
+                .iter()
+                .any(|m| modifier.eq_ignore_ascii_case(m))
+    })
+}
+
+/// The host labels unnamed windows separately from authored names.
+pub fn appkit_window_name(target: &str) -> bool {
+    !target.is_empty()
+        && !target.starts_with('_')
+        && !target
+            .strip_prefix("window-")
+            .is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
+}
+
 /// Single source of truth for UIKit popover presentation semantics (`P11`), shared
 /// between `engine/core-engine` (`Dialogs::entry`/`publish`) and `apple/tool` (`admit_ios_plan`).
 #[inline]

@@ -106,11 +106,22 @@ extension ExactMacAppDelegate {
     }
     press("again", in: host)
     let replacement = message(4)
+    guard label("window-name", in: host) == "Window main.",
+      label("window-name", in: replacement) == "Window ."
+    else { fatalError("wrong primary or unnamed window identity") }
+    press("compose", in: host)
+    let compose = message(5)
+    precondition(label("window-name", in: compose) == "Window compose.")
+    press("compose-away", in: host)
+    until("retarget same named window") {
+      windows.liveCount == 4 && label("other", in: compose) == "Other"
+        && label("window-name", in: compose) == "Window compose."
+    }
     let before = exact_app_auth_epoch(appHandle)
     press("sign-out", in: host)
     until("sibling sign-out") {
       label("login", in: host) == "Signed out" && windows.liveCount == 1
-        && detail.session == nil && replacement.session == nil
+        && detail.session == nil && replacement.session == nil && compose.session == nil
     }
     guard findAppWindowByTarget(appHandle, target) == 0 else { fatalError("stale target") }
     let late = windows.openAuxiliaryWindow(

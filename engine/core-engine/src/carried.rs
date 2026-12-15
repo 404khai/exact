@@ -992,6 +992,13 @@ pub(super) fn target_prop(properties: &exact_core::scene_delta::Properties) -> O
     use exact_core_plan::vocab::PropId;
     match properties.carried()?.get(PropId::Target as u16) {
         Some(Value::Str(s)) => s.try_string().ok(),
+        #[cfg(all(exact_native, exact_host_appkit))]
+        None if shortcut_prop(properties)
+            .as_deref()
+            .is_some_and(exact_core_plan::native_tables::appkit_settings_shortcut) =>
+        {
+            Some("settings".into())
+        }
         _ => None,
     }
 }
