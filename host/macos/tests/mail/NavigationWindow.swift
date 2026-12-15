@@ -406,9 +406,11 @@ extension ExactMacAppDelegate {
     checkEdges(pane.safeAreaInsets.top, allocation.size)
     precondition(editor.superview === pane)
     func labels() -> [String] { paneWindow.toolbar?.items.map(\.label) ?? [] }
-    func sendKey(_ text: String, code: UInt16, to target: NSWindow) {
+    func sendKey(
+      _ text: String, code: UInt16, to target: NSWindow, modifiers: NSEvent.ModifierFlags = []
+    ) {
       let key = NSEvent.keyEvent(
-        with: .keyDown, location: .zero, modifierFlags: [],
+        with: .keyDown, location: .zero, modifierFlags: modifiers,
         timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: target.windowNumber,
         context: nil, characters: text, charactersIgnoringModifiers: text, isARepeat: false,
         keyCode: code)!
@@ -572,6 +574,10 @@ extension ExactMacAppDelegate {
     sendKey("j", code: 38, to: paneWindow)
     sendKey("j", code: 38, to: inner)
     checkKeys("EjAjCj")
+    let beforeHandled = host.keyLoopRebuildCount
+    sendKey("\t", code: 48, to: inner)
+    checkKeys("EjAjCjCTab")
+    precondition(inner.firstResponder === inner && host.keyLoopRebuildCount == beforeHandled)
     checkProjection("close-confirmation")
     inner.setContentSize(NSSize(width: 272, height: 172))
     inner.layoutIfNeeded()
@@ -610,7 +616,7 @@ extension ExactMacAppDelegate {
     window.appearance = originalAppearance
     precondition(paneWindow.firstResponder === lock, "Lost focus after nested sheet")
     sendKey("j", code: 38, to: paneWindow)
-    checkKeys("EjAjCjAj")
+    checkKeys("EjAjCjCTabAj")
     precondition(mounted("address") === address && labels().contains("Accept") && editor.isHidden)
     let visit = host.snapshot!.entries.first { $0.node == addressKey.node }!.visit
 
@@ -650,7 +656,7 @@ extension ExactMacAppDelegate {
     else { fatalError("disabled modal Back left the address picker") }
     precondition(host.performAccessiblePress(find("lock")!))
     until("enabled modal Back") { appToolbarBack(host)?.enabled == true }
-    checkKeys("EjAjCjAj")
+    checkKeys("EjAjCjCTabAj")
     paneWindow.toolbar?.validateVisibleItems()
     precondition(paneWindow.toolbar?.items.first === item && item.isEnabled)
     let retiredAccept = button(paneWindow, "Accept")
@@ -677,6 +683,52 @@ extension ExactMacAppDelegate {
       guard let top = find("recent-top") else { return false }
       return recent.bounds.size == resized && host.snapshot?.node(top)?.height == 17
     }
+    let orderButton = mounted("recent-order")!
+    let skipped = mounted("recent-skip")!
+    let choose = mounted("recent-first")!
+    let done = mounted("recent-last")!
+    func checkSheetOrder(_ ranked: Bool) {
+      let head = ranked ? choose : orderButton
+      let middle = ranked ? orderButton : choose
+      let rebuilds = host.keyLoopRebuildCount
+      precondition(paneWindow.makeFirstResponder(nil))
+      sendKey("\t", code: 48, to: paneWindow)
+      guard paneWindow.firstResponder === head else {
+        fatalError("Tab did not enter the sheet in order")
+      }
+      sendKey("\t", code: 48, to: paneWindow)
+      precondition(paneWindow.firstResponder === middle)
+      precondition(paneWindow.makeFirstResponder(nil))
+      sendKey("\u{19}", code: 48, to: paneWindow, modifiers: .shift)
+      guard paneWindow.firstResponder === done else {
+        fatalError("Shift-Tab missed the last control")
+      }
+      paneWindow.selectNextKeyView(nil)
+      precondition(paneWindow.firstResponder === head)
+      paneWindow.selectPreviousKeyView(nil)
+      precondition(paneWindow.firstResponder === done)
+      precondition(paneWindow.makeFirstResponder(nil))
+      paneWindow.selectNextKeyView(nil)
+      precondition(paneWindow.firstResponder === head)
+      precondition(paneWindow.makeFirstResponder(nil))
+      paneWindow.selectPreviousKeyView(nil)
+      precondition(paneWindow.firstResponder === done)
+      precondition(paneWindow.makeFirstResponder(skipped))
+      paneWindow.selectNextKeyView(nil)
+      precondition(paneWindow.firstResponder === choose)
+      precondition(paneWindow.makeFirstResponder(skipped))
+      paneWindow.selectPreviousKeyView(nil)
+      precondition(paneWindow.firstResponder === orderButton)
+      precondition(host.keyLoopRebuildCount == rebuilds + 1)
+    }
+    checkSheetOrder(false)
+    let beforeRank = host.keyLoopRebuildCount
+    precondition(host.performAccessiblePress(find("recent-order")!))
+    until("changed sheet ranks") {
+      find("recent-mode").flatMap { host.snapshot?.text($0) } == "Ranked"
+    }
+    precondition(host.keyLoopRebuildCount == beforeRank)
+    checkSheetOrder(true)
     button(paneWindow, "All").performClick(nil)
     until("return to all addresses") {
       mounted("address")?.bounds.size == resized && find("recent") == nil

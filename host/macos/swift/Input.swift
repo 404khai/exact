@@ -23,8 +23,13 @@ extension SessionView {
   // An explicitly focused negative rank has no link in the closed loop. Resume
   // at its reading-order neighbour and let AppKit validate the destination.
   func traversalOrigin(_ view: NSView, forward: Bool) -> NSView {
-    // The session points into the cycle but has no predecessor of its own.
-    if !forward, view === self, let first = nextKeyView { return first }
+    rebuildKeyViewLoopIfNeeded()
+    // The root points into the cycle but has no predecessor of its own.
+    if !forward, view === self || view === routeSheets.front?.contentView,
+      let first = view.nextKeyView
+    {
+      return first
+    }
     guard macHasTabRanks, let snapshot, let owner = macInputWindow(self),
       let id = activeFocusedMacNodeId(),
       (macTabRank(snapshot, id) ?? 0) < 0,
@@ -70,7 +75,11 @@ extension SessionView {
     }
     // Link the session before closing the ring to preserve Shift-Tab wraparound.
     // A child window owns a separate ring with no path back into the document.
-    if owner === window { nextKeyView = focusables.first }
+    if owner === window {
+      nextKeyView = focusables.first
+    } else if owner === routeSheets.front {
+      owner.contentView?.nextKeyView = focusables.first
+    }
     for (index, view) in focusables.enumerated() {
       view.nextKeyView = focusables[(index + 1) % focusables.count]
     }
@@ -415,6 +424,22 @@ func macKeyCodeToW3C(_ keyCode: UInt16) -> (String?, String) {
   }
 }
 
+extension NSWindow {
+  func handleRootTab(_ event: NSEvent, _ host: SessionView, from root: NSView) -> Bool {
+    guard event.keyCode == 48, event.modifierFlags.isDisjoint(with: [.command, .control, .option]),
+      firstResponder === self || firstResponder === root, macInputWindow(host) === self
+    else { return false }
+    // The document view has already offered Tab to the app when it is the responder.
+    if firstResponder === self && host.dispatchMacKeyEvent(event) { return true }
+    if event.modifierFlags.contains(.shift) {
+      selectKeyView(preceding: root)
+    } else {
+      selectKeyView(following: root)
+    }
+    return true
+  }
+}
+
 /// Window subclass hooking AppKit's real sequential focus traversal entry points
 /// (`selectKeyView(following:/preceding:)`, `selectNextKeyView`, `selectPreviousKeyView`)
 /// so the key-view loop rebuilds lazily only when Tab/Full Keyboard Access/VoiceOver traverses.
@@ -435,28 +460,15 @@ final class ExactWindow: NSWindow {
   }
 
   override func keyDown(with event: NSEvent) {
-    guard event.keyCode == 48, event.modifierFlags.isDisjoint(with: [.command, .control, .option]),
-      let host = traversalRoot
-    else {
-      super.keyDown(with: event)
-      return
-    }
-    // The content view has already offered Tab to the app when it is the responder.
-    if firstResponder === self && host.dispatchMacKeyEvent(event) { return }
-    if event.modifierFlags.contains(.shift) {
-      selectKeyView(preceding: host)
-    } else {
-      selectKeyView(following: host)
-    }
+    if let host = sessionView, handleRootTab(event, host, from: host) { return }
+    super.keyDown(with: event)
   }
 
   override func selectKeyView(following view: NSView) {
-    sessionView?.rebuildKeyViewLoopIfNeeded()
     super.selectKeyView(following: sessionView?.traversalOrigin(view, forward: true) ?? view)
   }
 
   override func selectKeyView(preceding view: NSView) {
-    sessionView?.rebuildKeyViewLoopIfNeeded()
     super.selectKeyView(preceding: sessionView?.traversalOrigin(view, forward: false) ?? view)
   }
 
