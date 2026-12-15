@@ -1473,3 +1473,5 @@ mod remount_tests;
 
 #[cfg(all(test, not(exact_core_no_std)))]
 mod settings_tests;
+#[cfg(test)]
+mod update_wait_tests;

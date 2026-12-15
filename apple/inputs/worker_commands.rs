@@ -31,6 +31,10 @@ impl WorkerCore {
     pub(super) fn publish_host_commands(&mut self) -> bool {
         #[allow(unused_mut)]
         let mut wake = false;
+        #[cfg(any(exact_host_appkit, test))]
+        {
+            wake |= std::mem::take(&mut self.deadline_changed);
+        }
         #[cfg(exact_mac_modules)]
         {
             wake |= self.publish_modules();

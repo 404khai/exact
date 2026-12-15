@@ -160,6 +160,8 @@ struct WorkerCore {
     requests: mac::WindowRequests,
     #[cfg(any(exact_host_appkit, test))]
     recovery: mac::Recovery,
+    #[cfg(any(exact_host_appkit, test))]
+    deadline_changed: bool,
     #[cfg(exact_mac_modules)]
     modules: modules::Publisher,
     live_scroll_nodes: BTreeSet<u32>,
@@ -193,6 +195,14 @@ impl WorkerCore {
         {
             m.shown_identity = Some(shown);
             m.quiet = quiet;
+        }
+        #[cfg(any(exact_host_appkit, test))]
+        {
+            // A receipt may release a timer without publishing another scene.
+            // Advancing the clock alone leaves the existing host wake valid.
+            let key =
+                |a: ArmedDeadline| (a.construction, a.owner, a.time.at_ms, a.time.tolerance_ms);
+            self.deadline_changed |= m.armed_deadline.map(key) != armed.map(key);
         }
         m.armed_deadline = armed;
         m.url = url;
@@ -627,6 +637,8 @@ impl WorkerSession {
                     requests: mac::WindowRequests::default(),
                     #[cfg(any(exact_host_appkit, test))]
                     recovery: mac::Recovery::Ready,
+                    #[cfg(any(exact_host_appkit, test))]
+                    deadline_changed: false,
                     #[cfg(exact_mac_modules)]
                     modules: modules::Publisher::default(),
                     live_scroll_nodes: BTreeSet::new(),

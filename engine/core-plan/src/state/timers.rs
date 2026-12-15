@@ -192,11 +192,12 @@ pub(super) fn apply(timers: &mut [TimerSlot], updates: Vec<TimerUpdate>) {
     }
 }
 
-pub(super) fn due(timers: &[TimerSlot], plan: &Plan) -> Option<(f64, usize)> {
+pub(super) fn due(timers: &[TimerSlot], plan: &Plan, pending: bool) -> Option<(f64, usize)> {
     timers
         .iter()
         .enumerate()
         .filter(|(_, t)| t.armed && t.next_ms.is_finite())
+        .filter(|(i, _)| !pending || plan.timers[*i].wait != 2)
         .map(|(i, t)| (t.next_ms, i))
         .min_by(|(a, ia), (b, ib)| {
             a.total_cmp(b)
@@ -408,7 +409,7 @@ mod tests {
             nominal + 2.0 * FRAME_MS
         );
         assert_eq!(
-            due(&state.timers[..1], &session.plan),
+            due(&state.timers[..1], &session.plan, false),
             Some((rescheduled, 0))
         );
     }
