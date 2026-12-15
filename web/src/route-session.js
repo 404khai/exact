@@ -81,6 +81,13 @@ function routeMove(op,live,raw,d,arrival){
     if(saved?.[2]===raw&&current().scope===routeScope)keptLoad(visit[0],saved[0]);
     out.stack=[...stack,visit];
   }/*}else{*/out.stack=[...stack,mint(d.row,d.url/*visit-params{*/,d.params/*}else{*//*}visit-params*//*tabs{*/,out.tab/*}else{*//*}tabs*/,d.fragment||'')];/*}owner-kept*/
+  /*stack-hash{*/if(op==='open'||op==='push'){
+    const leaf=out.stack.at(-1),fragment=d.fragment||'';
+    if(leaf[5]!==fragment){
+      if(out.stack===stack)out.stack=stack.slice();
+      out.stack[out.stack.length-1]=[...leaf.slice(0,5),fragment];
+    }
+  }/*}else{*//*}stack-hash*/
   return out;}
 /*ancestor{*//*route.ancestor*//*}else{*//*}ancestor*/
 /*development{*/let routeEntry;/*}else{*//*}development*/
