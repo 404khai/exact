@@ -49,43 +49,50 @@ fn a_paint_only_change_changes_only_its_table() {
     same(&s, t).unwrap();
 }
 
+#[cfg(exact_native)]
 #[test]
 fn a_pattern_change_updates_only_the_painted_side() {
     let mut app = source(
         r##"component Borders:
-  state alternate = false
+  state step = 0
   action change:
-    alternate = !alternate
+    step = step == 2 ? 0 : step + 1
   view:
     button aria-label="Change line" appearance="none" testId="change" press=change:
-      view testId="sample" width=232 height=20 border-color="#112233" border-width=1 border-top-style=(alternate ? "solid" : "dashed") border-right-style="dotted" border-bottom-style="dashed" border-left-style="hidden"
+      view testId="sample" width=232 height=20 border-color="#112233" border-width=1
+        border-top-style=(step == 0 ? "dashed" : "solid")
+        border-right-style=(step == 2 ? "solid" : "dotted")
+        border-bottom-style=(step == 2 ? "solid" : "dashed")
+        border-left-style="hidden"
 "##,
     );
     let key = app.find("sample");
-    let row = |app: &Harness| app.snapshot().row::<Paint>(key).unwrap().0;
-    let first = row(&app);
+    let paint = |app: &Harness| app.snapshot().row::<Paint>(key).unwrap().0;
+    let pattern = |app: &Harness| app.snapshot().row::<BorderPattern>(key).map(|(r, _)| *r);
+    let first = paint(&app);
     assert_eq!(
         [first.top, first.right, first.bottom, first.left],
         [1., 1., 1., 0.]
     );
-    press(&mut app, "change");
-    let second = row(&app);
     let dash = KernelBorderStyle::Dashed as u8;
     let dot = KernelBorderStyle::Dotted as u8;
-    assert_eq!(first.patterns.to_le_bytes(), [dash, dot, dash, 0]);
-    assert_eq!(second.patterns.to_le_bytes(), [0, dot, dash, 0]);
-    assert_eq!(
-        second,
-        Paint {
-            patterns: second.patterns,
-            ..first
+    let mixed = BorderPattern::new(key, u32::from_le_bytes([dash, dot, dash, 0]));
+    let changed = BorderPattern::new(key, u32::from_le_bytes([0, dot, dash, 0]));
+    assert_eq!(pattern(&app), Some(mixed));
+    for expected in [Some(changed), None, Some(mixed)] {
+        press(&mut app, "change");
+        assert_eq!(paint(&app), first);
+        assert_eq!(pattern(&app), expected);
+        let delta = app.last_revision.as_ref().unwrap();
+        let table = Table::BorderPattern as u32;
+        assert_eq!(delta.header.tables, Header::table_bit(table));
+        assert!(delta.paints.is_empty() && delta.nodes.is_empty());
+        assert_eq!(delta.border_patterns, expected.as_slice());
+        assert_eq!(delta.removals.len(), usize::from(expected.is_none()));
+        if let Some(r) = delta.removals.first() {
+            assert_eq!((r.table, r.key), (table, u64::from(key)));
         }
-    );
-    let change = app.last_revision.as_ref().unwrap();
-    assert_eq!(change.header.tables, 1 << Table::Paint as u32);
-    assert_eq!(change.paints, [second]);
-    press(&mut app, "change");
-    assert_eq!(row(&app), first);
+    }
 }
 
 #[test]
@@ -174,7 +181,6 @@ fn seeded_unused_paint_row_grows_hello_and_is_refused() {
         0.,
         0.,
         0.,
-        0,
     ));
     assert_eq!(check(&revision), Err("hello snapshot grows"));
 }
@@ -192,7 +198,9 @@ fn generated_boundary_exposes_sparse_arrays() {
     );
     assert!(C_HEADER.contains("int64_t rank;"));
     assert!(SWIFT.contains("var stacking: UnsafeBufferPointer<ExactScenePaintOrder>"));
-    assert_eq!(std::mem::size_of::<Paint>(), 96);
+    assert_eq!(std::mem::size_of::<Paint>(), 92);
+    #[cfg(exact_native)]
+    assert_eq!(std::mem::size_of::<BorderPattern>(), 8);
     assert_eq!(std::mem::size_of::<PaintOrder>(), 24);
     assert_eq!(std::mem::size_of::<TextColour>(), 12);
 }
