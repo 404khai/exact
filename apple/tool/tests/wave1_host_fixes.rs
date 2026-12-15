@@ -1280,8 +1280,8 @@ const TAB_SWITCH_SEEDS: &[(&str, &str, &str, &str)] = &[
     ),
     (
         "animates-selection",
-        "    UIView.performWithoutAnimation {\n      if #available(iOS 18.0, *) {\n        if index",
-        "    do {\n      if #available(iOS 18.0, *) {\n        if index",
+        "    UIView.performWithoutAnimation(select)",
+        "    select()",
         "switch: UIKit selected a tab with animations on",
     ),
     (

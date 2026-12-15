@@ -181,10 +181,8 @@ final class TabBarHost: NSObject, UITabBarControllerDelegate {
     let entered = adoptOutletNav(
       outlet: bar.outlet, into: slotControllers[selectedTabIndex], on: session)
     selectTab(tbc: tbc, index: selectedTabIndex)
-    // Hide and show a shown tab bar after a navigation controller that no tab slot held moves into a
-    // tab. After a shown navigation controller moves into a tab, an unfolded iPhone Duo on iOS 27.1
-    // shows no floating tab bar until the bar is hidden and shown or the size class changes. A bar
-    // the route hides is left hidden.
+    // On an unfolded iPhone Duo, UIKit needs a visibility refresh when an outside stack enters
+    // a visible tab bar. Showing it on a route that hides the bar causes a flash.
     if entered, bar.hidden == 0, #available(iOS 18.0, *), !tbc.isTabBarHidden {
       tbc.setTabBarHidden(true, animated: false)
       tbc.setTabBarHidden(false, animated: false)
@@ -645,17 +643,19 @@ final class TabBarHost: NSObject, UITabBarControllerDelegate {
 
   /// Select tab `index` without animation, so its slot is in the window when the selection returns.
   private func selectTab(tbc: UITabBarController, index: Int) {
+    let select: () -> Void
+    if #available(iOS 18.0, *) {
+      guard tbc.tabs.indices.contains(index) else { return }
+      let tab = tbc.tabs[index]
+      guard tbc.selectedTab !== tab else { return }
+      select = { tbc.selectedTab = tab }
+    } else {
+      guard tbc.selectedIndex != index else { return }
+      select = { tbc.selectedIndex = index }
+    }
     updating = true
     defer { updating = false }
-    UIView.performWithoutAnimation {
-      if #available(iOS 18.0, *) {
-        if index < tbc.tabs.count && tbc.selectedTab !== tbc.tabs[index] {
-          tbc.selectedTab = tbc.tabs[index]
-        }
-      } else if tbc.selectedIndex != index {
-        tbc.selectedIndex = index
-      }
-    }
+    UIView.performWithoutAnimation(select)
   }
 
   private func activeContainerController(in tbc: UITabBarController) -> UIViewController? {
