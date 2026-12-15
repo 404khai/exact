@@ -280,18 +280,27 @@ pub(super) fn split_drafts(
                 .get_or_insert_with(|| press_rows(plan, &templates, redirects))
                 .sources[&name]
         });
-        let emit_dynamic = |dynamic_url| {
-            cold::dynamic(
-                &selected_plan,
-                runner.as_ref(),
-                dynamic_url,
-                timers,
-                census,
-                press,
-                document,
-                &prelude,
-                shared_url.map(|_| index),
-            )
+        let emit_dynamic = |dynamic_url| -> Result<_, String> {
+            let emit = |local| {
+                cold::dynamic(
+                    &selected_plan,
+                    runner.as_ref(),
+                    dynamic_url,
+                    timers,
+                    census,
+                    press,
+                    document,
+                    &prelude,
+                    shared_url.map(|_| index),
+                    local,
+                )
+            };
+            // A local opening holds its own route's row. An href resolved at
+            // run time needs every row, so emit it again with the whole table.
+            match emit(true)? {
+                (_, true) => Ok(emit(false)?.0),
+                (script, false) => Ok(script),
+            }
         };
         let cold = if dynamic_url {
             None

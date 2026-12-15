@@ -1027,15 +1027,11 @@ pub(crate) fn script(
         plan,
         development,
         restore_controls && !controls.ordinary,
-        census.split_regions,
+        census,
         focus,
         retire,
-        census.list_windows.enabled(),
-        census.mode_children,
         split,
-        drawing,
         mode_sheet,
-        count_platform,
         viewport_lists,
     );
     if cold_patch {
