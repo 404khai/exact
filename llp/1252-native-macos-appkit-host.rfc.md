@@ -303,11 +303,39 @@ generation can release a live page.
 Detach before ending the sheet if the page survives. Clearing a
 measurement alone leaves the page in place.
 
-The direct and worker `mail::list_navigation` exercises attach the pages
-to offscreen AppKit sheets. Check the native superview and window through
-a push, a nested presentation and both returns. The test drives the
-windows explicitly. Automatic presentation, toolbar ownership and focus
-restoration need a live window check.
+#### Presentation and return
+
+After scene acknowledgement, reconcile the selected modal groups with
+the attached sheets. The root visit identifies the window. The page's
+generation identifies its mounted view. A changed page generation requires
+a fresh attachment and measurement in the same window, even when the
+entry table stays unchanged. Keep a common prefix, dismiss
+obsolete windows deepest first and consult the latest selection when
+each dismissal completes. A nested sheet can open on a live parent
+immediately. A replacement at the same level waits for the old sheet
+to finish. A chain containing a full-screen presentation stays together
+in the document. Tear down retired sessions without waiting for callbacks.
+
+Fit the initial page to the presenting content. Let a resizable presenter
+on a screen open resizable sheets. Without a screen AppKit can constrain
+a resizable sheet to one pixel. After opening, measure the native content
+view after layout. Coalesce intermediate safe-area changes. A measurement
+cannot resize the window that supplied it.
+
+Keep the document toolbar in the document. Read the heading, actions and
+Back for each sheet from its visible page. Only the foreground window
+can dispatch its toolbar actions. Route cancellation through Back. A
+nested dialog belongs to its presenting window. In background mode,
+position its overlay in the same content view. Wait for its native
+dismissal before closing or replacing the presenter, even if the same
+revision removed both from the scene. On return, restore the
+previous responder only if its window is exposed and still owns it.
+
+The direct and worker `mail::list_navigation` exercises open Compose
+through a route, push an address picker and open a nested confirmation.
+Check actual AppKit windows, independent sizes and insets, toolbar
+buttons, enabled and disabled Back, focus on return and reopening.
+These offscreen checks do not establish frontmost VoiceOver behavior.
 
 #### Opacity keyframes
 

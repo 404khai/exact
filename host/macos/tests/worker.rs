@@ -822,6 +822,7 @@ fn routed_lists_post_navigation_and_read_only_the_shown_viewport() {
             );
         }
         assert!(swift.contains("final class AppRoutePane"));
+        assert!(swift.contains("final class MacRouteSheet: NSWindow"));
         let pushes = contract::compile(
             &include_str!("mail/navigation.contract")
                 .replace(" modal:", ":")
@@ -832,6 +833,7 @@ fn routed_lists_post_navigation_and_read_only_the_shown_viewport() {
         assert!(!header.contains("exact_worker_update_owner"));
         assert!(!swift.contains("exact_worker_update_owner"));
         assert!(!swift.contains("AppRoutePane"));
+        assert!(!swift.contains("MacRouteSheet"));
     }
 }
 

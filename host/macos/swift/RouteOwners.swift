@@ -98,4 +98,9 @@ struct AppRouteOwners {
 
 final class AppRoutePane: NSView {
   override var isFlipped: Bool { true }
+  var onLayout: (() -> Void)?
+  override func layout() {
+    super.layout()
+    onLayout?()
+  }
 }

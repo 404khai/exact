@@ -1,5 +1,15 @@
 import AppKit
 
+extension AppRouteOwners {
+  func replacedMount(in revision: Revision) -> Bool {
+    guard hasMounts else { return false }
+    return revision.nodes.contains { row in
+      guard let mount = mounts[row.node] else { return false }
+      return row.generation != mount.generation
+    }
+  }
+}
+
 extension SessionView {
   func attachRoute(_ id: ExactContentOwnerId, to pane: AppRoutePane) -> Bool {
     guard !retired, let snapshot, let window, let page = views[id.node],

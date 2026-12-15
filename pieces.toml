@@ -3161,6 +3161,8 @@ grow = [
   [90, "Open named windows, restore the Settings pane and frame and show its heading. LLP 1252 section 8."],
   [18, "Keep completed bundled pixels while checking the next row's image size. LLP 1252 section 8."],
   [-9, "Share the inherited AppKit label color between text and vector drawing. LLP 1252 section 9."],
+  [321, "Open AppKit route sheets and keep their content, controls and focus local. LLP 1252 D3."],
+  [12, "Reattach a replacement page in the same AppKit sheet. LLP 1252 D3."],
 ]
 
 [[piece]]
