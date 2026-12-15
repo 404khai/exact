@@ -16,6 +16,10 @@ use exact_core::{
 };
 use exact_layout::*;
 
+mod reservation;
+#[cfg(exact_select_control)]
+mod select;
+
 pub(crate) struct CoreLeaf {
     kind: LayoutKind,
     text: DriverText,
@@ -185,17 +189,11 @@ impl CoreLeaf {
             }
             k if k.is_form_control() => {
                 let [w, h] = form_control_size(k).unwrap_or([0, 0]);
-                let mut m =
-                    LeafMetrics::fixed([known[0].unwrap_or(u(w)), known[1].unwrap_or(u(h))]);
+                #[cfg(exact_select_control)]
+                let w = self.select_width(w, font)?;
+                let mut m = LeafMetrics::fixed([u(w), u(h)]);
+                m.size = [known[0].unwrap_or(u(w)), known[1].unwrap_or(u(h))];
                 m.baseline = Some(u(h).min(m.size[1]));
-                m.contributions[0] = MinMaxSizes {
-                    min_content: u(w),
-                    max_content: u(w),
-                };
-                m.contributions[1] = MinMaxSizes {
-                    min_content: u(h),
-                    max_content: u(h),
-                };
                 return Ok(m);
             }
             LayoutKind::Progress => {
@@ -538,6 +536,11 @@ impl MeasureLeaf for CoreLeaf {
 }
 
 impl super::NodeMeta {
+    pub(crate) fn owns_caption(&self) -> bool {
+        self.kind == LayoutKind::Button
+            || (cfg!(exact_select_control) && self.kind == LayoutKind::Select)
+    }
+
     fn leaf_key(&self) -> Result<Option<NodeKey>, CoreFault> {
         if self.is_caption {
             return Ok(None);
@@ -578,6 +581,8 @@ impl super::CoreLayoutDriver {
     ) -> (Rc<dyn MeasureLeaf>, Rc<Cell<i32>>) {
         let natural = self.intrinsic.get(&id).copied();
         let reservation = self.reservations.get(&id).cloned();
+        #[cfg(exact_select_control)]
+        let reservation = self.option_labels(id, kind).or(reservation);
         let text = if matches!(kind, LayoutKind::Text | LayoutKind::AbsentText) {
             let transform = style.text_transform();
             if transform != 0 {
@@ -733,50 +738,6 @@ impl super::CoreLayoutDriver {
             }
             self.intrinsic.remove(&id);
         }
-    }
-
-    pub(crate) fn clear_reservation(&mut self, id: SlotId) {
-        if self.reservations.contains_key(&id) {
-            if self.txn_active && self.reservations_before.is_none() {
-                self.reservations_before = Some(self.reservations.clone());
-            }
-            self.reservations.remove(&id);
-        }
-    }
-
-    pub(crate) fn set_leaf_reservation(
-        &mut self,
-        id: SlotId,
-        reservation: Option<&str>,
-    ) -> Result<(), CoreFault> {
-        let Some(meta) = self.nodes.find(&super::slot_key(id)) else {
-            return Ok(());
-        };
-        let kind = meta.kind;
-        if !matches!(kind, LayoutKind::Text | LayoutKind::AbsentText) {
-            return Ok(());
-        }
-        if self.reservations.get(&id).map(|s| s.as_ref()) == reservation {
-            return Ok(());
-        }
-        let key = meta.leaf_key()?;
-        if self.txn_active && self.reservations_before.is_none() {
-            self.reservations_before = Some(self.reservations.clone());
-        }
-        match reservation {
-            Some(text) => {
-                self.reservations.insert(id, Rc::from(text));
-            }
-            None => {
-                self.reservations.remove(&id);
-            }
-        }
-        if let Some(key) = key {
-            if !self.is_tier2_text(kind, &meta.style) {
-                self.refresh_leaf(id, key);
-            }
-        }
-        Ok(())
     }
 
     pub(crate) fn set_image_intrinsic(

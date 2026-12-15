@@ -1124,6 +1124,83 @@ fn numeric_grid_lines_move_a_tile_across_both_axes() {
 }
 
 #[test]
+fn only_a_native_popup_sizes_a_flex_start_select_to_its_widest_option() {
+    let plan = contract::compile(
+        r#"component App:
+  state short = false
+  action shorten:
+    short = true
+  view:
+    column:
+      select align-self="flex-start" value="c" aria-label="Mood":
+        option "Calm" value="c"
+        option "Bright" value="b"
+        option (short ? "Fun" : "Playful") value="p"
+      select align-self="flex-start" width=60 aria-label="Fixed":
+        option "Playful" value="p"
+      button press=shorten:
+        text "Shorten"
+"#,
+    )
+    .unwrap();
+    let mut engine = exact_core_engine::CoreEngine::new(&plan, 1, host(VIEWPORT)).unwrap();
+    engine.set_native_button_sizing(true);
+    engine.open("/").unwrap();
+    let mut scene = Snapshot::default();
+    let ack = received(&mut engine, &mut scene);
+    assert_eq!(engine.acknowledge(ack), Verdict::Accepted);
+    let root = scene.item(scene.tables().roots[0]).unwrap();
+    let (select, fixed, node) = (root.children[0], root.children[1], root.children[2]);
+    assert_eq!(scene.item(fixed).unwrap().node.width, 60.);
+    let face = scene.item(select).unwrap().node;
+    // The Android host also opts into native button sizing, but paints its own select.
+    if !cfg!(exact_select_control) {
+        assert_eq!((face.width, face.height), (46., 36.));
+        return;
+    }
+    // The host measures 8 pt per character. The menu adds 40 pt for its insets and indicator.
+    assert_eq!((face.width, face.height), (7. * 8. + 40., 36.));
+    assert_eq!(engine.post(Event::Press { node }), Verdict::Queued);
+    assert_eq!(engine.run(), Verdict::Accepted);
+    received(&mut engine, &mut scene);
+    assert_eq!(scene.item(select).unwrap().node.width, 6. * 8. + 40.);
+}
+
+#[cfg(exact_select_control)]
+#[test]
+fn popup_titles_use_option_labels_then_values_and_unmatched_current_values() {
+    let plan = contract::compile(
+        r#"component App:
+  state changed = false
+  state title = ""
+  action change:
+    changed = true
+  view:
+    column:
+      select align-self="flex-start" value=(changed ? "Unmatched" : "long-identifier") aria-label="Mood":
+        option "Calm" value="long-identifier"
+        option title value="Bright"
+      button press=change:
+        text "Change"
+"#,
+    )
+    .unwrap();
+    let mut engine = exact_core_engine::CoreEngine::new(&plan, 1, host(VIEWPORT)).unwrap();
+    engine.set_native_button_sizing(true);
+    engine.open("/").unwrap();
+    let mut scene = Snapshot::default();
+    let ack = received(&mut engine, &mut scene);
+    assert_eq!(engine.acknowledge(ack), Verdict::Accepted);
+    let root = scene.item(scene.tables().roots[0]).unwrap();
+    let (select, node) = (root.children[0], root.children[1]);
+    assert_eq!(scene.item(select).unwrap().node.width, 6. * 8. + 40.);
+    assert_eq!(engine.post(Event::Press { node }), Verdict::Queued);
+    assert_eq!(engine.run(), Verdict::Accepted);
+    received(&mut engine, &mut scene);
+    assert_eq!(scene.item(select).unwrap().node.width, 9. * 8. + 40.);
+}
+
+#[test]
 fn native_button_sizing_follows_the_label_from_open() {
     let plan = contract::compile(
         r#"component App:

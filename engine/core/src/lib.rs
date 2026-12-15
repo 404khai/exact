@@ -1302,6 +1302,13 @@ impl CoreSession {
                 &mut self.scratch.journal,
                 &mut self.layout_links.driver,
             )?,
+            #[cfg(exact_select_control)]
+            Write::Property(
+                id,
+                scene_delta::PropertyWrite::String(scene_delta::StringProperty::Value, value),
+            ) => {
+                self.reserve_select_value(*id, value.as_ref())?;
+            }
             Write::Remove(id) => self.unmount_node(*id, None)?,
             Write::Create(..) | Write::Property(..) => {}
         }

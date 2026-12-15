@@ -995,6 +995,7 @@ grow = [
   [-8, "Share caption sizing across Apple session constructors. LLP 1258.003 D1."],
   [29, "Select controller reporting and clear the primary scroll under transparent bars. LLP 1245.000 S3."],
   [4, "Keep Mac draft review pending while AppKit has unread window commands (LLP 1250.001 D3)."],
+  [11, "Select option measurement with the UIKit pop-up in generated and reloadable products."],
 ]
 
 [[piece]]
@@ -1524,6 +1525,7 @@ grow = [
   [5, "Publish signed Tab ranks with the AppKit scene (LLP 1172.015 E11)."],
   [23, "Publish Return policy alongside the signed Tab rank in the AppKit scene (LLP 1172.015 E11)."],
   [2, "Mark explicit Tab ranks and retained focus in native keyboard hints (LLP 1172.015 E11)."],
+  [117, "Measure the widest option in the native pop-up font and invalidate its flex width when labels change."],
 ]
 
 [[piece]]
@@ -3091,6 +3093,7 @@ grow = [
   [7, "Share Tab traversal across buttons and custom focus targets and let a click reach a focusable box (LLP 1252 D3)."],
   [29, "Separate symbol measurement from pixel placement and bound native material backdrops during capture. LLP 1252."],
   [27, "Start Tab traversal from the Mac window and content view while preserving app key handlers (LLP 1252 D3)."],
+  [2, "Keep UIKit pop-up measurement out of both AppKit archive plans."],
 ]
 
 [[piece]]
