@@ -2,13 +2,35 @@
 use super::{Checked, Plan, Stdlib};
 
 macro_rules! range_source {
-    ($limit:literal) => {
+    ($args:literal, $limit:literal, $body:literal) => {
         concat!(
-            "const $range=n=>{if(!(n>=0&&n%1===0))throw Error('RangeCount');",
+            "const $range=",
+            $args,
+            "=>{if(!(n>=0&&n%1===0))throw Error('RangeCount');",
             $limit,
-            "return Array.from({length:n},(_,i)=>i)};",
+            $body,
+            "};",
         )
     };
+    ($mapped:expr, $limit:literal) => {
+        if $mapped {
+            range_source!(
+                "(n,f=i=>i)",
+                $limit,
+                "const a=Array(n);for(let i=0;i<n;i++)a[i]=f(i,i);return a"
+            )
+        } else {
+            range_source!("n", $limit, "return Array.from({length:n},(_,i)=>i)")
+        }
+    };
+}
+
+fn range_source(mapped: bool, limited: bool) -> &'static str {
+    if limited {
+        range_source!(mapped, "if(n>$rangeLimit)throw Error('IterationLimit');")
+    } else {
+        range_source!(mapped, "")
+    }
 }
 
 // Ordinary lists start at depth zero. A page joins an existing list one level down.
@@ -88,8 +110,8 @@ impl Helper {
             Self::Number => "const $num=s=>{s=s.trim();if(!/^[+-]?(\\d+\\.?\\d*|\\.\\d+)([eE][+-]?\\d+)?$/.test(s))return null;const n=+s;return isFinite(n)&&(n||!/[1-9]/.test(s.split(/e/i)[0]))?n:null};",
             Self::Parsed => include_str!("number-rows.js"),
             Self::Fixed => "const $fixed=(n,d)=>isFinite(n)?n.toFixed(d):'';",
-            Self::Range => range_source!(""),
-            Self::RangeLimit => range_source!("if(n>$rangeLimit)throw Error('IterationLimit');"),
+            Self::Range => range_source(false, false),
+            Self::RangeLimit => range_source(false, true),
 
             Self::Time => "const $time=(t,o,s)=>{const w=Math.trunc(t)+o*6e4;if(!isFinite(w)||Math.abs(o)>1080||w<-621355968e5||w>2534023007999.99e2)return'';const m=Math.floor((w%864e5+864e5)%864e5/6e4),h=m/60|0,d=h%12||12;return(s=='2-digit'&&d<10?'0':'')+d+':'+String(m%60).padStart(2,'0')+(h<12?' AM':' PM')};",
             Self::Sort => "const $sort=(a,k,d)=>{const c=(x,y)=>(x=x!==x?0:x,y=y!==y?0:y,x<y?-1:x>y?1:0);return a.map((_,i)=>i).sort((i,j)=>d?c(k[j],k[i]):c(k[i],k[j])).map(i=>a[i])};",
@@ -136,19 +158,31 @@ pub(crate) fn function_helper(f: Stdlib) -> Option<Helper> {
 }
 
 #[derive(Clone, Copy, Default)]
-pub(crate) struct Helpers(u32);
+pub(crate) struct Helpers {
+    bits: u32,
+    mapped: bool,
+}
 
 impl Helpers {
-    pub(crate) fn with(self, helper: Helper) -> Self {
-        Self(self.0 | 1 << helper as u8)
+    pub(crate) fn with(mut self, helper: Helper) -> Self {
+        self.bits |= 1 << helper as u8;
+        self
+    }
+
+    pub(crate) fn with_mapped_range(mut self) -> Self {
+        self.mapped = true;
+        self.with(Helper::Range)
     }
 
     fn has(self, helper: Helper) -> bool {
-        self.0 & (1 << helper as u8) != 0
+        self.bits & (1 << helper as u8) != 0
     }
 
     pub(crate) fn union(self, other: Self) -> Self {
-        Self(self.0 | other.0)
+        Self {
+            bits: self.bits | other.bits,
+            mapped: self.mapped || other.mapped,
+        }
     }
 
     pub(crate) fn definitions(self, development: bool, has_equality: bool) -> Checked<String> {
@@ -170,11 +204,16 @@ impl Helpers {
             }
             match helper {
                 Data => definitions.push_str(&super::dataset::definitions()),
-                Range if selected.has(RangeLimit) => definitions.push_str(&format!(
-                    "const $rangeLimit={};{}",
-                    exact_plan::bytecode::MAX_LIST_STEPS,
-                    RangeLimit.source(),
-                )),
+                Range => {
+                    let limited = selected.has(RangeLimit);
+                    if limited {
+                        definitions.push_str(&format!(
+                            "const $rangeLimit={};",
+                            exact_plan::bytecode::MAX_LIST_STEPS
+                        ));
+                    }
+                    definitions.push_str(range_source(selected.mapped, limited));
+                }
                 RangeLimit => (),
                 EscapeHtml => definitions.push_str(&format!(
                     "const $htmlLimit={};{}",

@@ -845,6 +845,11 @@ impl CoreLayoutDriver {
             solved.overflow = Overflow::computed_pair(solved.overflow);
             return Ok((Rc::new(style.clone()), Rc::new(solved)));
         }
+        if kind == LayoutKind::Container && style.position == 2 {
+            if let Some(pair) = self.repositioned(id, style)? {
+                return Ok(pair);
+            }
+        }
         const KEPT: usize = 8;
         let same = |(k, computed, _): &(LayoutKind, Rc<ComputedStyle>, _)| {
             *k == kind && **computed == *style

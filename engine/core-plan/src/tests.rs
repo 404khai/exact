@@ -491,12 +491,21 @@ component App:
             };
             classified.count(k.clone(), 1, supported);
         }
+        for key in ["style.r", "style.stroke_width", "style.stroke_opacity"] {
+            assert!(matches!(lookup(key), Some(Lower::Paint(_))), "{key}");
+        }
         let mut expected = positive.clone();
         if host == AdmissionHost::UIKit {
             assert!(matches!(
                 lookup("style.field_sizing"),
                 Some(Lower::Style(
                     exact_core::style_ir::StylePropId::FIELD_SIZING
+                ))
+            ));
+            assert!(matches!(
+                lookup("style.control_size"),
+                Some(Lower::Style(
+                    exact_core::style_ir::StylePropId::CONTROL_SIZE
                 ))
             ));
             expected.extend(apple_keys.map(String::from));
@@ -508,6 +517,8 @@ component App:
         } else {
             assert!(expected.remove("style.field_sizing"));
             assert!(lookup("style.field_sizing").is_none());
+            assert!(expected.remove("style.control_size"));
+            assert!(lookup("style.control_size").is_none());
             if host == AdmissionHost::AppKit {
                 expected.extend(apple_keys.map(String::from));
                 assert!(matches!(lookup("style.transition"), Some(Lower::Paint(_))));

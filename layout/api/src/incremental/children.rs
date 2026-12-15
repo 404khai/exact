@@ -1,6 +1,7 @@
 //! A solver may resume the placements it proved independent in its last layout.
 //! The bookmark owns no fragment. The accepted observation must still own that
-//! exact answer, and the new question must have the same canonical space.
+//! exact answer. Reuse the same canonical space, except for the height of a
+//! scrollport whose children were proved independent of that height.
 use super::ObservedNode;
 #[cfg(exact_core_no_std)]
 #[allow(unused_imports)]
@@ -15,6 +16,7 @@ pub(crate) struct Bookmark {
     first: usize,
     end: usize,
     pub overlays: BTreeSet<usize>,
+    scroll: Option<Box<(ScrollContent, Baselines)>>,
 }
 
 /// A job's bookmarks by box: none until a solver keeps a finished layout.
@@ -136,6 +138,7 @@ impl Bookmark {
             first: usize::MAX,
             end: 0,
             overlays: BTreeSet::new(),
+            scroll: None,
         }
     }
     pub fn changed(&mut self, first: usize, end: usize) {
@@ -169,11 +172,16 @@ pub struct CompletedChildren<'a> {
 }
 impl CompletedChildren<'_> {
     pub fn keep(self) {
-        self.bookmarks.insert(
-            self.arena,
-            self.node,
-            Bookmark::new(self.fragment, self.serial),
-        );
+        self.bookmarks
+            .keep(self.arena, self.node, self.fragment, self.serial);
+    }
+
+    /// Publication expands the range to fit the port and clamps baselines
+    /// to its height. Keep the original values for both shrink and growth.
+    pub fn keep_scroll(self, content: ScrollContent, baselines: Baselines) {
+        let mut mark = Bookmark::new(self.fragment, self.serial);
+        mark.scroll = Some(Box::new((content, baselines)));
+        self.bookmarks.insert(self.arena, self.node, mark);
     }
 }
 
@@ -232,6 +240,45 @@ pub struct SavedChildren<'a> {
 }
 
 impl SavedChildren<'_> {
+    /// Only the outer height can change. A patched child may have the same
+    /// size as the original and still need a different fragment.
+    pub fn resized_scroll(&self) -> Option<(ChildList, Baselines, ScrollContent)> {
+        let mark = self.mark;
+        let &(content, baselines) = mark.scroll.as_deref()?;
+        let obs = self.state.caches.observation(&self.node)?;
+        if obs.accepted != Some(mark.fragment)
+            || obs.run_serial != mark.serial
+            || obs.has_patched_descendant
+            || self.state.patched_live.contains_key(&self.node)
+            || mark.first != usize::MAX
+            || !mark.overlays.is_empty()
+        {
+            return None;
+        }
+        let arena = &self.state.arena;
+        let next = arena.space(self.space);
+        let (_, Definite(true)) = next.fixed[1]? else {
+            return None;
+        };
+        arena.with(mark.fragment, |f| {
+            if f.key.1 != self.tree.epoch(self.node)
+                || f.provisional.is_some()
+                || f.children.len() != self.tree.children(self.node).len()
+            {
+                return None;
+            }
+            let mut prior = arena.space(f.key.0);
+            prior.fixed[1] = next.fixed[1];
+            if matches!(
+                (prior.available[1], next.available[1]),
+                (Available::Definite(_), Available::Definite(_))
+            ) {
+                prior.available[1] = next.available[1];
+            }
+            (prior == next).then(|| (f.children.clone(), baselines, content))
+        })
+    }
+
     /// The placements the run saved, if they answer the box's question now. A call reads
     /// a bounded part of the bookmark's overlays and answers none where more are left:
     /// the frame then waits, and its solver asks again in the polls that follow.
@@ -256,6 +303,9 @@ impl SavedChildren<'_> {
 
     fn begin(&self) -> Option<Box<Saved>> {
         let mark = self.mark;
+        if mark.scroll.is_some() {
+            return None;
+        }
         let arena = &self.state.arena;
         let obs = self.state.caches.observation(&self.node)?;
         if obs.accepted != Some(mark.fragment)
@@ -332,8 +382,8 @@ impl SavedChildren<'_> {
 
 impl crate::job::JobState {
     /// Enters the frame on top of the stack. The frame of a layout question in a
-    /// recording layout is resumed from what its box saved, under the serial of the run
-    /// that saved it, where its solver takes it. One with more to read waits: it is
+    /// recording layout can use saved placements. Only a resume under the
+    /// same constraints keeps the child questions. A frame with more to read is
     /// entered by the poll that reads the last of it (LLP 1186 §3.3).
     pub(crate) fn enter(&mut self, tree: &dyn LayoutTree, work: &mut crate::job::Work) {
         let frame = work.stack.last_mut().expect("a frame to enter");
@@ -349,7 +399,9 @@ impl crate::job::JobState {
                         space,
                         read: &work.resuming,
                     };
-                    frame.solver.resume(&saved).then_some(mark.serial)
+                    // Old child questions can carry the previous available height.
+                    // A later edit must re-enter the resized port before isolation.
+                    (frame.solver.resume(&saved) && mark.scroll.is_none()).then_some(mark.serial)
                 });
                 if work.resuming.get_mut().is_some() {
                     return;

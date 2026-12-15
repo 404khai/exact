@@ -1,4 +1,4 @@
-//! Primary pointer presentation is a stylesheet; executable reads use the viewport carrier.
+//! Pointer and size presentation use CSS. Executable reads use the viewport carrier.
 use crate::{plan::Plan, projection::styles};
 use exact_core_eval::{lower as lower_eval, run, Scope, Step, Trap};
 use exact_kernel_style::{NodeType, PropId, StyleId};
@@ -29,15 +29,26 @@ fn field(plan: &exact_plan::Plan, row: &exact_plan::ResourcesRow) -> Option<usiz
 
 #[derive(Default)]
 pub(crate) struct Sheet {
-    nodes: BTreeSet<u32>,
+    nodes: BTreeMap<u32, &'static str>,
     bindings: BTreeSet<u32>,
     styles: BTreeSet<(u32, StyleId)>,
     pub css: String,
+    size_start: Option<usize>,
 }
 
 impl Sheet {
+    // A change to a media rule can invalidate the other selectors in
+    // its sheet. Keep size comparisons separate from document defaults.
+    pub fn sheets(&self) -> (&str, &str) {
+        self.css.split_at(self.size_start.unwrap_or(self.css.len()))
+    }
+
     pub fn marks(&self, site: u32) -> bool {
-        self.nodes.contains(&site)
+        self.nodes.contains_key(&site)
+    }
+
+    pub fn marker(&self, site: u32) -> Option<&'static str> {
+        self.nodes.get(&site).copied()
     }
 
     pub fn binding(&self, id: u32) -> bool {
@@ -53,7 +64,7 @@ impl Sheet {
             return;
         }
         use std::fmt::Write;
-        self.nodes.insert(site);
+        self.nodes.insert(site, "data-exact-pointer");
         let selector = format!("[data-exact-pointer=\"{site}\"]");
         let values = values.map(|value| value.replace('<', "\\3c "));
         // This is the authored value. The inline box and control defaults
@@ -80,7 +91,7 @@ impl Sheet {
             .map(|(pointer, _)| format!("(pointer: {})", pointer.keyword()))
             .collect::<Vec<_>>();
         if !queries.is_empty() {
-            self.nodes.insert(site);
+            self.nodes.insert(site, "data-exact-pointer");
             write!(
                 self.css,
                 "@media {}{{[data-exact-pointer=\"{site}\"]{{display:none!important}}}}",
@@ -89,6 +100,139 @@ impl Sheet {
             .unwrap();
         }
     }
+}
+
+fn declaration(
+    plan: &Plan,
+    binding: &exact_plan::BindingsRow,
+    style: StyleId,
+    value: &Value,
+) -> Option<String> {
+    let mut patch = exact_kernel_style::StyleProps::default();
+    let (applied, names) = exact_kernel_style::style::theme::recorded(|| {
+        exact_plan_kernel_helpers::bridge::set_binding_style(&mut patch, binding, value, plan)
+    });
+    // Compound declarations and themed values keep their original lowering.
+    applied.ok()?;
+    if !names.is_empty() || styles::root_value(&patch) || styles::paired_shadow(&patch) {
+        return None;
+    }
+    let text = styles::declaration(&patch, style, plan).ok()?;
+    let text = text.strip_suffix(';')?;
+    (!text.contains(';')).then(|| text.to_owned())
+}
+
+// A size choice can live in the stylesheet when neither arm reads any
+// other value. Keep the resource declaration for activation and request
+// lifetime. Only executable reads need a resize subscription.
+impl Sheet {
+    pub fn lower_sizes(&mut self, plan: &mut exact_plan::Plan) {
+        if !plan
+            .resources
+            .iter()
+            .any(|r| plan.str(r.source) == exact_plan_analysis::viewport::SOURCE)
+        {
+            return;
+        }
+        let view = Plan::new(plan);
+        let mut replacements = Vec::new();
+        for (index, node) in plan.nodes.iter().enumerate() {
+            let site = index as u32;
+            if node.node_type != NodeType::View as u8 || node.arm.is_some() || self.marks(site) {
+                continue;
+            }
+            for id in node.bindings.iter() {
+                let binding = plan.binding(id);
+                if binding.kind != BindingKind::Style || !binding.written {
+                    continue;
+                }
+                let Some(style @ (StyleId::Width | StyleId::Height)) =
+                    StyleId::from_bit(binding.id as u32)
+                else {
+                    continue;
+                };
+                let Some((query, yes, no)) = size_choice(plan, binding.expr) else {
+                    continue;
+                };
+                let render = |value: &Value| declaration(&view, &binding, style, value);
+                let (Some(on), Some(off)) = (render(&yes), render(&no)) else {
+                    continue;
+                };
+                replacements.push((site, style, id, no, on, off, query));
+            }
+        }
+        if replacements.is_empty() {
+            return;
+        }
+        // A change to both structure and presentation must still be one
+        // accepted turn. Prove the remaining plan has no executable size read.
+        let mut projected = plan.clone();
+        for (_, _, id, value, ..) in &replacements {
+            let expr = literal(&mut projected, value);
+            projected.bindings.to_mut()[id.0 as usize].expr = expr;
+        }
+        let reads = Reads::of(&projected);
+        if reads.reads("width") || reads.reads("height") {
+            return;
+        }
+        *plan = projected;
+        for (site, style, id, _, on, off, query) in replacements {
+            if on == off {
+                continue;
+            }
+            use std::fmt::Write;
+            self.size_start.get_or_insert(self.css.len());
+            let selector = format!("[data-exact-size=\"{site}\"]");
+            write!(
+                self.css,
+                "{selector}{{{off}!important}}@media {query}{{{selector}{{{on}!important}}}}"
+            )
+            .unwrap();
+            self.nodes.insert(site, "data-exact-size");
+            self.bindings.insert(id.0);
+            self.styles.insert((site, style));
+        }
+    }
+}
+
+fn size_choice(plan: &exact_plan::Plan, code: Code) -> Option<(String, Value, Value)> {
+    let ops = exact_plan::bytecode::instructions(plan.code(code))
+        .collect::<Result<Vec<_>, _>>()
+        .ok()?;
+    let [resource, field, bound, compare, branch, yes, jump, no, end] = ops.as_slice() else {
+        return None;
+    };
+    if resource.op != Op::LoadResource
+        || field.op != Op::Field
+        || bound.op != Op::Number
+        || bound.number.fract() != 0.
+        || !matches!(compare.op, Op::Ge | Op::Gt | Op::Lt | Op::Le)
+        || branch.op != Op::JumpIfFalse
+        || branch.args[0] != no.pc as u64
+        || jump.op != Op::Jump
+        || jump.args[0] != end.pc as u64
+        || end.op != Op::Return
+        || [yes, no]
+            .iter()
+            .any(|op| op.op != Op::Number || !op.number.is_finite() || op.number < 0.)
+    {
+        return None;
+    }
+    let row = plan.resources.get(resource.args[0] as usize)?;
+    if !row.gate.is_empty() || crate::resource::sources::viewport_placeholder(row) {
+        return None;
+    }
+    let media = Reads::of_codes(plan, &[code], &[]).media()?;
+    let [test] = media.as_slice() else {
+        return None;
+    };
+    matches!(test.fact, "width" | "height").then(|| {
+        (
+            test.query.clone(),
+            Value::Number(yes.number),
+            Value::Number(no.number),
+        )
+    })
 }
 
 struct Inputs<'a> {
@@ -282,23 +426,7 @@ pub(crate) fn lower(plan: &mut exact_plan::Plan) -> Sheet {
             let Some(values) = inputs.read(binding.expr) else {
                 continue;
             };
-            let render = |value: &Value| {
-                let mut patch = exact_kernel_style::StyleProps::default();
-                let (applied, names) = exact_kernel_style::style::theme::recorded(|| {
-                    exact_plan_kernel_helpers::bridge::set_binding_style(
-                        &mut patch, &binding, value, plan,
-                    )
-                });
-                // Compound declarations and themed values keep their original lowering.
-                applied.ok()?;
-                if !names.is_empty() || styles::root_value(&patch) || styles::paired_shadow(&patch)
-                {
-                    return None;
-                }
-                let text = styles::declaration(&patch, style, &view).ok()?;
-                let text = text.strip_suffix(';')?;
-                (!text.contains(';')).then(|| text.to_owned())
-            };
+            let render = |value: &Value| declaration(&view, &binding, style, value);
             let [Some(fine), Some(coarse), Some(none)] = values.each_ref().map(render) else {
                 continue;
             };
@@ -512,4 +640,44 @@ pub(crate) fn subscriber(plan: &Plan, reads: &Reads) -> Option<String> {
     Some(format!(
         "const platformPointer=[{queries}];function platformPointerValue(){{return platformPointer.find(([,list])=>list.matches)?.[0]??'{fallback}'}}for(const [,list]of platformPointer)list.addEventListener('change',platformChanged);"
     ))
+}
+
+#[cfg(test)]
+mod sizes {
+    use super::*;
+    const SOURCE: &str = include_str!("../tests/workloads/pressure.contract");
+
+    fn sheet(source: &str) -> Sheet {
+        let mut plan = contract::compile(source).unwrap();
+        let mut sheet = Sheet::default();
+        sheet.lower_sizes(&mut plan);
+        sheet
+    }
+
+    #[test]
+    fn viewport_size_rules_keep_other_size_reads_in_the_same_turn() {
+        let original = "width=(viewport.width >= 840 ? 160 : 68)";
+        let both = format!("{original} height=(viewport.height < 600 ? 40 : 80)");
+        let sized = sheet(&SOURCE.replace(original, &both));
+        assert_eq!(sized.styles.len(), 2);
+        assert!(sized.css.contains("@media (height < 600px)"));
+        assert!(sized.css.contains("@media (width >= 840px)"));
+        for (from, to) in [
+            ("as shape Viewport", "as shape Viewport else empty()"),
+            ("text \"Sent\"", "text viewport.width.toString()"),
+            (
+                "text \"Sent\"",
+                "text (viewport.height < 600 ? \"A\" : \"B\")",
+            ),
+            ("i == expanded ? 64", "viewport.width >= 840 ? 64"),
+            ("? 160 : 68", "? current : 68"),
+            ("viewport.width >= 840", "viewport.width + 1 >= 840"),
+            ("viewport.width >= 840", "viewport.width >= 839.75"),
+        ] {
+            let changed = SOURCE.replace(from, to);
+            assert_ne!(changed, SOURCE);
+            let result = sheet(&changed);
+            assert!(result.nodes.is_empty() && result.css.is_empty(), "{to}");
+        }
+    }
 }

@@ -136,8 +136,15 @@ pub(super) fn emit(
                 &format!("{pattern},[k{layout}]"),
                 &format!("{frames}return {key_expr}"),
             );
+            let compared = plan.facts.compared_rows.borrow();
             let instance = if scope.qualified_keys {
-                if plan.facts.tx_split || plan.facts.release_single_session {
+                if compared.contains_key(&id) {
+                    // A root item supplies the complete key. Its numeric spelling
+                    // and occurrence count need no further JSON escaping.
+                    format!(
+                        r#"typeof {item}==='number'?'[[{id},"'+key+'"]]':JSON.stringify([[{id},key]])"#
+                    )
+                } else if plan.facts.tx_split || plan.facts.release_single_session {
                     format!(
                         "(parentKey?parentKey.slice(0,-1)+',':'[')+'[{id},'+JSON.stringify(key)+']]'"
                     )
@@ -174,7 +181,25 @@ pub(super) fn emit(
             } else {
                 subject.to_owned()
             };
-            format!("each({list_expr},{key},{row},[k{parent}])")
+            if let Some(slots) = compared.get(&id) {
+                let selectors = slots
+                    .iter()
+                    .map(|s| format!("s{s}"))
+                    .collect::<Vec<_>>()
+                    .join(",");
+                let source = super::range_rows::filter_source(plan, id)
+                    .filter(|id| plan.facts.derive_functions.borrow().contains_key(id))
+                    .map(|id| {
+                        plan.facts.filtered_rows.set(true);
+                        format!(",deriveCache.get('{id}|')?.value")
+                    })
+                    .unwrap_or_default();
+                format!(
+                    "viewportEach({id},[{selectors}],{list_expr},{key},{row},[k{parent}]{source})"
+                )
+            } else {
+                format!("each({list_expr},{key},{row},[k{parent}])")
+            }
         }
         _ => return Err("resource region beyond keyed each and option match".into()),
     };

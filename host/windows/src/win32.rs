@@ -1,11 +1,10 @@
 //! The window thread owns the STA and posts input, including during native
 //! move and resize loops. It neither calls the engine nor borrows its state.
+use crate::{dispatch_layers, Animation, Frame, Held, Host, Input, Quad};
 use exact_plan::Plan;
-use exact_windows::{dispatch, Frame, Held, Host, Input};
 use std::{
-    mem::size_of,
     ptr::{null, null_mut},
-    sync::mpsc::{self, Receiver, RecvTimeoutError, Sender},
+    sync::mpsc::{self, RecvTimeoutError},
     thread,
     time::{Duration, Instant},
 };
@@ -19,25 +18,59 @@ use windows_sys::{
     },
 };
 
+#[cfg(feature = "warp")]
+mod composition;
+#[cfg(feature = "quads")]
+mod quads;
+#[cfg(feature = "warp")]
+mod retained;
+
+#[cfg(feature = "warp")]
+mod alarm;
+#[cfg(feature = "warp")]
+use alarm::{channel, Receiver, Sender};
+#[cfg(not(feature = "warp"))]
+use mpsc::{channel, Receiver, Sender};
+
 const STOPPED: u32 = WM_APP + 1;
 
 fn error(operation: &str) -> String {
     format!("{operation}: {}", std::io::Error::last_os_error())
 }
 
+struct App {
+    plan: Plan,
+    animation: Option<Animation>,
+}
+
 pub fn run(plan: Plan) -> Result<(), String> {
+    launch(App {
+        plan,
+        animation: None,
+    })
+}
+
+#[cfg(feature = "quads")]
+pub fn run_animated(plan: Plan, animation: Animation) -> Result<(), String> {
+    launch(App {
+        plan,
+        animation: Some(animation),
+    })
+}
+
+fn launch(app: App) -> Result<(), String> {
     unsafe {
         let result = OleInitialize(null());
         if result < 0 {
             return Err(format!("OleInitialize failed ({result:#x})"));
         }
-        let outcome = window(plan);
+        let outcome = window(app);
         OleUninitialize();
         outcome
     }
 }
 
-unsafe fn window(plan: Plan) -> Result<(), String> {
+unsafe fn window(app: App) -> Result<(), String> {
     if SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2).is_null() {
         return Err(error("SetThreadDpiAwarenessContext"));
     }
@@ -51,11 +84,15 @@ unsafe fn window(plan: Plan) -> Result<(), String> {
     if RegisterClassW(&class) == 0 {
         return Err(error("RegisterClassW"));
     }
-    let (tx, rx) = mpsc::channel();
+    let (tx, rx) = channel();
     // The sender stays at one address until DestroyWindow returns. The
     // procedure clones it before any call that can dispatch recursively.
     let hwnd = CreateWindowExW(
-        0,
+        if cfg!(feature = "warp") {
+            WS_EX_NOREDIRECTIONBITMAP
+        } else {
+            0
+        },
         class.lpszClassName,
         w!("Exact"),
         WS_OVERLAPPEDWINDOW,
@@ -74,7 +111,7 @@ unsafe fn window(plan: Plan) -> Result<(), String> {
     SetLastError(0);
     SetWindowLongPtrW(hwnd, GWLP_USERDATA, &tx as *const Sender<Input> as isize);
     let result = if GetLastError() == 0 {
-        pump(hwnd, plan, rx, &tx)
+        pump(hwnd, app, rx, &tx)
     } else {
         Err(error("SetWindowLongPtrW"))
     };
@@ -85,7 +122,7 @@ unsafe fn window(plan: Plan) -> Result<(), String> {
 
 unsafe fn pump(
     hwnd: HWND,
-    plan: Plan,
+    app: App,
     rx: Receiver<Input>,
     tx: &Sender<Input>,
 ) -> Result<(), String> {
@@ -99,7 +136,7 @@ unsafe fn pump(
     let worker = thread::Builder::new()
         .stack_size(8 << 20)
         .spawn(move || {
-            let result = std::panic::catch_unwind(move || engine(handle, plan, size, rx));
+            let result = std::panic::catch_unwind(move || engine(handle, app, size, rx));
             PostMessageW(handle as HWND, STOPPED, 0, 0);
             result.map_err(|_| "engine panicked".to_string())?
         })
@@ -157,9 +194,12 @@ unsafe fn handle(hwnd: HWND, message: u32, wparam: WPARAM, lparam: LPARAM) -> LR
             let mut paint = PAINTSTRUCT::default();
             BeginPaint(hwnd, &mut paint);
             EndPaint(hwnd, &paint);
+            // DirectComposition retains the visual across exposure.
+            #[cfg(not(feature = "warp"))]
             post(Input::Expose);
         }
-        WM_SIZE if wparam != SIZE_MINIMIZED as usize => {
+        WM_SIZE if wparam == SIZE_MINIMIZED as usize => post(Input::Size(0, 0)),
+        WM_SIZE => {
             post(Input::Size(x as u16 as u32, y as u16 as u32));
         }
         WM_DPICHANGED => {
@@ -233,35 +273,82 @@ unsafe fn handle(hwnd: HWND, message: u32, wparam: WPARAM, lparam: LPARAM) -> LR
     0
 }
 
-fn engine(handle: usize, plan: Plan, size: (u32, u32), rx: Receiver<Input>) -> Result<(), String> {
-    let mut host = Host::boot(plan, "/", (), (), size)?;
+fn engine(
+    handle: usize,
+    mut app: App,
+    size: (u32, u32),
+    rx: Receiver<Input>,
+) -> Result<(), String> {
+    let mut host = Host::boot(app.plan, "/", (), (), size)?;
+    #[cfg(feature = "quads")]
+    if app.animation.is_none() {
+        app.animation = Animation::from_contract(&mut host);
+    }
     let start = Instant::now();
     let now = move || start.elapsed().as_secs_f64() * 1000.0;
     host.lend_clock(Box::new(now))?;
 
     // One frame in flight. Only the engine thread waits for the result.
-    let (frames, incoming) = mpsc::sync_channel::<Frame>(0);
+    let (frames, incoming) = mpsc::sync_channel::<(Frame, Vec<Quad>)>(0);
     let (results, done) = mpsc::sync_channel(0);
     thread::scope(|scope| {
         scope.spawn(move || {
-            for frame in incoming {
+            #[cfg(feature = "warp")]
+            let mut present = composition::presenter(handle);
+            #[cfg(not(feature = "warp"))]
+            let present = |frame: &Frame, _: &[Quad]| blit(handle as HWND, frame);
+            for (frame, batch) in incoming {
                 if results
-                    .send(present(handle as HWND, &frame).map(|_| frame))
+                    .send(present(&frame, &batch).map(|_| (frame, batch)))
                     .is_err()
                 {
                     break;
                 }
             }
         });
-        let show = move |frame: Frame| {
-            frames.send(frame).map_err(|_| "presenter stopped")?;
+        let show = move |frame: Frame, batch: Vec<Quad>| {
+            frames
+                .send((frame, batch))
+                .map_err(|_| "presenter stopped")?;
             done.recv().map_err(|_| "presenter stopped")?
         };
         let mut input = Input::Tick;
-        while dispatch(&mut host, input, &show)? {
-            input = match host.deadline() {
+        let mut spare = Vec::new();
+        let mut batch = cfg!(feature = "quads").then(Vec::new);
+        let mut minimized = false;
+        loop {
+            if !cfg!(feature = "warp") {
+                spare = Vec::new();
+            }
+            if let Input::Size(w, h) = input {
+                minimized = w == 0 || h == 0;
+            }
+            let running = match (&mut app.animation, &mut batch) {
+                (Some(animation), Some(batch)) => animation.dispatch(
+                    &mut host,
+                    input,
+                    start.elapsed(),
+                    &mut spare,
+                    batch,
+                    &show,
+                )?,
+                _ => dispatch_layers(&mut host, input, &mut spare, batch.as_mut(), &show)?,
+            };
+            if !running {
+                break;
+            }
+            let clock = start.elapsed();
+            let deadline = host
+                .deadline()
+                .map(|at| Duration::from_secs_f64(at / 1000.0));
+            let sample = app
+                .animation
+                .as_ref()
+                .filter(|_| !minimized)
+                .and_then(Animation::deadline);
+            input = match deadline.into_iter().chain(sample).min() {
                 Some(at) => {
-                    let wait = Duration::from_secs_f64((at - now()).max(0.0) / 1000.0);
+                    let wait = at.saturating_sub(clock);
                     match rx.recv_timeout(wait) {
                         Ok(event) => event,
                         Err(RecvTimeoutError::Timeout) => Input::Tick,
@@ -283,10 +370,11 @@ fn engine(handle: usize, plan: Plan, size: (u32, u32), rx: Receiver<Input>) -> R
 
 // The shared painter stores opaque 0xFFRRGGBB pixels. A negative height
 // selects top-down rows, so the DIB needs no conversion or row reversal.
-fn present(hwnd: HWND, frame: &Frame) -> Result<(), String> {
+#[cfg(not(feature = "warp"))]
+fn blit(hwnd: HWND, frame: &Frame) -> Result<(), String> {
     let info = BITMAPINFO {
         bmiHeader: BITMAPINFOHEADER {
-            biSize: size_of::<BITMAPINFOHEADER>() as u32,
+            biSize: std::mem::size_of::<BITMAPINFOHEADER>() as u32,
             biWidth: frame.width as i32,
             biHeight: -(frame.height as i32),
             biPlanes: 1,

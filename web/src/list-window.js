@@ -15,9 +15,11 @@ function windowRows(node,row){
       /*control.retry-before*/windowBand(node,state);/*control.retry-after*/
       /*control.queue-edge*//*control.report-scroll*/
     };
-    const queue=()=>{
-      // Synchronously materialize on large single-frame wheel displacements so fast wheel
-      // bursts never paint a blank frame waiting for requestAnimationFrame (`LLP 1250.003` D3).
+    const queue=()=>{if(!state.frame)state.frame=requestAnimationFrame(run);};
+    const onScroll=event=>{
+      state.scrollTime=event.timeStamp;
+      // Only a scroll can demand a new band before paint. Replacing slots
+      // during ResizeObserver delivery can invalidate that same delivery.
       const y=port===node?port.scrollTop:scrollY;
       const h=port.clientHeight||innerHeight;
       if(h&&state.rows&&Math.abs(y-state.offset)>h*0.35){
@@ -25,7 +27,7 @@ function windowRows(node,row){
         run();
         return;
       }
-      if(!state.frame)state.frame=requestAnimationFrame(run);
+      queue();
     };
     state={rail,node,port,pitch,slots:new Map(),keys:new Map(),first:0,end:0,offset:0,lead:1,queue,/*control.item-selection*//*control.recycle-selection*/
       /*control.make-extent*//*control.scroll-record*//*control.edge-margin*/
@@ -107,7 +109,15 @@ function windowBand(node,state/*control.fragment-argument*//*control.placement-a
   // rows (200+ px) cap at <= 4 extra rows so rAF CPU stays tight.
   const pitch=Math.max(1,state.pitch);
   const absDelta=Math.abs(delta);
-  const fast=absDelta>height*0.18&&absDelta<height*2.5;
+  // One jump needs only the new visible band. A second movement in
+  // the same direction within three 60 Hz frames can need more rows.
+  const moving=!changed&&state.scrollTime!==undefined&&absDelta>height*0.18&&absDelta<height*2.5;
+  const fast=moving&&state.lastDelta*delta>0&&state.scrollTime-state.lastTime<=50;
+  if(changed||delta){
+    state.lastDelta=moving?delta:0;
+    state.lastTime=state.scrollTime;
+  }
+  state.scrollTime=undefined;
   const maxExtra=pitch<100?Math.ceil((height*1.25)/pitch):Math.min(4,Math.ceil(height/pitch));
   const extra=fast?Math.min(maxExtra,Math.max(2,Math.ceil(absDelta*1.5/pitch))):1;
   const first=Math.min(rows.length,Math.max(0,start-1-(state.lead<0?extra:0)));

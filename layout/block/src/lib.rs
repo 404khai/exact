@@ -291,6 +291,7 @@ pub(crate) struct BlockExtras {
     pub(crate) clear_bottom: [Option<U>; 2],
     pub(crate) alignment: content_alignment::Alignment,
     pub(crate) scroll_content: Option<ScrollContent>,
+    pub(crate) shared_chunks: u32,
     pub(crate) resume: Option<Box<dyn resume::Resuming>>,
 }
 
@@ -817,6 +818,13 @@ impl MeasuredBlockFrame {
         }
         if !column_content {
             if s.is_scroll_container() {
+                if self.scroll_content().is_some() {
+                    self.height = self.metrics.used(1, Z);
+                    self.has_content = true;
+                    self.independent = true;
+                    self.phase = Phase::Publish;
+                    return FrameStep::Continue;
+                }
                 self.extras().scroll_content = Some(ScrollContent::default());
             }
             let alignment = content_alignment::Alignment::new(s);
@@ -828,7 +836,8 @@ impl MeasuredBlockFrame {
             && !self.own_text
             && !column_content
             && children_len > 0
-            && resume::container(&self.metrics, s, &self.space, self.separate);
+            && (resume::container(&self.metrics, s, &self.space, self.separate)
+                || resume::scroll_container(ctx, &self.metrics, s, &self.space));
         #[cfg(debug_assertions)]
         let can_independent = can_independent && self.omitted.is_none();
         if self.extras.as_deref().is_some_and(|e| e.resume.is_some()) {
@@ -1150,8 +1159,10 @@ impl MeasuredBlockFrame {
             self.phase = Phase::Intrinsic(n);
             return self.ask_intrinsic(ctx, n);
         } else {
-            if self.independent && !resume::child_style_ok(s) {
-                self.independent = false;
+            if self.independent {
+                self.independent = resume::child_style_ok(s)
+                    && (self.scroll_content().is_none()
+                        || ctx.tree.hints(n).unproven_natural_height == 0);
             }
             self.after_block |= s.float == FloatSide::None;
             match Child::new(self, ctx, n) {
@@ -1380,7 +1391,11 @@ impl SolverFrame for MeasuredBlockFrame {
     }
     fn finished_children(&self, run: CompletedChildren<'_>) {
         if self.independent {
-            run.keep();
+            if let Some(content) = self.scroll_content() {
+                run.keep_scroll(*content, self.baselines);
+            } else {
+                run.keep();
+            }
         }
     }
     fn resume(&mut self, saved: &SavedChildren<'_>) -> bool {

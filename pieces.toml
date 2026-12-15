@@ -351,6 +351,10 @@ grow = [
   [88, "Check publication inputs against Contract declarations and report skipped checks (LLP 1172.011 E10)."],
   [30, "Reach stream commands and project opt-in hint tracking, keyboard rings and numeric appearance (LLP 1172.011, 1183.011)."],
   [5, "Project explicit browser font smoothing and limit thumb transitions to shadow changes with motion enabled (LLP 1172.011)."],
+  [10, "Keep focused button rows and measured scroll destinations, update long preview ranges and move list tests to a test module (LLP 1172.011 E4, LLP 1250.003 D3)."],
+  [1935, "Map numeric ranges into their results, update selected rows by key and share fixed text across accepted turns (LLP 1172.011 E4, E10)."],
+  [1, "Keep the projection API for HTML escaping after moving it to the web sanitizer (LLP 1191 D2.4)."],
+  [165, "Publish independent viewport size choices as media rules and keep mixed reads in one turn (LLP 1172.011 E3)."],
 ]
 
 [[piece]]
@@ -1130,8 +1134,10 @@ grow = [
   [17, "Select the bytecode carrier for standalone Canvas products that bundle app calls (LLP 1266.000 D1)."],
   [4, "Keep Canvas haptic and snapshot entries distinct from the captured and image archives (LLP 1266.000 D1)."],
   [215, "Present opt-in UIKit document selection and exercise all-or-nothing imports and release linkage (LLP 1069.002)."],
+  [7, "Keep an active document import distinct from a dismissed UIKit picker and match callbacks to their request (LLP 1172.015 E8)."],
   [22, "Respect explicit iOS scene destinations across restoration. LLP 1212.003."],
   [1, "Report the session refusal when publishing the first button measurements fails."],
+  [120, "Decode bound outlines and metrics on existing layers, exercising Core Graphics and device object generation (LLP 1177.019)."],
 ]
 
 [[piece]]
@@ -1699,6 +1705,14 @@ grow = [
   [2, "Keep the drawing inside a displaced Canvas and check its size against the mounted frame (LLP 1172.018 E8)."],
   [-1, "Share the edge predicate and select the painted scalar binding when a border depends on a runtime value (LLP 1190)."],
   [100, "Publish file filter and multiplicity, validate selections and build typed Picked arrays for native controls (LLP 1258.001 D1)."],
+  [4, "Move row operands directly into shared storage and cache sizes only for reusable subtrees (LLP 1190 C7)."],
+  [144, "Bind one theme table per dynamic admission or mount, with nested colour and construction-count checks (LLP 1190)."],
+  [198, "Keep stable keyed layout leaves and refresh numeric fields with their current readers (LLP 1190 C9.2)."],
+  [16, "Reuse empty evaluation buffers while refreshing keyed numeric bindings (LLP 1190 C9.2)."],
+  [45, "Reuse solver inputs when only pixel offsets of an absolute container change (LLP 1190 C4)."],
+  [220, "Stage integral offsets for passive clipped leaves and fall back as one group (LLP 1190 C9.2)."],
+  [1, "Distinguish a URL reply from an AppKit open request (LLP 1258.001 D3)."],
+  [70, "Publish bounded path records and numeric paint with vector paint updates and test retained revisions (LLP 1177.019)."],
 ]
 
 [[piece]]
@@ -2016,6 +2030,7 @@ ceiling = 1200
 grow = [
   [250, "LLP 1210.000 S0.3 runtime vector bounds and dash expansion budget"],
   [80, "LLP 1210.000 S3a shared decode_runtime returning validated Record"],
+  [80, "Bake shape row targets and enforce whole-path parsing and runtime limits (LLP 1177.019 and 1210.000 D6.2)."],
 ]
 
 [[piece]]
@@ -2646,6 +2661,7 @@ grow = [
   [1, "Keep intrinsic sizing keywords with their consuming flex parent (LLP 1186 section 3.4)."],
   [7, "Revalidate the caller that places an absolute or fixed descendant across static parents (LLP 1186.001 W8D)."],
   [19, "Check that a fixed button supplies the width and local origin of a Tier 2 text caption (LLP 1186)."],
+  [111, "Reuse independent block rows on height-only scrollport changes. LLP 1245.000."],
 ]
 
 [[piece]]
@@ -2729,6 +2745,7 @@ grow = [
   [12, "Resolve UIKit line pitch at the body size only for named styles (LLP 1115 D3)."],
   [54, "Preserve hairlines and compute border widths in physical pixels for opted-in hosts (LLP 1115.000)."],
   [161, "Cache native button measurements by face, title, symbol, width and environment (LLP 1258.004)."],
+  [77, "Reuse the computed style for replacements of explicit inline offset lengths (LLP 1190 C4)."],
 ]
 
 [[piece]]
@@ -3043,6 +3060,16 @@ check = "cargo test -p exact-windows"
 seeded = "cargo test -p exact-windows seeded_"
 interface = "host/windows/src/lib.rs"
 ceiling = 500
+grow = [
+  [166, "Compare WARP presentation of the tally with a checked upload and one bounded device reset (LLP 1197 D4)."],
+  [46, "Bound spare swap-chain capacity and clip uploads to the live client extent (LLP 1197 D4)."],
+  [32, "Keep one bounded retired allocation for the WARP tally (LLP 1197 D4)."],
+  [80, "Share a verified solid backdrop and a smaller upload on the WARP visual (LLP 1197 D4)."],
+  [138, "Wait on a window input event and a relative one-shot deadline in the WARP tally (LLP 1197 D1)."],
+  [285, "Present opaque fills through one hardware instance buffer and replay them on expose (LLP 1197 D4)."],
+  [121, "Schedule presentation samples with the window clock and commit them after display (LLP 1197 D4)."],
+  [34, "Present committed Contract offsets on a changed sample or scene revision (LLP 1197 D4)."],
+]
 
 [[piece]]
 path = "host/linux"
@@ -3057,6 +3084,14 @@ grow = [
 
   [-4, "Read the traversal flag and keyboard shortcuts from the same node lookup."],
   [6, "Exclude the current negative tab index from D-pad and Tab navigation."],
+  [7, "Share the painted focus and caret between rendering and pointer invalidation (LLP 1231 D11)."],
+  [30, "Clear reused pixels before the paint walk and retire them only at presentation (LLP 1231 D2)."],
+  [12, "Skip glyph work outside the clip while preserving partial lines (LLP 1231 D3)."],
+  [21, "Write visible unscaled opaque glyph bits directly into the frame (LLP 1231 D3)."],
+  [19, "Fit equal corners once and fill opaque row spans within a rectangular clip (LLP 1231 D3)."],
+  [73, "Collect ordered opaque fills with a single-walk CPU fallback (LLP 1231 D3)."],
+  [43, "Apply sampled translation and background in the paint and input walk (LLP 1231 D3)."],
+  [14, "Reuse fixed companion metadata while presenting passive row offsets (LLP 1231 D3)."],
 ]
 
 [[piece]]
@@ -3349,6 +3384,7 @@ grow = [
   [28, "Select text in an active or newly focused Mac editor and preserve marked text. LLP 1258.001 D3."],
   [2, "Leave UIKit button measurements out of both AppKit archive recipes (LLP 1258.004)."],
   [27, "Check the Mac store library during admission and select it for local builds. LLP 1252 D1."],
+  [60, "Deliver URL commands in both AppKit drains and share the external link policy (LLP 1258.001 D3)."],
 ]
 
 [[piece]]

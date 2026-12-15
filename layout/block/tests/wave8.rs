@@ -73,6 +73,7 @@ fn assert_same_geometry(a: &FragmentArena, aid: FragmentId, b: &FragmentArena, b
         "baselines mismatch on {:?}",
         fa.node
     );
+    assert_eq!(fa.scroll, fb.scroll);
     assert_eq!(fa.padding, fb.padding);
     assert_eq!(fa.border, fb.border);
     assert_eq!(fa.bfc_block_offset, fb.bfc_block_offset);
@@ -692,4 +693,148 @@ fn absolute_inset_reaches_the_containing_block_across_static_wrappers() {
             }
         }
     }
+}
+
+#[test]
+fn scrolling_block_reuses_fixed_rows_and_rebuilds_the_native_range() {
+    fn build(relative: bool, chars: usize) -> (LayoutSession, NodeKey, NodeKey) {
+        let mut tree = SimpleTree::default();
+        let root = tree.insert(
+            None,
+            BoxStyle {
+                display: Display::Flex,
+                flex_direction: FlexDirection::Column,
+                ..Default::default()
+            },
+        );
+        let port = tree.insert(
+            Some(root),
+            BoxStyle {
+                overflow: [Overflow::Auto; 2],
+                flex_grow: 1.,
+                flex_shrink: 1.,
+                flex_basis: lpx(0.),
+                min_size: [lpx(0.); 2],
+                padding: [lpx(4.); 4],
+                ..block()
+            },
+        );
+        let leaf = tree.insert(
+            Some(port),
+            BoxStyle {
+                leaf_sizing: LeafSizing::BlockText,
+                ..block()
+            },
+        );
+        tree.set_measured_leaf(
+            leaf,
+            tree.epoch(leaf),
+            Some(Rc::new(FixedTextLeaf { chars, line_h: 20 })),
+        )
+        .unwrap();
+        for i in 0..128 {
+            let height = if relative && i == 80 {
+                lpct(0.5)
+            } else {
+                lpx(12.)
+            };
+            tree.insert(
+                Some(port),
+                BoxStyle {
+                    size: [LengthValue::Auto, height],
+                    margin: [lpx(1.), lpx(0.), lpx(2.), lpx(0.)],
+                    ..block()
+                },
+            );
+        }
+        (new_session(tree), root, leaf)
+    }
+    fn at(job: &mut LayoutJob, root: NodeKey, h: i32, units: u32) -> (FragmentId, u64) {
+        let mut sp = space(320);
+        sp.fixed = [Some((u(320), Definite(true))), Some((u(h), Definite(true)))];
+        sp.available[1] = Available::Definite(u(h));
+        let slices = LayoutCheckpoints::default();
+        let roots = [(root, sp, Solver::Flex)];
+        let mut spent = 0;
+        {
+            let mut fut = job.txn_revalidate_roots(&roots, &slices);
+            loop {
+                let mut b = Budget::new(units);
+                let poll = slices.poll(fut.as_mut(), &mut b);
+                spent += u64::from(b.spent);
+                if let std::task::Poll::Ready(r) = poll {
+                    r.unwrap();
+                    break;
+                }
+                assert!(spent < 500_000);
+            }
+        }
+        (job.accepted_root().unwrap(), spent)
+    }
+    for relative in [true, false] {
+        let (mut job, root, leaf) = build(relative, 20);
+        let (_, full) = at(&mut job, root, 2200, 256);
+        let mut chars = 20;
+        let mut worst = 0;
+        for (h, edit, cancel) in [
+            (440, None, false),
+            (440, Some(21), false),
+            (480, None, false),
+            (2180, None, false),
+            (400, Some(400), true),
+            (460, None, false),
+            (400, Some(300), false),
+            (0, None, false),
+            (2060, None, false),
+        ] {
+            job.begin_txn();
+            if let Some(value) = edit {
+                job.txn_set_leaf(
+                    leaf,
+                    Some(Rc::new(FixedTextLeaf {
+                        chars: value,
+                        line_h: 20,
+                    })),
+                );
+            }
+            let (got, cost) = at(&mut job, root, h, 7);
+            let (mut fresh, other, _) = build(relative, edit.unwrap_or(chars));
+            let (expected, _) = at(&mut fresh, other, h, u32::MAX);
+            assert_same_geometry(job.arena(), got, fresh.arena(), expected);
+            // A patched row or rollback can require a full pass first.
+            if edit.is_none() && !matches!(h, 460 | 480) {
+                worst = worst.max(cost);
+            }
+            if cancel {
+                while job.rollback_txn(&mut Budget::new(1)).is_none() {}
+            } else {
+                chars = edit.unwrap_or(chars);
+                while !job.commit_txn(&mut Budget::new(1)) {}
+            }
+        }
+        if !relative {
+            assert!(
+                worst * 4 < full,
+                "height change cost {worst}, initial layout {full}"
+            );
+        }
+    }
+
+    // A newly relative row must see the latest height even if the previous
+    // resize reused each of the old placements.
+    let (mut job, root, _) = build(false, 20);
+    at(&mut job, root, 2200, 256);
+    job.begin_txn();
+    at(&mut job, root, 450, 7);
+    while !job.commit_txn(&mut Budget::new(1)) {}
+    let port = job.tree().children(root)[0];
+    let row = job.tree().children(port)[81];
+    job.begin_txn();
+    let mut style = job.tree().style(row).clone();
+    style.size[1] = lpct(0.5);
+    job.txn_set_style(row, style);
+    let (got, _) = at(&mut job, root, 450, 7);
+    let (mut fresh, other, _) = build(true, 20);
+    let (expected, _) = at(&mut fresh, other, 450, u32::MAX);
+    assert_same_geometry(job.arena(), got, fresh.arena(), expected);
 }

@@ -516,7 +516,28 @@ pub struct Frame<'a> {
     cut: u16,
     result: Option<Value>,
 }
-impl Frame<'_> {
+impl<'a> Frame<'a> {
+    fn new(
+        steps: &'a [Step],
+        plan: &'a Plan,
+        scope: &'a mut dyn Scope,
+        fuel: &'a mut Fuel,
+    ) -> Self {
+        Self {
+            steps,
+            callbacks: Vec::new(),
+            locals: Vec::new(),
+            plan,
+            scope,
+            stack: Vec::new(),
+            next: 0,
+            fuel,
+            depth: 0,
+            cut: 0,
+            result: None,
+        }
+    }
+
     fn wire(&self, index: usize) -> u32 {
         self.steps.get(index).map_or_else(
             || self.steps.last().map_or(0, |s| s.pc as u32 + 1),
@@ -531,6 +552,36 @@ impl Frame<'_> {
     }
     fn pop(&mut self, pc: usize) -> Result<Value, Trap> {
         self.stack.pop().ok_or(Trap::StackUnderflow { pc })
+    }
+}
+
+/// Temporary storage for a group of independent bindings. Share only
+/// the space left after a successful return, never values or fuel.
+#[derive(Default)]
+pub struct Scratch {
+    stack: Vec<Value>,
+    locals: Vec<Value>,
+}
+
+impl Scratch {
+    pub fn run(
+        &mut self,
+        steps: &[Step],
+        plan: &Plan,
+        scope: &mut dyn Scope,
+    ) -> Result<Value, Trap> {
+        let mut fuel = Fuel::default();
+        let mut frame = Frame {
+            locals: core::mem::take(&mut self.locals),
+            stack: core::mem::take(&mut self.stack),
+            ..Frame::new(steps, plan, scope, &mut fuel)
+        };
+        let result = execute(&mut frame)?;
+        frame.stack.clear();
+        frame.locals.clear();
+        self.stack = frame.stack;
+        self.locals = frame.locals;
+        Ok(result)
     }
 }
 
@@ -558,35 +609,10 @@ pub fn run_with_locals(
 ) -> Result<Value, Trap> {
     let mut fuel = Fuel::default();
     let mut f = Frame {
-        steps,
-        callbacks: Vec::new(),
         locals: locals.to_vec(),
-        plan,
-        scope,
-        stack: Vec::new(),
-        next: 0,
-        fuel: &mut fuel,
-        depth: 0,
-        cut: 0,
-        result: None,
+        ..Frame::new(steps, plan, scope, &mut fuel)
     };
-    loop {
-        if let Some(c) = f.callbacks.last() {
-            if f.next == c.end {
-                let pc = f.wire(c.end) as usize;
-                (c.resume)(&mut f, pc)?;
-                continue;
-            }
-        }
-        let Some(step) = steps.get(f.next) else {
-            return Err(Trap::NoResult);
-        };
-        f.next += 1;
-        (step.run)(&mut f, step)?;
-        if let Some(result) = f.result.take() {
-            return Ok(result);
-        }
-    }
+    execute(&mut f)
 }
 
 /// Run `steps` while observing marked bytecode offsets (`markers`, ascending) in the outer frame.
@@ -604,19 +630,7 @@ where
     F: FnMut(usize, &mut dyn Scope, &[Value], bool) -> Result<Option<Value>, Trap>,
 {
     let mut fuel = Fuel::default();
-    let mut f = Frame {
-        steps,
-        callbacks: Vec::new(),
-        locals: Vec::new(),
-        plan,
-        scope,
-        stack: Vec::new(),
-        next: 0,
-        fuel: &mut fuel,
-        depth: 0,
-        cut: 0,
-        result: None,
-    };
+    let mut f = Frame::new(steps, plan, scope, &mut fuel);
     loop {
         if let Some(c) = f.callbacks.last() {
             if f.next == c.end {
@@ -661,31 +675,28 @@ fn evaluate(
     cut: u16,
 ) -> Result<Value, Trap> {
     let mut f = Frame {
-        steps,
-        callbacks: Vec::new(),
-        locals: Vec::new(),
-        plan,
-        scope,
         stack: Vec::with_capacity(16),
-        next: 0,
-        fuel,
         depth,
         cut,
-        result: None,
+        ..Frame::new(steps, plan, scope, fuel)
     };
+    execute(&mut f)
+}
+
+fn execute(f: &mut Frame<'_>) -> Result<Value, Trap> {
     loop {
         if let Some(c) = f.callbacks.last() {
             if f.next == c.end {
                 let pc = f.wire(c.end) as usize;
-                (c.resume)(&mut f, pc)?;
+                (c.resume)(f, pc)?;
                 continue;
             }
         }
-        let Some(step) = steps.get(f.next) else {
+        let Some(step) = f.steps.get(f.next) else {
             return Err(Trap::NoResult);
         };
         f.next += 1;
-        (step.run)(&mut f, step)?;
+        (step.run)(f, step)?;
         if let Some(result) = f.result.take() {
             return Ok(result);
         }
