@@ -519,6 +519,7 @@ pub(crate) fn select_with_modules(
         select_control: false,
         button_metrics: false,
         mac_store: config.store.then(|| "store.rs".into()),
+        mac_store_package: None,
         mac_store_sources: if config.store && config.store_sources.is_empty() {
             exact_core_plan::app_sources(plan)
         } else {
@@ -744,6 +745,7 @@ pub(crate) fn dynamic_dev_selection(minimum_os: &str) -> SelectedPlan {
             select_control: false,
             button_metrics: false,
             mac_store: None,
+            mac_store_package: None,
             mac_store_sources: Vec::new(),
         },
         typography: true,
