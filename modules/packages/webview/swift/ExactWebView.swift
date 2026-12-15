@@ -520,7 +520,8 @@ public final class ExactWebViewNavigationGate: NSObject, WKNavigationDelegate {
       session: UInt64, node: UInt32, generation: UInt32, document: UInt32, source: String,
       width: Float,
       policy: @escaping @MainActor () -> Bool,
-      resized: @escaping @MainActor (Float, Float) -> Bool, csp: String, rules: String
+      resized: @escaping @MainActor (Float, Float) -> Bool,
+      loaded: (@MainActor () -> Bool)? = nil, csp: String, rules: String
     ) {
       let key = Document(
         session: session, node: node, generation: generation, resource: document, source: source)
@@ -542,11 +543,23 @@ public final class ExactWebViewNavigationGate: NSObject, WKNavigationDelegate {
       detach()
       self.width = width
       current = key
+      var firstLoad = loaded
       let gate = ExactWebViewNavigationGate(localPolicy: policy) { [weak self] measured in
         guard let self, self.current == key, self.width > 0, policy() else { return }
         let next = Float(measured)
         guard next.isFinite, next != self.height else { return }
-        self.report(next, resized)
+        // A refusal can size its label too. Only a measured document completes a load.
+        var sentSize = false
+        self.report(next) { [weak self] width, height in
+          if !sentSize {
+            guard resized(width, height) else { return false }
+            sentSize = true
+          }
+          guard let notify = firstLoad, let self, self.current == key, policy() else { return true }
+          guard notify() else { return false }
+          firstLoad = nil
+          return true
+        }
       }
       self.gate = gate
       pending = Task { @MainActor [weak self] in
