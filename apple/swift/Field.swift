@@ -184,8 +184,14 @@ extension SessionView: UITextFieldDelegate {
         settleFields()
         return
       }
+      guard let snapshot, snapshot.acceptsTarget(id, generation: owner.target.generation) else {
+        return
+      }
+      // Only the displayed revision changes. Keep the draft's authority and capture.
+      var shown = owner
+      shown.target.revision = snapshot.header.revision
       dirtyFields[id] = value
-      deliverText(owner, value, capture: draft.capture)
+      deliverText(shown, value, capture: draft.capture)
     }
     func recordTextInputChangeDraft(
       _ id: UInt32, _ input: TextInputView, _ target: ExactSceneTarget, _ flags: UInt32
