@@ -1576,6 +1576,7 @@ grow = [
   [49, "Resolve internal named links and the Settings shortcut on AppKit and publish the page name. LLP 1212.002 D3."],
   [6, "Admit UIKit video controls and carry the request with the rest of the playback flags (LLP 1042)."],
   [11, "Keep the mounted AppKit list edge ready for a second turn within the previous row span (LLP 1190 C10)."],
+  [-1, "Keep the last host position through list preparation and padding changes (LLP 1172.002.001 D1)."],
 ]
 
 [[piece]]

@@ -79,8 +79,8 @@ pub(crate) struct List {
     /// measured heights were measured under.
     port: Option<(f64, f64, exact_core::style_ir::BodyFont)>,
     offset: f64,
-    /// The last accepted host position. A keyed edit can correct the anchor
-    /// before the host reports another position.
+    /// Last accepted position in host coordinates, including leading padding.
+    /// Preparing a new anchor or padding must not move this reading.
     observed_offset: f64,
     /// Cumulative displacement of the reading row across keyed edits. The
     /// presenter may skip intermediate edits or place the same frame twice.
