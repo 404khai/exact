@@ -200,3 +200,40 @@ fn seeded_relink_adds_and_removes_providers_against_the_same_host_object() {
         assert_eq!(crate::run(bin.to_str().unwrap(), &args).unwrap(), "linked");
     }
 }
+
+#[test]
+#[ignore = "compiles a development registration with the shared clipboard writer"]
+fn clipboard_writer_keeps_providers_private_to_registration() {
+    let temp = tempfile::tempdir().unwrap();
+    let dir = temp.path();
+    let out = dir.join("build");
+    fs::create_dir(&out).unwrap();
+    let sdk = crate::run("xcrun", &strings(&["--sdk", "macosx", "--show-sdk-path"])).unwrap();
+    let ctx = Build {
+        out: &out,
+        cache: dir,
+        resources: &out,
+        sdk: &sdk,
+        sdk_name: "macosx",
+        triple: "arm64-apple-macos14",
+        clipboard: true,
+    };
+    let mut args = vec![];
+    let mut link = vec![];
+    crate::build::clipboard::attach(&out, &sdk, ctx.triple, dir, &mut args, Some(&mut link))
+        .unwrap();
+    assert!(link.iter().any(|s| s == "-lExactClipboardAdapter"));
+    assert!(!args.iter().any(|s| s == "-lExactClipboardAdapter"));
+    assert!(out
+        .join("HostSDK/ExactClipboardAdapter/ExactClipboardAdapter.swiftmodule")
+        .is_file());
+    let mut sources = vec![];
+    let links = packages(dir, &["one"], "first")
+        .attach_development(&ctx, &mut sources)
+        .unwrap();
+    assert!(links.iter().any(|s| s == "-lExactRegistration"));
+    assert!(out.join("ExactModules.swiftinterface").is_file());
+    assert!(out.join("ExactRegistration.swiftinterface").is_file());
+    let source = fs::read_to_string(out.join("AppModules.swift")).unwrap();
+    assert!(!source.contains("LocalOne"));
+}

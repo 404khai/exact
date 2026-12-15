@@ -3,7 +3,7 @@ use crate::{run, run_swift, strings, swift_module_cache, Result};
 use std::fs;
 use std::path::{Path, PathBuf};
 
-pub(super) fn cache_flags(out: &Path) -> Result<Vec<String>> {
+pub(in crate::build) fn cache_flags(out: &Path) -> Result<Vec<String>> {
     let mut command = Vec::new();
     let help = run("xcrun", &strings(&["swiftc", "-help-hidden"]))?;
     let flags = [
@@ -21,6 +21,19 @@ pub(super) fn cache_flags(out: &Path) -> Result<Vec<String>> {
         command.extend(["-pch-output-dir".into(), out.display().to_string()]);
     }
     Ok(command)
+}
+
+/// Give each optional SDK its own import path. A later build may deselect
+/// it without removing other SDKs or exposing private provider modules.
+pub(in crate::build) fn sdk_directory(
+    out: &Path,
+    name: &str,
+    host: &mut Vec<String>,
+) -> Result<PathBuf> {
+    let dir = out.join("HostSDK").join(name);
+    fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    host.extend(["-I".into(), dir.display().to_string()]);
+    Ok(dir)
 }
 
 /// Ask Clang to scan the selected SDK and headers on every invocation. The

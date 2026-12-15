@@ -429,8 +429,6 @@ pub(super) fn compile_and_link(
     args.push(ctx.out.join("Bridge.h").display().to_string());
     let separate = development
         && !ctx.compile_only
-        && !ctx.clipboard_writer
-        && !ctx.vectors
         && !ctx.sdui
         && ctx.resident.is_none()
         && ctx.canvas_product.is_none()
@@ -458,6 +456,7 @@ pub(super) fn compile_and_link(
             ctx.triple,
             ctx.swift_cache_root,
             &mut args,
+            separate.then_some(&mut link),
         )?;
     }
     let package_build = native_views::local::Build {
@@ -509,9 +508,11 @@ pub(super) fn compile_and_link(
             ctx.triple,
             development,
             ctx.swift_cache_root,
+            separate.then_some(&mut args),
         )?;
         if !ctx.compile_only {
-            args.push(archive.display().to_string());
+            let linker = if separate { &mut link } else { &mut args };
+            linker.push(archive.display().to_string());
         }
         args.extend(["-I".into(), ctx.out.display().to_string()]);
     }

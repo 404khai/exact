@@ -307,7 +307,7 @@ impl Packages {
         ctx: &Build<'_>,
         sources: &mut Vec<PathBuf>,
     ) -> Result<Vec<String>, String> {
-        self.attach_swift(ctx, sources, self.can_reuse_host() && !ctx.clipboard)
+        self.attach_swift(ctx, sources, self.can_reuse_host())
     }
 
     fn attach_swift(

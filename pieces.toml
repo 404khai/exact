@@ -538,6 +538,7 @@ interface = "engine/api/src/lib.rs"
 ceiling = 34750
 grow = [
   [23, "Admit local views alongside UIKit paint diagnostics and establish their bounds before window attachment (LLP 1172.008.003 D5)."],
+  [79, "Separate the selected clipboard and vector SDK imports from app providers and verify the registration boundary (LLP 1172.008.002 D5)."],
   [627, "Use the shared Swift module context for AppKit startup, launch timing, observation and rejection recovery on views (LLP 1172.008.003 D4)."],
   [4, "Compile small AppKit development providers and registration directly while preserving replay of the stable SDK and host (LLP 1172.008.002 D6)."],
   [394, "Separate development registration, host object and linker inputs. Prove compiler replay respects public imports and resolved headers (LLP 1172.008.002 D2-D3)."],
@@ -2865,6 +2866,7 @@ seeded = "cargo test -p exact-android-tool --lib seeded_"
 interface = "android/tool/src/lib.rs"
 ceiling = 1250
 grow = [
+  [62, "Check callback routes against the plan before staging and during APK verification (LLP 1172.008.003 D4)."],
   [196, "Generate and verify the app's VIEW filters and matching route templates (LLP 1172.008.003 D4)."],
   [348, "Link namespaced AAR resources and check release DEX identity (LLP 1172.008.003 D3 and D6)."],
   [950, "Select app libraries, compile the public API and verify Android release packages (LLP 1172.008.003 D3)."],
@@ -3002,6 +3004,7 @@ seeded = "cargo test -p exact-macos seeded_"
 interface = "host/macos/src/lib.rs"
 ceiling = 3500
 grow = [
+  [2, "Link the clipboard adapter separately from the reusable host (LLP 1172.008.002 D5)."],
   [28, "Reuse Swift and C host objects for local providers and verify a signed provider edit (LLP 1172.008.002 D2)."],
   [21, "Hand open URLs to one window and stamp approved callback schemes (LLP 1172.008.003 D4)."],
   [12, "Resolve framework paths and sign framework bundles inside the AppKit package (LLP 1172.008.003 D3)."],

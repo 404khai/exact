@@ -681,7 +681,19 @@ fn seeded_protocol_handlers_stage_only_custom_routes_without_module_code() {
     let tmp = tempfile::tempdir().unwrap();
     let root = tmp.path().join("app");
     fs::create_dir(&root).unwrap();
-    let plan = contract::compile("component App:\n  view:\n    text \"Orders\"\n").unwrap();
+    let plan = contract::compile(
+        r#"routes nav:
+  home "/":
+    order "/item"
+    payment "/return"
+
+component App:
+  derive link = searchParam(top(nav), "url")
+  view:
+    text link
+"#,
+    )
+    .unwrap();
     let out = tmp.path().join("staged");
     fs::write(
         root.join("app.json"),
@@ -730,7 +742,7 @@ fn seeded_protocol_handlers_stage_only_custom_routes_without_module_code() {
 fn seeded_packaged_protocol_routes_match_the_exported_activity() {
     let (tmp, _, plan) = compile_app(
         r#"{"app":{"id":"dev.exact.orders","name":"Orders"},"protocol_handlers":[{"protocol":"shop","url":"/open?url=%s"}]}"#,
-        "component App:\n  view:\n    text \"Orders\"\n",
+        "routes nav:\n  home \"/\":\n    order \"/open\"\ncomponent App:\n  derive link = searchParam(top(nav), \"url\")\n  view:\n    text link\n",
     );
     let expected = HybridExpectation {
         package: "dev.exact.orders".into(),
@@ -792,5 +804,30 @@ fn seeded_packaged_protocol_routes_match_the_exported_activity() {
     ] {
         let err = verify(&bad).unwrap_err();
         assert!(err.contains("protocol"), "{err}");
+    }
+    let manifest = tmp.path().join("app/app.json");
+    let json = std::fs::read_to_string(&manifest).unwrap();
+    std::fs::write(manifest, json.replace("?url=", "?missing=")).unwrap();
+    let error = verify(fragment).unwrap_err();
+    assert!(error.contains("/open?missing=%s"), "{error}");
+}
+
+#[test]
+fn seeded_protocol_destination_must_open_before_staging() {
+    let manifest = r#"{"app":{"id":"dev.exact.orders","name":"Orders"},"protocol_handlers":[{"protocol":"shop","url":"/item?url=%s"}]}"#;
+    for routes in [
+        "",
+        "routes nav:\n  home \"/\":\n    order \"/missing\"\n",
+        "routes nav:\n  home \"/\":\n    order \"/item\"\n",
+    ] {
+        let source = format!("{routes}component App:\n  view:\n    text \"Orders\"\n");
+        let (tmp, plan, _) = compile_app(manifest, &source);
+        let out = tmp.path().join("staged");
+        let error = stage_android_native_views(&plan, &tmp.path().join("app"), &out).unwrap_err();
+        assert!(
+            error.contains("shop") && error.contains("/item?url=%s"),
+            "{error}"
+        );
+        assert!(!out.exists());
     }
 }
