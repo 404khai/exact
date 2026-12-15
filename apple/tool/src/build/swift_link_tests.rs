@@ -1,3 +1,4 @@
+use super::super::swift_hooks::SwiftHooks;
 use super::entitle_simulator_native_views;
 use std::path::Path;
 
@@ -92,5 +93,24 @@ fn blur_links_only_the_text_renderers_the_product_can_use() {
             glyph,
             "{filter}, tier2={tier2}"
         );
+    }
+}
+
+#[test]
+fn video_retirement_forwards_the_departure_only_when_video_is_linked() {
+    let applier = include_str!("../../../swift/ApplierApply.swift");
+    assert!(applier.contains("retireVideo(self, view, keepingDisplay: departing)"));
+    for video in [false, true] {
+        let mut out = String::new();
+        SwiftHooks {
+            video,
+            ..SwiftHooks::default()
+        }
+        .emit(&mut out);
+        let hook = out.lines().find(|line| line.contains("func retireVideo("));
+        assert_eq!(hook.is_some(), video);
+        if let Some(hook) = hook {
+            assert!(hook.contains("view.retireVideoView(child, keepingDisplay: keepingDisplay)"));
+        }
     }
 }

@@ -746,7 +746,7 @@ extension SessionView {
       bindLinkMenu(self, view, nil)
       detachGestureBridge(id)
       retireTextSelection(self, view)
-      retireVideo(self, view)
+      retireVideo(self, view, keepingDisplay: departing)
       retireNativeView(self, view)
       retireMaterial(self, id, view, keepingDisplay: departing)
       retireBoxShadowHook(self, id)
@@ -1227,7 +1227,7 @@ private func videoViewType<T: UIView>(_: T) -> UIView.Type? { nil }
 @inline(__always)
 private func videoFace<T: UIView>(_: T, _: UInt32) {}
 @inline(__always)
-private func retireVideo<T: UIView>(_: T, _: UIView) {}
+private func retireVideo<T: UIView>(_: T, _: UIView, keepingDisplay: Bool) {}
 @inline(__always)
 private func isVideoViewHook<T: UIView>(_: T, _: UIView) -> Bool { false }
 @inline(__always)
