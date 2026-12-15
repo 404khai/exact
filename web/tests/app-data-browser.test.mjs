@@ -249,12 +249,12 @@ test('pure TypeScript mutation replies use Contract shapes, rollback and continu
   let browser, server, site;
   try {
     copyFileSync('apps/hello/app.json', join(app, 'app.json'));
-    writeFileSync(join(app, 'app.ts'), `export function label(n: number) { return "hello " + n }
+    const source = `export function label(n: number) { return "hello " + n }
 export async function store(item: { text: string }) {
   if (item.text === "invalid") return { text: 7 };
   if (item.text === "throw") throw Error("declined");
   return { text: item.text + " saved" };
-}`);
+}`;
     writeFileSync(join(app, 'app.contract'), `type Note = {
   text: string,
 }
@@ -296,6 +296,17 @@ component App:
         none:
           text "ok" testId="failure"
 `);
+    // A statically visible shape mismatch must stop publication.
+    const module = join(app, 'app.ts');
+    writeFileSync(module, source);
+    const invalid = Bun.spawnSync([webPublisher(process.env.EXACT_BIN), '--static-web', 'build', app,
+      '--out', join(app, 'invalid')]);
+    expect(invalid.exitCode).toBe(1);
+    expect(invalid.stdout.toString() + invalid.stderr.toString()).toContain('contract-ts-typecheck');
+
+    // A provider can still return malformed data behind its declared type.
+    // Exercise the runtime decoder and rollback independently of the checker.
+    writeFileSync(module, source.replace('{ text: 7 }', '{ text: 7 } as unknown as { text: string }'));
     browser = await suiteBrowser();
     server = Bun.serve({ hostname: '127.0.0.1', port: 0, fetch(request) {
       const path = new URL(request.url).pathname;
