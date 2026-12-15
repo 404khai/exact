@@ -491,6 +491,9 @@ component App:
             };
             classified.count(k.clone(), 1, supported);
         }
+        for key in ["style.r", "style.stroke_width", "style.stroke_opacity"] {
+            assert!(matches!(lookup(key), Some(Lower::Paint(_))), "{key}");
+        }
         let mut expected = positive.clone();
         if host == AdmissionHost::UIKit {
             assert!(matches!(
