@@ -535,11 +535,13 @@ fn rich_codec_spec() -> CodecSpec {
 }
 
 #[test]
-fn browser_query_keeps_escaped_pluses_and_decodes_form_spaces() {
+fn browser_urls_keep_pluses_distinct_from_encoded_spaces() {
     let mut spec = rich_codec_spec();
     spec.routes[0].query_params[0].ty = ParamType::Text;
-    let result = eval_js_codec(&emit_codec(&spec), &[("/?tab=a+b%2Bc", true)]);
-    assert_eq!(result[0]["url"], "/?tab=a%20b%2Bc");
+    let raw = "/?tab=a+b%2Bc%20d";
+    let result = eval_js_codec(&emit_codec(&spec), &[(raw, true), (raw, false)]);
+    assert_eq!(result[0]["url"], "/?tab=a%2Bb%2Bc%20d");
+    assert_eq!(result[1]["url"], result[0]["url"]);
 }
 
 fn eval_js_codec(codec_js: &str, cases: &[(&str, bool)]) -> Vec<serde_json::Value> {

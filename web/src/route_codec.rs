@@ -800,11 +800,7 @@ pub(crate) fn emit_codec(spec: &CodecSpec) -> String {
         "const q=raw.indexOf('?'),path=q<0?raw:raw.slice(0,q),query=q<0?'':raw.slice(q+1);",
     );
     js.push_str("let values=new Map();");
-    // Browser links may use URLSearchParams form encoding. Normalize only
-    // the external query. A literal plus in a path or %2B stays intact.
-    js.push_str(
-        "for(const pair of query?(external?query.replaceAll('+','%20'):query).split('&'):[]){",
-    );
+    js.push_str("for(const pair of query?query.split('&'):[]){");
     js.push_str(
         "const equal=pair.indexOf('='),name=equal<0?pair:pair.slice(0,equal);let key,keyError;",
     );

@@ -356,6 +356,7 @@ grow = [
   [5, "Project explicit browser font smoothing and limit thumb transitions to shadow changes with motion enabled (LLP 1172.011)."],
   [15, "Track bundled app modules as publication inputs, require a router for the client shell and update fragments on reused visits (LLP 1172.011)."],
   [33, "Refuse reserved paths in the browser codec and check synchronous app methods before resolving page and mutation replies (LLP 1172.011)."],
+  [-2, "Preserve literal plus signs without form-decoding incoming route URLs (LLP 1172.011)."],
 ]
 
 [[piece]]
