@@ -429,6 +429,7 @@ grow = [
   [16, "Classify OTA manifest and rollback refusals and include publication status in local check results (LLP 1209.002 D2)."],
   [10, "Locate a conditional root SVG and explain the stable parent required by its arms (LLP 1254.001 D2, LLP 1258.003 D4)."],
   [4, "Locate both package and built-in text writes in native command diagnostics (LLP 1172.008 E2)."],
+  [25, "Detect Windows preview file replacements that preserve size and write time (LLP 1199 D4)."],
 ]
 
 [[piece]]
