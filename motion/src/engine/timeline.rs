@@ -198,6 +198,7 @@ impl Engine {
 
     fn seek_timeline(&mut self, i: usize) {
         let (node, timeline, [a, b]) = self.timelines.bound[i];
+        let step = |at: f64| if at < a { -1.0 } else { 1.0 };
         // The source's presented translate on its axis, as progress through
         // the range; `None` for no timeline, NaN for an inactive one. A
         // source the engine has not heard of yet is no timeline until it is.
@@ -212,7 +213,11 @@ impl Engine {
                     // Unclamped: outside the range the animation is before or
                     // after its interval, and its fill decides, as on a CSS
                     // scroll timeline.
-                    let p = ((if x { v.x } else { v.y }) - a) / (b - a);
+                    let at = if x { v.x } else { v.y };
+                    if a == b {
+                        return step(at);
+                    }
+                    let p = (at - a) / (b - a);
                     if p.is_finite() {
                         p
                     } else {
@@ -228,13 +233,7 @@ impl Engine {
                 let at = (self.timelines.scrolls.iter())
                     .find(|s| s.0 == scroller)
                     .map_or(0.0, |s| s.1[usize::from(!x)]);
-                Some(if b > a {
-                    (at - a) / (b - a)
-                } else if at < a {
-                    -1.0
-                } else {
-                    1.0
-                })
+                Some(if b > a { (at - a) / (b - a) } else { step(at) })
             }
             NamedTimeline::Inactive => Some(f64::NAN),
             NamedTimeline::Missing => None,
@@ -259,7 +258,11 @@ impl Engine {
             };
             // The source owns its time: nothing waits for a frame.
             play.pending = None;
-            moved |= play.hold.replace(local).map(f64::to_bits) != Some(local.to_bits());
+            // A later switch to the clock needs the actual time, even during fill.
+            moved |= play.hold.replace(local).is_none_or(|previous| {
+                previous.to_bits() != local.to_bits()
+                    && play.animation.sample_time(previous) != play.animation.sample_time(local)
+            });
         }
         self.animating.remove(&node);
         if !moved {

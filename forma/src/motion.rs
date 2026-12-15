@@ -7,16 +7,9 @@ use crate::css::Item;
 use crate::fold::{fail, FoldError, Named, Names};
 use crate::measure::num;
 
-/// The easing keywords CSS and the motion crate read.
-pub(crate) const KEYWORDS: &[&str] = &[
-    "linear",
-    "ease",
-    "ease-in",
-    "ease-out",
-    "ease-in-out",
-    "step-start",
-    "step-end",
-];
+pub(crate) fn keyword(name: &str) -> Option<&'static str> {
+    exact_motion::word::keyword(name, &exact_motion::word::EASING_KEYWORDS)
+}
 
 /// The easing functions (`motion/src/parse.rs`'s `EASING_FUNCTIONS`).
 const FUNCTIONS: &[&str] = &["cubic-bezier", "steps", "linear", "-exact-spring"];
@@ -26,7 +19,7 @@ const FUNCTIONS: &[&str] = &["cubic-bezier", "steps", "linear", "-exact-spring"]
 pub(crate) fn inferred(items: &[Item]) -> Option<crate::Kind> {
     match items {
         [Item::Dim(_, unit)] if unit == "ms" || unit == "s" => Some(crate::Kind::Duration),
-        [Item::Ident(w)] if KEYWORDS.contains(&w.as_str()) => Some(crate::Kind::Easing),
+        [Item::Ident(w)] if keyword(w).is_some() => Some(crate::Kind::Easing),
         [Item::Func(f, ..)] if FUNCTIONS.contains(&f.as_str()) => Some(crate::Kind::Easing),
         _ => None,
     }
@@ -82,13 +75,15 @@ pub(crate) fn easing(items: &[Item], names: &mut dyn Names) -> Result<String, Fo
     let text = match one {
         Item::Ident(name) => match names.named(name)? {
             Named::Easing(text) => return Ok(text),
-            Named::Unknown if KEYWORDS.contains(&name.as_str()) => name.clone(),
-            Named::Unknown => {
-                return fail(
-                    "forma-unknown-token",
-                    format!("`{name}` is no easing token or keyword"),
-                )
-            }
+            Named::Unknown => match keyword(name) {
+                Some(word) => word.to_owned(),
+                None => {
+                    return fail(
+                        "forma-unknown-token",
+                        format!("`{name}` is no easing token or keyword"),
+                    )
+                }
+            },
             _ => return fail("forma-kind", format!("`{name}` is not an easing")),
         },
         Item::Func(f, _, text) if FUNCTIONS.contains(&f.as_str()) => text.clone(),

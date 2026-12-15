@@ -285,14 +285,8 @@ fn border(name: &str, text: &str, span: Span) -> Result<[String; 3], LowerError>
         } else if matches!(lower.as_str(), "thin" | "medium" | "thick")
             // @ref LLP 1115.000 D10.3 — one device pixel, by name.
             || exact_kernel_style::style::relative::named_length(word).is_some()
-            || word
-                .strip_suffix("px")
-                .or_else(|| word.strip_suffix("pt"))
-                .unwrap_or(word)
-                .parse::<f32>()
-                .is_ok_and(|x| {
-                    x.is_finite() && x >= 0.0 && (x == 0.0 || word.ends_with(['x', 't']))
-                })
+            || exact_num::css_f32(word.strip_suffix("px").or_else(|| word.strip_suffix("pt")).unwrap_or(word))
+                .is_some_and(|x| x >= 0.0 && (x == 0.0 || word.ends_with(['x', 't'])))
         {
             let value = match lower.as_str() {
                 "thin" => "1px",
@@ -378,8 +372,8 @@ fn columns(text: &str, span: Span) -> Result<[Expr; 2], LowerError> {
             }
         } else if !word.ends_with('%') && width.is_none() {
             width = Some(
-                match word.strip_suffix("px").unwrap_or(word).parse::<f64>() {
-                    Ok(n) if n >= 0.0 => Expr::Number(n, span),
+                match exact_num::css_f64(word.strip_suffix("px").unwrap_or(word)) {
+                    Some(n) if n >= 0.0 => Expr::Number(n, span),
                     _ => Expr::Str((*word).into(), span),
                 },
             );
@@ -412,12 +406,7 @@ fn columns_longhand(name: &str, text: &str, span: Span) -> Result<Expr, LowerErr
         (_, "thin") => Some(1.0),
         (_, "medium") => Some(3.0),
         (_, "thick") => Some(5.0),
-        _ => word
-            .strip_suffix("px")
-            .unwrap_or(word)
-            .parse::<f64>()
-            .ok()
-            .filter(|n| *n >= 0.0),
+        _ => exact_num::css_f64(word.strip_suffix("px").unwrap_or(word)).filter(|n| *n >= 0.0),
     };
     match n {
         Some(n) => Ok(Expr::Number(n, span)),
@@ -1083,8 +1072,8 @@ pub(crate) fn sides(name: &str, value: &Expr) -> Result<Option<Vec<Expr>>, Lower
                 // A length in pixels is the number it would be on its own
                 // (`border-width` takes only numbers).
                 let piece = v[pick];
-                match piece.strip_suffix("px").unwrap_or(piece).parse::<f64>() {
-                    Ok(n) if n.is_finite() => Expr::Number(n, *span),
+                match exact_num::css_f64(piece.strip_suffix("px").unwrap_or(piece)) {
+                    Some(n) => Expr::Number(n, *span),
                     _ => Expr::Str(piece.to_string(), *span),
                 }
             }

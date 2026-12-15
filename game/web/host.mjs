@@ -13,6 +13,11 @@ export async function open(canvas, options = {}) {
   const pending = new Map(), held = new Set(), contacts = new Map(), abort = new AbortController();
   const buttons = BRIDGE && new Set();
   const sends = BRIDGE && new Map();
+  let capacity;
+  const released = () => {
+    if (capacity && !failed && !closing && !options.signal?.aborted) capacity.resolve();
+    capacity = undefined;
+  };
   let sequence = 0, failed = false, suspended = false, facts, media, closing, onFrame;
   const mountClose = EMBED && { ready: false };
   const report = reason => options.onError ? options.onError(reason) : console.error(reason);
@@ -35,7 +40,12 @@ export async function open(canvas, options = {}) {
     if (EMBED && (mountClose.retired || (mountClose.stop && (data?.type !== 'reply' || data.id !== mountClose.stop)))) return;
     try { data = record(data.type, data); } catch (error) { failure(String(error)); return; }
     if (FRAME_RATE && data.type === 'frameStats') return closing || failed || onFrame?.(data.value);
-    if (BRIDGE && data.type === 'inputTaken') { for (const id of sends.keys()) if (id <= data.through) sends.delete(id); return; }
+    if (BRIDGE && data.type === 'inputTaken') {
+      const before = sends.size;
+      for (const id of sends.keys()) if (id <= data.through) sends.delete(id);
+      if (sends.size < before) released();
+      return;
+    }
     if (BRIDGE && data.type === 'published') {
       try {
         const packet = []; let complete = false;
@@ -166,15 +176,26 @@ export async function open(canvas, options = {}) {
       press: name => action(name, true), release: name => action(name, false),
       send: (topic, value) => {
         if (closing) return Promise.reject(Error('session closed; fix: open a new game'));
-        let payload, size; const id = sequence + 1;
+        const refusal = (code, message) => Object.assign(Error(`${topic}: ${message}`), { code, topic });
+        const blocked = (limit, message) => {
+          capacity ??= Promise.withResolvers();
+          throw Object.assign(refusal('game.input-capacity', message), { limit, ready: capacity.promise });
+        };
+        if (!Object.hasOwn(messagesIn, topic)) throw refusal('game.invalid-input', 'unknown topic; fix: declare its shape');
+        if (sends.size >= 64) blocked('messages', '64 messages wait for a tick; fix: wait for a tick');
+        const available = 65536 - [...sends.values()].reduce((a, b) => a + b, 0);
+        let payload, size;
         try {
-          if (sends.size >= 64) throw Error('64 messages wait for a tick; fix: wait for a tick');
-          if (!Object.hasOwn(messagesIn, topic)) throw Error('declare its shape');
-          size = encodedSize(value, messagesIn[topic], 65536 - [...sends.values()].reduce((a, b) => a + b, 0));
-          payload = [...encode(value, messagesIn[topic])];
-        } catch (error) { throw Error(`${topic}: ${error.message}; fix: use the declared message shape`); }
+          size = encodedSize(value, messagesIn[topic], 65536);
+          if (size <= available) payload = [...encode(value, messagesIn[topic])];
+        } catch (error) {
+          const message = error instanceof TypeError ? `${error.message}; fix: use the declared message shape` : String(error?.message ?? error);
+          throw refusal('game.invalid-input', message);
+        }
+        if (size > available) blocked('bytes', 'payload budget for this tick; fix: wait for a tick');
+        const id = sequence + 1;
         sends.set(id, size);
-        return request('input', { kind: { name: 'Message', 0: { topic, payload } }, at: performance.now() }).catch(error => { sends.delete(id); throw error; });
+        return request('input', { kind: { name: 'Message', 0: { topic, payload } }, at: performance.now() }).catch(error => { if (sends.delete(id)) released(); throw error; });
       },
     } : {}),
     ...(LOOKS ? { looks: bytes => request('looks', { bytes: [...bytes] }) } : {}),

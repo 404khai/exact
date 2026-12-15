@@ -16,6 +16,22 @@ pub struct IosAdmissionRefusal {
     pub message: String,
     pub guidance: Option<String>,
     pub nodes: Vec<exact_plan::NodesId>,
+    /// Specific operand of a single-node refusal, when the compiler knows it.
+    pub binding: Option<exact_plan::BindingsId>,
+}
+
+impl IosAdmissionRefusal {
+    /// Preserve a compiler-selected operand while mapping the other refusals to their nodes.
+    pub fn sites(&self) -> BTreeSet<exact_core_plan::AdmissionSite> {
+        use exact_core_plan::AdmissionSite::{Node, NodeBinding};
+        self.nodes
+            .iter()
+            .map(|&node| match self.binding {
+                Some(id) => NodeBinding(node, id),
+                None => Node(node),
+            })
+            .collect()
+    }
 }
 
 /// Maps well-known refused admission keys to concrete author guidance (`LLP 1258.003` D4.3).
@@ -91,6 +107,20 @@ fn single_constant_word(plan: &Plan, binding: &BindingsRow) -> Option<String> {
     } else {
         None
     }
+}
+
+fn minute_picker_supported(plan: &Plan, node: &NodesRow) -> bool {
+    let bound = |id, fallback| match last_prop(plan, node, id) {
+        None => Some(fallback),
+        Some(b) => exact_core_plan::clock_minutes(&single_constant_word(plan, &b)?),
+    };
+    last_prop(plan, node, PropId::Step).is_none()
+        && matches!((bound(PropId::Min, 0), bound(PropId::Max, 1439)), (Some(min), Some(max)) if min <= max)
+        && [PropId::Value, PropId::Start].into_iter().all(|id| {
+            last_prop(plan, node, id)
+                .and_then(|b| single_constant_word(plan, &b))
+                .is_none_or(|v| exact_core_plan::clock_minutes(&v).is_some())
+        })
 }
 
 fn node_scope(plan: &Plan, node: NodesId) -> Option<TargetScope> {
@@ -183,6 +213,9 @@ pub(crate) fn product_refusals(plan: &Plan, has_canvas: bool, has_world: bool) -
     if has_canvas && crate::selection::native(plan, "Switch") {
         refusals.push("a switch control alongside a Canvas 2D drawer".into());
     }
+    if has_canvas && crate::selection::native(plan, "Time") {
+        refusals.push("a time input alongside a Canvas 2D drawer".into());
+    }
     if has_canvas && crate::selection::native(plan, "Date") {
         refusals.push("a date input alongside a Canvas 2D drawer".into());
     }
@@ -211,6 +244,7 @@ pub fn check_ios_plan(
     let manifest = contract::Manifest::read(app_dir).map_err(|message| {
         vec![IosAdmissionRefusal {
             nodes: Vec::new(),
+            binding: None,
             key: None,
             message,
             guidance: Some("repair app.json before checking iOS".into()),
@@ -220,6 +254,7 @@ pub fn check_ios_plan(
     if let Err(message) = crate::build::haptics::Patterns::for_plan(app_dir, &manifest.json, plan) {
         refusals.push(IosAdmissionRefusal {
             nodes: Vec::new(),
+            binding: None,
             key: Some("apple.haptics".into()),
             message,
             guidance: Some("check the cue and bundle-relative resource paths in app.json".into()),
@@ -237,8 +272,18 @@ pub fn check_ios_plan(
     {
         refusals.push(IosAdmissionRefusal {
             nodes: Vec::new(),
+            binding: None,
             key: Some("command.copyText".into()),
             message,
+            guidance: None,
+        });
+    }
+    if let Some((key, message)) = crate::build::sharing::command_refusal(plan, canvas, is_origin) {
+        refusals.push(IosAdmissionRefusal {
+            nodes: Vec::new(),
+            binding: None,
+            key: Some(key.into()),
+            message: message.into(),
             guidance: None,
         });
     }
@@ -248,11 +293,31 @@ pub fn check_ios_plan(
             message: format!("UIKit cannot present {}. {}", r.description, r.guidance),
             guidance: Some(r.guidance),
             nodes: r.nodes,
+            binding: None,
         });
+    }
+    if plan
+        .nodes
+        .iter()
+        .any(|node| node.node_type == NodeType::Svg as u8)
+    {
+        let (_, vector_refusals) = exact_vector::lower::lower_plan(plan, None);
+        refusals.extend(
+            vector_refusals
+                .into_iter()
+                .map(|issue| IosAdmissionRefusal {
+                    key: Some("host.ios.vector".into()),
+                    message: format!("UIKit cannot draw {}", issue.what),
+                    guidance: Some(issue.fix),
+                    nodes: vec![NodesId(issue.site)],
+                    binding: issue.binding,
+                }),
+        );
     }
     for (site, name) in crate::selection::style_refusals_for_product(plan, tier2, canvas) {
         refusals.push(IosAdmissionRefusal {
             nodes: Vec::new(),
+            binding: None,
             key: Some(format!("host.ios.node.{site}.style.{name}")),
             message: format!("UIKit cannot present {name} on plan node {site}"),
             guidance: Some(if name.ends_with("DragFor") {
@@ -269,6 +334,7 @@ pub fn check_ios_plan(
         if let Err(err) = crate::build::native_views::select(plan, app_dir, false, false) {
             refusals.push(IosAdmissionRefusal {
                 nodes: Vec::new(),
+                binding: None,
                 key: Some("host.ios.native-views.missing-module".into()),
                 message: err,
                 guidance: Some(
@@ -282,7 +348,7 @@ pub fn check_ios_plan(
     let select_control = crate::selection::select_control(plan, canvas, false);
     let slider = crate::selection::slider(plan, canvas, false);
     let switch_control = crate::selection::switch_control(plan, canvas, false);
-    let date_picker = !canvas && crate::selection::native(plan, "Date");
+    let date_picker = crate::selection::date_picker(plan, canvas, false);
     check_uikit_nodes(
         plan,
         select_control,
@@ -336,6 +402,7 @@ pub fn check_ios_plan(
         };
         refusals.push(IosAdmissionRefusal {
             nodes: Vec::new(),
+            binding: None,
             key,
             message,
             guidance,
@@ -737,6 +804,7 @@ fn check_uikit_nodes(
                     message,
                     guidance: Some(guidance.into()),
                     nodes: vec![node_id],
+                    binding: None,
                 });
             }
         };
@@ -750,6 +818,7 @@ fn check_uikit_nodes(
                 .as_ref()
                 .is_some_and(|b| all_closed_words(plan, b, |r| r == "switch"));
             let role_hint = is_switch.then_some("switch");
+            let mut has_time = false;
             let mut bad_type: Option<String> = None;
             let type_ok = match last_prop(plan, &node, PropId::Type) {
                 None => false,
@@ -763,11 +832,12 @@ fn check_uikit_nodes(
                     .and_then(|c| exact_scene::kind_of_schema(NodeType::Control, Some(c)))
                     .is_some_and(|k| {
                         // These controls and their implicit roles live in the native catalogue.
+                        has_time |= k == exact_scene::Kind::Time;
                         let linked = match k {
                             exact_scene::Kind::Select => select_control,
                             exact_scene::Kind::Range => slider,
                             exact_scene::Kind::Switch => switch_control,
-                            exact_scene::Kind::Date => date_picker,
+                            exact_scene::Kind::Date | exact_scene::Kind::Time => date_picker,
                             _ => return k.presented(exact_scene::Host::Uikit),
                         };
                         native_role = Some(k.role());
@@ -783,6 +853,14 @@ fn check_uikit_nodes(
                     }
                 }),
             };
+            if type_ok && has_time && !minute_picker_supported(plan, &node) {
+                control_refused_here = true;
+                refuse(
+                    "host.ios.time-precision".into(),
+                    "UIKit time inputs use minute precision and same-day bounds".into(),
+                    "use HH:mm, omit step, and specify constant min and max in chronological order",
+                );
+            }
             if !type_ok {
                 control_refused_here = true;
                 let kind_name = if is_switch {

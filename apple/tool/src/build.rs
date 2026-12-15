@@ -101,7 +101,7 @@ pub mod prebuilt;
 mod publication;
 pub use publication::build_app_with_launch_audit;
 mod scene_headers;
-mod sharing;
+pub(crate) mod sharing;
 mod swift_hooks;
 mod swift_link;
 pub use paths::{build_scroll_only_automation_seed, catalogue_archive, fold_sdk_source};
@@ -615,11 +615,12 @@ fn build_at(
             dialogs.map_or((false, false), |dialog| (dialog.commands, dialog.guards));
         alerts |= dialog_commands || crate::selection::alerts(&plan);
         accessibility |= alerts;
-        let share = sharing::uses_share(&plan);
-        if share && (canvas || origin.is_some()) {
-            return Err("Sharing requires the captured UIKit session".into());
+        if let Some((_, refusal)) = sharing::command_refusal(&plan, canvas, origin.is_some()) {
+            return Err(refusal.into());
         }
-        let share = share || (reloadable && !canvas && origin.is_none());
+        let captured = reloadable && !canvas && origin.is_none();
+        let share = captured || sharing::uses_share(&plan);
+        let open_url = captured || sharing::uses_open_url(&plan);
         let field_commands = reloadable || exact_core_link::plan_uses_field_commands(&plan);
         field = reloadable || crate::selection::native(&plan, "Field");
         keyboard_host = field || fold_env || native_views;
@@ -832,6 +833,7 @@ fn build_at(
             && !switch_control
             && !date_picker
             && !share
+            && !open_url
             && !material
             && !box_shadow
             && !scroll_edge
@@ -990,6 +992,7 @@ fn build_at(
                 field_drain: field && field_commands,
                 share,
                 reveal: owner.element_scroll,
+                open_url,
                 scheme: (scheme || reloadable) && !canvas && origin.is_none(),
             },
             &mut sources,

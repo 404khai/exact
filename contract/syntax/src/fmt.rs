@@ -427,9 +427,31 @@ impl<'a> Layout<'a> {
     // Ordinary tokens are already grouped in source order for rendering.
     fn position(&self, span: Span) -> Option<usize> {
         let line = self.by_line.get(span.line.checked_sub(1)? as usize)?;
-        line.binary_search_by_key(&span, |&i| self.tokens[i].span)
+        line.binary_search_by_key(&span.col, |&i| self.tokens[i].span.col)
             .ok()
             .map(|at| line[at])
+    }
+
+    // A platform attribute spans three tokens. The first owns the line
+    // break and the last owns the spacing next to the equals sign.
+    fn attribute_end(&self, span: Span) -> Option<usize> {
+        let first = self.position(span)?;
+        let mut end = first;
+        while self.tokens[end].span.end_col < span.end_col {
+            end += 1;
+            if self.tokens.get(end)?.span.line != span.line {
+                return None;
+            }
+        }
+        Some(end)
+    }
+
+    fn mark_attributes(&mut self, attrs: &[Attr]) {
+        for attr in attrs {
+            if let Some(end) = self.attribute_end(attr.span) {
+                self.attributes.insert(self.tokens[end].span);
+            }
+        }
     }
 
     fn file(&mut self, file: &File) {
@@ -860,7 +882,7 @@ impl<'a> Layout<'a> {
     /// exceeds [`WIDTH`]: breaks after `(`, packs arguments greedily up to [`WIDTH`] at
     /// `indent + 1`, and aligns the closing `)` at `indent` so `) {` stays neat.
     fn paren_header(&mut self, span: Span, attrs: &[Attr]) {
-        self.attributes.extend(attrs.iter().map(|a| a.span));
+        self.mark_attributes(attrs);
         let Some(start) = self.position(span) else {
             return;
         };
@@ -992,7 +1014,7 @@ impl<'a> Layout<'a> {
         component: bool,
         last_positional: Option<Span>,
     ) {
-        self.attributes.extend(attrs.iter().map(|a| a.span));
+        self.mark_attributes(attrs);
         let Some(last) = attrs.last() else { return };
         let start = self.position(span).unwrap();
         let mut end = start;
@@ -1039,13 +1061,16 @@ impl<'a> Layout<'a> {
                 // one that does not begin `name=` is a child.
                 // It stays on the line of the attribute before it.
                 if !component
-                    && self.position(a.span).is_some_and(|i| {
+                    && self.attribute_end(a.span).is_some_and(|i| {
                         self.tokens.get(i + 1).map(|t| &t.kind) != Some(&TokenKind::Punct("="))
                     })
                 {
                     continue;
                 }
-                self.breaks.insert(a.span, indent + 1);
+                let Some(start) = self.position(a.span) else {
+                    continue;
+                };
+                self.breaks.insert(self.tokens[start].span, indent + 1);
                 if !component {
                     // Moving an attribute off the element's head creates a
                     // structural continuation level. Its existing multiline

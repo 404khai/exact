@@ -116,7 +116,7 @@ pub fn value_in(
     if property.border_width_side().is_some() {
         let n = match value {
             Literal::Number(n) => n,
-            Literal::Str("-exact-hairline") => 1.0,
+            Literal::Str("-exact-hairline") => return Some(V::Hairline),
             Literal::Str(s) if s.ends_with("rem") => {
                 let n: f32 = s.strip_suffix("rem")?.parse().ok()?;
                 return n.is_finite().then_some(V::Rem(n.to_bits()));

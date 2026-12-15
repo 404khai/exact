@@ -59,6 +59,11 @@ pub(super) fn lower(
     original: &exact_plan::Value,
 ) -> Option<V> {
     if let Some((unit, n)) = patch.relative.get(k) {
+        if unit == exact_kernel_style::style::relative::Unit::Hairline
+            && p.border_width_side().is_some()
+        {
+            return Some(V::Hairline);
+        }
         return (unit == exact_kernel_style::style::relative::Unit::Em
             && p.font_relative_length()
             && n.is_finite())

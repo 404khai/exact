@@ -497,6 +497,11 @@ where
         }
     }
 
+    /// Set the display grid before opening this session. Sibling scenes inherit it.
+    pub fn set_border_grid(&mut self, grid: exact_core::style_ir::BorderGrid) {
+        self.host.border_grid = Some(grid);
+    }
+
     /// Install a host preference store before the first open. A store is
     /// scoped to this engine, never shared implicitly between applications.
     #[cfg(not(exact_core_no_std))]

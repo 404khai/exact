@@ -15,6 +15,10 @@
 | `1252/ios-colours` | Both static UIKit tiers bake semantic colour pairs, preserve transparent ink and leave Hello’s links byte-identical (D2). | `cargo test -p exact-apple-tool --lib core_product::tests::ios_` | holds |
 | `1252/scene-abi-and-colour-alignment` | All non-`sparse_extension` tables (including `GlyphLines`) precede `sparse_extension` tables in `scene/tables/scene.json` (enforced by a `scene/build.rs` build assertion so Rust, Swift `Scene*.swift`, and Kotlin `SceneGenerated.kt` share identical `Table` and `Array` discriminants across every catalogue on `aarch64-apple-darwin` and Android), `Scene.swift` compiles cleanly under AppKit (`#if canImport(UIKit) ... #elseif canImport(AppKit) import AppKit ... #endif`), and literal-colour macOS products suppress `ColourRoles` consistently across both build-host emission (`literal_colours: bool` threaded through `exact_core_link::emit_for` and `tree_gaps`, failing closed on unlowered colour roles while leaving Hello’s iOS links byte-identical) and target compilation (`--cfg exact_no_scene_colours`) (D2). | `cargo test -p exact-macos --test hostless scene_swift_table_and_array_ids_match_rust_and_compile_under_appkit_with_w1_seed` | holds |
 | `1252/single-archive-shared-selector` | One shared Apple Core-product selector (reused by both `apple/tool` and `host/macos/`, `P11`) resolves `(target_triple, sdk, piece, catalogue, cfgs, scene_headers, links_bridge)` and links strictly **one** primary staticlib archive (`session`, `shown`, `inputs`, or `transport` — never two copies of `exact-apple-session`), wiring captured `exact_clock_shown_scroll_quiet` (`apple/inputs/captured.rs`) directly to `CoreEngine::scroll_quiet_interval` under `exact_core_product` (D1, D2). | `cargo test -p exact-macos --test hostless single_archive_recipe_selector_matches_plan_capabilities_and_no_std_hello` | holds |
+| `1252/app-modules` | AppKit admits declared launch parts and app-owned native views with local Swift sources (D1). | `cargo test -p exact-macos --test app_modules` | holds |
+| `1252/bundle-resources` | Bundle resources stay inside the app and cannot replace host files (D1). | `cargo test -p exact-macos --lib resources::tests` | holds |
+| `1252/module-lifetime` | AppKit respects first-frame selection and scene clips, recovers a refused update, retires views on scroll and unwinds launch parts in reverse order (D1). | `cargo test -p exact-macos --test appkit_hardware dev_host_keeps_build_products -- --ignored` | holds |
+| `1252/macos-sdk` | The CLI recognizes a versioned Xcode installation and its developer directory (D1). | `cargo test -p exact-cli --lib macos_sdk_accepts_a_versioned_xcode_bundle` | holds |
 | `1252/package-target` | The builder and checker use the macOS package target (D2). | `cargo test -p exact-cli --test table macos_checks_keyboard_overlay_support_for_the_window_host` | holds |
 | `1252/check-scroll` | The checker accepts AppKit scroll padding and margins (D2). | `cargo test -p exact-cli --test table macos_check_recognizes_native_scroll_padding_and_margins` | holds |
 | `1252/scale-origin` | D3 places a view around its literal pivot. Select playback separately from immediate transforms. | `cargo test -p exact-macos --test select mac_scale_pivot` | holds |
@@ -86,6 +90,45 @@ Bringing up a fast, native macOS AppKit host requires solving three concrete pre
    - Reuse verbatim (declared in `loop/tables/units/macos-host.toml` `paths`): generated `Scene.h`, `Scene.swift`, `ExglWire.swift`, `apple/include/Session.h`, `apple/include/Clock.h`, `apple/swift/Clock.c`, and (in Slice 1c) `apple/transport/Carrier.h` + `apple/transport/Carrier.swift`.
    - Do **not** compile `SceneAccessibility.swift` (which hardcodes `import UIKit`, `scene/build.rs:406`) into `host/macos/`.
    - Do **not** string-slice `apple/image-pipeline/{ImageDecodeScheduler,ImageDiskCache}.swift`; in Slice 1c, extract their pure CoreGraphics/ImageIO core cleanly so both iOS and macOS share one tested implementation without breaking `apple/tests/source_contract.rs`.
+
+#### App-owned Swift code and resources
+
+The macOS CLI checks the SDK in `DEVELOPER_DIR`, then the selected developer directory
+when no override is set. An explicit selection takes precedence over the default Xcode bundle.
+A plan without navigation chrome has no dependency on the covered-header scene table.
+Origin windows omit the text-scale entry that requires a Core or worker session.
+While AppKit installs a toolbar, its content layout rectangle bounds pointer hits.
+
+The [native view recipe](../contract/reference/docs/recipes/native-views.md) describes the
+manifest and Swift entry points. A plan with a custom element selects the Apple module
+host and an AppKit adapter. Each session owns its module. A factory marked `firstFrame`
+can create its view during the first apply. Other factories wait until the first scene
+has been acknowledged. The container follows the scene's padding-edge clip. Visible
+overflow never expands its hit area (LLP 1172.008 E4).
+
+Before attaching a new native container, place it once using the snapped scene
+frame and fit its child to the logical bounds. A child can choose its initial
+viewport as it enters the window. Its size must be independent of whether
+the parent has already entered that window. An intrinsic measurement can
+still arrive later. A zero scale retains the hidden placement rule.
+The module fixture checks the first window size of fixed panels, including
+a 120 by 60 point child displayed at half scale.
+
+The host checks the mounted instance and node generation again when it delivers a
+queued event. A removal invalidates the instance before calling its destructor.
+If `setProps` throws, AppKit refuses the revision. Queued callbacks from that revision
+expire before a whole scene can restore the views.
+
+Launch parts belong to the application delegate. They start once on the main actor
+before any window, session or store opens. A thrown error unwinds earlier parts in reverse
+order and fails startup. Normal termination releases session views before launch parts.
+A window can close while a scene is being applied. Keep its session until the next main
+queue turn or drain it at termination before releasing the shared application handle.
+
+Any of these inputs selects an app-specific development build. The builder stages
+declared resources under `Contents/Resources` before signing. It compares source identities
+at admission and copy time, rejects links and special files, and reserves host paths
+and case-equivalent destinations. A failed build leaves the last published bundle intact.
 
 ### D2. `scene/` ABI Fix, Explicit `exact_scene_colours` Control, and Host Admission (`P11`, `P13`, `P15`)
 
@@ -520,6 +563,29 @@ The list navigation exercises press a row with different document and sheet heig
 `mail::list_pointer_on_appkit` and `mail::list_pointer_on_main` send window events through the worker and direct paths. They move the pan target under capture, check the reserved axis and release speed, and combine pan with pointer and press handlers. They drag a seven-point divider beyond its bounds, check the last move before release, resign the window during a drag and distinguish a click from a drag and a replacement. Attach a toolbar between down and up. Check that the button receives the release without a click, the covered divider cannot capture a new press and the system keeps its cursor.
 
 #### Revealing a selection
+
+Give AppKit the measured size of the scroll document on each axis.
+`NSClipView.documentRect` fills spare space inside the insets. A 300-point
+document in a 400-point clip with a 66-point toolbar has no travel.
+Compare both limits against a native clip in
+`appkit_navigation_scroll_keeps_native_range_and_indicator_clearance`.
+Keep a virtual list on its vertical axis. For other documents report
+horizontal travel when only the inset-adjusted width overflows. When
+both axes can move, keep the horizontal axis for a strip wider than
+the pane whose height fits the pane. When the axis changes or
+a regular document gains or loses travel after a report,
+refresh the position and maximum together even when the
+clip stays still. Read the final range when several resizes precede
+one delivery. A layout change alone cannot finish a gesture.
+Record the axis and maximum the worker accepted. Resample a range
+change after a new revision only for the same session, publication,
+view and node generation. A stale or refused completion cannot
+cancel the new range. Retry the geometry alone. Keep a pending
+drag live across resizes even if the axis switches back before
+delivery. Compare the pending position and maximum with the
+clip even while its origin is negative inside the leading inset.
+Settle the drag when the gesture ends. Growing the document below
+a stationary row preserves its hover target.
 
 Apply `scrollIntoView` after the scene that contains the target. Walk the
 scene from the target out through each enclosing scroll view, including
@@ -1898,6 +1964,10 @@ recycle the rows leaving the window before the next large step.
 If the clip turns twice near the same edge, the second turn can need
 those edge rows immediately. Keep them within the existing window
 when the full buffer ahead still fits (LLP 1190 C10).
+In a dense list the last report can be over a viewport from the edge
+while the clip still reaches the edge without a report. On the first
+step back, retain the measured rows ahead within the same limit. This
+avoids dropping rows just before the clip needs them again.
 
 If the worker queue fills, keep the unaccepted position in the window's
 pending reports. Retry after draining the worker, including a wake that
@@ -1931,10 +2001,17 @@ can keep that placement (LLP 1190 C10). AppKit still receives the
 quiet interval for the committed measurements.
 
 A delayed display callback can be followed immediately by another.
-During sustained travel over a viewport per step, Core reserves space for a burst
-within the existing maximum lead (LLP 1190 C10). As the document
-ends, keeping the unused part behind the clip lets a fast return
-reuse those rows. AppKit continues to report the actual clip position.
+During sustained travel over a viewport per step, Core reserves space for a
+burst within the existing maximum lead (LLP 1190 C10). As the document
+ends, keeping the unused part behind the clip lets a fast return reuse
+those rows. A turn inside the quiet interval can hide part of that
+movement from Core. In a dense list, prepare for the burst even on a
+shorter step if two steps would leave at least a row uncovered.
+If a dense list needs to extend the buffer during a fast movement,
+doing all the work in one refill can delay the rows needed first.
+Away from the ends, Core can spread the growth across two movements
+while keeping the next two steps covered within the lead limit.
+AppKit continues to report the actual clip position.
 
 The mail test holds the quiet interval fixed near the end of the list.
 Small steps and a reversal stay quiet. Two successive movements of 0.17

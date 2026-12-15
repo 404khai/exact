@@ -43,7 +43,7 @@ fn template_migration_treats_test_step_names_as_expression_operands() {
     contract_syntax::parse(canonical).unwrap();
     assert_eq!(migrate(&legacy).unwrap(), canonical);
     assert_eq!(migrate(canonical).unwrap(), canonical);
-    let property = "after \"flip\" \"flips open\":\n  expect state open == not old\n";
+    let property = "after \"flip\" \"flips open\": // (\n  expect state open == not old\n";
     assert!(contract_syntax::fmt_slate::format_slate(property)
         .unwrap()
         .contains("expect state open == not old"));
@@ -686,7 +686,7 @@ fn press_migration_refuses_the_conflicting_paint_in_the_authored_file() {
 }
 
 #[test]
-fn calls_and_html_headers_are_expressions_even_if_the_head_names_a_step() {
+fn html_headers_and_else_if_match_keep_their_expressions() {
     let source = r#"component App
   state a = false
   state b = true
@@ -705,4 +705,26 @@ fn calls_and_html_headers_are_expressions_even_if_the_head_names_a_step() {
     assert!(migrated.contains("appearance=(a || b"));
     assert!(migrated.contains("\"a or b\""));
     assert_eq!(migrate(&migrated).unwrap(), migrated);
+}
+
+#[test]
+fn action_calls_named_like_test_steps_migrate_their_arguments() {
+    let source = r#"component App:
+  state busy = false
+  state open = true
+  action press(enabled: bool):
+    busy = enabled
+  action toggle:
+    press(open || !busy)
+  view:
+    text "press or tap"
+"#;
+    let old = source.replace("open || !busy", "open or not busy");
+    assert_eq!(migrate(&old).unwrap(), source);
+    assert_eq!(migrate(source).unwrap(), source);
+
+    let multiline = old.replace("open or not busy", "\n      open or not busy\n    ");
+    let after = migrate(&multiline).unwrap();
+    assert!(after.contains("open || !busy"));
+    assert_eq!(migrate(&after).unwrap(), after);
 }

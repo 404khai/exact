@@ -27,8 +27,8 @@ impl Offset {
             Some(n) => (n, true),
             None => (token.strip_suffix("px").unwrap_or(token), false),
         };
-        let v: f32 = n.parse().ok()?;
-        v.is_finite().then_some(if percent {
+        let v = exact_num::css_f32(n)?;
+        Some(if percent {
             Self::Percent(v)
         } else {
             Self::Px(v)
@@ -158,7 +158,7 @@ impl AnimationRange {
     /// `normal`, or one or two ends, each `normal`, a `<length-percentage>`
     /// or a range name with an optional `<length-percentage>` (0% at the
     /// start, 100% at the end); a lone named start ends at its range's 100%.
-    /// Two equal ends are refused. `None` also while unlinked.
+    /// Equal ends select a step at that offset. Returns `None` while unlinked.
     pub fn parse(css: &str) -> Option<Self> {
         (super::LINKED.get()?.range)(css)
     }
@@ -214,7 +214,7 @@ impl AnimationRange {
             [start, end] => [start, end],
             _ => return None,
         };
-        (ends[0] != ends[1]).then_some(Self(Some(ends)))
+        Some(Self(Some(ends)))
     }
 
     /// The declaration's value.

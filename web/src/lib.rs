@@ -513,7 +513,7 @@ fn prepare_inner(
     let mut app_module = app_data::esm::AppModule::default();
     let app_data_wasm_sha256 =
         match resource::sources::preserve_viewport_rows(&mut compiled, |plan| {
-            app_data::specialize(plan, map, &app, manifest)
+            app_data::specialize(plan, map, &app, manifest, resolve)
         })? {
             Some(app_data::Input::TypeScript(bytes)) => {
                 inputs.insert(app_data::MODULE.into(), bytes);

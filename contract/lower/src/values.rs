@@ -181,7 +181,7 @@ pub(crate) fn describe(e: &StyleValueError) -> String {
         StyleValueError::BadCornerShape { .. } => "expected one to four of round, squircle, square, bevel, scoop, notch, superellipse(<number>) or -exact-continuous".into(),
         StyleValueError::BadDragTimeline { .. } => "expected none, or a `--name` and an optional axis (`x` or `y`)".into(),
         StyleValueError::BadAnimationTimeline { .. } => "expected auto, a `--name`, `scroll([nearest | root | self] [block | inline | x | y])` or `view([axis] [inset])`".into(),
-        StyleValueError::BadAnimationRange { .. } => "expected normal, or one or two distinct ends, each normal, a length or percentage, or a range name (cover, contain, entry, exit, entry-crossing, exit-crossing) with an optional length or percentage (`0px 300px`, `entry 20% cover 50%`)".into(),
+        StyleValueError::BadAnimationRange { .. } => "expected normal, or one or two ends, each normal, a length or percentage, or a range name (cover, contain, entry, exit, entry-crossing, exit-crossing) with an optional length or percentage (`0px 300px`, `entry 20% cover 50%`)".into(),
         StyleValueError::BadPositionTryFallbacks { .. } => "expected none, or comma-separated attempts, each one to three of flip-block, flip-inline and flip-start, applied in order; flip-x, flip-y and named rules are not implemented".into(),
         StyleValueError::BadTimelineScope { .. } => "expected none, all, or `--name`s separated by commas".into(),
         StyleValueError::BadTimelineName { .. } => "expected none or one `--name`".into(),
@@ -689,7 +689,7 @@ fn style_value(
                     && !rows.iter().all(|row| !row.enum_names().is_empty())
                 {
                     StyleValue::Auto
-                } else if let Some(pct) = s.strip_suffix('%').and_then(|p| p.parse::<f64>().ok()) {
+                } else if let Some(pct) = s.strip_suffix('%').and_then(exact_num::css_f64) {
                     StyleValue::Percent(pct)
                 } else {
                     StyleValue::Text(s.as_str().into())
@@ -1292,7 +1292,7 @@ pub(crate) fn flex_component(value: &Expr, index: usize) -> Result<Expr, LowerEr
         }
         Expr::Let { body, .. } => **body = flex_component(body, index)?,
         Expr::Str(text, span) => {
-            let number = |s: &str| s.parse::<f64>().ok().filter(|n| n.is_finite() && *n >= 0.0);
+            let number = |s: &str| exact_num::css_f64(s).filter(|n| *n >= 0.0);
             let (grow, shrink, basis) = match text.trim() {
                 word if word.eq_ignore_ascii_case("none") => (0.0, 0.0, "auto"),
                 word if word.eq_ignore_ascii_case("auto") => (1.0, 1.0, "auto"),
@@ -1404,7 +1404,7 @@ pub(crate) fn flex_basis_bounds(basis: &str) -> bool {
     );
     let zero_percent = basis
         .strip_suffix('%')
-        .is_some_and(|n| n.trim().parse::<f64>().is_ok_and(|n| n == 0.0));
+        .is_some_and(|n| exact_num::css_f64(n.trim()) == Some(0.0));
     !(intrinsic || zero_percent)
 }
 /// Why a multi-column or break value is refused (LLP 1093 §1), if it is.

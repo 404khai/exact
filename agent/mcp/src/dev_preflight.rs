@@ -501,8 +501,14 @@ impl DevPreflightSession {
                 || (d.error.id == "data-file-too-large"
                     && d.error.message.contains("active workspace read limit"))
         });
+        let with_local_check = |mut payload: Value| {
+            if read_limit {
+                payload["local_check"] = json!(local_check);
+            }
+            payload
+        };
         let make_envelope = |truncated: bool, diags: Vec<Value>, holes: Vec<Value>| {
-            let mut payload = json!({
+            with_local_check(json!({
                 "ok": report.ok,
                 "file": rel_file,
                 "errors": errors,
@@ -511,23 +517,16 @@ impl DevPreflightSession {
                 "truncated": truncated,
                 "diagnostics": diags,
                 "holes": holes,
-            });
-            if read_limit {
-                payload["local_check"] = json!(local_check);
-            }
-            payload
+            }))
         };
 
-        let base_true = make_envelope(true, Vec::new(), Vec::new());
-        if serialized_len(&base_true) > max_bytes {
-            return (
-                json!({
-                    "ok": false,
-                    "error": "base_envelope_exceeds_max_bytes",
-                    "max_bytes": max_bytes,
-                }),
-                true,
-            );
+        if serialized_len(&make_envelope(true, Vec::new(), Vec::new())) > max_bytes {
+            let refusal = with_local_check(json!({
+                "ok": false,
+                "error": "base_envelope_exceeds_max_bytes",
+                "max_bytes": max_bytes,
+            }));
+            return (refusal, true);
         }
 
         let projected: Vec<Value> = report

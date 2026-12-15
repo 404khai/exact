@@ -16,3 +16,15 @@ fn web_bundle_skips_size_measurement() {
         assert!(files.iter().all(|f| f.get("brotli").is_none()));
     }
 }
+
+#[test]
+fn macos_sdk_accepts_a_versioned_xcode_bundle_or_its_developer_directory() {
+    let tmp = tempfile::tempdir().unwrap();
+    let bundle = tmp.path().join("Xcode-Beta.app");
+    let developer = bundle.join("Contents/Developer");
+    let sdks = developer.join("Platforms/MacOSX.platform/Developer/SDKs");
+    std::fs::create_dir_all(&sdks).unwrap();
+    assert!(!has_macos_sdk(&bundle));
+    std::fs::create_dir(sdks.join("MacOSX.sdk")).unwrap();
+    assert!(has_macos_sdk(&bundle) && has_macos_sdk(&developer));
+}

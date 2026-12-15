@@ -10,6 +10,9 @@ pub mod vocab;
 #[allow(unused_imports)]
 use vocab::no_std_prelude::*;
 mod catalog;
+/// Identifiers belong to the package. The plan reader must also build without std.
+#[path = "../../../modules/packages/clipboard/src/identity.rs"]
+pub mod clipboard_identity;
 pub mod native_tables;
 #[cfg(not(exact_core_no_std))]
 pub mod presentation;
@@ -19,8 +22,9 @@ pub use catalog::IMAGE_NODES;
 pub use catalog::{AdmissionHost, CATALOGUE};
 pub mod baked;
 pub use code::{
-    clipboard_writer_required, deferred_evaluation_order, derive_evaluation_order,
-    native_action_entries, resource_evaluation_order,
+    admit_clipboard, clipboard_command, clipboard_module, clipboard_writer_required,
+    deferred_evaluation_order, derive_evaluation_order, native_action_entries,
+    resource_evaluation_order, ClipboardSite,
 };
 mod code;
 pub use code::{
@@ -65,7 +69,9 @@ mod sites;
 mod state;
 pub use exact_core::layout_seam::read_border;
 pub use exact_core::style_ir::named::NAMED_STYLES;
-pub use sites::{ancestor_nodes, bound_overflow, bound_overflows, button_box, needs_clips, Site};
+pub use sites::{
+    ancestor_nodes, bound_overflow, bound_overflows, button_box, clock_minutes, needs_clips, Site,
+};
 pub mod visibility;
 #[cfg(not(exact_core_no_std))]
 pub use state::hooks::{ActionHook, CanonicalPlanOptions, RootSettings};
@@ -77,11 +83,10 @@ pub use state::{
 pub use vocab::Column as StyleColumn;
 
 /// A single observation of a mounted list, shared by direct and worker presentation.
-#[cfg(exact_host_appkit)]
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct ListPlacement {
     pub count: usize,
-    /// Cumulative displacement of the reading row across keyed edits.
+    /// Cumulative displacement of the reading row across keyed edits and measurements.
     pub shift: f64,
     /// Exclusive distance from the native end that follows growth. Zero disables following.
     pub end_slack: f64,
@@ -114,6 +119,8 @@ use columns::rule_of;
 #[derive(Clone, Copy)]
 pub struct Links {
     pub product: Option<&'static Product>,
+    /// Present when the plan declares a native clipboard operation, including an unused action.
+    pub clipboard: Option<fn(&Plan, ClipboardSite<'_>, bool, &mut Option<bool>) -> bool>,
     /// The host may name a metric column distinct from its typography column.
     pub style_column: Option<StyleColumn>,
     /// The plan sets a property whose words select layout, publication or secure input, has a
@@ -277,7 +284,7 @@ impl Links {
                     (SELECT & self.property_mask & HOST_COMMANDS != 0
                         && ((matches!(host, AdmissionHost::UIKit | AdmissionHost::AppKit) && key == "command.share")
                             || ((appkit || uikit) && key == "command.scrollIntoView")
-                            || (uikit && key == "command.scrollBy")
+                            || (uikit && matches!(key, "command.scrollBy" | "command.openURL"))
                             || (appkit && key.strip_prefix("command.").is_some_and(appkit_command))))
                     .then_some(Lower::Metadata)
                 })

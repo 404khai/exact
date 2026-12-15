@@ -286,18 +286,7 @@ pub(crate) fn check_component_expanded(
     }
     // Slots from initializers (may hold `?` inside an option).
     if !c.states.is_empty() {
-        let mut scope = Scope::default();
-        let mut names: Vec<(String, Ref, Ty)> = c
-            .props
-            .iter()
-            .enumerate()
-            .map(|(i, p)| (p.name.clone(), Ref::Prop(i as u32), ct.props[i].clone()))
-            .collect();
-        for (j, p) in c.injects.iter().enumerate() {
-            let i = c.props.len() + j;
-            names.push((p.name.clone(), Ref::Prop(i as u32), ct.props[i].clone()));
-        }
-        scope.push(names);
+        let mut scope = state_scope(c, &ct);
         for (i, s) in c.states.iter().enumerate() {
             let t = if i == 0 && owners.is_some() && shapes.routes.is_some() {
                 Ty::Record("Router".into())
@@ -356,6 +345,7 @@ pub(crate) fn check_component_expanded(
         if ct.slots.iter().all(Ty::is_complete) || !probe_writes(c, &mut ct, types) {
             break;
         }
+        revisit_initializers(c, &mut ct, types, owners, sink);
     }
     let scope = types.component_scope(c, &ct);
     let after_derives = sink.errors.len();
@@ -405,6 +395,7 @@ pub(crate) fn check_component_expanded(
         if ct.slots.iter().all(Ty::is_complete) || !probe_writes(c, &mut ct, types) {
             break;
         }
+        revisit_initializers(c, &mut ct, types, owners, sink);
     }
     let mut scope = types.component_scope(c, &ct);
     let curried = expansion.curried_args.filter(|args| !args.is_empty());
@@ -1205,6 +1196,61 @@ fn handed_on<'b>(body: &'b [Stmt], capture: &str) -> Option<(&'b str, Span)> {
 /// arguments may not read (LLP 1048.003 D6).
 fn reads_state(e: &Expr, scope: &Scope) -> Option<(String, Span)> {
     first_free(e, &|_| false, &mut |name| scope.lookup(name).is_some())
+}
+
+fn state_scope(c: &Component, ct: &ComponentTypes) -> Scope {
+    let mut scope = Scope::default();
+    let mut names: Vec<(String, Ref, Ty)> = c
+        .props
+        .iter()
+        .enumerate()
+        .map(|(i, p)| (p.name.clone(), Ref::Prop(i as u32), ct.props[i].clone()))
+        .collect();
+    for (j, p) in c.injects.iter().enumerate() {
+        let i = c.props.len() + j;
+        names.push((p.name.clone(), Ref::Prop(i as u32), ct.props[i].clone()));
+    }
+    scope.push(names);
+    scope
+}
+
+/// An empty list or option can get its type from a write. Replay later
+/// initializers in declaration order so copies and calls see the new type.
+fn revisit_initializers(
+    c: &Component,
+    ct: &mut ComponentTypes,
+    types: &Types,
+    owners: Option<&[Owner]>,
+    sink: &mut Sink,
+) {
+    let mut scope = state_scope(c, ct);
+    for (i, state) in c.states.iter().enumerate() {
+        let root = owners
+            .and_then(|owners| owners.get(i))
+            .is_none_or(|owner| *owner == Owner::Root);
+        if i > 0 && root && ct.slots[i] != Ty::Unknown {
+            match state_type(state, &scope, &types.shapes) {
+                Ok(ty) => {
+                    if let Some(unified) =
+                        super::fits(&ct.slots[i], &ty, &state.expr, &scope, &types.shapes)
+                    {
+                        ct.slots[i] = unified;
+                    } else {
+                        sink.push(TypeError {
+                            id: "type-state-initializer",
+                            message: format!(
+                                "the initializer of `{}` has type {ty}, but its writes require {}",
+                                state.name, ct.slots[i]
+                            ),
+                            span: state.expr.span(),
+                        });
+                    }
+                }
+                Err(error) => sink.push(error),
+            }
+        }
+        scope.push_name((state.name.clone(), Ref::Slot(i as u32), ct.slots[i].clone()));
+    }
 }
 
 /// A state's initializer's type. A declared type (`state n: number = …`,

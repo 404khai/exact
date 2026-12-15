@@ -142,6 +142,7 @@ pub struct SessionInputs {
     pub measure: Option<MeasurePoints>,
     pub column: named::FontColumn,
     pub body: BodyFont,
+    pub border_grid: Option<BorderGrid>,
     pub driver: Option<LayoutDriverFactory>,
     /// Opt-in native button caption sizing policy (`LLP 1258.003` D1).
     pub native_button_sizing: bool,
@@ -161,6 +162,7 @@ impl From<u64> for SessionInputs {
             measure: None,
             column: Default::default(),
             body: Default::default(),
+            border_grid: None,
             driver: None,
             native_button_sizing: false,
             #[cfg(exact_tier2_text)]
@@ -181,6 +183,7 @@ impl SessionInputs {
             measure: None,
             column: named::FontColumn::from_index(index)?,
             body: Default::default(),
+            border_grid: None,
             driver: None,
             native_button_sizing: false,
             #[cfg(exact_tier2_text)]
@@ -204,6 +207,7 @@ impl SessionInputs {
         let mut result = CoreSession::with_borders(self.id, borders);
         result.layout.link(self.column, styles);
         result.layout.body = self.body;
+        result.layout.border_grid = self.border_grid;
         result.layout_links.text.0 = self
             .measure
             .map(|f| Rc::new(HostText::Platform(points::PlatformText(f))));

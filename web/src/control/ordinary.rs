@@ -6,7 +6,7 @@ impl Hooks {
         if !self.selected {
             return Ok(String::new());
         }
-        let values = self.text_rows || self.range;
+        let values = self.text_rows || self.range || self.calendar;
         #[rustfmt::skip]
         let select = pick(self.select, if self.checked || values { "if(n.localName==='select'){controlSelect(n,write);return}" } else { "controlSelect(n,write);" });
         #[rustfmt::skip]
@@ -193,7 +193,7 @@ impl Hooks {
             );
             let bound_val = pick(self.unbound_text, "value!==undefined&&");
             let discrete = pick(
-                self.checked || self.range || self.select,
+                self.checked || self.range || self.calendar || self.select,
                 "if(n._control!==2){controlPublish(n,value,shape);continue;}",
             );
             let unread = if self.unread_row {
@@ -346,7 +346,7 @@ impl Hooks {
             String::new()
         };
         let early_close = pick(self.activates_early(), "}");
-        let record = if self.select && !self.checked && !self.range && !self.text_rows {
+        let record = if self.select && !self.checked && !self.range && !self.calendar && !self.text_rows {
             format!("if(row.control){{const shape=node._options!==row.children;if(shape){{node._options=row.children;node._choices=null;}}const value=row.attrs.value;if(node.model!==value||shape)controlPublish(node,value,shape);node._control=row.control;{listen}}}")
         } else {
             format!("if(row.control){{{choices}const value={value};{early_branch}if({bound}(node.model!==value||{shape}))controlPublish(node,value,{shape});node._control=row.control;{listen}{early_close}{clear_bounds}}}")

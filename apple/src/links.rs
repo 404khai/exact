@@ -16,6 +16,8 @@ pub struct Registry {
     pub list_seek: bool,
     pub router: bool,
     pub transport: bool,
+    #[cfg(not(target_os = "android"))]
+    pub border_grid: Option<exact_core::style_ir::BorderGrid>,
     #[cfg(all(target_vendor = "apple", not(exact_core_no_std)))]
     pub settings: Option<fn(&mut crate::CoreEngine)>,
     /// Opt-in row-pair matcher callback populated only by list registration (`LLP 1251.000`, P9).
@@ -57,9 +59,12 @@ impl Registry {
     }
 
     /// Apply selected links before the first open. Image companions handle
-    /// row pairing themselves and still need the app's settings.
+    /// row pairing themselves and still need the display grid and settings.
     #[cfg(not(target_os = "android"))]
     pub fn configure<const PAIR: bool>(&self, engine: &mut crate::CoreEngine) {
+        if let Some(grid) = self.border_grid {
+            engine.set_border_grid(grid);
+        }
         if PAIR {
             engine.set_row_pairs(self.row_pairs);
         }
@@ -148,6 +153,14 @@ impl Registry {
         }
         Ok(())
     }
+}
+
+/// # Safety
+/// The caller owns the ordinary registry exclusively until session creation.
+#[cfg(not(any(exact_core_product, target_os = "android")))]
+#[no_mangle]
+pub unsafe extern "C" fn exact_links_border_grid(raw: *mut c_void, scale: f32) {
+    (*raw.cast::<FixedRegistry>()).border_grid = exact_core::style_ir::BorderGrid::new(scale);
 }
 
 /// # Safety
@@ -247,6 +260,20 @@ mod tests {
         let create: unsafe extern "C" fn() -> *mut c_void = exact_links_create;
         let links = unsafe { FixedRegistry::take(create()) };
         assert!(links.open_at_creation);
+    }
+
+    #[cfg(not(target_os = "android"))]
+    #[test]
+    fn border_grid_belongs_only_to_its_selected_session() {
+        unsafe {
+            let selected = exact_links_create_deferred();
+            let plain = exact_links_create();
+            exact_links_border_grid(selected, 3.);
+            let links = FixedRegistry::take(selected);
+            assert!(!links.open_at_creation);
+            assert!(links.border_grid.is_some());
+            assert!(FixedRegistry::take(plain).border_grid.is_none());
+        }
     }
 
     #[test]

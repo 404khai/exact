@@ -134,6 +134,8 @@ fn dev_host_keeps_build_products_outside_disposable_generations() {
     assert_ne!(first.bundle, next.bundle);
     assert!(first.executable.is_file() && next.executable.is_file());
     assert!(!dir.join("app-gen-2/work").exists());
+    check_app_modules(dir);
+    assert!(first.executable.is_file() && next.executable.is_file());
 }
 
 #[test]
@@ -192,4 +194,105 @@ fn seeded_probe_failures_do_not_claim_a_capture() {
     assert!(fs::read(root.join("shot.png"))
         .unwrap()
         .starts_with(b"\x89PNG\r\n\x1a\n"));
+}
+
+fn check_app_modules(cache: &Path) {
+    let dir = tempfile::tempdir().unwrap();
+    let app = dir.path();
+    fs::write(app.join("app.contract"), include_str!("Panel.contract")).unwrap();
+    fs::create_dir_all(app.join("modules/apple")).unwrap();
+    fs::write(
+        app.join("modules/apple/Panel.swift"),
+        include_str!("../NativePanel.swift"),
+    )
+    .unwrap();
+    fs::write(
+        app.join("app.json"),
+        r#"{
+        "app":{"id":"org.example.launchparts","name":"LaunchParts"},
+        "modules":["sample-panel","later-panel"],
+        "launch":["reader","gate"],
+        "host":{"macos":{"resources":[{"from":"sample","to":"Resources/Example/data.txt"}]}}
+    }"#,
+    )
+    .unwrap();
+    fs::write(app.join("sample"), "sample data").unwrap();
+    for (name, source) in [
+        (
+            "reader",
+            r#"import Foundation
+enum ReaderLaunch: ExactLaunchPart {
+  static func launch() throws -> () -> Void {
+    let file = Bundle.main.resourceURL!.appendingPathComponent("Example/data.txt")
+    print(try String(contentsOf: file, encoding: .utf8))
+    return { print("reader closed") }
+  }
+}"#,
+        ),
+        (
+            "gate",
+            r#"import Foundation
+enum GateLaunch: ExactLaunchPart {
+  static func launch() throws -> () -> Void {
+    print("gate open")
+    if CommandLine.arguments.contains("--refuse") { throw CocoaError(.userCancelled) }
+    return { print("gate closed") }
+  }
+}"#,
+        ),
+    ] {
+        let root = app.join(format!("modules/{name}/apple/launch"));
+        fs::create_dir_all(&root).unwrap();
+        fs::write(root.join(format!("{name}.swift")), source).unwrap();
+    }
+    let host = exact_macos::build::build_or_stamp_dev_host_generation(app, cache, Some(3)).unwrap();
+    assert!(host.bundle.starts_with(cache.join("app-gen-3")));
+    let log = app.join("events");
+    for mode in ["--refuse", "--refuse-props", "normal", "--close-at-quit"] {
+        let report = app.join(format!("{mode}.json"));
+        let mut cmd = Command::new(&host.executable);
+        cmd.current_dir(app)
+            .env("CFFIXED_USER_HOME", app)
+            .args([
+                "--exact-background",
+                "--exact-exit-after-probe",
+                "--exact-probe",
+            ])
+            .arg(&report)
+            .stdout(fs::File::create(&log).unwrap());
+        if mode != "normal" {
+            cmd.arg(mode);
+        }
+        if mode != "--refuse" {
+            cmd.args([
+                "--exact-script",
+                "scroll:rows:900;scroll-settle:rows;press:other",
+            ]);
+        }
+        let status = run_probe_command(&host.executable, &mut cmd);
+        let events = fs::read_to_string(&log).unwrap();
+        if mode == "--refuse" {
+            assert!(!status.success() && !report.exists());
+            assert_eq!(events, "sample data\ngate open\nreader closed\n");
+        } else {
+            assert!(status.success());
+            let scene = serde_json::from_slice(&fs::read(report).unwrap()).unwrap();
+            let labels = probe_texts(&scene);
+            assert!(
+                labels.contains(&"mounted") && !labels.contains(&"stale"),
+                "{scene}"
+            );
+            assert_eq!(scene["script"]["steps"], 3, "{scene}");
+            assert_eq!(scene["window_count"], 2, "{scene}");
+            let recovery = if mode == "--refuse-props" {
+                "panel recovered\n"
+            } else {
+                ""
+            };
+            assert_eq!(
+                events,
+                format!("sample data\ngate open\n{recovery}panel module closed\nauxiliary module closed\ngate closed\nreader closed\n")
+            );
+        }
+    }
 }

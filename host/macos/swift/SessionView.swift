@@ -123,14 +123,22 @@ final class SessionView: NSView {
 
   // A close intent can arrive inside take(). Finish that borrow before freeing the engine.
   func retireWindow() {
+    guard !retired else { return }
     retired = true
     retirePointerAndSheets()
     retireMacStatusItems(self)
     callsStorage = nil
-    DispatchQueue.main.async { [self] in teardownForTermination() }
+    let app = NSApp.delegate as? ExactMacAppDelegate
+    let id = ObjectIdentifier(self)
+    app?.retiringSessions[id] = self
+    DispatchQueue.main.async { [self] in
+      if let app, app.retiringSessions.removeValue(forKey: id) == nil { return }
+      teardownForTermination()
+    }
   }
 
   func teardownForTermination() {
+    retired = true
     retirePointerAndSheets()
     openingKeys.stop()
     shortcutInput.cancel()
@@ -151,6 +159,7 @@ final class SessionView: NSView {
     if let s = session {
       closeMacVideos(self)
       closeMacReaders(self)
+      closeMacNativeViews(self)
       closeMacWorldViews(self)
       exact_session_free(s)
       session = nil
@@ -352,10 +361,10 @@ final class SessionView: NSView {
   var placementScale: CGFloat = 1
 
   private func updateWindowTextScale() {
-    guard let window else { return }
+    guard let window, let macSetTextScale else { return }
     let scale = window.backingScaleFactor
     guard let session, !retired, scale.isFinite, scale > 0, scale != textScale else { return }
-    switch exact_mac_text_scale(session, Float(scale)) {
+    switch macSetTextScale(session, Float(scale)) {
     case 1:
       textScale = scale
       if snapshot != nil { take() }
@@ -462,6 +471,8 @@ final class SessionView: NSView {
         }
       }
     } catch {
+      // Other factories in this revision may already have queued events.
+      for view in views.values { retireMacNativeView(view) }
       let refused = exact_session_refuse(session, &ack)
       if revision.header.whole == 0 && refused {
         take()

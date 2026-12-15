@@ -90,6 +90,7 @@ pub(crate) fn specialize(
     map: &contract::SourceMap,
     app: &Path,
     manifest: &serde_json::Value,
+    resolve: &mut crate::ResolveInput,
 ) -> Result<Option<Input>, Box<Diagnostic>> {
     let names: Vec<String> = compiled
         .sources
@@ -139,7 +140,9 @@ pub(crate) fn specialize(
         .as_array()
         .is_some_and(|tags| tags.iter().any(|tag| tag == "app-sources"))
     {
-        if !app.join("modules/web/index.mjs").is_file() {
+        if !resolve(&app.join("modules/web/index.mjs"))
+            .is_ok_and(|p| p.starts_with(app) && p.is_file())
+        {
             return Err(diagnostic(
                 "needs modules/web/index.mjs",
                 "Provide the app-sources implementation or remove the opt-in",
@@ -151,9 +154,7 @@ pub(crate) fn specialize(
             esm::AppModule::owned(names),
         )));
     }
-    let path = app.join(MODULE);
-    let path = path
-        .canonicalize()
+    let path = resolve(&app.join(MODULE))
         .map_err(|_| carrier("no specialisable app.ts for this resource"))?;
     if !path.starts_with(app) || !path.is_file() {
         return Err(ineligible("app.ts must be a file inside the app directory"));
@@ -205,7 +206,7 @@ pub(crate) fn specialize(
     }
     esm::admit_resources(compiled, &names).map_err(|reason| carrier(&reason))?;
     let (inputs, module) =
-        esm::prepare(app, &path, bytes, &names).map_err(|reason| ineligible(&reason))?;
+        esm::prepare(app, &path, bytes, &names, resolve).map_err(|reason| ineligible(&reason))?;
     Ok(Some(Input::TypeScriptEsm(inputs, module)))
 }
 /// Check the first frame over its keyed answers, then finish folding in the same builder.

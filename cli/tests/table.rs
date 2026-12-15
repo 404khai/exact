@@ -299,15 +299,15 @@ fn ios_check_locates_each_unpresented_control_alongside_engine_refusals() {
     let app = br#"component App:
   view:
     column:
-      input type="time" aria-label="Start"
+      input type="datetime-local" aria-label="Start"
       input type="file" aria-label="Attachment"
-      input type="time" aria-label="End"
+      input type="datetime-local" aria-label="End"
       button "Notes" user-select="text"
 "#;
     let (out, _) = run("exact check ios", &[("app.contract", app)]);
     let uses = |key| finding_sites(&out, key);
     assert_eq!(
-        uses("host.ios.unpresented-control.time"),
+        uses("host.ios.unpresented-control.datetime-local"),
         [("app.contract", 4), ("app.contract", 6)]
     );
     assert_eq!(
@@ -1205,10 +1205,12 @@ component CopyButton:
     let child_write = call("copy.contract", child, "writeText");
     let at = entry.find("resource availability").unwrap();
     let resource = ("app.contract", at, at + "resource".len());
+    let sends = [read, write, child_write];
     for host in ["--strict", "ios", "macos", "android"] {
         let (out, _) = run(&format!("exact check {host} app.contract"), &files);
+        let refused = if host == "--strict" { sends.len() } else { 1 };
         for (key, expected) in [
-            ("modules.send", &[read, write, child_write][..]),
+            ("modules.send", &sends[..refused]),
             ("send.modules", &[read][..]),
             ("resource.modules", &[resource][..]),
             ("completion.modules", &[resource, read][..]),
