@@ -3160,6 +3160,7 @@ grow = [
   [79, "Keep mounted modal pages in their AppKit sheet across placement updates. LLP 1252 D3."],
   [90, "Open named windows, restore the Settings pane and frame and show its heading. LLP 1252 section 8."],
   [18, "Keep completed bundled pixels while checking the next row's image size. LLP 1252 section 8."],
+  [-9, "Share the inherited AppKit label color between text and vector drawing. LLP 1252 section 9."],
 ]
 
 [[piece]]

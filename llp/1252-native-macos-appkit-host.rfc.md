@@ -1553,6 +1553,14 @@ and by the active appearance, since a child can change color while the
 parent keeps the same ink. The two system label width tests check
 advances and pixels across edits, appearance changes and scale changes.
 
+Resolve the default label color and the default SVG `currentColor` in the
+inherited AppKit appearance. A vibrant appearance can change opacity
+within the same light or dark scheme. A view reuses its last text bitmap
+only under the same appearance. Authored colors still follow their
+light and dark values. Both label tests compare the title pixels and
+icon stroke to AppKit across eight appearances, including the vibrant
+and high contrast variants.
+
 Track whether the view drew a background, border or rounded corners.
 AppKit can coalesce updates, so the next label configuration alone cannot
 tell whether the layer still carries the previous paint. Clear that paint
