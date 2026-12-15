@@ -274,23 +274,7 @@ pub fn bind_scalar_style(
     })
 }
 
-pub(crate) fn parse_css_number_open(number: &str) -> Option<f64> {
-    let unsigned = number.strip_prefix(['+', '-']).unwrap_or(number);
-    let (mantissa, exponent) = unsigned.find(['e', 'E']).map_or((unsigned, None), |i| {
-        (&unsigned[..i], Some(&unsigned[i + 1..]))
-    });
-    let digits = |s: &str| !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit());
-    let valid_mantissa = match mantissa.split_once('.') {
-        Some((whole, fraction)) => (whole.is_empty() || digits(whole)) && digits(fraction),
-        None => digits(mantissa),
-    };
-    if !valid_mantissa || exponent.is_some_and(|e| !digits(e.strip_prefix(['+', '-']).unwrap_or(e)))
-    {
-        return None;
-    }
-    let value = number.parse::<f64>().ok()?;
-    value.is_finite().then_some(value)
-}
+pub(crate) use exact_num::css_f64 as parse_css_number_open;
 
 fn parse_pixel_length_open(token: &str) -> Option<f32> {
     let pixels = token
@@ -380,6 +364,17 @@ pub fn parse_scalar_open(_p: &Plan, b: &BindingsRow, value: &Value) -> Option<De
                     return Some(Declaration::Paint(PaintOp::vector_metric(i, n.to_bits())));
                 }
                 PaintField::Corner(i) => {
+                    if let Some(text) = value.as_str() {
+                        let text = text.trim_matches(['\t', '\n', '\u{c}', '\r', ' ']);
+                        let end = text.len().saturating_sub(3);
+                        if text
+                            .get(end..)
+                            .is_some_and(|s| s.eq_ignore_ascii_case("rem"))
+                        {
+                            return PaintOp::rem(i, parse_css_number_open(&text[..end])? as f32)
+                                .map(Declaration::Paint);
+                        }
+                    }
                     let n = match value {
                         Value::Number(n) => *n as f32,
                         v => v.as_str()?.trim().strip_suffix("px")?.parse::<f32>().ok()?,

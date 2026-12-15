@@ -316,6 +316,8 @@ pub struct LayoutOutput {
 /// record so that a node with neither pays nothing (`1190/quiet-head`).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Extended {
+    /// Body size in binary32 bits for a root-relative paint, or zero without one.
+    pub paint_body: u32,
     /// The border a host paints, resolved to the widths and colours a paint is built
     /// from, which can differ where the layout units do not.
     pub border: BorderPaint,
@@ -348,13 +350,14 @@ impl Extended {
         self.snap != 0
     }
     /// The nonempty sections, in wire order: border, scroll bounds, typography,
-    /// pointer events. The indicator width occupies bits 4–5 with no payload.
+    /// pointer events and root paint. Indicator width occupies bits 4–5 with no payload.
     pub(crate) fn bits(&self) -> u8 {
         u8::from(self.border.painted())
             | u8::from(self.scroll.is_some()) << 1
             | u8::from(self.typography != Default::default()) << 2
             | u8::from(self.interactive.is_some()) << 3
             | self.scrollbar_width << 4
+            | u8::from(self.paint_body != 0) << 6
     }
     /// The bytes that follow a record's layout for these bits.
     pub(crate) fn wire_size(bits: u8) -> usize {
@@ -363,6 +366,7 @@ impl Extended {
             + usize::from(bits >> 1 & 1) * 28
             + usize::from(bits >> 2 & 1) * 11
             + usize::from(bits >> 3 & 1)
+            + usize::from(bits >> 6 & 1) * 4
     }
 }
 #[cfg(not(exact_typography))]
@@ -482,6 +486,7 @@ impl core::fmt::Debug for Shared {
 }
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct LayoutRow {
+    paint_body: u32,
     kind: LayoutKind,
     text: Text,
     site: StyleSite,
@@ -563,6 +568,7 @@ impl LayoutRow {
     }
     fn extended(&self, borders: Option<BorderReader>) -> Option<Extended> {
         let e = Extended {
+            paint_body: self.paint_body,
             border: borders.map_or_else(Default::default, |read| read(&self.style.get())),
             #[cfg(exact_native)]
             field_insets: match self.interior {
@@ -942,6 +948,7 @@ impl LayoutSeam {
         self.log(id, j)?;
         self.depends(id, false, named, j)?;
         let row = LayoutRow {
+            paint_body: 0,
             kind,
             text,
             site,
@@ -1064,7 +1071,7 @@ impl LayoutSeam {
             if let Some(insets) = &mut self.insets {
                 insets.mark(id, Some(&style), None, j)?;
             }
-            (style.named, style.inherits)
+            (style.named || row.paint_body != 0, style.inherits)
         };
         self.clear_mount_memo();
         self.subscribe(id, inherits, 0, j)?;
@@ -1124,7 +1131,7 @@ impl LayoutSeam {
         let (parent, prev, next, mut child) = (row.parent, row.prev, row.next, row.first);
         let (named, inherits) = {
             let style = row.style.get();
-            (style.named, style.inherits)
+            (style.named || row.paint_body != 0, style.inherits)
         };
         self.clear_mount_memo();
         self.subscribe(id, inherits, 0, j)?;
@@ -1212,12 +1219,7 @@ impl LayoutSeam {
         }
         Ok(())
     }
-    /// A new body font restyles each root and what inherits from it, and each box whose
-    /// size starts from a named style wherever it is mounted: below a container that
-    /// inherits nothing from the body, its size is still the style's at that body. The
-    /// boxes visited are the roots, the named boxes and what inherits a changed size from
-    /// either, each a restyle visit: a tree of any size with one named box is one more
-    /// visit than the tree without it.
+    /// A body change visits roots, registered readers and their inheriting descendants.
     pub(crate) fn set_body(
         &mut self,
         roots: &[SlotId],
@@ -1329,6 +1331,10 @@ impl LayoutSeam {
             {
                 self.counters.restyle_visits += 1;
             }
+            let paint_body = self.row(id)?.paint_body;
+            if paint_body != 0 && paint_body != self.body.points().to_bits() {
+                self.edit(id, j)?.paint_body = self.body.points().to_bits();
+            }
             let shared = ready.take();
             #[cfg(test)]
             if shared.is_none() {
@@ -1371,7 +1377,9 @@ impl LayoutSeam {
                 insets.mark(id, Some(&old), Some(new), j)?;
             }
             self.subscribe(id, was.0, new.inherits, j)?;
-            self.depends(id, was.1, new.named, j)?;
+            if paint_body == 0 {
+                self.depends(id, was.1, new.named, j)?;
+            }
             drop(borrowed);
             let new = match shared {
                 Some(style) => style,

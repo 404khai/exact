@@ -711,7 +711,7 @@ component SearchRoute(visitId: string):
       column(flex=1, min-height=0, padding-top="env(safe-area-inset-top)"):
         view(padding-top=4, padding-left=16, padding-right=16, padding-bottom=12):
           row(
-            height=44, border-radius=12, background-color="#F4F1EC", align-items="center", gap=8,
+            height=44, border-radius="0.75rem", background-color="#F4F1EC", align-items="center", gap=8,
             padding-left=12, padding-right=12, color="#6E6A63"
           ):
             Icon(name="search", size=20, stroke=1.75)

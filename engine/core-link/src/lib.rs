@@ -194,7 +194,8 @@ fn delivered(p: &Plan) -> impl Iterator<Item = (u32, u32)> {
 /// The paint unit of a session that can load any plan: its walk passes by every row of
 /// the admission table with no unit.
 const BOUND_PAINT: paint::PaintUnit = paint::dynamic_bound_with::<BOUND_ROWS>();
-const BOUND_ROWS: u32 = exact_core_plan::UNREAD_ROWS | exact_core_plan::GUARD_CALLS;
+const BOUND_ROWS: u32 =
+    exact_core_plan::UNREAD_ROWS | exact_core_plan::GUARD_CALLS | exact_core_plan::ROOT_FONT;
 const IMAGE_ROWS: u32 = BOUND_ROWS | exact_core_plan::IMAGES;
 
 /// The columns a session may be given.
@@ -924,6 +925,7 @@ fn style_entries(
     let mut paints = false;
     let mut bound_paint = false;
     let mut open_paint = false;
+    let mut root_paint = false;
     // A declaration that can name a text style: the product links the styles' reader.
     let mut named = false;
     let mut lengths = false;
@@ -1054,6 +1056,10 @@ fn style_entries(
                         (F::SymbolRendering, V::Fit(i)) => format!("symbol_rendering({i})"),
                         (F::ObjectFit, V::Fit(i)) => format!("fit({i})"),
                         (F::Corner(i), V::Em(n)) => format!("em({i}, {n})"),
+                        (F::Corner(i), V::Rem(n)) => {
+                            root_paint = true;
+                            format!("rem({i}, f32::from_bits({n}))?")
+                        }
                         (F::Corner(i), V::Points(n)) => format!("points({i}, {n})"),
                         (F::Corner(i), V::Percent(n)) => format!("percent({i}, {n})"),
                         (F::Translate, V::Pair(p)) => format!("translate({p:?})"),
@@ -1200,6 +1206,8 @@ fn style_entries(
                     paints = true;
                     bound_paint = true;
                     open_paint = true;
+                    root_paint |=
+                        matches!(paint::field(id.name()), Some(paint::PaintField::Corner(_)));
                     open_scalar = true;
                 } else if paint {
                     paint_gaps.push(exact_plan::BindingsId(index as u32));
@@ -1400,16 +1408,17 @@ fn style_entries(
     } else {
         out.push_str(", baked: Some(exact_core_plan::baked::prepare)");
     }
-    let paint_guards = if guarded && bound_paint {
-        exact_core_plan::GUARD_CALLS
-    } else {
-        0
-    };
+    let mut selection = unread;
+    if root_paint {
+        selection |= exact_core_plan::ROOT_FONT;
+    }
+    if guarded && bound_paint {
+        selection |= exact_core_plan::GUARD_CALLS;
+    }
     let paint = if open_paint {
-        let selection = unread | paint_guards;
         format!("Some(const {{ &exact_core_plan::paint::dynamic_bound_with::<{selection}>() }})")
     } else {
-        match (bound_paint, paints, unread | paint_guards) {
+        match (bound_paint, paints, selection) {
             (false, false, _) => "None".to_owned(),
             (true, _, 0) => "Some(&exact_core_plan::paint::BOUND)".to_owned(),
             (false, true, 0) => "Some(&exact_core_plan::paint::FIXED)".to_owned(),
@@ -1417,7 +1426,7 @@ fn style_entries(
                 format!("Some(const {{ &exact_core_plan::paint::bound_with::<{selection}>() }})")
             }
             (false, ..) => {
-                format!("Some(const {{ &exact_core_plan::paint::fixed_with::<{unread}>() }})")
+                format!("Some(const {{ &exact_core_plan::paint::fixed_with::<{selection}>() }})")
             }
         }
     };

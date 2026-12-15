@@ -978,3 +978,41 @@ fn the_wire_keeps_authored_decoration_when_the_native_row_inherits() {
     );
     assert_eq!(session.reader_extended(text).unwrap().decoration, 2);
 }
+
+#[test]
+fn frozen_root_paint_uses_the_body_of_its_own_revision() {
+    use exact_core::style_ir::BodyFont;
+    let mut s = laid(82);
+    s.link_body_paint(|_, _| true);
+    let id = node(LayoutKind::Container, None, &mut s);
+    s.turn(|t| {
+        t.set_style_value(
+            id,
+            StylePropId::FONT_SIZE,
+            Some(StyleOperand::Value(StyleValue::Length(10 * 64))),
+        )
+    })
+    .unwrap();
+    let mut held = host::Scene::default();
+    let first = s.take_revision().unwrap();
+    held.apply(&first.delta.encode().unwrap()).unwrap();
+    s.acknowledge(first.epoch).unwrap();
+    let resize = |s: &mut CoreSession, points| {
+        s.turn(|t| t.set_body_font(&[id], BodyFont::from_points(points).unwrap()))
+            .unwrap();
+    };
+    resize(&mut s, 18.);
+    let frozen = s.take_revision().unwrap();
+    let expected = host::read(&s);
+    resize(&mut s, 24.);
+    let bytes = frozen.delta.encode().unwrap();
+    let spans = held.apply(&bytes).unwrap();
+    assert!(spans.iter().any(|span| span.field == "paint body"));
+    assert_eq!(host::difference(&held, &expected), None);
+    s.acknowledge(frozen.epoch).unwrap();
+    let current = s.take_revision().unwrap();
+    let next = current.delta.encode().unwrap();
+    assert_ne!(bytes, next);
+    held.apply(&next).unwrap();
+    assert_eq!(host::difference(&held, &host::read(&s)), None);
+}
