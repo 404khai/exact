@@ -165,6 +165,28 @@ impl PlistOptions {
         self
     }
 
+    /// Register the schemes a schema-checked app manifest declares in `host.ios.urlSchemes`
+    /// after the ones already set, once each (schemes are case-insensitive, RFC 3986 §3.1).
+    pub fn with_url_schemes(mut self, manifest: &contract::Manifest) -> Self {
+        let declared = manifest
+            .json
+            .pointer("/host/ios/urlSchemes")
+            .and_then(serde_json::Value::as_array)
+            .into_iter()
+            .flatten()
+            .filter_map(serde_json::Value::as_str);
+        for scheme in declared {
+            if !self
+                .url_schemes
+                .iter()
+                .any(|s| s.eq_ignore_ascii_case(scheme))
+            {
+                self.url_schemes.push(scheme.to_owned());
+            }
+        }
+        self
+    }
+
     pub fn minimal(bundle_id: impl Into<String>, bundle_name: impl Into<String>) -> Self {
         Self {
             bundle_id: bundle_id.into(),
@@ -627,14 +649,6 @@ pub(crate) fn options_from_manifest(
                 .collect()
         })
         .unwrap_or_default();
-    let mut url_schemes = vec!["exact3".to_string()];
-    if let Some(extra) = ios.get("urlSchemes").and_then(|v| v.as_array()) {
-        for s in extra.iter().filter_map(|v| v.as_str()) {
-            if !url_schemes.iter().any(|x| x == s) {
-                url_schemes.push(s.into());
-            }
-        }
-    }
     let ats = ios.get("appTransportSecurity").and_then(|v| v.as_object());
     let local_network_usage = ios
         .get("localNetworking")
@@ -673,7 +687,7 @@ pub(crate) fn options_from_manifest(
         user_interface_style,
         category,
         query_schemes,
-        url_schemes,
+        url_schemes: vec!["exact3".into()],
         allows_local_networking,
         allows_arbitrary_loads,
         local_network_usage,
@@ -685,7 +699,8 @@ pub(crate) fn options_from_manifest(
         sdk,
         usage_descriptions: BTreeMap::new(),
     }
-    .with_app_preferences(manifest);
+    .with_app_preferences(manifest)
+    .with_url_schemes(manifest);
     let entitlements = EntitlementsOptions {
         associated_domains,
         keychain_access_groups: Vec::new(),
