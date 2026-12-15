@@ -6,9 +6,7 @@ use crate::vocab::no_std_prelude::*;
 
 #[allow(clippy::too_many_arguments)]
 pub(super) fn boot_admitted<const DATA: bool, const SELECT: u32, const CARRY: bool>(
-    plan: &crate::PlanRef,
-    links: crate::Links,
-    used: &crate::Counts,
+    admitted: &Admitted<DATA, SELECT>,
     #[allow(unused_mut)] mut inputs: exact_core::layout_seam::SessionInputs,
     space: Constraints,
     location: &str,
@@ -19,6 +17,7 @@ pub(super) fn boot_admitted<const DATA: bool, const SELECT: u32, const CARRY: bo
     kept_seed: Option<&exact_core_data::kept::KeptImage>,
     carry: Option<&mut terminal_reload::CarrySeed<'_>>,
 ) -> Result<Session<DATA, SELECT>, String> {
+    let (plan, links, used) = (&admitted.plan, admitted.links, &admitted.used);
     let p = &**plan;
     launchable(now_ms, links)?;
     #[cfg(exact_tier2_text)]
@@ -111,13 +110,12 @@ pub(super) fn boot_admitted<const DATA: bool, const SELECT: u32, const CARRY: bo
     }
     stateful::<DATA, SELECT, CARRY>(
         session,
-        used,
+        admitted,
         &order,
         marker,
         &layout,
         location,
         viewport_sample,
-        links,
         launch_rooted,
         split_geom,
         host_facts,
@@ -130,19 +128,19 @@ pub(super) fn boot_admitted<const DATA: bool, const SELECT: u32, const CARRY: bo
 #[allow(clippy::too_many_arguments)]
 fn stateful<const DATA: bool, const SELECT: u32, const CARRY: bool>(
     mut session: Session<DATA, SELECT>,
-    used: &crate::Counts,
+    admitted: &Admitted<DATA, SELECT>,
     order: &[exact_plan::NodesId],
     marker: Option<(exact_plan::NodesId, usize)>,
     layout: &[u8],
     location: &str,
     viewport_sample: exact_core_data::viewport::Sample,
-    links: crate::Links,
     launch_rooted: Option<crate::LaunchRoute>,
     split_geom: exact_core_eval::routes::ViewportGeometry,
     host_facts: Option<exact_core_data::host_facts::HostFacts>,
     mut carry: Option<&mut terminal_reload::CarrySeed<'_>>,
     kept_seed: Option<&exact_core_data::kept::KeptImage>,
 ) -> Result<Session<DATA, SELECT>, String> {
+    let (links, used) = (admitted.links, &admitted.used);
     let plan = session.plan.clone();
     let p = &*plan;
     let now_ms = session.now_ms;
@@ -188,6 +186,8 @@ fn stateful<const DATA: bool, const SELECT: u32, const CARRY: bool>(
             && used.get("resources.each").is_some_and(|&n| n > 1),
     )?;
     let mut state = State {
+        #[cfg(not(exact_core_no_std))]
+        settings: admitted.settings.clone(),
         settled_ms: now_ms,
         now_ms,
         routes,
@@ -306,6 +306,8 @@ fn stateful<const DATA: bool, const SELECT: u32, const CARRY: bool>(
         let mut scope = Image::<DATA>::new(&state, &changes);
         let init_value = if Some(SlotsId(i as u32)) == p.router {
             router.clone().ok_or("missing route table")?
+        } else if let Some(value) = restored_setting(p, &state, i) {
+            value
         } else {
             evaluator(&lower(p.code(row.init))?, p, &mut scope)
                 .map_err(|e| format!("slot {i}: {e:?}"))?
@@ -601,8 +603,12 @@ fn stateful<const DATA: bool, const SELECT: u32, const CARRY: bool>(
         }
         let mut scope = Image::<DATA>::new(&state, &changes);
         scope.questions = Some(&questions);
-        let value = evaluator(&lower(p.code(row.init))?, p, &mut scope)
-            .map_err(|e| format!("slot {i}: {e:?}"))?;
+        let value = if let Some(value) = restored_setting(p, &state, i) {
+            value
+        } else {
+            evaluator(&lower(p.code(row.init))?, p, &mut scope)
+                .map_err(|e| format!("slot {i}: {e:?}"))?
+        };
         journal.append(&mut scope.journal);
         if !value.conforms(p, row.ty) {
             return Err(format!("slot {i} initializer violates its declared type"));
@@ -1026,4 +1032,22 @@ pub(super) fn windowed_parent<const SELECT: u32>(plan: &Plan, parent: exact_plan
         return false;
     }
     crate::lists::enabled(plan, parent)
+}
+
+// Apply a valid setting in declaration order, before any dependent initializer,
+// route guard or first render. A stale type takes the declared default.
+#[inline]
+fn restored_setting(plan: &Plan, state: &State, index: usize) -> Option<Value> {
+    #[cfg(not(exact_core_no_std))]
+    if let Some(store) = &state.settings {
+        let row = &plan.slots[index];
+        if row.persist && row.owner.is_none() {
+            return store
+                .load(plan, SlotsId(index as u32))
+                .filter(|v| v.conforms(plan, row.ty));
+        }
+    }
+    #[cfg(exact_core_no_std)]
+    let _ = (plan, state, index);
+    None
 }

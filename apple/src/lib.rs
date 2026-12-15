@@ -44,6 +44,12 @@ pub mod identifiers;
 #[doc(hidden)]
 pub mod links;
 mod revision;
+#[cfg(all(
+    target_vendor = "apple",
+    not(exact_core_product),
+    not(exact_core_no_std)
+))]
+mod settings;
 mod snapshot;
 #[cfg(not(exact_core_no_std))]
 pub mod window;
@@ -485,7 +491,7 @@ impl Session {
             #[allow(unused_mut)]
             let mut engine = core_product::engine(bytes, id, measure, viewport, column)?;
             #[cfg(not(target_os = "android"))]
-            engine.set_row_pairs(links.row_pairs);
+            links.configure::<true>(&mut engine);
             Self::prepare(engine, links.open_at_creation)
         }
     }

@@ -750,7 +750,7 @@ impl<const DATA: bool, const SELECT: u32> Session<DATA, SELECT> {
                 .map_err(|_| CoreFault::AllocationRefused)?;
             // The host journal records a changed encoded value. A sign change
             // across zero still reaches demand readers.
-            let written = candidate
+            let written: Vec<_> = candidate
                 .written(self.plan.slots.len())
                 .filter(|&slot| {
                     state.graph.slots[slot as usize].value != candidate.changes[&(slot as usize)]
@@ -906,6 +906,15 @@ impl<const DATA: bool, const SELECT: u32> Session<DATA, SELECT> {
         work_tests::count_install(commit);
         #[cfg(not(test))]
         commit();
+        #[cfg(not(exact_core_no_std))]
+        if let Some(store) = &state.settings {
+            for &id in &written {
+                let row = self.plan.slot(id);
+                if row.persist && row.owner.is_none() {
+                    store.save(&self.plan, id, &state.graph.slots[id.0 as usize].value);
+                }
+            }
+        }
         Ok(self.rested(written))
     }
 }

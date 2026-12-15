@@ -8,6 +8,7 @@ macro_rules! apple_links {
         requests_account => requests [request if classifies_accounts],
         transport => transport [request],
         router => router [core],
+        settings => settings [core],
         lists => lists [core],
         list_seek => lists [core if has_seek],
         canvas => canvas [core], format => format [core],

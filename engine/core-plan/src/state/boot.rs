@@ -57,6 +57,8 @@ pub struct Admitted<const DATA: bool, const SELECT: u32> {
     pub(super) plan: crate::PlanRef,
     pub(super) links: crate::Links,
     pub(super) used: crate::Counts,
+    #[cfg(not(exact_core_no_std))]
+    pub(super) settings: Option<alloc::sync::Arc<dyn hooks::RootSettings>>,
 }
 
 impl<const DATA: bool, const SELECT: u32> Admitted<DATA, SELECT> {
@@ -69,6 +71,8 @@ impl<const DATA: bool, const SELECT: u32> Admitted<DATA, SELECT> {
             plan,
             links,
             used: admission.used,
+            #[cfg(not(exact_core_no_std))]
+            settings: None,
         })
     }
     pub fn plan(&self) -> &Plan {
@@ -150,9 +154,7 @@ impl<const DATA: bool, const SELECT: u32> Admitted<DATA, SELECT> {
         kept_seed: Option<&exact_core_data::kept::KeptImage>,
     ) -> Result<Session<DATA, SELECT>, String> {
         mount::boot_admitted::<DATA, SELECT, false>(
-            &self.plan,
-            self.links,
-            &self.used,
+            self,
             id.into(),
             space,
             location,

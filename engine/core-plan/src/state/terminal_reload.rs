@@ -330,9 +330,7 @@ impl<const DATA: bool, const SELECT: u32> Admitted<DATA, SELECT> {
             report: CarryReport::default(),
         };
         let session = mount::boot_admitted::<DATA, SELECT, true>(
-            &self.plan,
-            self.links,
-            &self.used,
+            self,
             id.into(),
             space,
             location,

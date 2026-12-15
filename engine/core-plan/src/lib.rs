@@ -68,7 +68,7 @@ pub use exact_core::style_ir::named::NAMED_STYLES;
 pub use sites::{ancestor_nodes, bound_overflow, bound_overflows, button_box, needs_clips, Site};
 pub mod visibility;
 #[cfg(not(exact_core_no_std))]
-pub use state::hooks::{ActionHook, CanonicalPlanOptions};
+pub use state::hooks::{ActionHook, CanonicalPlanOptions, RootSettings};
 pub use state::{
     boot_linked, boot_product, boot_selected, direct, needs_session, types_compatible, ActionError,
     Admitted, CarryReport, OwnerBlock, Session, TabGuardVerdict, TerminalCarry, WindowFeedback,
