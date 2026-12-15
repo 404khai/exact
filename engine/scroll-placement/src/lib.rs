@@ -121,6 +121,20 @@ pub struct Ack {
     pub cancelled: bool,
 }
 
+impl Ack {
+    /// The scene carries the run total as f32. Restore the planner's precision
+    /// only for an exact echo of the outstanding row, never for an earlier total.
+    pub fn restore_scene_total(mut self, pending: Option<Request>) -> Self {
+        let current = pending.filter(|row| row.sequence == self.sequence && !self.cancelled);
+        if let Some(Payload::Delta { run, total }) = current.map(|row| row.payload) {
+            if self.run == run && self.applied == f64::from(total as f32) {
+                self.applied = total;
+            }
+        }
+        self
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct Run {
     id: u32,

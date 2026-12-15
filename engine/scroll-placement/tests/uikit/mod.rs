@@ -138,6 +138,8 @@ impl Uikit {
             }
             Payload::Delta { .. } if !self.anchor_mounted => true,
             Payload::Delta { run, total } => {
+                // ScrollPlacement carries the total as f32. UIKit widens it for the answer.
+                let total = f64::from(total as f32);
                 let applied = if state.run == run && self.mutant != Mutant::AppliesTotal {
                     state.total
                 } else {
