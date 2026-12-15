@@ -108,21 +108,33 @@ private struct TextInsets: Equatable {
 private protocol TypographyApplied: UILabel {
   var applied: (ObjectIdentifier, String, TypographyAttrKey, UInt32)? { get set }
 }
-// UIKit rounds the last line's descent on the display grid, then rounds
-// each baseline up. Undo the first rounding and move the second threshold
-// from the next pixel to the nearest one. Keep ties on the next pixel by
-// stopping half a layout unit short of the halfway point.
-@MainActor private func alignBaselines(_ label: UILabel, _ content: CGRect) -> CGContext? {
-  guard let text = label.attributedText, text.length > 0,
-    let p = text.attribute(.paragraphStyle, at: 0, effectiveRange: nil) as? NSParagraphStyle,
-    p.maximumLineHeight > 0, p.minimumLineHeight == p.maximumLineHeight,
-    let context = UIGraphicsGetCurrentContext()
-  else { return nil }
+// UIKit centers a label's text in extra block height. Keep the original
+// hit area but draw from the top of the content box, like a CSS paragraph.
+// A fitted single line does not need another text layout.
+@MainActor private func prepareParagraph(
+  _ label: UILabel, _ content: inout CGRect
+) -> CGContext? {
   let scale = label.traitCollection.displayScale
-  guard scale > 0 else { return nil }
-  let line = p.maximumLineHeight
+  guard scale > 0, content.width > 0, let text = label.attributedText, text.length > 0
+  else { return nil }
+  let p = text.attribute(.paragraphStyle, at: 0, effectiveRange: nil) as? NSParagraphStyle
+  let line = p?.maximumLineHeight ?? 0
+  let tolerance = 1 / scale + 1.0 / 64
+  if content.height > (line > 0 ? line : label.font.lineHeight) + tolerance {
+    let fit = label.textRect(forBounds: content, limitedToNumberOfLines: label.numberOfLines).height
+    if fit > 0, content.height - fit > tolerance {
+      let height = line > 0 ? max(1, (fit / line).rounded()) * line : fit
+      content.size.height = min(content.height, ceil(height * scale) / scale)
+    }
+  }
+  // UIKit rounds the last line's descent on the display grid, then rounds
+  // each baseline up. Undo the first rounding and move the second threshold
+  // from the next pixel to the nearest one. Keep ties on the next pixel by
+  // stopping half a layout unit short of the halfway point.
+  guard line > 0, p?.minimumLineHeight == line, let context = UIGraphicsGetCurrentContext()
+  else { return nil }
   let height = (content.height / line).rounded() * line
-  guard height > 0, abs(content.height - height) <= 1 / scale + 1.0 / 64 else { return nil }
+  guard height > 0, abs(content.height - height) <= tolerance else { return nil }
   let bottom = (height + label.font.descender) * scale
   let offset = bottom - bottom.rounded() - (0.5 - 1.0 / 128)
   context.saveGState()
@@ -133,7 +145,8 @@ private protocol TypographyApplied: UILabel {
 final class PlainTypographyLabel: UILabel, TypographyApplied {
   fileprivate var applied: (ObjectIdentifier, String, TypographyAttrKey, UInt32)?
   override func drawText(in rect: CGRect) {
-    let context = alignBaselines(self, rect)
+    var rect = rect
+    let context = prepareParagraph(self, &rect)
     defer { context?.restoreGState() }
     super.drawText(in: rect)
   }
@@ -217,13 +230,16 @@ class TypographyLabel: UILabel, TypographyApplied, ProjectedTextLabel {
       return
     }
     let projected = hadTracking || wrapHints
-    let content = contentInsets.inset(projected ? bounds : rect)
+    var content = contentInsets.inset(projected ? bounds : rect)
     guard !content.isEmpty else { return }
-    let context = alignBaselines(self, content)
+    let rendered = projected ? projection(UILabel(frame: bounds), paint: true) : nil
+    let context = prepareParagraph(rendered ?? self, &content)
     defer { context?.restoreGState() }
-    projected
-      ? projection(UILabel(frame: bounds), paint: true).drawText(in: content)
-      : super.drawText(in: content)
+    if let rendered {
+      rendered.drawText(in: content)
+    } else {
+      super.drawText(in: content)
+    }
   }
   var lineHeight: CGFloat? {
     guard let t = attributedText, t.length > 0,

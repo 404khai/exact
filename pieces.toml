@@ -1031,6 +1031,7 @@ grow = [
   [11, "Select option measurement with the UIKit pop-up in generated and reloadable products."],
   [26, "Bind the name to each AppKit session before its worker starts. LLP 1252 section 8."],
   [45, "Refresh UIKit paint when a route inherits a new scheme and apply selected window scheme commands (LLP 1258.001 D3 and 1258.003 D4)."],
+  [16, "Keep UIKit paragraph ink at the content start in tall text boxes (LLP 1172.004 E8)."],
 ]
 
 [[piece]]
