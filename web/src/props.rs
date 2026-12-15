@@ -349,9 +349,7 @@ pub(crate) fn hatch_word(plan: &exact_plan::Plan, code: exact_plan::Code) -> Opt
         .then(|| plan.str(StrId(word.args[0] as u32)))
 }
 
-pub(crate) fn dataset(binding: &exact_plan::BindingsRow) -> bool {
-    binding.kind == exact_plan::BindingKind::Prop && binding.id == PropId::Dataset as u16
-}
+pub(crate) use crate::events::dataset;
 
 pub(crate) const ACTIVE_SITE_WORD: &str = "x";
 

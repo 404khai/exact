@@ -949,21 +949,18 @@ pub(crate) fn resource_row(plan: &Plan, row: &ResourcesRow) -> Result<String, St
     // not make package operations exports of that module on a refresh.
     // A page can close this gate. Calls sharing its module also need to
     // wait for release so a loaded export cannot jump ahead of page zero.
-    let deferred = if plan.module_named(source_name).is_some()
+    let deferred = if plan.facts.app_module.has_owned_sources() {
+        format!("current:false,context:{},afterPages:true,", row.context)
+    } else if plan.module_named(source_name).is_some()
         || page_calls(plan)
         || !plan.resource_pages.is_empty()
             && crate::active::walk(plan, crate::active::resource_inputs(plan, row).collect())
                 .iter()
                 .any(|step| super::reads_page(plan, step))
     {
-        "afterPages:true,"
+        "afterPages:true,".into()
     } else {
-        ""
-    };
-    let deferred = if plan.facts.app_module.has_owned_sources() {
-        format!("current:false,context:{},afterPages:true,", row.context)
-    } else {
-        deferred.into()
+        String::new()
     };
     let gate = if plan.facts.app_module.has_owned_sources() && gates.len() == 2 {
         // A remount starts with a placeholder, even when the old key matches.
@@ -972,8 +969,9 @@ pub(crate) fn resource_row(plan: &Plan, row: &ResourcesRow) -> Result<String, St
         crate::mutation::resource_gate(&gates, &initial)
     };
     Ok(format!(
-        "{{appEsm:{},{deferred}value:{initial},pending:false,failed:false,failure:null,active:null,args:()=>[{encoded_args}],lastKey:null,seq:0,gate:{gate},decode:v=>{decode},source:{}}}",
+        "{{appEsm:{},{deferred}value:{initial},pending:false,failed:false,failure:null,active:null,args:()=>[{encoded_args}],lastKey:null,seq:0,gate:{},decode:v=>{decode},source:{}}}",
         quote(source_name),
+        gate,
         quote(source_name),
     ))
 }

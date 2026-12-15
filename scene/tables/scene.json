@@ -927,6 +927,10 @@
     {
       "name": "naturalSize",
       "feature": "images"
+    },
+    {
+      "name": "placement",
+      "feature": "native"
     }
   ],
   "phases": [
@@ -3060,6 +3064,15 @@
             12
           ],
           "0 default, otherwise 1 + index in kernel BUTTON_STYLES"
+        ],
+        [
+          "control_size",
+          "u32",
+          [
+            0,
+            3
+          ],
+          "0 default, 1 small, 2 regular, 3 large"
         ]
       ],
       "raises": {
@@ -4160,6 +4173,51 @@
       }
     },
     {
+      "name": "ScrollPlacement",
+      "rows": "scroll_placements",
+      "feature": "native",
+      "presented": true,
+      "key": [
+        "node"
+      ],
+      "fields": [
+        [
+          "node",
+          "u32"
+        ],
+        [
+          "sequence",
+          "u32"
+        ],
+        [
+          "input_epoch",
+          "u32"
+        ],
+        [
+          "kind",
+          "u32",
+          [
+            0,
+            1
+          ]
+        ],
+        [
+          "run",
+          "u32"
+        ],
+        [
+          "total",
+          "f32",
+          "finite"
+        ]
+      ],
+      "rules": {
+        "sequence": "Strictly increasing within the node's generation, which a reused node advances (LLP 1172.002.001 D2).",
+        "kind": "0 places the viewport at the measured end; 1 moves it by total less what the host applied for run.",
+        "total": "The signed displacement in points since run began."
+      }
+    },
+    {
       "name": "ColourRoles",
       "rows": "colour_roles",
       "sparse_extension": true,
@@ -4872,8 +4930,8 @@
       "strikethroughStyle"
     ]
   },
-  "native_version": 111,
-  "admission_version": 112,
+  "native_version": 115,
+  "admission_version": 116,
   "field_traits": {
     "content": [
       [
@@ -5358,6 +5416,7 @@
     "color_scheme": "colour_scope",
     "placeholder_color": "fields",
     "field_sizing": "fields",
+    "control_size": "material",
     "opacity": "effects",
     "pointer_events": "effects",
     "scrollbar_width": "indicators",
@@ -5498,8 +5557,8 @@
   },
   "vector_version": 147,
   "typography_vector_version": 191,
-  "native_vector_version": 196,
-  "admission_vector_version": 197,
+  "native_vector_version": 200,
+  "admission_vector_version": 201,
   "vector_kinds": [
     {
       "name": "Svg",

@@ -29,18 +29,9 @@ pub fn prebuild(simulator: bool) -> Result<()> {
     prepare_catalogue(simulator).map(drop)
 }
 
-/// Opt-in pre-warm of the `ibex-carrier` staticlibs for full-stack apps (`LLP 1208`, `P9`).
-/// Never run during default `prebuild` so pure Contract+Rust users pay zero Ibex build cost.
-pub fn prebuild_ibex_carrier(simulator: bool) -> Result<()> {
-    let target = catalogue::target(simulator);
-    for piece in ["session", "shown", "images_shown"] {
-        swift_hooks::optional_feature_session_archive(target, "rust-native", piece, false, true)?;
-    }
-    Ok(())
-}
-
 pub(crate) use catalogue::prepare as prepare_catalogue;
 pub use catalogue::prepare_host as prebuild_host;
+pub use session_archive::prebuild_ibex_carrier;
 #[cfg(test)]
 mod tier2_plan_check;
 #[cfg(test)]
@@ -69,11 +60,13 @@ mod world;
 mod world_target;
 pub use canvas::typecheck_caltrain_canvas_inputs;
 pub use world_target::{build_target_world_archive, build_target_world_archive_with_options};
+pub(crate) mod button_metrics;
 mod captured_inputs;
 pub use captured_inputs::{CapturedInputs, LinkSelection};
 #[cfg_attr(not(unix), path = "build/catalogue_remote.rs")]
 mod catalogue;
 mod core_product;
+pub mod mac_store;
 pub use core_product::{
     build_app_core, build_app_core_from, build_app_core_seed, build_core, build_core_seed,
     build_dev_device, build_observed_pair, build_target_core_archive,
@@ -84,11 +77,13 @@ pub(crate) mod images;
 pub use images::plan_uses_image_load;
 mod origin;
 pub use origin::{admit_ios_collection, collection_declaration_range};
+mod list_placement;
 mod origin_product;
 pub use origin_product::{
     build as build_origin_product, build_probe as build_origin_probe, build_target_origin_archive,
     build_target_origin_archive_with_options,
 };
+mod app_bytecode;
 mod products;
 use products::{app_product, app_product_at};
 pub use products::{
@@ -101,6 +96,8 @@ pub mod prebuilt;
 mod publication;
 pub use publication::build_app_with_launch_audit;
 mod scene_headers;
+mod session_archive;
+use session_archive::SessionArchive;
 pub(crate) mod sharing;
 mod swift_hooks;
 mod swift_link;
@@ -118,6 +115,7 @@ pub use swift_hooks::{
 pub mod resident;
 pub mod seed_patches;
 mod vectors;
+mod wakelock;
 const SWIFT_OPTIMIZATION: &str = "-Osize";
 const SWIFT_FRAMEWORKS: &[&str] = &[
     "-framework",
@@ -207,6 +205,7 @@ fn build_at(
     let mut standalone_drawers = Vec::new();
     let mut origin = None;
     let mut haptics = haptics::Patterns::default();
+    let mut app_bytecode = None;
     let compiled = if reference {
         None
     } else {
@@ -230,36 +229,15 @@ fn build_at(
             .map_err(|e| Failure::finding(e, &["exact", "check", "ios"]))?;
         origin = selected;
         let bytes = compiled.0.encode();
-        let has_ibex_carrier = app_dir.join("app.ibc").is_file();
-        if has_ibex_carrier && origin.is_some() {
-            return Err(Failure::finding(
-                "iOS origin and account-origin products do not carry `app.ibc` yet; remove `app.ibc` or build without an origin collection.",
-                &fix,
-            ));
-        }
-        if !development && !has_ibex_carrier {
-            let sources = crate::selection::app_sources(&bytes)?;
-            if !sources.is_empty() {
-                return Err(Failure::finding(
-                    format!(
-                        "iOS release cannot answer app-source calls from {}. Bundle app.ibc beside app.contract or build without app sources.",
-                        sources.join(", ")
-                    ),
-                    &fix,
-                ));
-            }
-        } else if resident.is_none() && !has_ibex_carrier {
-            let sources = crate::selection::app_sources(&bytes)?;
-            if !sources.is_empty() {
-                return Err(Failure::finding(
-                    format!(
-                        "iOS standalone development cannot answer app-source calls from {}. Bundle app.ibc beside app.contract or open the app in a resident iOS session.",
-                        sources.join(", ")
-                    ),
-                    &["exact", "open", "ios", "/"],
-                ));
-            }
-        }
+        app_bytecode = app_bytecode::resolve(
+            app_dir,
+            &compiled.0,
+            &compiled.1,
+            development,
+            resident.is_some(),
+            origin.is_some(),
+        )
+        .map_err(|why| Failure::finding(why, &fix))?;
         let has_world = !app_worlds.is_empty();
         if has_world && resident.is_some() {
             return Err("resident iOS sessions cannot mount declared worlds; build a standalone iOS app instead".into());
@@ -270,6 +248,9 @@ fn build_at(
             standalone_drawers = crate::selection::app_canvas(&compiled.0, app_dir, compile_only)?;
         }
         let has_canvas = selected_canvas.is_some() || !standalone_drawers.is_empty();
+        if let Some((_, message)) = button_metrics::target_error(&compiled.0, &manifest) {
+            return Err(Failure::finding(message, &fix));
+        }
         own.select_app_providers(
             &compiled.0,
             &manifest.json,
@@ -331,32 +312,22 @@ fn build_at(
         .transpose()?;
         Some((compiled, bytes, vector_data))
     };
-    let prepared = match action {
-        BuildAction::PrepareAndLink(prebuild)
-            if !reference && standalone_drawers.is_empty() && !own.is_some() =>
-        {
-            Some(prebuild(simulator)?)
-        }
-        _ => None,
-    };
-    let app = if reference { "reference" } else { app };
-    let observed = simulator || own.observed();
-    let archive_root = if unpublished
-        || own.is_some()
-        || origin.is_some()
-        || resident.is_some()
-        || !standalone_drawers.is_empty()
-        || app_dir.join("app.ibc").is_file()
-        || compiled
-            .as_ref()
-            .is_some_and(|((plan, _), _, _)| swift_hooks::needs_gesture_bridge(plan))
-    {
+    let ibex_carrier = app_bytecode.is_some();
+    let dedicated =
+        own.is_some() || origin.is_some() || resident.is_some() || !standalone_drawers.is_empty();
+    let session_archive = compiled
+        .as_ref()
+        .filter(|_| !dedicated)
+        .and_then(|((plan, _), _, _)| SessionArchive::for_plan(plan, ibex_carrier));
+    let archive_root = if unpublished || dedicated || session_archive.is_some() {
         root().join("target/skelios")
-    } else if let Some(directory) = prepared {
-        directory
+    } else if let BuildAction::PrepareAndLink(prebuild) = action {
+        prebuild(simulator)?
     } else {
         catalogue::read(simulator)?
     };
+    let app = if reference { "reference" } else { app };
+    let observed = simulator || own.observed();
     let appearance_acceptance = (development || simulator) && app == "apple-appearance";
     let accessibility_fixture = matches!(app, "product-tabs" | "hidden-row-access");
     let notes_checks = development && app == "notes" && resident.is_none();
@@ -455,8 +426,6 @@ fn build_at(
     let mut hrefs = resident.is_some();
     let mut viewport = resident.is_some();
     let mut keyboard_host = false;
-    let mut gestures = false;
-    let mut ibex_carrier = false;
     let mut companion = false;
     let navigation_acceptance = simulator
         && (matches!(app, "apple-navigation" | "navigation-inset-work")
@@ -666,7 +635,7 @@ fn build_at(
         field_input = reloadable
             || field_change
             || crate::selection::field_handles(&plan, exact_plan::EventKind::Input);
-        gestures = swift_hooks::needs_gesture_bridge(&plan);
+        let gestures = swift_hooks::needs_gesture_bridge(&plan);
         own.set_gestures(gestures);
         let layout_pan = exact_core_plan::presentation::hears_pan(&plan);
         let gesture_commits = swift_hooks::plan_uses_gesture_commits(&plan);
@@ -801,9 +770,9 @@ fn build_at(
                 dialogs.is_some(),
             )
         };
-        let worker_native_hints = native_hints && !uses_transform;
+        let worker_native_hints = native_hints && !uses_transform && !own.button_metrics;
         let worker_engine = swift_hooks::worker_engine_enabled(
-            reports,
+            reports || own.button_metrics,
             uses_transform,
             clock,
             own.is_core(),
@@ -811,7 +780,7 @@ fn build_at(
             navigation,
             worker_native_hints,
             field,
-            app_dir.join("app.ibc").is_file(),
+            ibex_carrier,
             own.is_tier2(),
             !app_worlds.is_empty(),
             development,
@@ -828,6 +797,7 @@ fn build_at(
             && !gestures
             && !video
             && !own.packages.selected()
+            && !own.wakelock
             && !image_events.any()
             && !select_control
             && !slider
@@ -835,7 +805,7 @@ fn build_at(
             && !date_picker
             && !share
             && !open_url
-            && !material
+            && (!material || own.button_metrics)
             && !box_shadow
             && !scroll_edge
             && !refresh
@@ -855,6 +825,15 @@ fn build_at(
             header += swift_hooks::WORKER_ENGINE_C_HEADER;
             sources.push(root().join("apple/worker/CoreTextMeasure.swift"));
         }
+        if own.button_metrics {
+            button_metrics::emit(
+                &plan,
+                worker_engine,
+                &mut sources,
+                &mut header,
+                &mut registry,
+            );
+        }
         own.emit_image_sizes(
             images,
             selected_inputs,
@@ -863,6 +842,9 @@ fn build_at(
             &mut registry,
         );
         input_catalogue = selected_inputs.is_some();
+        let captured = selected_inputs.is_some() && origin.is_none();
+        let placement =
+            list_placement::select(&plan, captured, companion, resident.is_some(), &mut sources)?;
         if let Some(selected) = selected_inputs.filter(|_| origin.is_none()) {
             if !app_worlds.is_empty() {
                 selected.emit_worlds(&mut header, &mut registry);
@@ -883,6 +865,9 @@ fn build_at(
                     worker: worker_engine,
                 },
             );
+            if placement {
+                list_placement::emit(selected.prefix(), &mut header, &mut registry);
+            }
         }
         if authored_inert && !accessibility {
             sources.push(root().join("apple/swift/Accessibility.swift"));
@@ -1075,14 +1060,14 @@ fn build_at(
         if image_accessibility_acceptance {
             sources.push(root().join("apple/tool/tests/images/MixedChecks.swift"));
         }
-        let (has_ibex, row_raster) = swift_hooks::attach_optional_bridges(
+        let row_raster = swift_hooks::attach_optional_bridges(
             app_dir,
+            ibex_carrier,
             (gestures, layout_pan, reports, development, simulator),
             &root(),
             &mut header,
             &mut sources,
         );
-        ibex_carrier = has_ibex;
         own.set_ibex_carrier(ibex_carrier);
         delivery_json = delivery::prepare(app_dir, &mut header, &mut sources)?;
         auth = auth::prepare(&manifest, &mut header, &mut sources)?;
@@ -1234,6 +1219,13 @@ fn build_at(
         if own.clipboard_writer {
             clipboard::link(prefix, &mut header, &mut registry, &mut sources);
         }
+        wakelock::link(
+            own.wakelock,
+            prefix,
+            &mut header,
+            &mut registry,
+            &mut sources,
+        )?;
         let press_feedback = haptics::link_press(&plan, reloadable, &mut registry, &mut sources);
         haptics.link(
             haptic_commands.then_some(prefix),
@@ -1289,11 +1281,10 @@ fn build_at(
         }
         delivery::stage_bundle_assets(
             &bundle,
-            app_dir,
             delivery_json.as_deref(),
             origin.as_ref(),
             &bytes,
-            ibex_carrier,
+            app_bytecode.as_deref(),
         )?;
         if app == "notes" {
             fs::write(bundle.join("fixtures.json"), "[]").map_err(|e| e.to_string())?;
@@ -1456,7 +1447,7 @@ fn build_at(
             dialog_access_fixture,
             nav_pop_acceptance,
             native_callback_acceptance,
-            gestures,
+            session_archive,
             ibex_carrier,
             companion,
             input_catalogue,

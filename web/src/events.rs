@@ -331,12 +331,17 @@ pub(crate) fn node_has_gesture(plan: &exact_plan::Plan, site: usize) -> bool {
         .any(|b| dataset_mentions(plan, &b, "exact-gesture"))
 }
 
+pub(crate) fn dataset(binding: &exact_plan::BindingsRow) -> bool {
+    binding.kind == exact_plan::BindingKind::Prop
+        && binding.id == exact_kernel_style::PropId::Dataset as u16
+}
+
 pub(crate) fn dataset_mentions(
     plan: &exact_plan::Plan,
     binding: &exact_plan::BindingsRow,
     word: &str,
 ) -> bool {
-    crate::projection::props::dataset(binding)
+    dataset(binding)
         && exact_plan::bytecode::instructions(plan.code(binding.expr)).any(|ins| {
             ins.is_ok_and(|i| {
                 i.op == exact_plan::Opcode::Str

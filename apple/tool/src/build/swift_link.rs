@@ -165,6 +165,7 @@ pub(super) fn select_opt_in_hosts(
     }
     let material = !canvas && (resident || uses_material);
     if material {
+        sources.push(root().join("apple/glass/ButtonConfiguration.swift"));
         sources.push(root().join("apple/glass/GlassHost.swift"));
     }
     let uses_transform = crate::selection::uses_box_transforms(plan);
@@ -342,7 +343,7 @@ pub(super) struct SwiftLinkInputs<'a> {
     pub dialog_access_fixture: bool,
     pub nav_pop_acceptance: bool,
     pub native_callback_acceptance: bool,
-    pub gestures: bool,
+    pub session_archive: Option<SessionArchive>,
     pub ibex_carrier: bool,
     pub companion: bool,
     pub input_catalogue: bool,
@@ -570,7 +571,8 @@ pub(super) fn compile_and_link(
             (ctx.nav_chrome, "NAV_CHROME"),
             (ctx.hrefs, "HREFS"),
             (ctx.viewport, "VIEWPORT"),
-            (ctx.document_head, "DOCUMENT_HEAD"),
+            // This flag links didMoveToWindow even without navigation or a canvas.
+            (ctx.document_head || ctx.own.wakelock, "DOCUMENT_HEAD"),
             (ctx.landmarks, "LANDMARKS"),
             (ctx.status_announcements, "STATUS_ANNOUNCEMENTS"),
             (ctx.authored_inert, "AUTHORED_INERT"),
@@ -759,14 +761,8 @@ fn link_and_finalize(
             ctx.typography,
             ctx.images,
         );
-        let archive = if (ctx.gestures || ctx.ibex_carrier) && !ctx.own.is_some() {
-            swift_hooks::optional_feature_session_archive(
-                target,
-                &catalogue,
-                piece,
-                ctx.gestures,
-                ctx.ibex_carrier,
-            )?
+        let archive = if let Some(session) = ctx.session_archive {
+            session.build(target, &catalogue, piece)?
         } else if let Some(origin) = ctx.origin {
             if !ctx.app_worlds.is_empty() {
                 return Err("worlds cannot combine with an origin archive".into());

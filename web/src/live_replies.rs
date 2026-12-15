@@ -31,8 +31,9 @@ struct Stream {
 
 impl Replies {
     // Parse only after reconciliation has identified the current keyed element.
-    pub fn patch(&self, mut dom: String) -> Result<String, String> {
+    pub fn patch(&self, dom: String) -> Result<String, String> {
         use crate::active::events::replace_once;
+        let mut dom = dom;
         let anchor = "if(row.text!==undefined){";
         if self.styled {
             let create = "document.createElement(row.tag)";
@@ -73,7 +74,7 @@ impl Replies {
     }
 
     pub fn enabled(&self) -> bool {
-        self.editor || self.has_streams() || !self.sites.is_empty()
+        self.editor || !self.streams.is_empty() || !self.sites.is_empty()
     }
     // Keyed readers and editors follow the current document. Streams still
     // require a standalone entry with a single subscription lifetime.

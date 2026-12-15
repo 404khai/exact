@@ -154,7 +154,7 @@ extension SessionView {
   func chrome(_ route: UInt32) -> (bar: UInt8, mode: UInt8, scroll: UInt32)? {
     switch route {
     case 71: return (1, 2, 11)
-    case 73: return (1, 0, 11)
+    case 73, 74: return (1, 0, 11)
     default: return nil
     }
   }
@@ -284,5 +284,87 @@ extension FoldHostProbeMain {
     check(
       host.queries == [11] && host.scrollInsets.mounted[12] == true,
       "scoped move consumed a neighboring mount")
+  }
+}
+
+extension FoldHostProbeMain {
+  static func movingUnreportedGroup() {
+    let host = SessionView(frame: CGRect(x: 0, y: 0, width: 390, height: 844))
+    host.snapshot?.header.revision = 9
+    host.reportsTerms = false
+    host.reportsPadding = false
+    let window = UIWindow(frame: host.bounds)
+    let root = UIViewController()
+    root.view = host
+    window.rootViewController = root
+    root.additionalSafeAreaInsets.top = 32
+    let plain = SceneContent(frame: host.bounds)
+    let bar = SceneContent(frame: host.bounds)
+    plain.tag = 72
+    bar.tag = 73
+    host.addSubview(plain)
+    host.addSubview(bar)
+    let lower = SceneContent(frame: host.bounds.offsetBy(dx: 0, dy: 16))
+    lower.tag = 74
+    host.addSubview(lower)
+    let neighbor = MovingList(frame: plain.bounds)
+    plain.addSubview(neighbor)
+    host.views[12] = neighbor
+    host.locateScrollInset(12, under: plain)
+    let group = UIView(frame: host.bounds)
+    let list = MovingList(frame: group.bounds)
+    list.contentSize = CGSize(width: 390, height: 1800)
+    group.addSubview(list)
+    bar.addSubview(group)
+    host.views[11] = list
+    host.locateScrollInset(11, under: group)
+    window.isHidden = false
+    defer { window.isHidden = true }
+    window.layoutIfNeeded()
+    host.applyScrollInsets(cover: true, barChanges: [])
+    window.layoutIfNeeded()
+    let top = list.adjustedContentInset.top
+    check(top >= 32, "ordinary bar needs native adjustment")
+    list.contentOffset.y = 90 - top
+    let neighborWrites = neighbor.policyWrites
+    neighbor.originChanges = 0
+    func apply() {
+      host.applyScrollInsets(cover: true, barChanges: [], checkRoutes: true)
+      window.layoutIfNeeded()
+    }
+    func move(_ destination: UIView, _ route: UInt32?) {
+      destination.addSubview(group)
+      apply()
+      let expected = destination === bar ? top : (destination === lower ? top - 16 : 0)
+      print(
+        "policy move", route as Any, host.scrollInsets.routes[11] as Any,
+        list.adjustedContentInset.top, list.contentOffset.y)
+      check(
+        list.adjustedContentInset.top == expected,
+        "ordinary group kept the previous controller's inset")
+      check(
+        host.scrollInsets.routes[11] == .some(route), "ordinary group stayed in the wrong route")
+      check(list.contentOffset.y + expected == 90, "ordinary group drifted")
+      check(
+        host.queries.isEmpty && host.paddingQueries == 0, "ordinary group queried reported terms")
+    }
+    group.removeFromSuperview()
+    host.locateScrollInset(11, under: group)
+    apply()
+    check(host.scrollInsets.routes[11] == .some(73), "detached group lost registration")
+    plain.addSubview(group)
+    host.applyScrollInsets(cover: true, barChanges: [])
+    check(host.scrollInsets.routes[11] == .some(73), "unrelated update scanned all lists")
+    move(plain, 72)
+    move(bar, 73)
+    move(host, nil)
+    move(bar, 73)
+    let policies = list.policyWrites
+    move(lower, 74)
+    move(bar, 73)
+    check(list.policyWrites == policies, "same-policy move rewrote adjustment")
+    check(
+      neighbor.policyWrites == neighborWrites && neighbor.originChanges == 0,
+      "group move disturbed another list")
   }
 }
