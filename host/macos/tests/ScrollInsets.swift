@@ -95,6 +95,7 @@ struct AppEditorIdle {
 final class SessionView {
   var full = false
   var rowCount = 0
+  var endSlack = 0.0
   var anchorShift = 0.0
   var editorIdle = AppEditorIdle()
   var rowRecycleAllowed = false
@@ -641,6 +642,44 @@ class RecordingScrollView: NSScrollView {
   }
 }
 
+@MainActor func checkFollowingListEnd() {
+  let host = SessionView()
+  let list = SceneScrollView(nodeId: 8, frame: NSMakeRect(0, 0, 320, 200))
+  list.host = host
+  host.views[8] = list
+  host.endSlack = 1
+  func update(_ rows: Int) {
+    host.rowCount = rows
+    list.updateExtent(CGSize(width: 320, height: CGFloat(rows * 20)))
+  }
+  func move(_ offset: CGFloat) { list.contentView.scrollToPosition(CGPoint(x: 0, y: offset)) }
+
+  update(8)
+  update(12)
+  precondition(list.mainAxis().offset == 40, "the first overflow lost the pinned end")
+  update(16)
+  precondition(list.mainAxis().offset == 120, "an append lost the pinned end")
+  move(60)
+  update(18)
+  precondition(list.mainAxis().offset == 60, "an append interrupted reading")
+  move(160)
+  list.isLiveScrolling = true
+  update(20)
+  update(23)
+  precondition(list.mainAxis().offset == 160, "an append moved a live clip")
+  list.finishScrollSettle()
+  precondition(list.mainAxis().offset == 260, "consecutive appends lost the deferred end")
+  list.isLiveScrolling = true
+  update(25)
+  move(240)
+  list.finishScrollSettle()
+  precondition(list.mainAxis().offset == 240, "a reversal must cancel following")
+  move(300)
+  host.snapshot?.generation += 1
+  update(30)
+  precondition(list.mainAxis().offset == 300, "a replacement inherited the pin")
+}
+
 @MainActor func checkMeasuredListEnd() {
   let host = SessionView()
   let list = SceneScrollView(nodeId: 8, frame: NSMakeRect(0, 0, 320, 200))
@@ -755,6 +794,7 @@ MainActor.assumeIsolated {
   NSApplication.shared.setActivationPolicy(.accessory)
   checkMovingRowHits()
   checkMeasuredListEnd()
+  checkFollowingListEnd()
   let frame = NSMakeRect(100, 100, 600, 400)
   let window = NSWindow(
     contentRect: frame, styleMask: [.titled, .resizable, .fullSizeContentView],
