@@ -3654,6 +3654,7 @@ dependencies = [
  "exact-linux",
  "exact-plan",
  "exact-scene",
+ "windows",
  "windows-sys 0.61.2",
 ]
 

@@ -268,11 +268,25 @@ the same scale does no work.
 
 On a keyed node, publish consecutive style and border bindings as one
 declaration block. Check each changed operand and journal its write in
-source order. If any inline value changed, compute the cascade and
-propagate inheritance once before the next kind of field or the first
-child. An unchanged block needs no cascade. A bad operand refuses the
+source order. When a block only replaces explicit inline pixel lengths
+for top, right, bottom or left, the winners and inherited inputs stay
+fixed. Copy the computed style, apply those offsets and give the driver
+the result once. A changed box holds that style in its journaled row.
+For other changes, compute the cascade and propagate inheritance once
+before the next kind of field or the first child. An unchanged block
+needs no cascade. A bad operand refuses the
 turn, including the earlier declarations. The pending block belongs
 only to the turn and the slot being published.
+
+For an absolute container whose only changes replace pixel offsets,
+the layout driver can copy its current solver style and change those
+edges. Compare every other computed field before reusing it. Keep
+the recent shared styles intact. Skip reuse for covered boxes, table
+and observation state, and styles that depend on a fresh conversion.
+The solver still places the box and journals it. Check the result
+against a full conversion for a fractional move and a simultaneous
+width change. Rolling back either restores the complete driver
+(`offset_edits_keep_the_solver_style_and_rollback`).
 
 A keyed tree walk keeps the last published slot in each of sixteen
 buckets indexed by declaration. A changed block may reuse that slot's
@@ -693,6 +707,35 @@ Hello is built on each engine by one recipe as an arm64 macOS release example (d
 ### C9.2. Work that follows what a turn changed
 
 A keyed region that is the root's only content is kept one occurrence at a time. Each occurrence keeps its identity and key, the item it rendered, the cells it read, the bytes it charged to the render's budget and the slots of its rows, in order, with each identity's position. A turn renders only the occurrences a change reaches: a changed cell through the occurrences that read it, a local write through the frame address it names, and a changed subject through each item that differs or identity that is new. While the reply's keys repeat the kept order, each key is compared with the kept key and no identity is typed or counted. An unchanged occurrence keeps its rows, evaluated bindings and receipt and is not rendered; only a reply's matching reads it after the body is decoded: not at all where the reply keeps the order and its decoder named the changed places, and otherwise as its fixture's count says below. `keyed::tree::place` takes the rows that change at the parent: the removals, the rows off one longest increasing run of old positions taken to the end, then each inserted or moved row at its index, then the updated rows by slot. A plan whose code reads an index renders whole when the order changes; an occurrence whose node count changes, a rendered row whose key is not the key of the row at its slot (an `if` flipped to an `else` of the same width), or a region beside other content at the root, renders whole. Every whole render keeps the occurrences again. Items and keys are compared by the evaluator's sign-preserving equivalence, so `+0` and `-0` differ. Which occurrences render again, move or go is decided before any nested region turns, and a nested region turns only in an occurrence that stays. The region's charge is its kept total less every superseded charge (an occurrence removed or rendered again, a nested region turned) plus the new charges, checked against the string limit once, so a turn whose final state fits is accepted. The current engine bounds each key alone and sums no charge across a region, so a reply whose keys and paths together pass 64 MiB is refused here and accepted there (`regions.difference.key-budget`): which aggregate limit both engines are to enforce is open. Kept rows are reached through the keyed region link, `KEYED_REGIONS`, which a product's generated links select only for a plan with a keyed region; a plan whose regions are all conditional links `REGIONS`, which carries none of the kept-row code, and its boot runs no scan for an index read.
+
+When every occurrence reads a changed cell and membership stays fixed, a
+stateless row of one style-only leaf may retain its slot and field values.
+Reuse literals and expressions over its own item and index proved independent
+of the changed cells. Collect the other bindings and their reads in order.
+Only numeric replacements preserve the charge without recomputing it. Decide
+that for the whole group before publishing any field, otherwise render the
+rows in full. Publish through the ordinary style cascade and install changed
+subscriptions with the field cache only on commit. A nested child forces
+the ordinary walk (`retained_leaf_keeps_slots_and_updates_the_selected_reader`).
+
+During one such refresh, the evaluator can use the same operand and
+local buffers for successive expressions. Each expression starts with
+empty stacks, fresh execution limits and its own scope. Return only
+empty buffers to the group. Discard a failed frame in full. After
+warm-up, another numeric load, bind and return at the same depth makes
+zero stack allocations (`repeated_evaluation_reuses_capacity_only`).
+
+A presenter can keep a clipped group of passive boxes at their initial
+solver positions. Require one immutable collection with stable keys,
+one directly positioned leaf per item and a shared changing input.
+Reject geometry queries, handlers, other content kinds and changes to
+leaf paint or size. Each turn evaluates the same bindings with the
+same limits. Commit whole-pixel displacements from the original boxes
+only when every read set agrees and every displacement fits. Otherwise
+publish the complete group through layout and drop the displacements
+at commit. A refused turn keeps the previous group. Compare replayed
+pixels with ordinary layout across clipping and a fractional move
+(`seeded_contract_motion_tracks_layout_and_reverts_whole_groups`).
 
 A window may separate the reads of a direct style binding from the
 other reads of its row. Choose at most one such binding per mounted row,

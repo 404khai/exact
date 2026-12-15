@@ -1377,3 +1377,109 @@ component Row
         assert_eq!(refused, if seed { 2 } else { 0 }, "seed={seed}");
     }
 }
+
+#[test]
+fn retained_leaf_keeps_slots_and_updates_the_selected_reader() {
+    for seed in [false, true] {
+        let mut source = String::from(
+            r##"component App:
+  state swapped = false
+  state a = 13
+  state b = 23
+  action flip():
+    swapped = !swapped
+  action inc():
+    b = b + 11
+  action reset():
+    b = 23
+  view:
+    column(width=160, height=160, position="relative"):
+      for i in [1, 2, 3] key=i:
+        box(position="absolute", left=(swapped ? b + i : a + i), top=2, width=i, height=i, border-radius=(i / 2), background-color="#217783")"##,
+        );
+        if seed {
+            source.push_str(":\n          box(width=1, height=1)");
+        }
+        let plan = compile(&source);
+        let mut s = crate::boot(&plan, 1, Default::default()).unwrap();
+        let slot = s.reader().node_at(1).unwrap().id;
+        let initial = s.core().computed_style(slot).unwrap().clone();
+        let before = s.core().table_work().read();
+        for (action, x) in [(0, 24.), (1, 35.), (2, 24.), (0, 14.)] {
+            s.action(ActionsId(action), &[]).unwrap();
+            assert_eq!(slot, s.reader().node_at(1).unwrap().id);
+            let left = s.row_fields(slot).iter().find(|(field, _)| {
+                matches!(
+                    field,
+                    Field::Style(exact_core::style_ir::StylePropId::LEFT, _)
+                )
+            });
+            assert_eq!(left.unwrap().1, Some(Value::Number(x)));
+            assert_eq!(initial == *s.core().computed_style(slot).unwrap(), x == 14.);
+        }
+        assert_eq!(initial, *s.core().computed_style(slot).unwrap());
+        if cfg!(debug_assertions) {
+            let work = s.core().table_work().read();
+            assert_eq!(work.rows_rendered > before.rows_rendered, seed);
+            if !seed {
+                assert_eq!(work.bindings_run - before.bindings_run, 12);
+            }
+        }
+    }
+}
+
+#[test]
+fn repeated_evaluation_reuses_capacity_only() {
+    use exact_core_eval::{op, Scratch, Step, Trap};
+
+    let plan = compile("component App:\n  state label = \"x\"\n  action edit():\n    label = \"y\"\n  view:\n    text label\n");
+    let session = crate::boot(&plan, 1, Default::default()).unwrap();
+    let changes = BTreeMap::new();
+    let mut scope = Image::<true>::new(session.state.as_ref().unwrap(), &changes);
+    let step = |run, pc| Step {
+        run,
+        pc,
+        operand: 0,
+    };
+    // A successful return can leave both a local and an unused operand.
+    let body = [
+        step(op::number, 0),
+        step(op::bind, 9),
+        step(op::local, 10),
+        step(op::number, 13),
+        step(op::finish, 22),
+    ];
+    let mut buffers = Scratch::default();
+    for seed in [false, true] {
+        buffers.run(&body, &plan, &mut scope).unwrap();
+        let count = allocations(|| {
+            if seed {
+                buffers = Scratch::default();
+            }
+            let value = buffers.run(&body, &plan, &mut scope).unwrap();
+            assert_eq!(value, Value::Number(0.));
+        });
+        assert_eq!(count == 0, !seed, "{count} allocations");
+        assert_eq!(
+            buffers.run(&body[4..], &plan, &mut scope).unwrap(),
+            Value::Unit
+        );
+        buffers.run(&body, &plan, &mut scope).unwrap();
+        assert!(matches!(
+            buffers.run(&body[2..], &plan, &mut scope),
+            Err(Trap::BadScope { pc: 10, .. })
+        ));
+        assert!(matches!(
+            buffers.run(&body[..4], &plan, &mut scope),
+            Err(Trap::NoResult)
+        ));
+        assert!(matches!(
+            buffers.run(&[step(op::pop, 7)], &plan, &mut scope),
+            Err(Trap::StackUnderflow { pc: 7 })
+        ));
+        assert_eq!(
+            buffers.run(&body[4..], &plan, &mut scope).unwrap(),
+            Value::Unit
+        );
+    }
+}

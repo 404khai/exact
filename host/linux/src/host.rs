@@ -10,7 +10,7 @@ use crate::answer::{Answer, Mail, Mailbox, Typed};
 use crate::font;
 use crate::frame::{Frame, Picture, Rect};
 use crate::keys::{chord_matches, Held, Key, Keys};
-use crate::paint::{field_value, paint_with, Painted, View};
+use crate::paint::{field_value, paint_with, Effect, Painted, View};
 use crate::remote::{nearest, Direction};
 use exact_core_engine::{Capability, CoreEngine, DataPath, HostInputs, TerminalCompanion};
 use exact_core_plan::{Links, StyleColumn};
@@ -369,12 +369,22 @@ where
         if self.unshown.is_some() {
             return Ok(());
         }
-        let taken = self
-            .engine
-            .take_revision_with_terminal(Some(&self.companion))?;
+        // A projection admits only passive views with fixed membership
+        // and metadata. A fallback takes a fresh companion in the same turn.
+        let taken = if self.engine.presentation_offsets().is_some() {
+            self.engine.take_revision()?.map(|rev| (rev, None))
+        } else {
+            self.engine
+                .take_revision_with_terminal(Some(&self.companion))?
+                .map(|(rev, meta)| (rev, Some(meta)))
+        };
         if let Some((revision, companion)) = taken {
             self.snapshot.apply(&revision)?;
-            self.companion = companion;
+            if let Some(companion) = companion {
+                self.companion = companion;
+            } else {
+                self.companion.revision = revision.header.revision;
+            }
             self.unshown = Some(revision.header.revision);
             // What the engine now holds as a field's value replaces what was typed into it;
             // drop entries for unmounted fields and scrollers.
@@ -454,6 +464,12 @@ where
         }
     }
 
+    fn painted_focus(&self) -> (Option<u32>, Option<u32>) {
+        let field = self.focus.filter(|&focus| self.editable(focus));
+        let ring = self.focus.filter(|_| self.ring).or(field);
+        (ring, field.filter(|_| self.keys == Keys::Keyboard))
+    }
+
     /// Paint the session as it stands. The frame takes input once it is presented. The
     /// focus is shown where a key put it; where a pointer put it, only a field shows it.
     pub fn stage(&self) -> Painted {
@@ -461,34 +477,81 @@ where
     }
 
     /// A platform that returns true for a node draws its face over the frame.
-    pub fn stage_with(&self, mut native: impl FnMut(u32, Kind, Rect) -> bool) -> Painted {
-        let field = self.focus.filter(|&focus| self.editable(focus));
+    pub fn stage_with(&self, native: impl FnMut(u32, Kind, Rect) -> bool) -> Painted {
+        self.stage_in(Vec::new(), native)
+    }
+
+    /// Paint into retired storage. The displayed pixels and input targets stay live.
+    pub fn stage_in(
+        &self,
+        pixels: Vec<u32>,
+        mut native: impl FnMut(u32, Kind, Rect) -> bool,
+    ) -> Painted {
+        paint_with(&self.view(), pixels, &mut native, None, &|_| {
+            Effect::default()
+        })
+    }
+
+    /// The presenter must draw the returned batch over the base frame, including on expose.
+    pub fn stage_quads(&self, pixels: Vec<u32>, quads: &mut Vec<crate::paint::Quad>) -> Painted {
+        self.stage_effects(pixels, quads, |_| Effect::default())
+    }
+
+    /// Only for a presenter that samples the offsets on every committed turn.
+    pub fn project_positions(&mut self) -> Option<()> {
+        self.engine.project_positions()
+    }
+
+    pub fn presentation_offsets(&self) -> Option<(u64, &[(u32, i16, i16)])> {
+        self.engine.presentation_offsets()
+    }
+
+    /// Paint a sample of this snapshot, including its input targets, without a layout edit.
+    pub fn stage_effects(
+        &self,
+        pixels: Vec<u32>,
+        quads: &mut Vec<crate::paint::Quad>,
+        effect: impl Fn(u32) -> Effect,
+    ) -> Painted {
         paint_with(
-            &View {
-                snapshot: &self.snapshot,
-                companion: &self.companion,
-                scroll: &self.scroll,
-                focus: self.focus.filter(|_| self.ring).or(field),
-                caret: field.filter(|_| self.keys == Keys::Keyboard),
-                typed: &self.typed,
-                pictures: &self.given,
-                size: self.size,
-            },
-            &mut native,
+            &self.view(),
+            pixels,
+            &mut |_, _, _| false,
+            Some(quads),
+            &effect,
         )
+    }
+
+    fn view(&self) -> View<'_> {
+        let (focus, caret) = self.painted_focus();
+        View {
+            snapshot: &self.snapshot,
+            companion: &self.companion,
+            scroll: &self.scroll,
+            focus,
+            caret,
+            typed: &self.typed,
+            pictures: &self.given,
+            size: self.size,
+        }
     }
 
     /// `painted` has been handed to the display: input is aimed at it from now on. The
     /// revision it shows is acknowledged, and what the session changed while the frame
     /// was on its way is applied, for the next frame.
     pub fn present(&mut self, painted: Painted) -> Result<(), String> {
-        self.presented = Some(painted);
+        self.present_recycling(painted).map(drop)
+    }
+
+    /// Present and give the caller the pixels of the frame this one replaced.
+    pub fn present_recycling(&mut self, painted: Painted) -> Result<Vec<u32>, String> {
+        let previous = self.presented.replace(painted);
         self.stale = false;
         if let Some(revision) = self.unshown.take() {
             self.engine.acknowledge(self.acknowledgement(revision));
             self.settle()?;
         }
-        Ok(())
+        Ok(previous.map(|old| old.frame.pixels).unwrap_or_default())
     }
 
     /// Paint and present in one step, where nothing is between the two: a test, or a
