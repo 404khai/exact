@@ -17,21 +17,21 @@ final class SelectionLayout {
     var bounds = label.bounds
     var text = source
     var breaks = [Int]()
+    var display = label
     #if TYPOGRAPHY
-      if let styled = label as? ProjectedTextLabel {
-        bounds = styled.textContentBounds
-        text = styled.layoutText(source) { breaks.append($0) }
+      if let styled = label as? PlainTypographyLabel {
+        // The projected text can wrap to a different number of lines.
+        if let projected = styled as? TypographyLabel, projected.projectsText {
+          text = projected.layoutText(source) { breaks.append($0) }
+          display = UILabel(frame: bounds)
+          display.numberOfLines = label.numberOfLines
+          display.attributedText = text
+        }
+        bounds = styled.selectionBounds(for: display)
       }
     #endif
     insertions = breaks
     storage = NSTextStorage(attributedString: text)
-    // A different line count also changes UILabel's vertical centering.
-    var display = label
-    if !breaks.isEmpty {
-      display = UILabel(frame: bounds)
-      display.numberOfLines = label.numberOfLines
-      display.attributedText = text
-    }
     let area = display.textRect(
       forBounds: bounds, limitedToNumberOfLines: label.numberOfLines)
     offset = CGPoint(x: bounds.minX, y: area.minY)

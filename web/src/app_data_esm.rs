@@ -100,7 +100,12 @@ pub(super) fn read_module(path: &Path, name: &str) -> Result<Vec<u8>, String> {
 
 pub(crate) type Inputs = BTreeMap<String, Vec<u8>>;
 
-fn relative_module(root: &Path, parent: &Path, name: &str) -> Result<PathBuf, String> {
+fn relative_module(
+    root: &Path,
+    parent: &Path,
+    name: &str,
+    resolve: &mut crate::ResolveInput,
+) -> Result<PathBuf, String> {
     if !(name.starts_with("./") || name.starts_with("../")) {
         return Err(format!(
             "app.ts needs a relative named TypeScript import for {name:?}"
@@ -113,9 +118,7 @@ fn relative_module(root: &Path, parent: &Path, name: &str) -> Result<PathBuf, St
     if path.extension().and_then(|v| v.to_str()) != Some("ts") {
         return Err(format!("expected a .ts module for {name:?}"));
     }
-    let path = path
-        .canonicalize()
-        .map_err(|_| format!("missing TypeScript module {name:?}"))?;
+    let path = resolve(&path).map_err(|_| format!("missing TypeScript module {name:?}"))?;
     if !path.starts_with(root) || !path.is_file() {
         return Err(format!(
             "TypeScript module {name:?} must be a file inside the app directory"
@@ -131,6 +134,7 @@ pub(crate) fn prepare(
     entry: &Path,
     entry_bytes: Vec<u8>,
     required_exports: &[String],
+    resolve: &mut crate::ResolveInput,
 ) -> Result<(Inputs, AppModule), String> {
     let mut files = vec![entry.to_owned()];
     let mut indices = BTreeMap::from([(entry.to_owned(), 0usize)]);
@@ -152,9 +156,9 @@ pub(crate) fn prepare(
         };
         let source =
             std::str::from_utf8(&bytes).map_err(|_| format!("{name} must be valid UTF-8"))?;
+        let parent = file.parent().expect("canonical app file");
         let module = transpile_and_admit(source, |specifier, names| {
-            let path =
-                relative_module(root, file.parent().expect("canonical app file"), specifier)?;
+            let path = relative_module(root, parent, specifier, resolve)?;
             let index = *indices.entry(path.clone()).or_insert_with(|| {
                 files.push(path);
                 files.len() - 1

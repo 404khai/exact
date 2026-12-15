@@ -5,6 +5,37 @@ use super::{
 };
 use alloc::vec::Vec;
 
+/// A session's border widths use the same device grid for layout and paint.
+/// Only a host that selects the grid links the width calculation.
+#[derive(Clone, Copy, Debug)]
+pub struct BorderGrid {
+    scale: f32,
+    resolve: fn(f32, StyleValue) -> StyleValue,
+}
+
+impl BorderGrid {
+    pub fn new(scale: f32) -> Option<Self> {
+        fn resolve(scale: f32, value: StyleValue) -> StyleValue {
+            let width = match value {
+                StyleValue::Hairline => 1. / scale,
+                StyleValue::Factor(bits) => {
+                    let width = f32::from_bits(bits);
+                    let pixels = width * scale;
+                    // Match the kernel's tolerance near integral widths. Positive
+                    // f32 values from 2^23 on already have no fractional bits.
+                    if pixels == 0. || pixels >= 8_388_608. {
+                        return value;
+                    }
+                    ((pixels + 0.001) as u32).max(1) as f32 / scale
+                }
+                _ => return value,
+            };
+            StyleValue::Factor(width.to_bits())
+        }
+        (scale.is_finite() && scale >= 1.).then_some(Self { scale, resolve })
+    }
+}
+
 impl StyleSite {
     pub(crate) fn compute(
         &self,
@@ -16,6 +47,7 @@ impl StyleSite {
         body: BodyFont,
         work: &TokenWork,
         environment: Option<&crate::layout_seam::insets::Insets>,
+        borders: Option<BorderGrid>,
     ) -> Result<ComputedStyle, CoreFault> {
         let safe_area = environment.map(|e| e.values);
         let mut style = ComputedStyle::default();
@@ -177,6 +209,12 @@ impl StyleSite {
                             style.inherits &= !2;
                         }
                         (StylePropId::SHORTHAND, StyleValue::Keyword(on)) => shorthand = on == 1,
+                        (p, value)
+                            if let Some(grid) = borders
+                                && p.border_width_side().is_some() =>
+                        {
+                            style.apply(p, (grid.resolve)(grid.scale, value), parent_font)?;
+                        }
                         (StylePropId::WEIGHT, StyleValue::HeadingWeight) => {
                             if column.heading() != 0 {
                                 style.apply(prop, StyleValue::Keyword(column.heading()), 0.)?;
@@ -240,6 +278,8 @@ mod tests {
             operand: StyleOperand::Value(v),
         }
     }
+
+    include!("border_tests.rs");
 
     #[test]
     fn bitmask_cascade_and_mount_memo_match_fresh_styles_and_invalidate() {

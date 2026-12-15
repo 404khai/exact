@@ -279,19 +279,34 @@ fn standalone_native_view_reaches_contract_and_preserves_its_accessibility_subtr
     fs::write(app.join("modules/apple/Panel.swift"), r#"import UIKit
 let exactModule: ExactModule.Type = PanelModule.self
 final class PanelModule: ExactModule {
+  var rejected = false
+  var destroyed = false
   override class var views: [String: ExactNativeFactory] {
-    ["city-panel": ExactNativeFactory(for: PanelModule.self) { _, _, events in Panel(events: events) }]
+    ["city-panel": ExactNativeFactory(for: PanelModule.self) { module, props, events in
+      Panel(module, props["city"]!, events)
+    }]
   }
 }
 final class Panel: ExactNativeInstance {
   let control = UIButton()
+  let module: PanelModule
   override var view: UIView { control }
-  override init(events: ExactNativeEvents) {
+  init(_ module: PanelModule, _ city: String, _ events: ExactNativeEvents) {
+    self.module = module
     super.init(events: events)
-    DispatchQueue.main.async { [weak self] in self?.events.message("tokyo") }
+    if city == "oslo" {
+      precondition(module.rejected && module.destroyed)
+    }
+    DispatchQueue.main.async { [weak self] in self?.events.message(city == "sf" ? "oslo" : "tokyo") }
   }
+  override func destroy() { module.destroyed = true }
   override func setProps(_ props: [String: String]) throws {
+    if props["city"] == "oslo" {
+      module.rejected = true
+      throw CocoaError(.userCancelled)
+    }
     guard props["city"] == "tokyo" else { return }
+    precondition(module.rejected && module.destroyed)
     DispatchQueue.main.async { [weak self] in
       guard let box = self?.control.superview else { return }
       var ancestor = box.superview

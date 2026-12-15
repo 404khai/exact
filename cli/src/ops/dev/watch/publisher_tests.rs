@@ -120,6 +120,42 @@ fn published_files_follow_edits_refusals_and_removed_edges() {
 }
 
 #[test]
+fn web_preview_tracks_hidden_typescript_imports_through_repair_and_removal() {
+    let temp = tempfile::tempdir().unwrap();
+    let app = temp.path().canonicalize().unwrap();
+    fs::write(
+        app.join("app.json"),
+        r#"{"name":"Labels","app":{"id":"org.example.labels","name":"Labels"}}"#,
+    )
+    .unwrap();
+    fs::write(
+        app.join("app.contract"),
+        "component App:\n  resource title = load() as shape string\n  view:\n    text title\n",
+    )
+    .unwrap();
+    let entry = app.join("app.ts");
+    fs::write(
+        &entry,
+        "import { label } from './.shared/label'; export function load() { return label(); }",
+    )
+    .unwrap();
+    let helper = app.join(".shared/label.ts");
+    fs::create_dir(app.join(".shared")).unwrap();
+    let mut watch = InputWatch::new(&app);
+    let mut server = DevServer::bind(app, Some(0)).unwrap();
+    let mut run = |manual| rebuild(&mut watch, &mut server, manual);
+    assert_eq!(run(true), [false, false]);
+    fs::write(&helper, "export function label() { return 'Ready'; }").unwrap();
+    assert_eq!(run(false), [true]);
+    fs::write(&helper, "export function label() { return 'Updated'; }").unwrap();
+    assert_eq!(run(false), [true]);
+    fs::write(entry, "export function load() { return 'Local'; }").unwrap();
+    assert_eq!(run(false), [true]);
+    fs::remove_file(helper).unwrap();
+    assert!(run(false).is_empty());
+}
+
+#[test]
 fn reached_drawer_reports_its_missing_authored_path() {
     let temp = tempfile::tempdir().unwrap();
     let app = temp.path().canonicalize().unwrap();
