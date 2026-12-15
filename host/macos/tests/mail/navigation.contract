@@ -109,7 +109,7 @@ component App:
             link href="/compose/address/confirm" testId="confirm-link":
               text "Confirm address"
         if e.name == "confirm":
-          column navigationKey=`${e.id}` position="absolute" inset=0 testId="confirmation":
+          column navigationKey=`${e.id}` position="absolute" inset=0 background-color="light-dark(#ff0000, #0000ff)" testId="confirmation":
             header:
               h1 "Confirm address"
               button press=previous testId="close-confirmation":

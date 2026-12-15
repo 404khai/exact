@@ -3164,6 +3164,7 @@ grow = [
   [321, "Open AppKit route sheets and keep their content, controls and focus local. LLP 1252 D3."],
   [12, "Reattach a replacement page in the same AppKit sheet. LLP 1252 D3."],
   [2, "Use removal records for route replacements without rescanning changed nodes. LLP 1252 D3."],
+  [8, "Follow the presenting window appearance and capture the front route sheet. LLP 1252 D3."],
 ]
 
 [[piece]]

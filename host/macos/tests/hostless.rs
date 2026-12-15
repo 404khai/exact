@@ -933,7 +933,7 @@ fn macos_wave4_dogfood_regressions_hold() {
     assert!(dialogs.contains("openBackgroundOverlays[dialogId] = scrim"));
 
     // 8. Async probe script stepping (`runProbeScriptAsync`) + transport probe metrics + muted placeholders.
-    assert!(session.contains("private func runProbeScriptAsync("));
+    assert!(session.contains("func runProbeScriptAsync("));
     assert!(session.contains("payload[\"transport\"] = transportMetrics"));
     assert!(transport.contains("func probeMetrics() -> [String: Any]?"));
     assert!(field.contains("else if !isBezeled && !isBordered"));

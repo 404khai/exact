@@ -739,9 +739,10 @@ final class SessionView: NSView {
   /// visual/pixel verification (`P16`). Flushes every `wantsUpdateLayer` descendant first so
   /// cached CoreText `CGImage`s, `CAShapeLayer`s, `fillLayer`s, and dev Metal world still layers
   /// are populated before capture. Returns whether mounted Metal worlds supplied pixels.
-  private func captureSnapshotPNG(to url: URL) throws -> Bool {
-    layoutSubtreeIfNeeded()
-    displayIfNeeded()
+  func captureSnapshotPNG(to url: URL) throws -> Bool {
+    let content = routeSheets.front?.contentView ?? self
+    content.layoutSubtreeIfNeeded()
+    content.displayIfNeeded()
     var materials = MacMaterialCapture()
     var preparedWorlds: [NSView] = []
     var anyWorldFound = false
@@ -762,24 +763,24 @@ final class SessionView: NSView {
       }
       for c in v.subviews { flushLayers(c) }
     }
-    flushLayers(self)
+    flushLayers(content)
     CATransaction.flush()
-    let prevBg = layer?.backgroundColor
+    let prevBg = content.layer?.backgroundColor
     if prevBg == nil {
-      let ap = window?.appearance ?? appearance ?? effectiveAppearance
+      let ap = content.effectiveAppearance
       ap.performAsCurrentDrawingAppearance {
-        self.layer?.backgroundColor = NSColor.windowBackgroundColor.cgColor
+        content.layer?.backgroundColor = NSColor.windowBackgroundColor.cgColor
       }
     }
     defer {
       materials.restore()
       for w in preparedWorlds { cleanupMacWorldSnapshot(w) }
-      if prevBg == nil { layer?.backgroundColor = nil }
+      if prevBg == nil { content.layer?.backgroundColor = nil }
     }
-    guard let rep = bitmapImageRepForCachingDisplay(in: bounds) else {
+    guard let rep = content.bitmapImageRepForCachingDisplay(in: content.bounds) else {
       throw CocoaError(.fileWriteUnknown)
     }
-    cacheDisplay(in: bounds, to: rep)
+    content.cacheDisplay(in: content.bounds, to: rep)
     guard let png = rep.representation(using: .png, properties: [:]) else {
       throw CocoaError(.fileWriteUnknown)
     }
@@ -794,7 +795,7 @@ final class SessionView: NSView {
     return nil
   }
 
-  private func runProbeScriptAsync(
+  func runProbeScriptAsync(
     _ spec: String, completion: @escaping ([String: Any]) -> Void
   ) {
     let rawSteps = spec.split(separator: ";").map(String.init)
@@ -807,7 +808,7 @@ final class SessionView: NSView {
       while true {
         // Both the next target and the final report depend on the last local turn.
         // Worker wakes and app replies need the main queue to make progress.
-        if !macLocalTurnsSettled(self) {
+        if routeSheets.transitioning || !macLocalTurnsSettled(self) {
           let limit = (i == index ? deadline : nil) ?? (.now() + 5)
           guard !retired, DispatchTime.now() < limit else {
             return presentRefusal("probe could not finish local work after step \(i)")

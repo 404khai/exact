@@ -125,6 +125,7 @@ final class MacRouteSheet: NSWindow {
   private(set) var visit: UInt64 = 0
   private var pages: [ExactContentOwnerId] = []
   private var observation: NSKeyValueObservation?
+  private var appearanceObservation: NSKeyValueObservation?
   private var measuring = false
   private(set) weak var presenter: NSWindow?
   private(set) weak var previous: NSView?
@@ -137,6 +138,11 @@ final class MacRouteSheet: NSWindow {
     presenter = parent
     previous = parent.firstResponder as? NSView
     isReleasedWhenClosed = false
+    // A new sheet otherwise inherits from the app, even with a window override.
+    appearanceObservation = parent.observe(\.appearance, options: [.initial, .new]) {
+      [weak self] presenter, _ in
+      self?.appearance = presenter.appearance
+    }
     contentView = pane
     observation = pane.observe(\.safeAreaInsets) { view, _ in view.needsLayout = true }
     pane.onLayout = { [weak self] in self?.measure() }
@@ -194,6 +200,7 @@ final class MacRouteSheet: NSWindow {
   }
 
   func end(live: Bool) {
+    appearanceObservation = nil
     observation = nil
     pane.onLayout = nil
     if let host, live {

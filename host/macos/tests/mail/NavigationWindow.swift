@@ -319,6 +319,8 @@ extension ExactMacAppDelegate {
       precondition(host.keyLoopRebuildCount == before + 1)
     }
     backToInbox(from: "detail")
+    let originalAppearance = window.appearance
+    window.appearance = NSAppearance(named: .darkAqua)
     let invoker = mounted("compose")!
     precondition(window.makeFirstResponder(invoker), "Compose focus refused")
     let documentToolbar = window.toolbar
@@ -426,6 +428,28 @@ extension ExactMacAppDelegate {
     precondition(labels().contains("Back"))
     let lock = mounted("lock")!
     precondition(paneWindow.makeFirstResponder(lock), "Lock focus refused")
+    func checkCapture(_ content: NSView, dark: Bool? = nil) {
+      let url = FileManager.default.temporaryDirectory.appendingPathComponent(
+        "\(UUID().uuidString).png")
+      defer { try? FileManager.default.removeItem(at: url) }
+      do {
+        _ = try host.captureSnapshotPNG(to: url)
+        let data = try Data(contentsOf: url)
+        let size = content.convertToBacking(content.bounds).integral.size
+        guard let image = NSBitmapImageRep(data: data),
+          image.pixelsWide == Int(size.width), image.pixelsHigh == Int(size.height)
+        else { fatalError("snapshot did not capture the active content at \(size)") }
+        if let dark {
+          guard
+            let pixel = image.colorAt(x: image.pixelsWide / 2, y: image.pixelsHigh / 2)?
+              .usingColorSpace(.sRGB),
+            pixel.alphaComponent > 0.9,
+            (dark ? pixel.blueComponent : pixel.redComponent) > 0.9,
+            (dark ? pixel.redComponent : pixel.blueComponent) < 0.1
+          else { fatalError("confirmation did not render the active window appearance") }
+        }
+      } catch { fatalError("navigation capture failed \(error)") }
+    }
     let oldBack = paneWindow.toolbar!.items.first!
     precondition(host.performAccessiblePress(find("confirm-link")!))
     until("nested sheet") { mounted("confirmation") != nil }
@@ -438,6 +462,15 @@ extension ExactMacAppDelegate {
     inner.setContentSize(NSSize(width: 272, height: 172))
     inner.layoutIfNeeded()
     until("nested allocation") { confirmation.bounds.size == NSSize(width: 272, height: 172) }
+    guard pane.effectiveAppearance.name == .darkAqua, nested.effectiveAppearance.name == .darkAqua
+    else { fatalError("route sheet lost the document appearance") }
+    checkCapture(nested, dark: true)
+    window.appearance = NSAppearance(named: .aqua)
+    guard pane.effectiveAppearance.name == .aqua, nested.effectiveAppearance.name == .aqua
+    else { fatalError("open sheets missed the appearance change") }
+    checkCapture(nested, dark: false)
+    window.appearance = nil
+    precondition(paneWindow.appearance == nil && inner.appearance == nil)
     precondition(!host.attachRoute(owner, to: nested))
     precondition(!host.detachRoute(owner, from: nested))
     precondition(address.superview === pane && editor.superview === pane)
@@ -446,10 +479,21 @@ extension ExactMacAppDelegate {
     _ = NSApp.sendAction(oldBack.action!, to: oldBack.target, from: oldBack)
     precondition(macInputWindow(host) === inner)
     inner.cancelOperation(nil)
+    var captured = false
+    host.runProbeScriptAsync("") { _ in
+      precondition(inner.sheetParent == nil && macInputWindow(host) === paneWindow)
+      checkCapture(pane)
+      captured = true
+    }
     until("restore address") {
-      find("confirmation") == nil && inner.sheetParent == nil && macInputWindow(host) === paneWindow
+      guard captured else { return false }
+      return find("confirmation") == nil && inner.sheetParent == nil
+        && macInputWindow(host) === paneWindow
     }
     precondition(address.superview === pane && editor.superview === pane)
+    window.appearance = NSAppearance(named: .darkAqua)
+    precondition(pane.effectiveAppearance.name == .darkAqua && inner.appearance == nil)
+    window.appearance = originalAppearance
     precondition(paneWindow.firstResponder === lock, "Lost focus after nested sheet")
     precondition(mounted("address") === address && labels().contains("Accept") && editor.isHidden)
     let visit = host.snapshot!.entries.first { $0.node == addressKey.node }!.visit
@@ -546,6 +590,7 @@ extension ExactMacAppDelegate {
     precondition(
       window.toolbar === documentToolbar && window.toolbar?.items.map(\.label) == documentItems)
     precondition(window.firstResponder === invoker, "Lost focus on sheet return")
+    checkCapture(host)
     precondition(host.performAccessiblePress(find("compose")!))
     until("new sheet") { mounted("editor")?.window?.sheetParent === window }
     let dialogs = MacDialogHost(background: false)
