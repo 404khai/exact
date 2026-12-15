@@ -175,6 +175,7 @@ extension ExactMacAppDelegate {
           && frame(inner).minX == safe.minX && frame(inner).maxX == safe.maxX
           && frame(action).maxX == safe.maxX - 16
       }
+      check(!window.styleMask.contains(.fullSizeContentView))
       let center = NSPoint(x: frame(action).midX, y: frame(action).midY)
       check(host.contentHit(at: host.convert(center, to: nil)) === action)
       check(action.isAccessibilityElement() && action.accessibilityLabel() == "Swap")
