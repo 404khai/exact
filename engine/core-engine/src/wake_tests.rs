@@ -498,6 +498,44 @@ component App
         assert_eq!(app.held(), (true, 3));
     }
 
+    #[test]
+    fn a_push_in_another_outlet_keeps_the_visible_player_awake() {
+        let mut app = App::new(
+            r#"routes nav
+  home "/"
+    item "/item"
+component App
+  action open
+    nav = push(nav, "/item")
+  view
+    main
+      for e in stack(nav) key=e.id
+        column navigationBack=""
+          column navigationKey=`${e.id}`
+            if e.name == "home"
+              column wakelock="screen"
+                button "Open" press=open testId="open"
+            else
+              text "Item"
+"#,
+        );
+        assert_eq!(app.held(), (true, 1));
+        let open = app.node("open");
+        assert_eq!(app.post(Event::Press { node: open }), Verdict::Accepted);
+        assert_eq!(
+            app.held(),
+            (true, 1),
+            "the committed push precedes its scene"
+        );
+        app.present();
+        let entries = &app.engine.view.last.as_ref().unwrap().tables.sides.entries;
+        let outlets: std::collections::BTreeSet<_> =
+            entries.values().map(|(entry, _)| entry.outlet).collect();
+        assert_eq!(outlets.len(), 2);
+        assert!(!outlets.contains(&0));
+        assert_eq!(app.held(), (true, 1), "each outlet shows its own top");
+    }
+
     /// A change of the column alone publishes no revision, and its undoing leaves the delta,
     /// which is measured from the published scene; the result still follows both.
     #[test]
@@ -633,10 +671,11 @@ component App
             app.press(if selected == "other" { "open" } else { "home" });
             let (routes, value) = app.engine.session.as_ref().unwrap().route().unwrap();
             let router = routes.router(value).unwrap();
+            let entries = &mut app.engine.view.last.as_mut().unwrap().tables.sides.entries;
             let mut expected = std::collections::BTreeSet::new();
             for tab in &router.tabs {
                 for (order, visit) in tab.stack.iter().enumerate() {
-                    let (entry, _) = app.engine.view.entries.rows.get_mut(&visit.id).unwrap();
+                    let (entry, _) = entries.get_mut(&visit.id).unwrap();
                     let on = tab.name == router.tab;
                     entry.order = if on { order as u32 } else { 0 };
                     if !on {

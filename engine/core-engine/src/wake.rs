@@ -467,48 +467,58 @@ where
     /// declared; each under a later full-screen entry; and each under a later entry pushed
     /// onto its own stack (its modal group) in its outlet and column. A sheet, and a page
     /// pushed inside it, leave the entries under the sheet shown. The order is the router's,
-    /// tab by tab: an entry's own order is local to its stack on a native host. An entry not
-    /// mounted keeps the outlet of the entry under it.
+    /// tab by tab: an entry's own order is local to its stack on a native host.
     fn hidden_entries(&self) -> BTreeSet<u64> {
         use exact_scene::Presentation;
         let mut hidden = BTreeSet::new();
-        let Some((routes, value)) = self.session.as_ref().and_then(|s| s.route()) else {
+        let Some(session) = &self.session else {
+            return hidden;
+        };
+        let Some((routes, value)) = session.route() else {
             return hidden;
         };
         let Some(router) = routes.router(value) else {
             return hidden;
         };
+        // The router supplies the visits. Only the scene projection assigns outlets.
+        // A synchronous question can arrive before the changed scene is taken.
+        let pending;
+        let projection = match &self.view.last {
+            Some(last) if !self.view.status.dirty() => last,
+            _ => {
+                let mut numbers = self.view.numbers.clone();
+                let Ok(live) = self.view.sites.project::<EDITS>(
+                    &session.style_reader(),
+                    &self.view.entries,
+                    &mut numbers,
+                ) else {
+                    return hidden;
+                };
+                pending = live;
+                &pending
+            }
+        };
         let tabbed = (routes.table.routes.iter()).any(|r| r.tab && r.name == router.tab);
-        let mut outlet = 0;
-        let mut placed = Vec::new();
-        for tab in &router.tabs {
-            let on = !tabbed || tab.name == router.tab;
-            for visit in &tab.stack {
-                let Some((entry, _)) = self.view.entries.rows.get(&visit.id) else {
+        let mut pushed = BTreeSet::new();
+        let mut fullscreen = false;
+        for tab in router.tabs.iter().rev() {
+            if tabbed && tab.name != router.tab {
+                hidden.extend(tab.stack.iter().map(|visit| visit.id));
+                continue;
+            }
+            for visit in tab.stack.iter().rev() {
+                let Some((entry, _)) = projection.tables.sides.entries.get(&visit.id) else {
                     continue;
                 };
-                if entry.node != 0 {
-                    outlet = entry.outlet;
+                let stack = (entry.outlet, entry.column, entry.modal_group);
+                if fullscreen || pushed.contains(&stack) {
+                    hidden.insert(visit.id);
                 }
-                placed.push((entry, outlet, on));
-            }
-        }
-        let covers =
-            |over: &exact_scene::Entry, over_outlet: u32, e: &exact_scene::Entry, outlet| {
-                if over.presentation == Presentation::FullScreen as u32 {
-                    return true;
+                if entry.presentation == Presentation::FullScreen as u32 {
+                    fullscreen = true;
+                } else if entry.presentation == Presentation::Push as u32 {
+                    pushed.insert(stack);
                 }
-                over.presentation == Presentation::Push as u32
-                    && over.modal_group == e.modal_group
-                    && over_outlet == outlet
-                    && over.column == e.column
-            };
-        for (at, &(e, outlet, on)) in placed.iter().enumerate() {
-            let covered = (placed[at + 1..].iter()).any(|&(over, over_outlet, over_on)| {
-                over_on && covers(over, over_outlet, e, outlet)
-            });
-            if !on || covered {
-                hidden.insert(e.visit);
             }
         }
         hidden
