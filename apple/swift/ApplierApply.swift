@@ -389,8 +389,14 @@ extension SessionView {
     }
     var (ordered, tailOrdered) = (whole ? frames : [UInt32](), [UInt32]())
     let skipOrder = false
+    var stacked = Set<Int64>()
+    #if APPEARANCE
+      if whole || !containers.isEmpty {
+        stacked = preparePaintOrder(snapshot, changed: whole ? nil : containers)
+      }
+    #endif
     if !whole && !containers.isEmpty {
-      var (dirtyDirect, stacked) = ([UInt32: Set<UInt32>](), Set<Int64>())
+      var dirtyDirect = [UInt32: Set<UInt32>]()
       if !skipOrder {
         for id in replaced + movedChildren + viewlessReordered {
           var (cur, at) = (id, snapshot.parent(id))
@@ -401,11 +407,6 @@ extension SessionView {
             }
             (cur, at) = (UInt32(at), snapshot.parent(at))
           }
-        }
-        for id in paintOrderNodes {
-          var at = snapshot.parent(id)
-          while at >= 0 && views[UInt32(at)] == nil { at = snapshot.parent(at) }
-          stacked.insert(at >= 0 ? at : -1)
         }
       }
       func expand(_ roots: [UInt32], into out: inout [UInt32]) {
@@ -575,17 +576,14 @@ extension SessionView {
       #if FIELD_CHANGE && (CAPTURED_SHOWN || CANVAS_FIELD_EVENTS)
         if !enabled { cancelFieldChange(id) }
       #endif
-      #if HOVER && !VISUAL_STYLE
+      #if HOVER
         let interactive = enabled && acceptsPointerInput(view, n)
-        if view.isUserInteractionEnabled != interactive {
-          view.isUserInteractionEnabled = interactive
-        }
-      #elseif !HOVER
+      #else
         let interactive = enabled && !isNonInteractiveTextView(view)
-        if view.isUserInteractionEnabled != interactive {
-          view.isUserInteractionEnabled = interactive
-        }
       #endif
+      if view.isUserInteractionEnabled != interactive {
+        view.isUserInteractionEnabled = interactive
+      }
       if let control = view as? UIControl, control.isEnabled != enabled {
         control.isEnabled = enabled
       }
@@ -749,7 +747,7 @@ extension SessionView {
       bindLinkMenu(self, view, nil)
       detachGestureBridge(id)
       retireTextSelection(self, view)
-      retireVideo(self, view)
+      retireVideo(self, view, keepingDisplay: departing)
       retireNativeView(self, view)
       retireMaterial(self, id, view, keepingDisplay: departing)
       retireBoxShadowHook(self, id)
@@ -792,6 +790,14 @@ extension SessionView {
     let base = bodyTextFont(self, body, size)
     return resolveFontFamilyHook(self, id, styledFont(id, base))
   }
+  // UILabel derives its own name only from directly rendered text. A text
+  // container can instead take its name from descendants in the scene.
+  private func namesItself(_ node: ExactSceneNode, _ snapshot: Snapshot) -> Bool {
+    guard node.children_count == 0 else { return false }
+    var count = 0
+    _ = exact_snapshot_text(snapshot.raw, node.node, &count)
+    return count > 0
+  }
   private func syncAccess(
     _ view: UIView, _ id: UInt32, _ n: ExactSceneNode, _ s: Snapshot, inert: Bool? = nil
   ) {
@@ -799,7 +805,7 @@ extension SessionView {
     let hasLabel = exact_snapshot_row(s.raw, SceneTable.label.rawValue, UInt64(id)) != nil
     if !accessCustom.contains(id) && !disabled && !(inert ?? s.inert(id)) && !hasLabel
       && exact_snapshot_row(s.raw, SceneTable.authored.rawValue, UInt64(id)) == nil
-      && ((role == .text && view is UILabel)
+      && ((role == .text && view is UILabel && namesItself(n, s))
         || (role == .none && !(view is UILabel) && !(view is UIImageView)
           && !(view is UIProgressView) && !(view is UIActivityIndicatorView)))
     {
@@ -1222,7 +1228,7 @@ private func videoViewType<T: UIView>(_: T) -> UIView.Type? { nil }
 @inline(__always)
 private func videoFace<T: UIView>(_: T, _: UInt32) {}
 @inline(__always)
-private func retireVideo<T: UIView>(_: T, _: UIView) {}
+private func retireVideo<T: UIView>(_: T, _: UIView, keepingDisplay: Bool) {}
 @inline(__always)
 private func isVideoViewHook<T: UIView>(_: T, _: UIView) -> Bool { false }
 @inline(__always)

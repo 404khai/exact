@@ -541,6 +541,33 @@ fn native_view_clips_follow_the_scene_and_clear_on_reuse() -> exact_apple_tool::
 }
 
 #[cfg(target_os = "macos")]
+#[test]
+#[ignore = "drives intrinsic measurements on an owned iOS simulator"]
+fn native_view_measures_during_creation_and_after_mount() -> exact_apple_tool::Result<()> {
+    let temp = tempfile::tempdir().unwrap();
+    let app = temp.path();
+    fs::create_dir_all(app.join("modules/apple")).unwrap();
+    fs::write(app.join("app.json"), r#"{"name":"Size","app":{"id":"dev.exact.size","name":"Size"},"modules":["measured-panel"]}"#).unwrap();
+    let source = app.join("app.contract");
+    fs::write(
+        &source,
+        r#"component App:
+  view:
+    main:
+      column align-items="flex-start":
+        measured-panel
+"#,
+    )
+    .unwrap();
+    fs::write(
+        app.join("modules/apple/Size.swift"),
+        include_str!("appearance/NativeViewSize.swift"),
+    )
+    .unwrap();
+    run_native_panel(&source, "size")
+}
+
+#[cfg(target_os = "macos")]
 fn run_native_panel(source: &Path, fixture: &str) -> exact_apple_tool::Result<()> {
     use exact_apple_tool::{build, simulator::Simulator};
     use std::time::{Duration, Instant};

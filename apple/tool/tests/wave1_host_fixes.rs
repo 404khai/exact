@@ -286,6 +286,41 @@ struct StyleHitTestMain {
     host.style(2)
     check(lower.layer.zPosition == 0, "removed rank survived")
 
+    if #available(iOS 26.0, *) {
+      // A positive sublayer zPosition paints through UIKit's own scroll edge.
+      let scroll = SceneScroll(frame: host.bounds)
+      host.addSubview(scroll)
+      scroll.addSubview(lower)
+      scroll.addSubview(elevated)
+      host.views[5] = scroll
+      host.layers[2] = backing
+      scene.parents = [1: 5, 2: 3, 3: 4, 4: 5]
+      check(host.applyPaintOrder(1, scene) == 0, "ordinary content changed native edge sampling")
+      scene.ranks[4] = .init(node: 4, rank: 1)
+      host.paintOrderNodes.insert(4)
+      _ = host.preparePaintOrder(scene, changed: nil)
+      let plain = host.applyPaintOrder(1, scene)
+      let positioned = host.applyPaintOrder(2, scene)
+      check(positioned == 0, "positioned content obscures the native scroll edge")
+      check(plain < positioned && backing.zPosition == positioned, "scroll order lost a layer")
+      check(scroll.hitTest(CGPoint(x: 60, y: 60), with: nil) === lower, "scroll content lost its tap")
+      scene.ranks[1] = .init(node: 1, rank: -2)
+      host.paintOrderNodes.insert(1)
+      check(host.applyPaintOrder(1, scene) < plain, "negative scroll rank moved forward")
+      scene.ranks[1]?.rank = 200
+      _ = host.preparePaintOrder(scene, changed: [5])
+      let front = host.applyPaintOrder(1, scene)
+      check(front == 0 && host.applyPaintOrder(2, scene) < front, "scroll order did not follow a new maximum")
+      check(scroll.hitTest(CGPoint(x: 60, y: 60), with: nil) === elevated, "tap ignored the new maximum")
+      host.views[3] = UIView()
+      check(host.applyPaintOrder(2, scene) == 0, "scroll rank crossed a mounted parent")
+      host.paintOrderNodes.removeAll()
+      scene.ranks.removeAll()
+      check(host.preparePaintOrder(scene, changed: [5]).contains(5), "unchanged siblings skipped after removal")
+      check(host.applyPaintOrder(1, scene) == 0, "removed elevation shifted ordinary content")
+      print("STYLE_SCROLL_EDGE_CHECKED")
+    }
+
     print("STYLE_ZPOSITION_HITTEST_PASSED")
     exit(0)
   }
@@ -344,6 +379,9 @@ fn style_hittest_respects_layer_zposition_and_refuses_unsorted_seed() {
     let lost = style_src.replacen("node = parent", "return 0", 1);
     assert_ne!(lost, style_src);
     let flattened = compile(tmp.path(), &lost, "style_flattened");
+    let unbounded = style_src.replacen("return z - scroll.topPaintRank", "return z", 1);
+    assert_ne!(unbounded, style_src);
+    let over_edge = compile(tmp.path(), &unbounded, "style_over_edge");
 
     let Some(sim) = acquire_simulator() else {
         eprintln!("no simulator runtime; verified compilation only");
@@ -356,6 +394,14 @@ fn style_hittest_respects_layer_zposition_and_refuses_unsorted_seed() {
         res.status.success() && stdout.contains("STYLE_ZPOSITION_HITTEST_PASSED"),
         "style hitTest failed:\nstdout:\n{stdout}\nstderr:\n{stderr}"
     );
+    if stdout.contains("STYLE_SCROLL_EDGE_CHECKED") {
+        let failure = run_on_sim(&sim, &over_edge);
+        assert!(
+            !failure.status.success()
+                && String::from_utf8_lossy(&failure.stderr)
+                    .contains("positioned content obscures the native scroll edge")
+        );
+    }
     let failure = run_on_sim(&sim, &flattened);
     assert!(
         !failure.status.success()
@@ -998,126 +1044,7 @@ fn session_view_dispose_clears_held_state_and_refuses_leak_seed() {
 }
 
 const TAB_BAR_ACCENT_HARNESS_SWIFT: &str = r##"
-import Foundation
 import UIKit
-
-enum SceneTable: UInt32 {
-  case tabbar = 1
-  case tabbaritem = 2
-  case colourscope = 3
-}
-
-enum SceneScopeScheme: UInt32 {
-  case inherit = 0
-  case light = 1
-  case dark = 2
-}
-
-enum SceneScopeAccent: UInt32 {
-  case inherit = 0
-  case auto = 1
-  case rgba = 2
-}
-
-struct ExactSceneTabBar {
-  var node: UInt32
-  var outlet: UInt32
-  var selected_index: UInt32
-  var hidden: UInt32
-  var accessory: UInt32
-}
-
-struct ExactSceneTabBarItem {
-  var node: UInt32
-  var bar: UInt32
-  var ordinal: UInt32
-  var flags: UInt32
-}
-
-struct ExactSceneColourScope {
-  var node: UInt32
-  var scheme: UInt32
-  var accent: UInt32
-  var light: UInt32
-  var dark: UInt32
-}
-
-struct ExactSceneNode {
-  var node: UInt32
-  var generation: UInt32
-}
-
-final class FakeSideTextStore {
-  var texts: [UInt64: String] = [:]
-}
-
-func stringBytes(_ read: (UnsafeMutablePointer<Int>) -> UnsafePointer<UInt8>?) -> String {
-  var count = 0
-  guard let ptr = read(&count), count > 0 else { return "" }
-  return String(decoding: UnsafeBufferPointer(start: ptr, count: count), as: UTF8.self)
-}
-
-func exact_snapshot_side_text(
-  _ raw: UnsafeMutableRawPointer?,
-  _ table: UInt32,
-  _ key: UInt64,
-  _ len: UnsafeMutablePointer<Int>
-) -> UnsafePointer<UInt8>? {
-  guard let raw else {
-    len.pointee = 0
-    return nil
-  }
-  let store = Unmanaged<FakeSideTextStore>.fromOpaque(raw).takeUnretainedValue()
-  let s = store.texts[key] ?? ""
-  let bytes = Array(s.utf8)
-  len.pointee = bytes.count
-  let buf = UnsafeMutablePointer<UInt8>.allocate(capacity: max(1, bytes.count))
-  if !bytes.isEmpty { buf.initialize(from: bytes, count: bytes.count) }
-  return UnsafePointer(buf)
-}
-
-final class Snapshot {
-  let sideTexts = FakeSideTextStore()
-  var raw: UnsafeMutableRawPointer? { Unmanaged.passUnretained(sideTexts).toOpaque() }
-  var all: [UInt32] = []
-  var parents: [UInt32: Int64] = [:]
-  var kids: [UInt32: [UInt32]] = [:]
-  var tabBarRow: ExactSceneTabBar?
-  var itemRows: [UInt32: ExactSceneTabBarItem] = [:]
-  var scopeRows: [UInt32: ExactSceneColourScope] = [:]
-
-  func parent(_ id: UInt32) -> Int64 { parents[id] ?? -1 }
-  func children(_ id: UInt32) -> [UInt32] { kids[id] ?? [] }
-  func node(_ id: UInt32) -> ExactSceneNode? { ExactSceneNode(node: id, generation: 1) }
-  func row<T>(_ id: UInt32, _ table: SceneTable) -> T? {
-    switch table {
-    case .tabbar:
-      guard let row = tabBarRow, row.node == id else { return nil }
-      return row as? T
-    case .tabbaritem:
-      return itemRows[id] as? T
-    case .colourscope:
-      return scopeRows[id] as? T
-    }
-  }
-}
-
-final class SessionView: UIView {
-  var snapshot: Snapshot?
-  var views: [UInt32: UIView] = [:]
-  func hostViewController() -> UIViewController? { nil }
-  func mount(_ id: UInt32, ordering: Bool, framing: Bool) {}
-  func frameView(_ v: UIView, _ r: CGRect) { v.frame = r }
-  func dispatchPress(_ node: UInt32, generation: UInt32, snapshot: Snapshot) {}
-  func packedControlColour(_ light: UInt32, _ dark: UInt32) -> UIColor {
-    UIColor { traits in
-      let n = traits.userInterfaceStyle == .dark ? dark : light
-      return UIColor(
-        red: CGFloat(n >> 24 & 255) / 255, green: CGFloat(n >> 16 & 255) / 255,
-        blue: CGFloat(n >> 8 & 255) / 255, alpha: CGFloat(n & 255) / 255)
-    }
-  }
-}
 
 @main
 @MainActor
@@ -1236,47 +1163,63 @@ struct TabBarAccentMain {
 }
 "##;
 
+/// Compile `src` as `TabBarHost.swift` with the shared stubs and `harness` for the Simulator.
+fn compile_tab_bar_host(
+    dir: &Path,
+    src: &str,
+    harness: &str,
+    name: &str,
+    defines: &[&str],
+) -> PathBuf {
+    let tab_path = dir.join(format!("{name}-TabBarHost.swift"));
+    let harness_path = dir.join(format!("{name}-Harness.swift"));
+    let stubs = repo_root().join("apple/tool/tests/navigation/TabBarHostStubs.swift");
+    let bin_path = dir.join(name);
+    fs::write(&tab_path, src).unwrap();
+    fs::write(&harness_path, harness).unwrap();
+    let (sdk, triple) = (sim_sdk(), sim_target());
+    let mut args = vec![
+        "swiftc",
+        "-parse-as-library",
+        "-sdk",
+        &sdk,
+        "-target",
+        &triple,
+        "-swift-version",
+        "5",
+    ];
+    for define in defines {
+        args.extend(["-D", define]);
+    }
+    args.extend([
+        tab_path.to_str().unwrap(),
+        stubs.to_str().unwrap(),
+        harness_path.to_str().unwrap(),
+        "-o",
+        bin_path.to_str().unwrap(),
+    ]);
+    let out = Command::new("xcrun")
+        .args(&args)
+        .output()
+        .expect("compile a TabBarHost harness");
+    assert!(
+        out.status.success(),
+        "swiftc {name} {defines:?} failed:\n{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    bin_path
+}
+
 #[test]
 fn tab_bar_host_propagates_accent_color_and_refuses_seed() {
-    let sdk = sim_sdk();
-    let triple = sim_target();
     let tab_src = fs::read_to_string(repo_root().join("apple/tabs/TabBarHost.swift")).unwrap();
-
     let compile = |dir: &Path, src: &str, name: &str, colour_scopes: bool| -> PathBuf {
-        let tab_path = dir.join("TabBarHost.swift");
-        let harness_path = dir.join("Harness.swift");
-        let bin_path = dir.join(name);
-        fs::write(&tab_path, src).unwrap();
-        fs::write(&harness_path, TAB_BAR_ACCENT_HARNESS_SWIFT).unwrap();
-        let mut args = vec![
-            "swiftc",
-            "-parse-as-library",
-            "-sdk",
-            &sdk,
-            "-target",
-            &triple,
-            "-swift-version",
-            "5",
-        ];
-        if colour_scopes {
-            args.extend(["-D", "COLOUR_SCOPES"]);
-        }
-        args.extend([
-            tab_path.to_str().unwrap(),
-            harness_path.to_str().unwrap(),
-            "-o",
-            bin_path.to_str().unwrap(),
-        ]);
-        let out = Command::new("xcrun")
-            .args(&args)
-            .output()
-            .expect("compile TabBarHost accent harness");
-        assert!(
-            out.status.success(),
-            "swiftc (colour_scopes={colour_scopes}) failed:\n{}",
-            String::from_utf8_lossy(&out.stderr)
-        );
-        bin_path
+        let defines: &[&str] = if colour_scopes {
+            &["COLOUR_SCOPES"]
+        } else {
+            &[]
+        };
+        compile_tab_bar_host(dir, src, TAB_BAR_ACCENT_HARNESS_SWIFT, name, defines)
     };
 
     let tmp = tempfile::tempdir().unwrap();
@@ -1317,6 +1260,88 @@ fn tab_bar_host_propagates_accent_color_and_refuses_seed() {
     );
 }
 
+const TAB_SWITCH_PROBE_SWIFT: &str = include_str!("navigation/TabSwitchProbe.swift");
+
+/// Edits to `TabBarHost.swift` that bring back a tab bar glitch, with the failure the probe gives.
+const TAB_SWITCH_SEEDS: &[(&str, &str, &str, &str)] = &[
+    (
+        // A stack entering a route that hides the bar shows it for the iPhone Duo fix.
+        "shows-hidden-bar",
+        "    if entered, bar.hidden == 0, #available(iOS 18.0, *)",
+        "    if entered, #available(iOS 18.0, *)",
+        "entry: a hidden tab bar was shown",
+    ),
+    (
+        // UIKit shows the selected slot while the stack is still in the previous one.
+        "selects-empty-slot",
+        "    let entered = adoptOutletNav(\n      outlet: bar.outlet, into: slotControllers[selectedTabIndex], on: session)\n    selectTab(tbc: tbc, index: selectedTabIndex)\n",
+        "    selectTab(tbc: tbc, index: selectedTabIndex)\n    let entered = adoptOutletNav(\n      outlet: bar.outlet, into: slotControllers[selectedTabIndex], on: session)\n",
+        "switch: UIKit selected a tab before its slot held the navigation controller",
+    ),
+    (
+        "animates-selection",
+        "    UIView.performWithoutAnimation {\n      if #available(iOS 18.0, *) {\n        if index",
+        "    do {\n      if #available(iOS 18.0, *) {\n        if index",
+        "switch: UIKit selected a tab with animations on",
+    ),
+    (
+        "drops-duo-show",
+        "      tbc.setTabBarHidden(true, animated: false)\n      tbc.setTabBarHidden(false, animated: false)\n    }\n    syncHidden",
+        "    }\n    syncHidden",
+        "re-entry: a stack entering a shown bar did not hide and show it",
+    ),
+];
+
+#[test]
+fn a_tab_switch_shows_its_stack_and_a_hidden_bar_stays_hidden() {
+    let tab_src = fs::read_to_string(repo_root().join("apple/tabs/TabBarHost.swift")).unwrap();
+    let tmp = tempfile::tempdir().unwrap();
+    let compile = |src: &str, name: &str| {
+        compile_tab_bar_host(
+            tmp.path(),
+            src,
+            TAB_SWITCH_PROBE_SWIFT,
+            name,
+            &["NAVIGATION"],
+        )
+    };
+    let bin = compile(&tab_src, "tab_switch");
+    let seeded: Vec<_> = TAB_SWITCH_SEEDS
+        .iter()
+        .map(|(name, old, new, failure)| {
+            let src = tab_src.replacen(old, new, 1);
+            assert_ne!(
+                src, tab_src,
+                "seed {name}: its anchor is not in TabBarHost.swift"
+            );
+            (name, compile(&src, &format!("tab_switch_{name}")), failure)
+        })
+        .collect();
+    let Some(sim) = acquire_simulator() else {
+        eprintln!("no simulator runtime; verified compilation only");
+        return;
+    };
+    let res = run_on_sim(&sim, &bin);
+    let stdout = String::from_utf8_lossy(&res.stdout);
+    if stdout.contains("TAB_SWITCH_SKIPPED") {
+        eprintln!("{stdout}");
+        return;
+    }
+    assert!(
+        res.status.success() && stdout.contains("TAB_SWITCH_PASSED"),
+        "tab switch probe failed:\n{stdout}\n{}",
+        String::from_utf8_lossy(&res.stderr)
+    );
+    for (name, bin, failure) in seeded {
+        let res = run_on_sim(&sim, &bin);
+        let stderr = String::from_utf8_lossy(&res.stderr);
+        assert!(
+            !res.status.success() && stderr.contains(failure),
+            "seed {name} should fail with {failure:?}:\n{stderr}"
+        );
+    }
+}
+
 #[test]
 fn reorder_viewport_tracks_the_native_row_during_inset_changes() {
     let src = fs::read_to_string(repo_root().join("apple/swift/GestureBridge.swift")).unwrap();
@@ -1349,12 +1374,26 @@ fn pan_reports_incremental_window_points_and_one_release() {
     );
 }
 
+#[test]
+fn outgoing_video_pauses_without_losing_its_frame() {
+    let (view, _) = include_str!("../../video/VideoView.swift")
+        .split_once("extension SessionView {")
+        .unwrap();
+    let clip = include_bytes!("../../../host/macos/tests/mail/clip.mp4");
+    let probe = include_str!("VideoRetirement.swift").replace("CLIP_BYTES", &format!("{clip:?}"));
+    check_simulator_probe(&format!("{view}\n{probe}"), "video retirement passed");
+}
+
 fn check_gesture_probe(source: &str, probe: &str, success: &str) {
-    let tmp = tempfile::tempdir().unwrap();
-    let harness = tmp.path().join("List.swift");
-    let bin = tmp.path().join("list");
     let scroll = include_str!("../../swift/GestureScroll.swift");
-    fs::write(&harness, format!("{scroll}\n{source}\n{probe}")).unwrap();
+    check_simulator_probe(&format!("{scroll}\n{source}\n{probe}"), success);
+}
+
+fn check_simulator_probe(source: &str, success: &str) {
+    let tmp = tempfile::tempdir().unwrap();
+    let harness = tmp.path().join("Probe.swift");
+    let bin = tmp.path().join("probe");
+    fs::write(&harness, source).unwrap();
     let out = Command::new("xcrun")
         .args([
             "swiftc",

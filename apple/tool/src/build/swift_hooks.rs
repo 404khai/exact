@@ -266,7 +266,7 @@ pub(super) struct SwiftHooks {
     pub drag_links: bool,
     pub local_drops: bool,
     pub images: bool,
-    pub image_load: bool,
+    pub image_events: super::images::ImageEvents,
     pub image_edges: bool,
     pub symbol_paint: bool,
     pub video: bool,
@@ -1044,7 +1044,7 @@ impl SwiftHooks {
                  @MainActor @inline(__always) func videoFace(_ view: SessionView, _ id: UInt32) { view.syncVideoFace(id) }\n\
                  @MainActor @inline(__always) func clipVideoCornersHook(_ view: SessionView, _ id: UInt32, _ layer: CALayer?) { view.clipVideoCorners(id, layer) }\n\
                  @MainActor @inline(__always) func isVideoViewHook(_ view: SessionView, _ child: UIView) -> Bool { child is SceneVideoView }\n\
-                 @MainActor @inline(__always) func retireVideo(_ view: SessionView, _ child: UIView) { view.retireVideoView(child) }\n\
+                 @MainActor @inline(__always) func retireVideo(_ view: SessionView, _ child: UIView, keepingDisplay: Bool) { view.retireVideoView(child, keepingDisplay: keepingDisplay) }\n\
                  @MainActor @inline(__always) func disposeVideoViews(_ view: SessionView) { view.disposeAllVideoViews() }\n\
                  @MainActor @inline(__always) func resetRecycledVideo(_ view: SessionView, _ child: UIView) { view.resetRecycledVideoView(child) }\n",
             );
@@ -1136,9 +1136,7 @@ impl SwiftHooks {
         if self.image_edges {
             out.push_str(super::images::IMAGE_EDGES);
         }
-        if self.image_load {
-            out.push_str(super::images::IMAGE_LOAD_HOOKS);
-        }
+        self.image_events.emit(out);
         if self.worker_engine {
             out.push_str(row_raster::WORKER_ENGINE_HOOKS);
         }

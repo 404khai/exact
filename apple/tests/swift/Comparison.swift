@@ -53,31 +53,60 @@ func platformTree(_ host: SessionView) -> NSDictionary {
     return ["views": walk(host), "navigation": stacks, "unmapped": unmapped(host.window ?? host)]
 }
 
-func comparePresentation(_ host: SessionView, expected: Snapshot? = nil, _ complete: @escaping ([String]) -> Void) {
-    guard let snapshot = host.snapshot, let window = host.window, let scene = window.windowScene else { complete(["snapshot or window missing"]); return }
-    let fresh = SessionView(frame: host.frame, holding: Snapshot())
-    fresh.seedOverride = ""; fresh.backgroundColor = host.backgroundColor
-    fresh.font = Float(UIFont.preferredFont(forTextStyle: .body, compatibleWith: host.traitCollection).pointSize)
-    if #available(iOS 17.0, *) { fresh.traitOverrides.preferredContentSizeCategory = host.traitCollection.preferredContentSizeCategory }
-    fresh.overrideUserInterfaceStyle = host.overrideUserInterfaceStyle
-    fresh.semanticContentAttribute = host.semanticContentAttribute
-    let referenceWindow = UIWindow(windowScene: scene), owner = UIViewController()
-    referenceWindow.frame = window.frame; referenceWindow.windowLevel = window.windowLevel - 1
-    owner.view.backgroundColor = host.superview?.backgroundColor
-    referenceWindow.rootViewController = owner; owner.view.addSubview(fresh)
-    referenceWindow.isHidden = false; referenceWindow.layoutIfNeeded()
-    func finish(_ errors: [String]) {
-        let failures = errors + presentationChecks(host, fresh) + sceneChecks(host, expected ?? snapshot)
-        fresh.dispose(); referenceWindow.isHidden = true; fresh.removeFromSuperview(); complete(failures)
+func comparePresentation(
+  _ host: SessionView, expected: Snapshot? = nil, _ complete: @escaping ([String]) -> Void
+) {
+  guard let snapshot = host.snapshot, let window = host.window, let scene = window.windowScene
+  else {
+    complete(["snapshot or window missing"])
+    return
+  }
+  let fresh = SessionView(frame: host.frame, holding: Snapshot())
+  fresh.seedOverride = ""
+  fresh.backgroundColor = host.backgroundColor
+  fresh.font = Float(
+    UIFont.preferredFont(forTextStyle: .body, compatibleWith: host.traitCollection).pointSize)
+  if #available(iOS 17.0, *) {
+    fresh.traitOverrides.preferredContentSizeCategory =
+      host.traitCollection.preferredContentSizeCategory
+  }
+  fresh.overrideUserInterfaceStyle = host.overrideUserInterfaceStyle
+  fresh.semanticContentAttribute = host.semanticContentAttribute
+  let referenceWindow = UIWindow(windowScene: scene)
+  let owner = UIViewController()
+  referenceWindow.frame = window.frame
+  referenceWindow.windowLevel = window.windowLevel - 1
+  owner.view.backgroundColor = host.superview?.backgroundColor
+  referenceWindow.rootViewController = owner
+  owner.view.addSubview(fresh)
+  referenceWindow.isHidden = false
+  referenceWindow.layoutIfNeeded()
+  func finish(_ errors: [String]) {
+    let failures =
+      errors + presentationChecks(host, fresh) + sceneChecks(host, expected ?? snapshot)
+    fresh.dispose()
+    referenceWindow.isHidden = true
+    fresh.removeFromSuperview()
+    complete(failures)
+  }
+  do { try fresh.apply(Revision(exact_snapshot_whole((expected ?? snapshot).raw)!)) } catch {
+    fresh.dispose()
+    referenceWindow.isHidden = true
+    complete(["fresh mount refused: \(error)"])
+    return
+  }
+  for (id, view) in host.views {
+    if let scroll = view as? UIScrollView, let other = fresh.views[id] as? UIScrollView {
+      other.contentOffset = scroll.contentOffset
     }
-    do { try fresh.apply(Revision(exact_snapshot_whole((expected ?? snapshot).raw)!)) }
-    catch { fresh.dispose(); referenceWindow.isHidden = true; complete(["fresh mount refused: \(error)"]); return }
-    for (id, view) in host.views { if let scroll = view as? UIScrollView, let other = fresh.views[id] as? UIScrollView { other.contentOffset = scroll.contentOffset } }
-    renderingSeed(host)
-    for nav in host.navigation.values { backSeed(host, nav) }
-    _ = PresentedFrame(fresh) { error in
-        _ = PresentedFrame(host) { hostError in finish([error, hostError].compactMap { $0 }) }
+  }
+  renderingSeed(host)
+  for nav in host.navigation.values { backSeed(host, nav) }
+  _ = PresentedFrame(fresh) { error in
+    _ = PresentedFrame(host, matching: host.navigation.isEmpty ? nil : fresh) { hostError in
+      finish([error, hostError].compactMap { $0 })
     }
+  }
 }
 
 func presentationChecks(_ host: SessionView, _ fresh: SessionView) -> [String] {

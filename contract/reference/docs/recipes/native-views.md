@@ -16,7 +16,14 @@ component Clip
       text last testId="last"
 ```
 
-On Apple hosts, native view implementations conform to `ExactNativeView` from the ABI-stable
+For an app-owned UIKit view, call `events.intrinsicSize(view.intrinsicContentSize)`
+from your `ExactNativeInstance` when the control has a natural size. Send both
+dimensions in points. Report changes after updating props and send `.zero` to
+clear the size. For example, a switch can report its natural size when created
+and leave both Contract dimensions automatic. A fixed width or height still
+applies. With one automatic dimension, layout uses the natural aspect ratio.
+
+In the separate package runtime, native view implementations conform to `ExactNativeView` from the ABI-stable
 Swift 6 runtime boundary in `modules/apple-runtime/`, separating snapshot-only synchronous
 measurement from `@MainActor` command application (`P2`, `P12`):
 
