@@ -457,7 +457,7 @@ pub(super) fn sanitize_range_value(min: f64, max: f64, step: Option<f64>, value:
     tidy.clamp(min, max)
 }
 
-/// Shared form-control row + `Authored` state helper for `Checkbox`, `Switch`, and `Range`
+/// Shared form-control row and authored state for native controls
 /// (`LLP 1258.001` D1, `P11`). Emits nothing for unpresented `Radio`.
 #[cfg(exact_native)]
 pub(super) fn form_control_row(
@@ -488,6 +488,29 @@ pub(super) fn form_control_row(
             Some(exact_scene::FormControl::new(
                 node, flags, 0.0, 0.0, 1.0, 1.0,
             ))
+        }
+        #[cfg(any(not(exact_core_product), exact_date_input))]
+        exact_scene::Kind::Date => {
+            let set = properties.carried()?;
+            let bound = |id: PropId| {
+                let Value::Str(text) = set.get(id as u16)? else {
+                    return None;
+                };
+                text.with_str(exact_stdlib::time::iso_day)
+                    .map(|day| day as f32)
+            };
+            let (min, max) = (bound(PropId::Min), bound(PropId::Max));
+            let flags = (u32::from(min.is_some()) << 3) | (u32::from(max.is_some()) << 4);
+            (flags != 0).then(|| {
+                exact_scene::FormControl::new(
+                    node,
+                    flags,
+                    0.0,
+                    min.unwrap_or_default(),
+                    max.unwrap_or_default(),
+                    0.0,
+                )
+            })
         }
         exact_scene::Kind::Range => {
             let (min, max, step) = range_bounds_from_props(properties);

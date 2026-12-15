@@ -975,3 +975,82 @@ fn native_view_uses_reported_size_only_on_the_current_mount_and_auto_axes() {
         assert_eq!(size(&scene, node), expected);
     }
 }
+
+#[test]
+fn date_picker_publishes_iso_dates_and_delivers_both_events() {
+    use exact_engine_api::{ShownInput, ShownInputs};
+    let plan = contract::compile(r#"component App:
+  state day = "2024-02-29"
+  state log = ""
+  action edit(v: string):
+    day = v
+    log = "input " + v
+  action commit(v: string):
+    log = log + " change " + v
+  view:
+    column:
+      input type="date" value=day min="2024-01-01" max="2024-12-31" input=edit change=commit aria-label="Sample date" testId="day"
+      text log testId="log"
+"#).unwrap();
+    let mut engine = CoreEngine::new(
+        plan,
+        1,
+        HostInputs {
+            viewport: exact_engine_api::DEFAULT_VIEWPORT,
+            platform: Box::new(FixedMeasure),
+            column: StyleColumn::Ios,
+        },
+    )
+    .unwrap();
+    let identity = engine.shown_identity();
+    let mut scene = Snapshot::default();
+    engine.open("/").unwrap();
+    apply_next(&mut engine, &mut scene);
+    let mut find = |name: &str| {
+        let Ok(Answered::Node(Some(id))) = engine.sync(Question::Find {
+            test_id: name.into(),
+        }) else {
+            panic!("missing {name}")
+        };
+        id
+    };
+    let day = find("day");
+    let log = find("log");
+    let node = scene.item(day).unwrap().node;
+    assert_eq!(node.kind, Kind::Date as u32);
+    assert_eq!(
+        scene.row::<exact_scene::Text>(day).map(|r| r.1.as_str()),
+        Some("2024-02-29")
+    );
+    let bounds = scene.row::<exact_scene::FormControl>(day).unwrap().0;
+    assert_eq!((bounds.flags, bounds.min, bounds.max), (24, 19723., 20088.));
+    let target = Target::new(scene.header.revision, day, node.generation);
+    assert!(scene.accepts_target(&target));
+    assert_eq!(scene.name(day).as_deref(), Some("Sample date"));
+    for kind in [NativeEvent::ControlInput, NativeEvent::ControlChange] {
+        let event = Event::Native {
+            target,
+            kind,
+            value: "2024-03-10".into(),
+            request: 0,
+        };
+        assert_eq!(
+            engine.post_shown(
+                identity,
+                target.revision,
+                target.generation,
+                ShownInput::from(event)
+            ),
+            Verdict::Queued
+        );
+    }
+    for _ in 0..2 {
+        assert_eq!(engine.run(), Verdict::Accepted);
+        apply_next(&mut engine, &mut scene);
+    }
+    assert_eq!(scene.row::<exact_scene::Text>(day).unwrap().1, "2024-03-10");
+    assert_eq!(
+        scene.row::<exact_scene::Text>(log).unwrap().1,
+        "input 2024-03-10 change 2024-03-10"
+    );
+}

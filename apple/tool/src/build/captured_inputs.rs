@@ -33,6 +33,9 @@ impl CapturedInputs {
             || crate::selection::alerts(plan)
             || crate::selection::hrefs(plan)
             || crate::selection::native(plan, "Field")
+            || crate::selection::native(plan, "Range")
+            || crate::selection::native(plan, "Switch")
+            || crate::selection::native(plan, "Date")
             || exact_core_link::plan_uses_native_views(plan)
             || exact_core_link::plan_uses_refresh(plan)
             || plan.handlers.iter().any(|h| {
@@ -440,6 +443,18 @@ impl DialogEntries {
             );
         }
     }
+}
+
+#[test]
+fn date_picker_in_a_scroll_without_handlers_needs_shown_input() {
+    let plan = contract::compile(
+        "component App:\n  view:\n    scroll height=120:\n      input type=\"date\" aria-label=\"Due\"\n",
+    )
+    .unwrap();
+    let scroll = crate::selection::native(&plan, "Scroll");
+    assert!(scroll && plan.handlers.is_empty());
+    let captured = CapturedInputs::for_plan(&plan, false, scroll, false, false).unwrap();
+    assert!(captured.shown);
 }
 
 #[test]

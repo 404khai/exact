@@ -195,7 +195,7 @@ pub unsafe extern "C" fn exact_carrier_open_kept(
     let settle = s.settler();
     let stripped = exact_apple_session::strip_app_scheme(original);
     let result = s.engine().and_then(|e| {
-        e.open_kept(stripped, kept_slice)
+        e.open_kept(&stripped, kept_slice)
             .map_err(|err| format!("unknown location {original}: {err:?}; open exact3:///"))?;
         settle(e);
         Ok(())
@@ -261,7 +261,8 @@ pub unsafe extern "C" fn exact_carrier_launch_requests(
     let Ok(location) = std::str::from_utf8(slice::from_raw_parts(url, url_len)) else {
         return;
     };
-    for req in exact_loader::launch::requests(bytes, location) {
+    let stripped = exact_apple_session::strip_app_scheme(location);
+    for req in exact_loader::launch::requests(bytes, &stripped) {
         if req.method != "GET" && req.method != "POST" {
             continue;
         }

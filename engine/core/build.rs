@@ -5,6 +5,7 @@ use std::{env, fmt::Write, fs, path::PathBuf};
 
 fn main() {
     println!("cargo:rustc-check-cfg=cfg(exact_native)");
+    println!("cargo:rustc-check-cfg=cfg(exact_select_control)");
     println!("cargo:rustc-check-cfg=cfg(exact_host_appkit)");
     println!("cargo:rustc-check-cfg=cfg(exact_typography)");
     println!("cargo:rustc-check-cfg=cfg(exact_tier2_text)");

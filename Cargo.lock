@@ -1566,6 +1566,7 @@ dependencies = [
  "exact-route",
  "exact-scene",
  "exact-schema",
+ "exact-stdlib",
  "exact-text",
  "flate2",
  "libm",

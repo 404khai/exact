@@ -54,6 +54,8 @@ pub(super) struct Selected {
     worker_haptics: bool,
     pub(super) clipboard_writer: bool,
     pub(super) bar_menus: bool,
+    pub(super) date_picker: bool,
+    select_control: bool,
     links: Option<String>,
 }
 
@@ -174,6 +176,8 @@ impl Selected {
             worker_haptics: false,
             clipboard_writer: false,
             bar_menus: false,
+            date_picker: false,
+            select_control: false,
             links: None,
         }
     }
@@ -348,6 +352,7 @@ impl Selected {
         }
         if matches!(self.own, Some(Own::Core | Own::Tier2)) {
             self.images = images;
+            self.select_control = exact_core_link::plan_uses_select(plan);
             let emitted = crate::admit::ios_links(
                 plan,
                 images,
@@ -432,6 +437,8 @@ impl Selected {
             worker_haptics: self.worker_haptics,
             clipboard_writer: self.clipboard_writer,
             bar_menus: self.bar_menus,
+            date_picker: self.date_picker,
+            select_control: self.select_control,
             mac_store: None,
             mac_store_sources: Vec::new(),
         }
@@ -674,8 +681,14 @@ fn recipe_for_plan(directory: &str, plan: &CoreArchivePlan, links: Option<&str>)
     }
     if let Some(links) = links {
         flags.extend(["--cfg", SELECTS]);
+        if plan.select_control {
+            flags.extend(["--cfg", "exact_select_control"]);
+        }
         if plan.bar_menus {
             flags.extend(["--cfg", "exact_bar_menus"]);
+        }
+        if plan.date_picker {
+            flags.extend(["--cfg", "exact_date_input"]);
         }
         if plan.uses_no_std() {
             flags.extend(["--cfg", NO_STD]);
@@ -710,7 +723,12 @@ fn dynamic_recipe(
         DYNAMIC,
         "--cfg",
         "exact_bar_menus",
+        "--cfg",
+        "exact_date_input",
     ];
+    if !extra_cfgs.contains(&"exact_host_appkit") {
+        flags.extend(["--cfg", "exact_select_control"]);
+    }
     catalogue_flags(&mut flags, catalogue, catalogue.ends_with("-images"));
     for &cfg in extra_cfgs {
         flags.extend(["--cfg", cfg]);
@@ -794,6 +812,8 @@ pub struct CoreArchivePlan {
     pub worker_haptics: bool,
     pub clipboard_writer: bool,
     pub bar_menus: bool,
+    pub date_picker: bool,
+    pub select_control: bool,
     pub mac_store: Option<PathBuf>,
     /// Names of app calls routed to the native store.
     pub mac_store_sources: Vec<String>,

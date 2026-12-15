@@ -825,6 +825,10 @@ extension SessionView {
       view.isAccessibilityElement = role != .none && role != .list && role != .listitem
     }
     presentAccess(view, id, inert: inert)
+    if isDatePicker(self, view) {
+      view.isAccessibilityElement = true
+      view.accessibilityTraits.insert(.button)
+    }
   }
   func update(_ id: UInt32, skipAccess: Bool = false) {
     guard let snapshot = snapshot, let n = snapshot.node(id) else { return }
@@ -895,8 +899,15 @@ extension SessionView {
       #if BUTTON
         if n.kind == SceneKind.button.rawValue { type = SceneButton.self }
       #endif
+      type = sliderViewType(self, n.kind) ?? type
+      if n.kind == SceneKind.date.rawValue, let pickerType = datePickerType(self) {
+        type = pickerType
+      }
       if n.kind == SceneKind.select.rawValue, let selectType = selectViewType(self) {
         type = selectType
+      }
+      if n.kind == SceneKind.switch.rawValue, let switchType = switchViewType(self) {
+        type = switchType
       }
       #if ACCESSIBILITY
         type = separatorViewType(self, id, type)
@@ -930,8 +941,8 @@ extension SessionView {
         worked("created", id)
         if let identifier = testIdentifier(id) { view.accessibilityIdentifier = identifier }
       } else {
-        if let customSelect = makeSelectViewHook(self, type) {
-          view = customSelect
+        if let custom = makeSelectViewHook(self, type) ?? makeSwitchViewHook(self, type) {
+          view = custom
         } else {
           #if BUTTON
             view = type == SceneButton.self ? SceneButton(type: .system) : type.init()
@@ -940,7 +951,7 @@ extension SessionView {
             view = type.init()
           #endif
         }
-        if n.flags & SceneFlag.pressable != 0 {
+        if n.flags & SceneFlag.pressable != 0 && !isDatePicker(self, view) {
           (view as? UIControl)?.addTarget(self, action: #selector(press(_:)), for: .touchUpInside)
         }
         #if FIELD
@@ -977,6 +988,9 @@ extension SessionView {
     prepareButtonMaterialHook(self, id)
     controlFace(id)
     selectFaceHook(self, id)
+    sliderFaceHook(self, id)
+    switchFaceHook(self, id)
+    datePickerFace(self, id)
     bindPressFeedback(self, id)
     vectorFace(id)
     hrefFace(id)
@@ -1285,12 +1299,21 @@ private func retireMaterial<T: UIView>(_: T, _: UInt32, _: UIView, keepingDispla
 @inline(__always) private func paragraphOwner<T: UIView>(_: T, _: UInt32) -> Bool { false }
 @inline(__always) private func retireBoxShadowHook<T: UIView>(_: T, _: UInt32) {}
 @inline(__always) private func mountBoxShadowHook<T: UIView>(_: T, _: UInt32) {}
+@inline(__always) private func sliderViewType<T>(_: T, _: UInt32) -> UIView.Type? { nil }
+@inline(__always) private func sliderFaceHook<T: UIView>(_: T, _: UInt32) {}
+@inline(__always) private func datePickerType<T: UIView>(_: T) -> UIView.Type? { nil }
+@inline(__always) private func datePickerFace<T: UIView>(_: T, _: UInt32) {}
 @inline(__always) private func selectViewType<T: UIView>(_: T) -> UIView.Type? { nil }
 @inline(__always) private func makeSelectViewHook<T: UIView>(_: T, _: UIView.Type) -> UIView? {
   nil
 }
 @inline(__always) private func bindPressFeedback<T: UIView>(_: T, _: UInt32) {}
 @inline(__always) private func selectFaceHook<T: UIView>(_: T, _: UInt32) {}
+@inline(__always) private func switchViewType<T: UIView>(_: T) -> UIView.Type? { nil }
+@inline(__always) private func makeSwitchViewHook<T: UIView>(_: T, _: UIView.Type) -> UIView? {
+  nil
+}
+@inline(__always) private func switchFaceHook<T: UIView>(_: T, _: UInt32) {}
 @inline(__always) func syncBoxShadowTransformHook<T: UIView>(
   _: T, _: UInt32, _: CATransform3D
 ) {}
@@ -1344,3 +1367,5 @@ private func retireMaterial<T: UIView>(_: T, _: UInt32, _: UIView, keepingDispla
 @inline(__always) private func applyTextSelection<T: UIView>(_: T, _: UInt32, _: UIView, _: Bool) {}
 @inline(__always) private func retireTextSelection<T: UIView>(_: T, _: UIView) {}
 @inline(__always) private func refreshTextSelection<T: UIView>(_: T) {}
+
+@inline(__always) private func isDatePicker<T: UIView>(_: T, _: UIView) -> Bool { false }

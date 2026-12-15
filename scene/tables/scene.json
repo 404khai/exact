@@ -620,7 +620,8 @@
     },
     {
       "name": "slider",
-      "uikit": null,
+      "uikit": "",
+      "uikit_catalogue": "native",
       "appkit": "adjustable",
       "name_from": "author",
       "control": true
@@ -671,7 +672,7 @@
     },
     {
       "name": "switch",
-      "uikit": null,
+      "uikit": "button",
       "appkit": "button",
       "name_from": "content",
       "control": true
@@ -1161,13 +1162,10 @@
         "android": "Nothing"
       },
       "presented": [
-        "appkit"
+        "appkit",
+        "uikit"
       ],
-      "uikit_refusal": {
-        "key": "host.ios.unpresented-control.Switch",
-        "description": "Switch (`role=\"switch\"` control)",
-        "guidance": "Use a `button role=\"switch\"` or add UIKit Switch presentation."
-      }
+      "uikit_catalogue": "native"
     },
     {
       "name": "Radio",
@@ -1229,13 +1227,9 @@
         "android": "Nothing"
       },
       "presented": [
-        "appkit"
+        "uikit"
       ],
-      "uikit_refusal": {
-        "key": "host.ios.unpresented-control.range",
-        "description": "Range (`input type=\"range\"`)",
-        "guidance": "Add UIKit UISlider presentation or remove the range control."
-      }
+      "uikit_catalogue": "native"
     },
     {
       "name": "File",
@@ -1276,12 +1270,10 @@
         "painted": "View",
         "android": "Nothing"
       },
-      "presented": [],
-      "uikit_refusal": {
-        "key": "host.ios.unpresented-control.date",
-        "description": "Date (`input type=\"date\"`)",
-        "guidance": "Add UIKit UIDatePicker presentation or remove the date input."
-      }
+      "presented": [
+        "uikit"
+      ],
+      "uikit_catalogue": "native"
     },
     {
       "name": "Time",
@@ -3338,7 +3330,7 @@
         ]
       ],
       "rules": {
-        "flags": "bit 0 checked, bit 1 indeterminate, bit 2 has_range_bounds"
+        "flags": "bit 0 checked, bit 1 indeterminate, bit 2 has_range_bounds. Date inputs use bit 3 for min and bit 4 for max, each in whole days since 1970-01-01."
       }
     },
     {

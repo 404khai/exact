@@ -277,7 +277,7 @@ pub struct CoreLayoutDriver {
     intrinsic: BTreeMap<SlotId, (f32, f32)>,
     /// Those natural sizes as the turn found them, once it first changed them.
     intrinsic_before: Option<BTreeMap<SlotId, (f32, f32)>>,
-    /// Measurement reservation strings for live `<time>` text leaves.
+    /// Measurement candidates for live times and fallback titles for native pop-ups.
     reservations: BTreeMap<SlotId, Rc<str>>,
     reservations_before: Option<BTreeMap<SlotId, Rc<str>>>,
     /// Optional multi-run styled spans attached to Tier-1 text leaves (LLP 1186.005 D1).
@@ -590,11 +590,11 @@ impl CoreLayoutDriver {
         }
     }
 
-    /// Walk upward from `slot` to its owning `LayoutKind::Button` ancestor (if any).
+    /// Find the native button or pop-up whose size depends on this caption.
     fn owning_button_slot(&self, mut slot: SlotId) -> Option<SlotId> {
         for _ in 0..=exact_core::layout_seam::MAX_LAYOUT_DEPTH {
             let meta = self.nodes.find(&slot_key(slot))?;
-            if meta.kind == LayoutKind::Button && !meta.is_caption {
+            if meta.owns_caption() && !meta.is_caption {
                 return Some(slot);
             }
             slot = meta.parent?;
@@ -649,55 +649,6 @@ impl CoreLayoutDriver {
                 *symbol = Some(child);
             }
             self.collect_button_caption(meta, label, first_caption_font, symbol);
-        }
-    }
-
-    /// Coalesced once-per-flush rebuild of dirty native `LayoutKind::Button` leaves after
-    /// `TextSource` is installed (`LLP 1258.003` D1).
-    fn flush_dirty_buttons(&mut self) {
-        if !self.native_button_sizing || self.dirty_buttons.is_empty() {
-            return;
-        }
-        for id in core::mem::take(&mut self.dirty_buttons) {
-            let Some(button) = self.nodes.find(&slot_key(id)) else {
-                continue;
-            };
-            let Some(key) = button.key.filter(|_| button.kind == LayoutKind::Button) else {
-                continue;
-            };
-            let style = &button.style;
-            let mut joined = String::new();
-            let mut caption_font = None;
-            let mut symbol = None;
-            self.collect_button_caption(button, &mut joined, &mut caption_font, &mut symbol);
-            let face = symbol.and_then(|child| self.intrinsic.get(&child).copied());
-            let effective_font =
-                caption_font.unwrap_or_else(|| font_size(LayoutKind::Button, style));
-            // AppKit's push cell adds 24 pt to the rounded title width.
-            // The signed window checks this allowance against cellSize.
-            let chrome_x = if style.appearance == 2 { 0 } else { 24 * 64 };
-            let leaf = leaf::CoreLeaf::with_natural(
-                LayoutKind::Button,
-                DriverText::from_owned(joined),
-                None,
-                effective_font,
-                face,
-                Some(chrome_x),
-                self.measurer.clone(),
-                self.asked.clone(),
-            );
-            let cell = leaf.first_line.clone();
-            let leaf: Rc<dyn MeasureLeaf> = match self.typography {
-                Some(attach) => attach(leaf, style),
-                None => Rc::new(leaf),
-            };
-            self.save_meta(id);
-            self.job.txn_set_leaf(key, Some(leaf));
-            if let Some(meta) = self.nodes.find_mut(&slot_key(id)) {
-                meta.first_line = Some(cell);
-                meta.leaf_stale = false;
-            }
-            self.releafed.push(id);
         }
     }
 
