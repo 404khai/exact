@@ -84,7 +84,7 @@ pub fn plan_uses_box_shadow(p: &Plan) -> bool {
 
 /// A reloadable host or an open declaration can switch patterns after the first paint.
 pub fn plan_uses_border_patterns(p: &Plan) -> bool {
-    use exact_core_plan::{Declaration, StyleValue};
+    use super::{Declaration, StyleValue};
     use exact_scene::KernelBorderStyle;
     p.bindings.iter().any(|b| {
         b.kind == exact_plan::BindingKind::Style
