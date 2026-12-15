@@ -164,6 +164,17 @@ fn check_pairs_unsupported_bindings_with_their_own_repairs() {
                 "scroll-start=\"start\"",
             ),
         ] {
+            // UIKit has a consumer of the wake result (LLP 1172.008.001 D2).
+            if host == "ios" && key == "prop.wakelock" {
+                assert!(
+                    !report
+                        .findings
+                        .iter()
+                        .any(|d| d.actual.as_deref() == Some(key)),
+                    "{report:?}"
+                );
+                continue;
+            }
             let diagnostic = report
                 .findings
                 .iter()

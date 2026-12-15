@@ -289,12 +289,26 @@ pub enum Question {
         name: String,
         value: String,
     },
+    /// The session's committed wake result (LLP 1172.008.001 D1).
+    Wakelock,
 }
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Answered {
     Node(Option<Node>),
     Texts(Vec<String>),
     Site(Site),
+    Wakelock(Wakelock),
+}
+/// Whether a session wants the display kept awake: true while at least one element
+/// displayed on a visible route says `wakelock="screen"` (LLP 1172.008.001 D2).
+/// `incarnation` names the session's mount since it opened and `revision` counts the
+/// changes of `held` within it, so a host can drop a stale or repeated delivery and
+/// skip the ones between.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Wakelock {
+    pub incarnation: u64,
+    pub revision: u64,
+    pub held: bool,
 }
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Site {

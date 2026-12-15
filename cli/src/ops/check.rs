@@ -282,6 +282,8 @@ pub fn run(request: &Request) -> Outcome {
             } else {
                 exact_core_link::dynamic_images(column)
                     .with_clipboard_writer(exact_core_plan::clipboard_writer_required(&plan))
+                    // UIKit links the wake reader for a plan that binds `wakelock`.
+                    .with_wakelock(host == "ios")
             };
             let admission_host = match host {
                 "macos" => AdmissionHost::AppKit,
