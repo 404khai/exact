@@ -287,6 +287,14 @@ pub(super) fn create_app_session(create: &str, measure: &str, resident: bool) ->
     )
 }
 
+/// The session open of an app without launch transport, through the engine's entry. The
+/// reference app links no engine and omits it.
+pub(super) const OPEN_APP_SESSION: &str = r#"@inline(__always) func openAppSession(_ view: SessionView, _ session: UnsafeMutableRawPointer, _ location: String, launching: Bool) -> Bool {
+  let bytes = Array(location.utf8)
+  return bytes.withUnsafeBufferPointer { exact_session_open(session, $0.baseAddress, $0.count) }
+}
+"#;
+
 pub(super) fn launch_hooks(
     marks: bool,
     audit: bool,
@@ -321,11 +329,8 @@ pub(super) fn launch_hooks(
         out += r#"@inline(__always) func prepareAppTransport(_ screen: ScreenController) {}
 @inline(__always) func installAppTransport(_ screen: ScreenController, _ view: SessionView) {}
 @inline(__always) func pumpAppTransport(_ view: SessionView) {}
-@inline(__always) func openAppSession(_ view: SessionView, _ session: UnsafeMutableRawPointer, _ location: String, launching: Bool) -> Bool {
-  let bytes = Array(location.utf8)
-  return bytes.withUnsafeBufferPointer { exact_session_open(session, $0.baseAddress, $0.count) }
-}
 "#;
+        out += OPEN_APP_SESSION;
     }
     // An observed link without `LaunchMark.swift` calls nothing in its place.
     if observed_unmarked {

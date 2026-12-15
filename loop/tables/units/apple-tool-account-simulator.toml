@@ -8,6 +8,7 @@ gate = true
 package = "exact-apple-tool"
 
 paths = [
+  "Cargo.lock",
   "apple",
   "apps/notes/release",
   "apps/frame",
