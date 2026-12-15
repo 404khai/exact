@@ -67,12 +67,20 @@ fn write_tokens(
     boundary: &mut impl FnMut(usize, usize),
 ) {
     let raw = scan_raw(src);
+    let mut paren_depth = 0usize;
     let mut i = 0usize;
 
     while i < raw.len() {
         let rt = raw[i];
         boundary(out.len(), start + rt.start as usize);
         let text = rt.text(src);
+
+        // A continuation inside a call can start with an operand named like a test step.
+        match text {
+            "(" => paren_depth += 1,
+            ")" => paren_depth = paren_depth.saturating_sub(1),
+            _ => {}
+        }
 
         // `source ... as shape T` -> `source ... -> T`
         if matches!(context, TokenContext::File)
@@ -109,8 +117,9 @@ fn write_tokens(
                 .is_some_and(|n| raw[n].kind == RawKind::Punct && raw[n].text(src) == "=");
             let next_is_colon = next_non_ws(&raw, i + 1)
                 .is_some_and(|n| raw[n].kind == RawKind::Punct && raw[n].text(src) == ":");
-            let opaque_line =
-                matches!(context, TokenContext::File) && is_opaque_word_line(&raw, i, src);
+            let opaque_line = paren_depth == 0
+                && matches!(context, TokenContext::File)
+                && is_opaque_word_line(&raw, i, src);
             if !prev_is_dot && !next_is_eq && !next_is_colon && !opaque_line {
                 match text {
                     "and" => {

@@ -488,3 +488,57 @@ fn a_keyed_reveal_requires_a_possible_virtualized_target() {
     let errors = lower_all_with_design(&source("\"feed\", 3, row=1", list), None).unwrap_err();
     assert_eq!(errors[0].id, "type-scroll-into-view");
 }
+
+#[test]
+fn keyed_reveal_checks_the_same_targets_with_compiled_and_inline_components() {
+    use contract_lower::{lower_at_tier, ComponentTier};
+    let list = r#"list id="feed" virtualized=true height=100
+        for n in range(10) key=n
+          text "Row" height=20"#;
+    let nested = r#"for i in range(3) key=i
+        list id=(i == 1 ? "feed" : i.toString()) virtualized=true height=100
+          for n in range(10) key=n
+            text "Row" height=20"#;
+    // Two uses share a body in lowering. Eight can stay closed during type checking.
+    for (count, row, target, valid) in [
+        (2, "", "", false),
+        (8, ", row=1", list, false),
+        (2, "", list, true),
+        (8, ", row=1", nested, true),
+    ] {
+        let labels = "      Label()\n".repeat(count);
+        let source = format!(
+            r#"component App
+  action go
+    scrollIntoView("feed", 3{row})
+  view
+    column
+      button "Go" press=go
+{labels}      {target}
+component Label
+  view
+    text "Label"
+"#
+        );
+        let file = contract_syntax::parse(&source).unwrap();
+        let checked = contract_types::check(&file, contract_lower::tags::style).unwrap();
+        let analysis = contract_analyze::check(&checked).unwrap();
+        for tier in [
+            ComponentTier::Inline,
+            ComponentTier::Defs,
+            ComponentTier::Frames,
+        ] {
+            let result = lower_at_tier(&checked, &analysis, None, tier);
+            if valid {
+                let plan = result.unwrap();
+                assert_eq!(!plan.component_defs.is_empty(), tier.compiles_defs());
+            } else {
+                let error = result
+                    .err()
+                    .unwrap_or_else(|| panic!("accepted {tier:?}: {source}"));
+                assert_eq!(error.id, "type-scroll-into-view");
+                assert_eq!(error.span.line, 3);
+            }
+        }
+    }
+}
