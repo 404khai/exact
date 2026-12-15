@@ -82,16 +82,64 @@ struct Inherited {
 }
 
 pub fn paint(view: &View<'_>) -> Painted {
-    paint_with(view, &mut |_, _, _| false)
+    paint_with(view, Vec::new(), &mut |_, _, _| false, None, &|_| {
+        Effect::default()
+    })
+}
+
+/// One opaque fill in paint order. Clipping does not move the corners.
+#[derive(Clone, Copy, Debug)]
+pub struct Quad {
+    pub rect: Rect,
+    pub clip: Rect,
+    pub radius: i32,
+    pub rgba: u32,
+}
+
+impl Quad {
+    pub fn rasterize(&self, frame: &mut Frame) {
+        frame.fill(
+            self.rect,
+            [(self.radius, self.radius); 4],
+            Clip::to(self.clip),
+            self.rgba,
+        );
+    }
+}
+
+/// On the first unsupported operation, finish the prefix on the CPU and
+/// keep the remainder of this walk there. No second traversal or reordering.
+fn flush(frame: &mut Frame, batch: &mut Option<&mut Vec<Quad>>) {
+    if let Some(quads) = batch.take() {
+        for quad in quads.drain(..) {
+            quad.rasterize(frame);
+        }
+    }
 }
 
 /// Offer a face to the platform at its final position before drawing its fallback.
+/// Presentation changes for one node in the current snapshot.
+/// Translation carries descendants. Background replaces an existing fill only.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Effect {
+    pub dx: i16,
+    pub dy: i16,
+    /// Red in the high byte and alpha in the low byte.
+    pub background: Option<u32>,
+}
+
 pub(crate) fn paint_with(
     view: &View<'_>,
+    pixels: Vec<u32>,
     native: &mut impl FnMut(u32, Kind, Rect) -> bool,
+    mut batch: Option<&mut Vec<Quad>>,
+    effect: &impl Fn(u32) -> Effect,
 ) -> Painted {
+    if let Some(quads) = &mut batch {
+        quads.clear();
+    }
     let mut out = Painted {
-        frame: Frame::new(view.size.0, view.size.1, GROUND),
+        frame: Frame::with_pixels(view.size.0, view.size.1, GROUND, pixels),
         controls: Vec::new(),
         scrollers: Vec::new(),
         visited: 0,
@@ -104,7 +152,9 @@ pub(crate) fn paint_with(
         alpha: 255,
     };
     for &root in view.snapshot.roots() {
-        node(view, &mut out, root, whole, false, native);
+        node(
+            view, &mut out, root, whole, false, native, &mut batch, effect,
+        );
     }
     for dialog in open_dialogs(view) {
         let Some(record) = view.snapshot.item(dialog).map(|item| item.node) else {
@@ -113,6 +163,7 @@ pub(crate) fn paint_with(
         // What is behind an open dialog takes no input while it is open.
         out.controls.clear();
         out.scrollers.clear();
+        flush(&mut out.frame, &mut batch);
         out.frame.fill(bounds, SQUARE, whole.clip, SCRIM);
         // The dialog is centred on the display, wherever layout left its box.
         let centre = |side: u32, length: f32| ((side as f32 - length) / 2.0).max(0.0).round();
@@ -127,6 +178,8 @@ pub(crate) fn paint_with(
             Inherited { origin, ..whole },
             true,
             native,
+            &mut batch,
+            effect,
         );
     }
     out
@@ -158,6 +211,8 @@ fn node(
     from: Inherited,
     in_dialog: bool,
     native: &mut impl FnMut(u32, Kind, Rect) -> bool,
+    batch: &mut Option<&mut Vec<Quad>>,
+    effect: &impl Fn(u32) -> Effect,
 ) {
     let snapshot = view.snapshot;
     let Some(item) = snapshot.item(id) else {
@@ -170,7 +225,11 @@ fn node(
     }
     out.visited += 1;
     let record = item.node;
-    let origin = (from.origin.0 + record.x, from.origin.1 + record.y);
+    let sample = effect(id);
+    let origin = (
+        from.origin.0 + record.x + f32::from(sample.dx),
+        from.origin.1 + record.y + f32::from(sample.dy),
+    );
     let rect = Rect::snap(origin.0, origin.1, record.width, record.height);
     let alpha =
         (from.alpha as f32 * meta.map_or(1.0, |m| m.opacity.clamp(0.0, 1.0))).round() as u32;
@@ -183,11 +242,25 @@ fn node(
     let (mut radii, mut padding) = (SQUARE, (rect, SQUARE));
     if let Some((paint, _)) = snapshot.row::<Paint>(id) {
         radii = corners(paint);
-        padding = boxed(&mut out.frame, paint, rect, radii, from.clip, alpha);
+        let tinted;
+        let paint = if let Some(background_light) = sample.background {
+            tinted = Paint {
+                background_light,
+                ..*paint
+            };
+            &tinted
+        } else {
+            paint
+        };
+        padding = boxed(&mut out.frame, paint, rect, radii, from.clip, alpha, batch);
     }
     let source = meta.and_then(|m| m.image_source.as_deref());
     if let Some(picture) = source.and_then(|source| view.pictures.get(source)) {
+        flush(&mut out.frame, batch);
         out.frame.picture(picture, rect, from.clip);
+    }
+    if kind.drawn_by_role() || kind == Kind::Text {
+        flush(&mut out.frame, batch);
     }
     let delegated = native(id, kind, rect);
     if kind.drawn_by_role() && !delegated {
@@ -258,10 +331,11 @@ fn node(
                 .map_or(0, |(order, _)| order.rank)
         });
         for child in children {
-            node(view, out, child, below, in_dialog, native);
+            node(view, out, child, below, in_dialog, native, batch, effect);
         }
     }
     if view.focus == Some(id) {
+        flush(&mut out.frame, batch);
         out.frame.invert(rect, radii, from.clip);
     }
 }
@@ -284,9 +358,35 @@ fn boxed(
     radii: Radii,
     clip: Clip,
     alpha: u32,
+    batch: &mut Option<&mut Vec<Quad>>,
 ) -> (Rect, Radii) {
-    frame.fill(rect, radii, clip, faded(paint.background_light, alpha));
+    let rgba = faded(paint.background_light, alpha);
     let widths = [paint.top, paint.right, paint.bottom, paint.left].map(|w| w.round() as i32);
+    if let Some(quads) = batch {
+        let seen = rect.intersect(clip.rect);
+        if seen.is_empty() || (rgba & 255 == 0 && widths == [0; 4]) {
+            return inner(rect, radii, widths);
+        }
+        // Keep doubled distances and their squared sum within signed 32 bits.
+        if widths == [0; 4]
+            && rgba & 255 == 255
+            && clip.round.is_none()
+            && radii == [(radii[0].0, radii[0].0); 4]
+            && rect.w.max(rect.h) <= 16384
+            && quads.len() < 65536
+        {
+            let radius = crate::frame::fitted(rect, radii)[0].0;
+            quads.push(Quad {
+                rect,
+                clip: seen,
+                radius,
+                rgba,
+            });
+            return inner(rect, radii, widths);
+        }
+        flush(frame, batch);
+    }
+    frame.fill(rect, radii, clip, rgba);
     if widths != [0; 4] {
         let colours = [
             paint.top_light,
@@ -418,6 +518,10 @@ fn lines(
     clip: Clip,
     ink: u32,
 ) {
+    // Wrapped text may extend below its box, but never above its first line.
+    if rect.y >= clip.rect.y + clip.rect.h {
+        return;
+    }
     let snapshot = view.snapshot;
     let size = snapshot.row::<Font>(id).map(|(font, _)| font.size);
     let size = size.or(snapshot.row::<Heading>(id).map(|(heading, _)| heading.size));

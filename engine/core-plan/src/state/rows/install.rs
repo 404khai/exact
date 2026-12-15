@@ -10,6 +10,7 @@ use crate::vocab::no_std_prelude::*;
 /// What a patch leaves, built before the commit.
 #[derive(Default)]
 pub(super) struct Staged {
+    pub(super) offsets: Option<Vec<(u32, i16, i16)>>,
     pub(super) readers: Option<readers::Readers>,
     pub(super) inner: Option<readers::Readers>,
     order: Option<Order>,
@@ -250,6 +251,17 @@ impl Rows {
             patch.staged.live = live;
         }
         let staged = core::mem::take(&mut patch.staged);
+        // A full publication replaces every projected position in one commit.
+        if let Some(projection) = &mut self.projection {
+            if let Some(offsets) = staged.offsets {
+                if projection.offsets != offsets {
+                    projection.revision += 1;
+                    projection.offsets = offsets;
+                }
+            } else {
+                self.projection = None;
+            }
+        }
         if let Some(staged) = staged.live {
             *live = staged;
         }

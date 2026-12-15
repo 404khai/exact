@@ -23,11 +23,11 @@ pub use driver::{
     DriverStats, LayoutDelta, LayoutDriver, LayoutDriverFactory, LayoutFlush, LayoutInterior,
     LayoutRefusalKey, LayoutRetirement, OwnerBlock, ScrollBounds,
 };
-pub(crate) use session::LayoutLinks;
 pub use session::SessionInputs;
 #[cfg(exact_tier2_text)]
 pub use session::ShaperAttachHook;
 pub use session::TextSource;
+pub(crate) use session::{InlineChanges, LayoutLinks};
 
 use crate::{
     journal::TxnJournal,

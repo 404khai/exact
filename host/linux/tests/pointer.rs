@@ -348,3 +348,35 @@ fn on_a_keypad_a_tap_on_a_field_asks_the_systems_keyboard() {
     finger(&mut host, at, &[]);
     assert!(asked.borrow().is_empty());
 }
+
+#[test]
+fn a_press_repaints_only_when_the_visible_focus_changes() {
+    let mut host = boot();
+    let (x, y) = centre(&host, "ask");
+    host.pointer_down(x, y).unwrap();
+    assert_eq!(focused(&host), "ask");
+    assert!(!host.stale(), "a hidden focus should not cost a frame");
+    assert_eq!(host.stage().frame, host.presented().unwrap().frame);
+    host.pointer_leave();
+
+    let (fx, fy) = centre(&host, "name");
+    host.pointer_down(fx, fy).unwrap();
+    assert!(host.stale(), "a field shows its focus");
+    host.frame().unwrap();
+    host.pointer_down(fx, fy).unwrap();
+    assert!(!host.stale(), "the same field is still focused");
+    host.pointer_down(x, y).unwrap();
+    assert!(host.stale(), "remove the field's focus");
+    host.pointer_down(x, y).unwrap();
+    assert!(host.stale(), "a second press must preserve pending work");
+    host.frame().unwrap();
+
+    host.keys_are(Keys::Keyboard);
+    host.key_down(108, false).unwrap();
+    host.frame().unwrap();
+    assert!(ringed(&host, "ask"));
+    host.pointer_down(x, y).unwrap();
+    assert!(host.stale(), "remove the keyboard focus ring");
+    host.frame().unwrap();
+    assert!(!ringed(&host, "ask"));
+}

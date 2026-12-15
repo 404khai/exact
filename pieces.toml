@@ -1701,6 +1701,10 @@ grow = [
   [100, "Publish file filter and multiplicity, validate selections and build typed Picked arrays for native controls (LLP 1258.001 D1)."],
   [4, "Move row operands directly into shared storage and cache sizes only for reusable subtrees (LLP 1190 C7)."],
   [144, "Bind one theme table per dynamic admission or mount, with nested colour and construction-count checks (LLP 1190)."],
+  [198, "Keep stable keyed layout leaves and refresh numeric fields with their current readers (LLP 1190 C9.2)."],
+  [16, "Reuse empty evaluation buffers while refreshing keyed numeric bindings (LLP 1190 C9.2)."],
+  [45, "Reuse solver inputs when only pixel offsets of an absolute container change (LLP 1190 C4)."],
+  [220, "Stage integral offsets for passive clipped leaves and fall back as one group (LLP 1190 C9.2)."],
 ]
 
 [[piece]]
@@ -2731,6 +2735,7 @@ grow = [
   [12, "Resolve UIKit line pitch at the body size only for named styles (LLP 1115 D3)."],
   [54, "Preserve hairlines and compute border widths in physical pixels for opted-in hosts (LLP 1115.000)."],
   [161, "Cache native button measurements by face, title, symbol, width and environment (LLP 1258.004)."],
+  [77, "Reuse the computed style for replacements of explicit inline offset lengths (LLP 1190 C4)."],
 ]
 
 [[piece]]
@@ -3045,6 +3050,16 @@ check = "cargo test -p exact-windows"
 seeded = "cargo test -p exact-windows seeded_"
 interface = "host/windows/src/lib.rs"
 ceiling = 500
+grow = [
+  [166, "Compare WARP presentation of the tally with a checked upload and one bounded device reset (LLP 1197 D4)."],
+  [46, "Bound spare swap-chain capacity and clip uploads to the live client extent (LLP 1197 D4)."],
+  [32, "Keep one bounded retired allocation for the WARP tally (LLP 1197 D4)."],
+  [80, "Share a verified solid backdrop and a smaller upload on the WARP visual (LLP 1197 D4)."],
+  [138, "Wait on a window input event and a relative one-shot deadline in the WARP tally (LLP 1197 D1)."],
+  [285, "Present opaque fills through one hardware instance buffer and replay them on expose (LLP 1197 D4)."],
+  [121, "Schedule presentation samples with the window clock and commit them after display (LLP 1197 D4)."],
+  [34, "Present committed Contract offsets on a changed sample or scene revision (LLP 1197 D4)."],
+]
 
 [[piece]]
 path = "host/linux"
@@ -3059,6 +3074,14 @@ grow = [
 
   [-4, "Read the traversal flag and keyboard shortcuts from the same node lookup."],
   [6, "Exclude the current negative tab index from D-pad and Tab navigation."],
+  [7, "Share the painted focus and caret between rendering and pointer invalidation (LLP 1231 D11)."],
+  [30, "Clear reused pixels before the paint walk and retire them only at presentation (LLP 1231 D2)."],
+  [12, "Skip glyph work outside the clip while preserving partial lines (LLP 1231 D3)."],
+  [21, "Write visible unscaled opaque glyph bits directly into the frame (LLP 1231 D3)."],
+  [19, "Fit equal corners once and fill opaque row spans within a rectangular clip (LLP 1231 D3)."],
+  [73, "Collect ordered opaque fills with a single-walk CPU fallback (LLP 1231 D3)."],
+  [43, "Apply sampled translation and background in the paint and input walk (LLP 1231 D3)."],
+  [14, "Reuse fixed companion metadata while presenting passive row offsets (LLP 1231 D3)."],
 ]
 
 [[piece]]
