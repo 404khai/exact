@@ -4,9 +4,14 @@ struct PatternedBorderProbe {
     let host = SessionView()
     let layer = CALayer()
     var p = ExactScenePaint()
+    p.node = 1
     p.top = 1
     p.top_light = .max
     p.top_dark = .max
+
+    func setPattern(_ styles: UInt32) {
+      host.snapshot!.patterns[p.node] = ExactSceneBorderPattern(node: p.node, patterns: styles)
+    }
 
     // Keep the layer and the width and colour while changing only the side style.
     func render(_ width: Int, _ height: Int, scale: Int = 2) -> [UInt8] {
@@ -28,24 +33,30 @@ struct PatternedBorderProbe {
       return pixels
     }
 
-    p.patterns = SceneKernelBorderStyle.dashed.rawValue
+    let solid = render(23, 1)
+    precondition(solid.allSatisfy { $0 == 255 }, "a divider begins solid")
+    setPattern(SceneKernelBorderStyle.dashed.rawValue)
     // At 23 points five 3-point dashes and four 2-point gaps fit exactly.
     let dashes = (0..<92).map { UInt8(($0 % 46) % 10 < 6 ? 255 : 0) }
     precondition(render(23, 1) == dashes, "a dashed divider must begin and end in ink")
-    precondition(render(5, 1).allSatisfy { $0 == 255 }, "a short divider must stay visible")
+    let stroke = layer.sublayers!.first!
+    precondition(
+      render(23, 1) == dashes && layer.sublayers?.first === stroke, "reuse unchanged ink")
 
-    p.patterns = SceneKernelBorderStyle.dotted.rawValue
+    setPattern(SceneKernelBorderStyle.dotted.rawValue)
     let dots = (0..<92).map { UInt8(($0 % 46) % 4 < 2 ? 255 : 0) }
     precondition(render(23, 1) == dots, "thin dots alternate one width of ink and space")
 
-    p.patterns = 0
-    let solid = render(23, 1)
-    precondition(solid != dashes && solid.allSatisfy { $0 == 255 }, "solid must retire the pattern")
+    host.snapshot!.patterns[p.node] = nil
+    precondition(render(23, 1) == solid, "removing only the pattern restores solid ink")
+
+    setPattern(SceneKernelBorderStyle.dashed.rawValue)
+    precondition(render(5, 1).allSatisfy { $0 == 255 }, "a short divider must stay visible")
 
     p.right = 2
     p.right_light = .max
     p.right_dark = .max
-    p.patterns = SceneKernelBorderStyle.dashed.rawValue << 8
+    setPattern(SceneKernelBorderStyle.dashed.rawValue << 8)
     let mixed = render(32, 22)
     let edge = (0..<44).map { mixed[$0 * 64 + 62] }
     precondition(edge.contains(0) && edge.contains(255), "the second byte styles the right edge")
@@ -53,7 +64,7 @@ struct PatternedBorderProbe {
 
     p.right = 0
     p.top = 4
-    p.patterns = SceneKernelBorderStyle.dotted.rawValue
+    setPattern(SceneKernelBorderStyle.dotted.rawValue)
     let thick = render(20, 4)
     precondition(thick[0] < 8 && thick[4 * 40 + 4] > 247, "wide dots must have round caps")
 
@@ -66,7 +77,7 @@ struct PatternedBorderProbe {
     p.left_dark = .max
     p.bottom_light = .max
     p.bottom_dark = .max
-    p.patterns = SceneKernelBorderStyle.dashed.rawValue * 0x0101_0101
+    setPattern(SceneKernelBorderStyle.dashed.rawValue * 0x0101_0101)
     p.top_left_x = 11
     p.top_left_y = 11
     p.top_right_x = 11

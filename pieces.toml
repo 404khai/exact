@@ -1146,6 +1146,7 @@ grow = [
   [2, "Keep unmatched select values visible and check action ownership when the menu changes (LLP 1258.003)."],
   [146, "Draw fitted dashes and dots on UIKit paint layers selected by the plan (LLP 1172.023.000)."],
   [1, "Select the native scene catalogue for patterned borders (LLP 1172.023.000)."],
+  [16, "Refresh the UIKit paint cache when only a border pattern changes or disappears (LLP 1172.023.000)."],
 ]
 
 [[piece]]
