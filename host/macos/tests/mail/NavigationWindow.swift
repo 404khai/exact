@@ -451,8 +451,19 @@ extension ExactMacAppDelegate {
       } catch { fatalError("navigation capture failed \(error)") }
     }
     let oldBack = paneWindow.toolbar!.items.first!
-    precondition(host.performAccessiblePress(find("confirm-link")!))
-    until("nested sheet") { mounted("confirmation") != nil }
+    var opened = false
+    host.runProbeScriptAsync("press:confirm-link") { _ in
+      guard let page = mounted("confirmation"), let content = page.superview as? AppRoutePane,
+        content.bounds.size == allocation.size, page.bounds.size == content.bounds.size
+      else {
+        fatalError(
+          "script saw the sheet before local placement \(String(describing: mounted("confirmation")?.bounds))"
+        )
+      }
+      checkCapture(content, dark: true)
+      opened = true
+    }
+    until("nested sheet") { opened }
     let confirmation = mounted("confirmation")!
     guard let inner = confirmation.window, inner.sheetParent === paneWindow,
       let nested = confirmation.superview as? AppRoutePane

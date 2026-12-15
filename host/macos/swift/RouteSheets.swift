@@ -14,6 +14,11 @@ final class AppRouteSheets {
 
   var transitioning: Bool { applying || ending != nil || pending != nil }
 
+  // AppKit can finish presentation before the page receives its first local allocation.
+  @MainActor var probePending: Bool {
+    transitioning || windows.contains { $0.measuring }
+  }
+
   func deferTake() -> Bool {
     if applying { takeAgain = true }
     return applying
@@ -126,7 +131,7 @@ final class MacRouteSheet: NSWindow {
   private var pages: [ExactContentOwnerId] = []
   private var observation: NSKeyValueObservation?
   private var appearanceObservation: NSKeyValueObservation?
-  private var measuring = false
+  fileprivate var measuring = false
   private(set) weak var presenter: NSWindow?
   private(set) weak var previous: NSView?
   var route: UInt32? { pages.last?.node }

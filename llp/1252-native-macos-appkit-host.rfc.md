@@ -349,11 +349,13 @@ the life of the presentation. When the presenter clears the override,
 clear it on the sheet so AppKit can follow the application. A nested
 sheet follows its own presenter. Release the observation on dismissal.
 
-A scripted probe waits for the sheet transition to finish before the
-next step or the final report. Capture the content of the front route
-sheet at its own size and appearance. As nested sheets close, return
-to the presenting sheet and finally to the document. The capture is
-of the content view and excludes the system window frame and toolbar.
+Before taking the next scripted step or reporting a sheet, wait for
+presentation, deferred measurements and the resulting local work.
+A new sheet may still have the document's allocation on its first
+turn. Capture the front route sheet at its own size and appearance.
+As nested sheets close, return to the presenting sheet and finally to
+the document. Capture only the content view. Exclude the system
+window frame and toolbar.
 
 These offscreen checks do not establish frontmost VoiceOver behavior.
 

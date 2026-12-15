@@ -620,9 +620,11 @@ final class SessionView: NSView {
         return presentRefusal("provide distinct --exact-probe and --exact-snapshot-png paths")
       }
     }
-    if let script = probeArgument("--exact-script") {
-      runProbeScriptAsync(script) { [weak self] scriptMetrics in
-        self?.finishProbeEmission(report: report, png: png, scriptMetrics: scriptMetrics)
+    let script = probeArgument("--exact-script")
+    if script != nil || routeSheets.front != nil || routeSheets.transitioning {
+      runProbeScriptAsync(script ?? "") { [weak self] scriptMetrics in
+        self?.finishProbeEmission(
+          report: report, png: png, scriptMetrics: script == nil ? [:] : scriptMetrics)
       }
     } else {
       finishProbeEmission(report: report, png: png, scriptMetrics: [:])
@@ -808,7 +810,7 @@ final class SessionView: NSView {
       while true {
         // Both the next target and the final report depend on the last local turn.
         // Worker wakes and app replies need the main queue to make progress.
-        if routeSheets.transitioning || !macLocalTurnsSettled(self) {
+        if routeSheets.probePending || !macLocalTurnsSettled(self) {
           let limit = (i == index ? deadline : nil) ?? (.now() + 5)
           guard !retired, DispatchTime.now() < limit else {
             return presentRefusal("probe could not finish local work after step \(i)")
