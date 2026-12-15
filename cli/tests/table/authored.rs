@@ -179,3 +179,37 @@ fn check_pairs_unsupported_bindings_with_their_own_repairs() {
         }
     }
 }
+
+#[test]
+fn native_clipboard_package_write_uses_the_app_grant() {
+    let source = br#"use writeText from "@exact/clipboard"
+component App:
+  action copy:
+    writeText(text="hi")
+  view:
+    button "Copy" press=copy
+"#;
+    for host in ["ios", "macos", "android"] {
+        let manifest = br#"{"app":{"id":"org.example.notes","name":"Notes"},"packages":["@exact/clipboard"],"grants":["clipboard.write"]}"#;
+        let (out, _) = run(
+            &format!("exact check {host} app.contract"),
+            &[("app.contract", source), ("app.json", manifest)],
+        );
+        assert_eq!(out.exit_code, 0, "{host}: {:?}", out.findings);
+        let ungranted =
+            br#"{"app":{"id":"org.example.notes","name":"Notes"},"packages":["@exact/clipboard"]}"#;
+        let (denied, _) = run(
+            &format!("exact check {host} app.contract"),
+            &[("app.contract", source), ("app.json", ungranted)],
+        );
+        assert_ne!(denied.exit_code, 0);
+        assert!(
+            denied
+                .findings
+                .iter()
+                .any(|f| f.message.contains("clipboard.write")),
+            "{host}: {:?}",
+            denied.findings
+        );
+    }
+}

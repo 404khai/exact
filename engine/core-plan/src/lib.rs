@@ -10,6 +10,9 @@ pub mod vocab;
 #[allow(unused_imports)]
 use vocab::no_std_prelude::*;
 mod catalog;
+/// Identifiers belong to the package. The plan reader must also build without std.
+#[path = "../../../modules/packages/clipboard/src/identity.rs"]
+pub mod clipboard_identity;
 pub mod native_tables;
 #[cfg(not(exact_core_no_std))]
 pub mod presentation;
@@ -19,7 +22,7 @@ pub use catalog::IMAGE_NODES;
 pub use catalog::{AdmissionHost, CATALOGUE};
 pub mod baked;
 pub use code::{
-    clipboard_writer_required, derive_evaluation_order, native_action_entries,
+    clipboard_command, clipboard_writer_required, derive_evaluation_order, native_action_entries,
     resource_evaluation_order,
 };
 mod code;
