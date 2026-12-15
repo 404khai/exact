@@ -628,3 +628,64 @@ fn android_setup_and_build_use_the_selected_sdk_platform() {
     assert_eq!(status, 0);
     assert_eq!(build["result"]["build_mode"], "local-android-sdk");
 }
+
+#[test]
+fn ported_styles_and_actions_use_the_selected_host_and_grants() {
+    let dir = tempfile::tempdir().unwrap();
+    let source = r#"component App:
+  state on = true
+  action go:
+    copyText("x")
+    setRootFontSize("135%")
+  view:
+    column padding-left=(on ? "var(--exact-safe-area-inset-left)" : "0px"):
+      text "Test" contextmenu=go
+      text "Select" user-select="none"
+      text "Turn" rotate="45deg"
+      text "Hidden" visibility="hidden"
+      text "Blur" filter="blur(2px)"
+      text "Outline" outline-style="none"
+      text "Small" font-size="0.66rem"
+      text "Body" font-size="min(-exact-body, 19px)"
+      text "Press" -exact-press-haptic="impact-light"
+      text "Layout" -exact-layout-transition="500ms ease-in-out"
+"#;
+    std::fs::write(dir.path().join("app.contract"), source).unwrap();
+    let check = |host: &str, grant: bool, refusal: Option<(&str, &str)>| {
+        let grants = if grant {
+            vec!["clipboard.write"]
+        } else {
+            vec![]
+        };
+        let manifest = serde_json::json!({
+            "app": {"id":"org.example.port", "name":"Port"}, "grants": grants
+        });
+        std::fs::write(dir.path().join("app.json"), manifest.to_string()).unwrap();
+        let out = Command::new(env!("CARGO_BIN_EXE_exact"))
+            .args(["check", host, "--strict", "--json"])
+            .current_dir(dir.path())
+            .output()
+            .unwrap();
+        let report: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+        assert_eq!(
+            out.status.code(),
+            Some(i32::from(refusal.is_some())),
+            "{report}"
+        );
+        if let Some((key, token)) = refusal {
+            let findings = report["findings"].as_array().unwrap();
+            assert_eq!(findings.len(), 1, "{report}");
+            assert_eq!(findings[0]["actual"], key, "{report}");
+            let range = &findings[0]["range"];
+            assert_eq!(range["file"], "app.contract");
+            let start = source.find(token).unwrap();
+            assert_eq!(range["start"], start);
+            assert_eq!(range["end"], start + token.len());
+        }
+    };
+    check("ios", false, Some(("command.copyText", "copyText")));
+    check("ios", true, None);
+    for host in ["android", "macos"] {
+        check(host, true, Some(("style.filter", "filter")));
+    }
+}
