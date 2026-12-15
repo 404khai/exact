@@ -1,6 +1,5 @@
 //! Optional native scene readers selected from property and style declarations.
-use exact_plan::BindingKind;
-use exact_plan::Plan;
+use exact_plan::{BindingKind, Plan};
 
 /// The builder and mounted link resolve the same Settings command (LLP 1253.001).
 pub fn appkit_settings_shortcut(keys: &str) -> bool {
@@ -651,7 +650,6 @@ mod rows {
     }
 }
 
-#[cfg(not(exact_core_no_std))]
 /// Resolve scroll spacing for both reveal and snap, in 1/64 points.
 /// Percentages use the settled scrollport, before native insets.
 pub fn scroll_edges(
@@ -678,7 +676,8 @@ pub fn scroll_edges(
             continue;
         };
         let basis = if i % 2 == 0 { port.height } else { port.width };
-        if let Ok(Some(length)) = value.length((basis * 64.).round() as i32) {
+        let units = crate::vocab::f64_round(f64::from(basis * 64.)) as i32;
+        if let Ok(Some(length)) = value.length(units) {
             edges[i] = if margin { length } else { length.max(0) };
         }
     }

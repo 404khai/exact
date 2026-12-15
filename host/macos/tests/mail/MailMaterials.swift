@@ -86,6 +86,79 @@
   }
 }
 
+@MainActor private func checkMailArchive(
+  _ host: SessionView, _ find: (String) -> UInt32?,
+  _ key: (String, UInt16, (String, String)) -> Void
+) -> [Double] {
+  func check(_ first: Int, selected: Int = 0) {
+    for (name, value) in [
+      ("cursor", "Thread \(first)"), ("count", "\(200 - first) loaded"),
+      ("checked", "\(selected) selected"),
+    ] {
+      let actual = host.snapshot!.text(find(name)!)
+      precondition(actual == value, "\(name) is \(actual), expected \(value)")
+    }
+    precondition(find("thread-\(first)") != nil)
+    for removed in 0..<first {
+      precondition(find("thread-\(removed)") == nil, "archived message returned")
+    }
+  }
+  let rows = (1...12).map { host.views[find("thread-\($0)")!] as! SceneBoxView }
+  let origins = rows.map { $0.frame.minY }
+  var writes = [Int](repeating: 0, count: rows.count)
+  let observations = rows.enumerated().map { i, row in
+    row.observe(\.needsDisplay, options: .new) { _, change in
+      if change.newValue == true { writes[i] += 1 }
+    }
+  }
+  withExtendedLifetime(observations) {
+    for undo in [false, true] {
+      writes = [Int](repeating: 0, count: rows.count)
+      key(undo ? "z" : "e", undo ? 6 : 14, ("done", undo ? "0 done" : "1 done"))
+      check(undo ? 0 : 1)
+      for (i, row) in rows.enumerated() {
+        precondition(host.views[find("thread-\(i + 1)")!] === row)
+        precondition(row.frame.minY == origins[i] - (undo ? 0 : 36))
+      }
+      guard writes[0] > 0, writes.dropFirst().allSatisfy({ $0 == 0 }) else {
+        fatalError("repaint requests for selection and moved rows on undo=\(undo): \(writes)")
+      }
+    }
+  }
+  var samples: [Double] = []
+  for first in 1...24 {
+    let start = DispatchTime.now().uptimeNanoseconds
+    key("e", 14, ("done", "\(first) done"))
+    samples.append(Double(DispatchTime.now().uptimeNanoseconds - start) / 1e6)
+    check(first)
+  }
+  key("z", 6, ("done", "23 done"))
+  check(23)
+  key("x", 7, ("checked", "1 selected"))
+  key("e", 14, ("done", "24 done"))
+  check(24)
+  key("z", 6, ("done", "23 done"))
+  check(23, selected: 1)
+  for first in 24...198 {
+    key("e", 14, ("done", "\(first) done"))
+    check(first)
+  }
+  key("j", 38, ("cursor", "Thread 199"))
+  key("e", 14, ("done", "199 done"))
+  precondition(find("thread-199") == nil && find("thread-198") != nil)
+  precondition(host.snapshot!.text(find("cursor")!) == "Thread 198")
+  key("z", 6, ("done", "198 done"))
+  precondition(host.snapshot!.text(find("cursor")!) == "Thread 199")
+  key("k", 40, ("cursor", "Thread 198"))
+  key("e", 14, ("done", "199 done"))
+  check(199)
+  key("e", 14, ("done", "200 done"))
+  precondition(find("thread-199") == nil && host.snapshot!.text(find("count")!) == "0 loaded")
+  key("z", 6, ("done", "199 done"))
+  check(199)
+  return samples
+}
+
 @MainActor private func checkAvatarReuse(_ host: SessionView, _ scroll: () -> Void) {
   guard host.rowRecycleAllowed else {
     scroll()

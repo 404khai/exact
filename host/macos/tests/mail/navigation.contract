@@ -1,5 +1,6 @@
 routes nav:
   home "/":
+    sent "/sent" modal
     compose "/compose" modal:
       address "/compose/address":
         confirm "/compose/address/confirm" modal
@@ -13,6 +14,9 @@ component App:
   action compose(value: string):
     draft = value
     editing = value == "海"
+  state recent = false
+  action switchSource:
+    recent = !recent
   state paused = false
   action pause:
     paused = !paused
@@ -22,6 +26,8 @@ component App:
   state editing = false
   action edit:
     editing = !editing
+  action send:
+    nav = push(back(nav), "/sent")
   action previous:
     nav = back(nav)
   state covered = false
@@ -43,6 +49,8 @@ component App:
           column navigationKey=`${e.id}` position="absolute" inset=0 navigationBar="auto" navigationScroll="messages" testId="inbox":
             header:
               h1 "Inbox"
+              button press=cover testId="inbox-layout":
+                text "Layout"
             button press=cover testId="cover":
               text (covered ? "Inset" : "Cover")
             list id="messages" virtualized=true listStyle="none" width=320 height=200 estimated-item-height=40 testId="rows":
@@ -64,7 +72,28 @@ component App:
             column testId="window-top" position="absolute" top=0 left=5 width=4 height="env(safe-area-inset-top)" pointer-events="none"
             link href="/compose/address" testId="choose":
               text "Choose address"
-        if e.name == "address":
+            button commandfor="send-review" command="show-modal" testId="review-send":
+              text "Review"
+            dialog id="send-review" role="dialog" aria-label="Send message?" testId="review-dialog":
+              button commandfor="send-review" command="close" press=send testId="send-message":
+                text "Send"
+              button commandfor="send-review" command="close" testId="cancel-send":
+                text "Cancel"
+        if e.name == "sent":
+          column navigationKey=`${e.id}` position="absolute" inset=0 testId="receipt":
+            header:
+              h1 "Sent"
+              button press=previous testId="close-receipt":
+                text "Close"
+            text "Message sent"
+        if e.name == "address" && recent:
+          column navigationKey=`${e.id}` position="absolute" inset=0 testId="recent":
+            header:
+              h1 "Recent"
+              button press=switchSource testId="all":
+                text "All"
+            column testId="recent-top" width=4 height="var(--exact-safe-area-inset-top, 0px)"
+        if e.name == "address" && !recent:
           column navigationKey=`${e.id}` position="absolute" top=0 bottom=0 left=0.3125 width="100%" testId="address":
             header:
               button id="back" press=previous disabled=paused testId="cancel":
@@ -75,6 +104,8 @@ component App:
             column position="absolute" left=0.3125 top=100 width=8 height=8 background-color="red" testId="pixel"
             button press=pause testId="lock":
               text "Toggle Back"
+            button press=switchSource testId="use-recent":
+              text "Recent"
             link href="/compose/address/confirm" testId="confirm-link":
               text "Confirm address"
         if e.name == "confirm":

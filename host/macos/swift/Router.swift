@@ -16,12 +16,26 @@ final class AppRouteRoots {
   @MainActor func update(
     _ host: SessionView, _ snapshot: Snapshot, _ revision: Revision
   ) -> Set<UInt32> {
+    update(
+      host, snapshot, entriesChanged: revision.header.whole != 0 || !revision.entries.isEmpty,
+      removals: revision.removals)
+  }
+
+  @MainActor func update(
+    _ host: SessionView, _ snapshot: Snapshot, entriesChanged: Bool,
+    removals: UnsafeBufferPointer<ExactSceneRemoval>
+  ) -> Set<UInt32> {
+    // A delta replacing a generation must remove the old node, even if its entry is unchanged.
     guard
-      revision.header.whole != 0 || !revision.entries.isEmpty
-        || revision.removals.contains(where: { $0.table == SceneTable.entry.rawValue })
+      entriesChanged
+        || removals.contains(where: { row in
+          row.table == SceneTable.entry.rawValue
+            || (row.table == SceneTable.node.rawValue
+              && nodes.contains(UInt32(truncatingIfNeeded: row.key)))
+        })
     else { return [] }
     let entries = snapshot.entries
-    select(entries)
+    select(entries, sheets: host.routeSheets.prepare(entries))
     host.routeOwners.retainMounted(snapshot)
     let next = Set(entries.map(\.node).filter { $0 != 0 })
     let changed = nodes.symmetricDifference(next)
@@ -32,9 +46,9 @@ final class AppRouteRoots {
     return changed
   }
 
-  // Recompute only on entry changes. A split shows one page per column,
+  // A split shows one page per column,
   // but the window has a single toolbar for its foreground stack.
-  private func select(_ entries: [ExactSceneEntry]) {
+  private func select(_ entries: [ExactSceneEntry], sheets: Bool) {
     struct SlotKey: Hashable {
       let outlet: UInt32
       let column: UInt32
@@ -61,7 +75,7 @@ final class AppRouteRoots {
 
     // The snapshot orders rows within each stack. Its input boundary
     // follows the greatest modal group even when a lower stack is deeper.
-    if let group = modals.keys.max(), let modal = modals[group] {
+    if !sheets, let group = modals.keys.max(), let modal = modals[group] {
       stacks = [group: modal]
     }
     toolbarRoutes = Set(stacks.values.map(\.top))
@@ -113,7 +127,7 @@ extension SessionView {
   }
 
   func performNavigationBack() -> Bool {
-    guard let session else { return false }
+    guard let session, !routeSheets.transitioning else { return false }
     let button = appToolbarBack(self)
     let generation = button.flatMap { snapshot?.node($0.id)?.generation }
     flushPendingFocusOut()

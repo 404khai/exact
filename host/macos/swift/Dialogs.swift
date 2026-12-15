@@ -12,6 +12,14 @@ import Foundation
 final class MacSheetTransitions {
   private var busy = false
   private var queue: [(@escaping () -> Void) -> Void] = []
+  private var onIdle: (() -> Void)?
+
+  // The logical dialog can disappear a turn before AppKit releases its presenter.
+  func waitForDismissal(_ resume: @escaping () -> Void) -> Bool {
+    guard busy else { return false }
+    onIdle = resume
+    return true
+  }
 
   func enqueue(_ op: @escaping (@escaping () -> Void) -> Void) {
     queue.append(op)
@@ -33,8 +41,13 @@ final class MacSheetTransitions {
     let next = queue.removeFirst()
     CFRunLoopPerformBlock(CFRunLoopGetMain(), CFRunLoopMode.commonModes.rawValue) { [weak self] in
       next {
-        self?.busy = false
-        self?.drain()
+        guard let self else { return }
+        self.busy = false
+        self.drain()
+        if !self.busy, let resume = self.onIdle {
+          self.onIdle = nil
+          DispatchQueue.main.async { resume() }
+        }
       }
     }
     CFRunLoopWakeUp(CFRunLoopGetMain())
@@ -92,7 +105,13 @@ final class MacDialogOpening {
 
 final class MacDialogHost {
   weak var host: SessionView?
-  private let transitions = MacSheetTransitions()
+  let transitions = MacSheetTransitions()
+  private let background: Bool
+
+  init(background: Bool = ProcessInfo.processInfo.arguments.contains("--exact-background")) {
+    self.background = background
+  }
+
   private var openSheets: [UInt32: NSWindow] = [:]
   private var openBackgroundOverlays: [UInt32: NSView] = [:]
   private(set) var openAlerts: [UInt32: MacAlertPresentation] = [:]
@@ -115,7 +134,7 @@ final class MacDialogHost {
 
   var inputWindow: NSWindow? {
     guard let id = stack.last?.node else { return nil }
-    return host?.views[id]?.window
+    return openAlerts[id]?.window ?? host?.views[id]?.window
   }
 
   func requestCloseTopmost() {
@@ -279,12 +298,12 @@ final class MacDialogHost {
       let presentation = MacAlertPresentation(target: dTarget, actions: spec.actions)
       openAlerts[dialogId] = presentation
       present(opening)
-      if ProcessInfo.processInfo.arguments.contains("--exact-background") {
+      if background {
         // In `--exact-background` probe mode, keep logical alert open so scripted tests can
         // invoke actions or `request-close` without blocking on a modal window sheet.
         return
       }
-      guard let window = host.window else { return }
+      guard let window = host.routeSheets.front ?? host.window else { return }
       let alert = NSAlert()
       alert.messageText = spec.title.isEmpty ? "Alert" : spec.title
       alert.informativeText = spec.message
@@ -319,6 +338,7 @@ final class MacDialogHost {
       }
     }
 
+    let surface = host.routeSheets.front?.contentView ?? host
     if spec.kind == 3, let content = host.views[dialogId] {
       let popover = Popover(
         dialog: dialogId, generation: dNode.generation, invoker: invoker,
@@ -331,22 +351,22 @@ final class MacDialogHost {
         return
       }
       lastDismissal = nil
-      let anchorView = invoker.flatMap { host.views[$0] } ?? host
+      let anchorView = invoker.flatMap { host.views[$0] } ?? surface
       openPopovers[dialogId] = popover
       host.prepareDialogGlass(dialogId)
       content.isHidden = false
       present(opening)
-      if ProcessInfo.processInfo.arguments.contains("--exact-background") {
+      if background {
         let w = max(180, spec.width > 0 ? spec.width : 280)
         let h = max(80, spec.height > 0 ? spec.height : 180)
         let anchorRect =
-          anchorView === host
+          anchorView === surface
           ? NSRect(
-            x: floor(max(0, (host.bounds.width - w) * 0.5)),
-            y: floor(max(0, (host.bounds.height - h) * 0.5)), width: 0, height: 0)
-          : anchorView.convert(anchorView.bounds, to: host)
-        let x = floor(max(8, min(host.bounds.width - w - 8, anchorRect.minX)))
-        let y = floor(max(8, min(host.bounds.height - h - 8, anchorRect.maxY + 6)))
+            x: floor(max(0, (surface.bounds.width - w) * 0.5)),
+            y: floor(max(0, (surface.bounds.height - h) * 0.5)), width: 0, height: 0)
+          : anchorView.convert(anchorView.bounds, to: surface)
+        let x = floor(max(8, min(surface.bounds.width - w - 8, anchorRect.minX)))
+        let y = floor(max(8, min(surface.bounds.height - h - 8, anchorRect.maxY + 6)))
         let cardFrame = NSRect(x: x, y: y, width: w, height: h)
         let overlay = NSView(frame: cardFrame)
         overlay.wantsLayer = true
@@ -365,7 +385,7 @@ final class MacDialogHost {
         content.layer?.cornerCurve = .continuous
         content.layer?.masksToBounds = true
         overlay.addSubview(content)
-        host.addSubview(overlay)
+        surface.addSubview(overlay)
         openBackgroundOverlays[dialogId] = overlay
       } else {
         showAppPopover(host, dialogId, content, anchorView) { [weak self] closedId in
@@ -377,11 +397,11 @@ final class MacDialogHost {
     }
 
     // General modal `<dialog>` sheet (`kind == 1`).
-    guard let parentWin = host.window, let content = host.views[dialogId] else { return }
+    guard let parentWin = host.routeSheets.front ?? host.window, let content = host.views[dialogId]
+    else { return }
     let w = max(240, spec.width > 0 ? spec.width : 360)
     let h = max(120, spec.height > 0 ? spec.height : 240)
     let frame = NSRect(x: 0, y: 0, width: w, height: h)
-    let background = ProcessInfo.processInfo.arguments.contains("--exact-background")
     let sheetWin: NSWindow
     if let panel = macGlassPanel(self, dialogId, snapshot, frame) {
       sheetWin = panel
@@ -401,13 +421,13 @@ final class MacDialogHost {
       // Present the modal `<dialog>` centered over a dimmed backdrop scrim inside `SessionView`
       // with an outer shadow container and inner clipped card so rounded corners AND elevation
       // shadow both render cleanly in headless PNG captures (`Wave 4b B4`, `Wave 5c P1`).
-      let scrim = NSView(frame: host.bounds)
+      let scrim = NSView(frame: surface.bounds)
       scrim.wantsLayer = true
       scrim.autoresizingMask = [.width, .height]
       scrim.layer?.backgroundColor = NSColor(white: 0, alpha: 0.36).cgColor
       scrim.layer?.zPosition = 9_999
-      let x = floor(max(0, (host.bounds.width - w) * 0.5))
-      let y = floor(max(0, (host.bounds.height - h) * 0.5))
+      let x = floor(max(0, (surface.bounds.width - w) * 0.5))
+      let y = floor(max(0, (surface.bounds.height - h) * 0.5))
       let cardFrame = NSRect(x: x, y: y, width: w, height: h)
       let shadowHost = NSView(frame: cardFrame)
       shadowHost.wantsLayer = true
@@ -426,7 +446,7 @@ final class MacDialogHost {
       content.layer?.masksToBounds = true
       shadowHost.addSubview(content)
       scrim.addSubview(shadowHost)
-      host.addSubview(scrim)
+      surface.addSubview(scrim)
       openBackgroundOverlays[dialogId] = scrim
       focusInitialField()
       return
@@ -510,7 +530,6 @@ final class MacDialogHost {
     let alertWin = alert?.window
     let sheetWin = openSheets.removeValue(forKey: dialogId)
     let hadPopover = openPopovers.removeValue(forKey: dialogId) != nil
-    let background = ProcessInfo.processInfo.arguments.contains("--exact-background")
     if let alertWin, !background {
       if let parentWin = alertWin.sheetParent ?? host?.window {
         transitions.performImmediate {
@@ -540,7 +559,8 @@ final class MacDialogHost {
     } else if !hadAlert, let host, let content = host.views[dialogId] {
       content.removeFromSuperview()
       content.isHidden = true
-      host.addSubview(content)
+      let parent = host.snapshot.map { host.placement(dialogId, in: $0).0 } ?? host
+      parent.addSubview(content)
     }
     openBackgroundOverlays.removeValue(forKey: dialogId)?.removeFromSuperview()
     reportPresentedStack()

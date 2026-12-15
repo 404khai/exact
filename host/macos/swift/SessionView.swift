@@ -36,6 +36,7 @@ final class SessionView: NSView {
   var glassBackdrops = MacGlassBackdrops()
   let routeRoots = AppRouteRoots()
   var routeOwners = AppRouteOwners()
+  let routeSheets = AppRouteSheets()
   var windowUpdates = AppWindowUpdates()
   var openingKeys = AppOpeningKeys()
   var shortcutInput = AppShortcutInput()
@@ -113,12 +114,14 @@ final class SessionView: NSView {
   // A close intent can arrive inside take(). Finish that borrow before freeing the engine.
   func retireWindow() {
     retired = true
+    routeSheets.retire()
     retireMacStatusItems(self)
     callsStorage = nil
     DispatchQueue.main.async { [self] in teardownForTermination() }
   }
 
   func teardownForTermination() {
+    routeSheets.retire()
     openingKeys.stop()
     shortcutInput.cancel()
     pointerInput.cancel()
@@ -360,7 +363,7 @@ final class SessionView: NSView {
   }
 
   func take() {
-    guard !retired, let session else { return }
+    guard !retired, let session, !routeSheets.deferTake() else { return }
     // Always re-arm the repeating clock before checking whether this turn produced a visible
     // scene revision (`Wave 3b Bug #2`, matching iOS `ApplierTake.swift`): a tick whose state
     // update produces no visual delta returns `nil` from `exact_session_take`, and returning
@@ -412,6 +415,7 @@ final class SessionView: NSView {
       _ = acknowledgeAppRevision(self, session, &ack)
       settleMacAccessory(self)
       viewport.applied(self, session, revision)
+      routeSheets.settle(self)
       acknowledgeAppHostCommands(self, session, &ack)
       drainClipboardWrites(self)
       drainAppWindowIntents(self)
@@ -555,6 +559,7 @@ final class SessionView: NSView {
   }
 
   func presentRefusal(_ message: String) {
+    routeSheets.retire()
     openingKeys.stop()
     shortcutInput.cancel()
     if isPrimaryWindow, firstFrameTime == nil { macDeliveryRefused() }

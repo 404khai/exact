@@ -1071,10 +1071,14 @@ extension ExactMacAppDelegate {
       precondition(contact.accessibilityURL() == nil && newLink.accessibilityURL() == nil)
       key("return_inbox", "\t", 48, awaitRow: 0)
       until("original inbox") { find("thread-0") != nil && text("checked") == "0 selected" }
+      report["archive_first_ms"] = checkMailArchive(host, find) { value, code, expected in
+        key("archive_step", value, code, expecting: expected)
+      }
+      key("tab_rows", "\t", 48, awaitRow: 50_000)
+      key("tab_rows", "\t", 48, awaitRow: 0)
       moveList(to: scroll.mainAxis().maximum)
       settle()
       window.becomeKey()
-      print("Checked native controls, selection after scrolling and archive after row reuse")
     }
 
     // Exercise cache invalidation after collecting timing and memory samples.

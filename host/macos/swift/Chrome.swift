@@ -148,7 +148,10 @@ final class MacToolbarHost: NSObject, NSToolbarDelegate, NSToolbarItemValidation
   }
 
   @objc private func handleBack(_ sender: Any?) {
-    _ = host?.performNavigationBack()
+    guard let host, !host.routeSheets.transitioning, macInputWindow(host)?.toolbar === toolbar,
+      let item = sender as? NSToolbarItem, item === toolbar.items.first, item.isEnabled
+    else { return }
+    _ = host.performNavigationBack()
   }
 
   @objc private func handleItem(_ sender: AnyObject?) {
@@ -160,7 +163,10 @@ final class MacToolbarHost: NSObject, NSToolbarDelegate, NSToolbarItemValidation
     } else {
       return
     }
-    _ = host?.performAccessiblePress(UInt32(clamping: tag))
+    guard let host, !host.routeSheets.transitioning, macInputWindow(host)?.toolbar === toolbar,
+      toolbar.items.contains(where: { $0.isEnabled && ($0 === sender || $0.view === sender) })
+    else { return }
+    _ = host.performAccessiblePress(UInt32(clamping: tag))
   }
 }
 

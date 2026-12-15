@@ -303,11 +303,47 @@ generation can release a live page.
 Detach before ending the sheet if the page survives. Clearing a
 measurement alone leaves the page in place.
 
-The direct and worker `mail::list_navigation` exercises attach the pages
-to offscreen AppKit sheets. Check the native superview and window through
-a push, a nested presentation and both returns. The test drives the
-windows explicitly. Automatic presentation, toolbar ownership and focus
-restoration need a live window check.
+#### Presentation and return
+
+After scene acknowledgement, reconcile the selected modal groups with
+the attached sheets. The root visit identifies the window. The page's
+generation identifies its mounted view. A changed page generation requires
+a fresh attachment and measurement in the same window, even when the
+entry table stays unchanged. An incremental revision must remove the
+previous generation before replacing it. Check those removals against
+the retained route roots. An ordinary layout update with no removals
+or entry changes needs no further scan of the changed nodes.
+
+Keep a common prefix, dismiss obsolete windows deepest first and
+consult the latest selection when each dismissal completes. A nested sheet can open on a live parent
+immediately. A replacement at the same level waits for the old sheet
+to finish. A chain containing a full-screen presentation stays together
+in the document. Tear down retired sessions without waiting for callbacks.
+
+Fit the initial page to the presenting content. Let a resizable presenter
+on a screen open resizable sheets. Without a screen AppKit can constrain
+a resizable sheet to one pixel. After opening, measure the native content
+view after layout. Coalesce intermediate safe-area changes. A measurement
+cannot resize the window that supplied it.
+
+Keep the document toolbar in the document. Read the heading, actions and
+Back for each sheet from its visible page. Only the foreground window
+can dispatch its toolbar actions. Route cancellation through Back. A
+nested dialog belongs to its presenting window. In background mode,
+position its overlay in the same content view. Wait for its native
+dismissal before closing or replacing the presenter, even if the same
+revision removed both from the scene. On return, restore the
+previous responder only if its window is exposed and still owns it.
+
+The direct and worker `mail::list_navigation` exercises open Compose
+through a route, push an address picker and open a nested confirmation.
+Check actual AppKit windows, independent sizes and insets, toolbar
+buttons, enabled and disabled Back, focus on return and reopening.
+Switch the picker between all and recent addresses on the same visit.
+The page and actions change while the sheet retains its window and
+responds to local inset and size changes. Exercise a generation-only
+removal separately at the host boundary.
+These offscreen checks do not establish frontmost VoiceOver behavior.
 
 #### Opacity keyframes
 
@@ -1242,6 +1278,17 @@ mail window turns on selection mode, checks rows at opposite ends of
 the list and switches mailboxes. It archives a checked row distinct from
 the cursor and checks the pop-up value, switch state and slider step.
 
+Archive removes the checked messages or, with no selection, the active
+message. Earlier removals stay out of the local inbox. After removing
+the last row, keep the cursor on the last surviving message. One undo
+restores the previous membership, cursor and checkboxes. The hidden
+exercise records the first 24 consecutive removals in `archive_first_ms`
+through the expected count and layout, then verifies the message IDs
+outside the timed interval. It runs the page down to zero rows and
+undoes the final removal. On a separate archive and undo, twelve
+surviving views must shift by one row and keep their identity. Only
+the one whose selection changes should request a repaint.
+
 External links can share the list worker. AppKit resolves them from the
 displayed frame without borrowing Core. The mail test substitutes a
 window-local opener and checks mail and web destinations by accessibility,
@@ -1552,6 +1599,14 @@ the accessible label. Key shared images by the run ranges and styles
 and by the active appearance, since a child can change color while the
 parent keeps the same ink. The two system label width tests check
 advances and pixels across edits, appearance changes and scale changes.
+
+Resolve the default label color and the default SVG `currentColor` in the
+inherited AppKit appearance. A vibrant appearance can change opacity
+within the same light or dark scheme. A view reuses its last text bitmap
+only under the same appearance. Authored colors still follow their
+light and dark values. Both label tests compare the title pixels and
+icon stroke to AppKit across eight appearances, including the vibrant
+and high contrast variants.
 
 Track whether the view drew a background, border or rounded corners.
 AppKit can coalesce updates, so the next label configuration alone cannot

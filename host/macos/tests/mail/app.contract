@@ -21,6 +21,8 @@ component Mail:
   state batch = 10
   state done: number[200] = []
   state previous: number[200] = []
+  state previousChecked: number[200] = []
+  state previousCursor = 0
   state mode = "list"
   state query = ""
   state recipients = ""
@@ -69,10 +71,20 @@ component Mail:
   action aimThread(id: number):
     aimed = id
 
-  action archiveThread(id: number):
+  action rememberArchive(count: number):
     previous = done
-    done = done.concat([id])
+    previousChecked = checked
+    previousCursor = cursor
     pointed = -1
+    let remaining = inbox.length - count
+    if cursor >= remaining:
+      cursor = remaining > 0 ? remaining - 1 : 0
+
+  action archiveThread(id: number):
+    if id >= 0 && !done.includes(id):
+      rememberArchive(1)
+      done = done.concat([id])
+      checked = checked.filter(item => item != id)
 
   action selectThread(id: number, enabled: bool):
     if enabled && !checked.includes(id):
@@ -93,6 +105,8 @@ component Mail:
     checked = []
     done = []
     previous = []
+    previousChecked = []
+    previousCursor = 0
 
   action openPalette:
     mode = "palette"
@@ -131,13 +145,19 @@ component Mail:
         moveTo(cursor - 1)
       elif keyName == "s":
         selecting = !selecting
-      elif keyName == "x":
+      elif keyName == "x" && active >= 0:
         checked = checked.includes(active) ? checked.filter(id => id != active) : checked.concat([active])
       elif keyName == "e":
-        previous = done
-        done = checked.length == 0 ? [active] : checked
-      elif keyName == "z":
+        if checked.length == 0:
+          archiveThread(active)
+        else:
+          rememberArchive(checked.length)
+          done = done.concat(checked)
+          checked = []
+      elif keyName == "z" && done.length > previous.length:
         done = previous
+        checked = previousChecked
+        cursor = previousCursor
       elif keyName == "Tab":
         switchBox()
       elif keyName == "Enter":

@@ -1634,7 +1634,6 @@ grow = [
   [23, "Publish Return policy alongside the signed Tab rank in the AppKit scene (LLP 1172.015 E11)."],
   [2, "Mark explicit Tab ranks and retained focus in native keyboard hints (LLP 1172.015 E11)."],
   [58, "Keep the current native view size in layout with mount and generation checks (LLP 1024 and 1172.023.000 R14)."],
-  [1, "Omit native scroll spacing from products that build without the standard library (LLP 1172.002 E7, P9)."],
   [-3, "Use the mounted leaf and native target checks for Android rotation and Apple presentation (LLP 1172.012 E1)."],
   [5, "Share the theme collision check across native rotation presenters (LLP 1172.012 E1)."],
   [1, "Keep every value refusal from the shared native motion check visible with host controls (LLP 1172.012 E1)."],
@@ -3236,6 +3235,10 @@ grow = [
   [79, "Keep mounted modal pages in their AppKit sheet across placement updates. LLP 1252 D3."],
   [90, "Open named windows, restore the Settings pane and frame and show its heading. LLP 1252 section 8."],
   [18, "Keep completed bundled pixels while checking the next row's image size. LLP 1252 section 8."],
+  [-9, "Share the inherited AppKit label color between text and vector drawing. LLP 1252 section 9."],
+  [321, "Open AppKit route sheets and keep their content, controls and focus local. LLP 1252 D3."],
+  [12, "Reattach a replacement page in the same AppKit sheet. LLP 1252 D3."],
+  [2, "Use removal records for route replacements without rescanning changed nodes. LLP 1252 D3."],
 ]
 
 [[piece]]

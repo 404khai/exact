@@ -573,9 +573,38 @@ fn emit_router_and_href_links(selected: &SelectedPlan, swift: &mut String) {
     if selected.route_sheets && selected.captured.is_some() && !selected.origin {
         swift.push_str(include_str!("../swift/RouteOwners.swift"));
         swift.push_str(include_str!("../swift/RoutePlacement.swift"));
+        swift.push_str(include_str!("../swift/RouteSheets.swift"));
+        if selected.dialogs && selected.native_hints {
+            swift.push_str(
+                r#"@MainActor func waitingForDialog(_ host: SessionView) -> Bool {
+  guard let dialogs = host.dialogHostStorage as? MacDialogHost else { return false }
+  return dialogs.transitions.waitForDismissal { [weak host] in
+    if let host { host.routeSheets.settle(host) }
+  }
+}
+"#,
+            );
+        } else {
+            swift.push_str(
+                "@inline(__always) func waitingForDialog(_ host: SessionView) -> Bool { false }\n",
+            );
+        }
+        if !(selected.nav_chrome && selected.native_hints) {
+            swift.push_str("@inline(__always) func syncRouteToolbars(_ host: SessionView, _ snapshot: Snapshot) {}\n");
+        }
     } else {
         swift.push_str(
-            r#"struct AppRouteOwners {
+            r#"struct AppRouteSheets {
+  @inline(__always) var front: NSWindow? { nil }
+  @inline(__always) var toolbar: AnyObject? { nil }
+  @inline(__always) func prepare(_ entries: [ExactSceneEntry]) -> Bool { false }
+  @inline(__always) var transitioning: Bool { false }
+  @inline(__always) func deferTake() -> Bool { false }
+  @inline(__always) func settle(_ host: SessionView) {}
+  @inline(__always) func changedChrome() {}
+  @inline(__always) func retire() {}
+}
+struct AppRouteOwners {
   @inline(__always) var hasMounts: Bool { false }
   @inline(__always) func pane(_ id: UInt32, _ generation: UInt32) -> NSView? { nil }
   @inline(__always) func retainMounted(_ snapshot: Snapshot) {}
@@ -845,7 +874,7 @@ func isExternallyHostedAppDialog(_ host: SessionView, _ dialogId: UInt32) -> Boo
   (host.dialogHostStorage as? MacDialogHost)?.isExternallyHostedDialog(dialogId) ?? false
 }
 func macInputWindow(_ host: SessionView) -> NSWindow? {
-  (host.dialogHostStorage as? MacDialogHost)?.inputWindow ?? host.window
+  (host.dialogHostStorage as? MacDialogHost)?.inputWindow ?? host.routeSheets.front ?? host.window
 }
 func appDialogsPresentedCount(_ host: SessionView) -> Int {
   (host.dialogHostStorage as? MacDialogHost)?.presentedCount ?? 0
@@ -937,7 +966,7 @@ func snapshotDialogSpec(_ snapshot: Snapshot, _ id: UInt32) -> MacDialogSpec? {
 ) {}
 @inline(__always) func closeAppPopover(_ host: SessionView, _ dialogId: UInt32) {}
 @inline(__always) func isExternallyHostedAppDialog(_ host: SessionView, _ dialogId: UInt32) -> Bool { false }
-@inline(__always) func macInputWindow(_ host: SessionView) -> NSWindow? { host.window }
+@inline(__always) func macInputWindow(_ host: SessionView) -> NSWindow? { host.routeSheets.front ?? host.window }
 @inline(__always) func appDialogsPresentedCount(_ host: SessionView) -> Int { 0 }
 @inline(__always) func appOpenDialogsCount(_ host: SessionView) -> Int { 0 }
 @inline(__always) func requestCloseAppDialog(_ host: SessionView, _ dialogId: UInt32) {}
@@ -1076,53 +1105,81 @@ func syncAppToolbarChrome(
     }
     let (title, symbol, label) = decodeMacChromeSpec(raw)
     let display = title.isEmpty ? (label.isEmpty ? "Action" : label) : title
-    let enabled = (node.flags & SceneFlag.disabled) == 0 && !snapshot.inert(id)
-      && snapshot.acceptsTarget(id, generation: node.generation) && (row.flags & (1 << 1)) == 0
+    // The native action replaces its covered header. Scene admission excludes
+    // that cover alone while retaining disabled, authored inert and modal checks.
+    let enabled = snapshot.acceptsTarget(id, generation: node.generation) && (row.flags & (1 << 1)) == 0
     let item = MacToolbarHost.ItemSpec(identifier: "exact.chrome.\(id)", title: display,
       toolTip: macAdvisoryTitle(snapshot, id), symbolName: symbol.isEmpty ? nil : symbol,
       nodeId: id, enabled: enabled)
     return MacToolbarHost.Action(route: row.route, ordinal: row.ordinal, trailing: (row.flags & 1) != 0, item: item)
   }
-  let backChanged = th.back.map { changed.contains($0.id) || removed.contains($0.id) } ?? false
+  let backChanged = appToolbarBack(host).map { changed.contains($0.id) || removed.contains($0.id) } ?? false
   guard updated || whole || routesChanged || modalChanged || backChanged else { return }
-  let activeRoutes = host.routeRoots.toolbarRoutes
-  let items = th.actions.values.filter { action in
-    activeRoutes.isEmpty || action.route == 0 || activeRoutes.contains(action.route)
-  }.sorted {
-    $0.trailing != $1.trailing ? !$0.trailing : $0.ordinal < $1.ordinal
-  }.map(\.item)
-  let showBack = host.routeRoots.showBack
-  if let route = host.routeRoots.backRoute, route != 0,
-    let chrome: ExactSceneChrome = snapshot.row(route, .chrome),
-    chrome.header != 0, chrome.bar != 2, chrome.back != 0 {
-    th.bindBack(chrome, in: snapshot, dialogOpen: appOpenDialogsCount(host) > 0)
-  } else {
-    th.back = nil
-  }
-  if items.isEmpty && !showBack {
-    th.sync(items: [], showBack: false)
-    if win.toolbar === th.toolbar {
-      let prevSize = host.bounds.size
-      win.toolbar = nil
+  host.routeSheets.changedChrome()
+  installMacToolbar(host, snapshot, win, th, th, host.routeRoots.toolbarRoutes,
+    host.routeRoots.showBack, host.routeRoots.backRoute)
+}
+private func installMacToolbar(_ host: SessionView, _ snapshot: Snapshot, _ win: NSWindow,
+  _ source: MacToolbarHost, _ th: MacToolbarHost, _ activeRoutes: Set<UInt32>,
+  _ showBack: Bool, _ backRoute: UInt32?) {
+    let actions = source.actions.values
+    let items = actions.filter { action in
+      activeRoutes.isEmpty || action.route == 0 || activeRoutes.contains(action.route)
+    }.sorted {
+      $0.trailing != $1.trailing ? !$0.trailing : $0.ordinal < $1.ordinal
+    }.map(\.item)
+    if let route = backRoute, route != 0,
+      let chrome: ExactSceneChrome = snapshot.row(route, .chrome),
+      chrome.header != 0, chrome.bar != 2, chrome.back != 0 {
+      th.bindBack(chrome, in: snapshot, dialogOpen: appOpenDialogsCount(host) > 0)
+    } else {
+      th.back = nil
+    }
+    if items.isEmpty && !showBack {
+      th.sync(items: [], showBack: false)
+      if win.toolbar === th.toolbar {
+        let prevSize = win.contentView?.bounds.size ?? .zero
+        win.toolbar = nil
+        if prevSize.width > 0 && prevSize.height > 0 {
+          win.setContentSize(prevSize)
+        }
+      }
+      return
+    }
+    th.sync(items: items, showBack: showBack)
+    if win.toolbar !== th.toolbar {
+      // Preserve `SessionView`'s exact content size across `win.toolbar` attachment so AppKit
+      // never adds a +32pt dead band below the laid-out scene (`Wave 5a B2`).
+      let prevSize = win.contentView?.bounds.size ?? .zero
+      win.toolbar = th.toolbar
       if prevSize.width > 0 && prevSize.height > 0 {
         win.setContentSize(prevSize)
       }
     }
-    return
-  }
-  th.sync(items: items, showBack: showBack)
-  if win.toolbar !== th.toolbar {
-    // Preserve `SessionView`'s exact content size across `win.toolbar` attachment so AppKit
-    // never adds a +32pt dead band below the laid-out scene (`Wave 5a B2`).
-    let prevSize = host.bounds.size
-    win.toolbar = th.toolbar
-    if prevSize.width > 0 && prevSize.height > 0 {
-      win.setContentSize(prevSize)
-    }
+}
+"#,
+        );
+        if selected.route_sheets && selected.captured.is_some() && !selected.origin {
+            swift.push_str(
+                r#"@MainActor func syncRouteToolbars(_ host: SessionView, _ snapshot: Snapshot) {
+  guard let th = host.toolbarHostStorage as? MacToolbarHost else { return }
+  for sheet in host.routeSheets.windows {
+    guard let route = sheet.route else { continue }
+    let owner = sheet.toolbarStorage as? MacToolbarHost
+      ?? MacToolbarHost(identifier: "exact.sheet.\(ObjectIdentifier(sheet).hashValue)", host: host)
+    sheet.toolbarStorage = owner
+    let title = stringBytes { exact_snapshot_side_text(snapshot.raw, SceneTable.chrome.rawValue, UInt64(route), $0) }
+    if sheet.title != title { sheet.title = title }
+    installMacToolbar(host, snapshot, sheet, th, owner, [route], sheet.pushed, sheet.pushed ? route : nil)
   }
 }
+"#,
+            );
+        }
+        swift.push_str(
+            r#"
 func appToolbarBack(_ host: SessionView) -> (id: UInt32, enabled: Bool)? {
-  (host.toolbarHostStorage as? MacToolbarHost)?.back
+  ((host.routeSheets.toolbar ?? host.toolbarHostStorage) as? MacToolbarHost)?.back
 }
 func isAppToolbarChromeNode(_ snapshot: Snapshot, _ id: UInt32) -> Bool {
   let row: ExactSceneChromeItem? = snapshot.row(id, .chromeitem)

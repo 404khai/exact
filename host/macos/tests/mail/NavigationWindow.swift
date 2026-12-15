@@ -319,34 +319,26 @@ extension ExactMacAppDelegate {
       precondition(host.keyLoopRebuildCount == before + 1)
     }
     backToInbox(from: "detail")
+    let invoker = mounted("compose")!
+    precondition(window.makeFirstResponder(invoker), "Compose focus refused")
+    let documentToolbar = window.toolbar
+    let documentItems = documentToolbar?.items.map(\.label)
+    precondition(documentItems == ["Layout"], "Inbox needs a document toolbar")
     precondition(host.performAccessiblePress(find("compose")!))
     until("compose sheet") { mounted("editor") != nil }
     let editor = mounted("editor")!
     let owner = ExactContentOwnerId(
       node: find("editor")!, generation: host.snapshot!.node(find("editor")!)!.generation)
     let allocation = NSRect(x: 0, y: 0, width: 438, height: 312)
-    let paneWindow = NSWindow(
-      contentRect: allocation, styleMask: [.titled], backing: .buffered, defer: true)
-    paneWindow.isReleasedWhenClosed = false
-    let pane = AppRoutePane(frame: allocation)
-    paneWindow.contentView = pane
+    guard let paneWindow = editor.window, paneWindow.sheetParent === window,
+      let pane = editor.superview as? AppRoutePane
+    else { fatalError("Compose stayed in the document") }
     let parentInsets = host.additionalSafeAreaInsets
-    precondition(!host.attachRoute(owner, to: pane))
-    var completed = false
-    window.beginSheet(paneWindow) { _ in completed = true }
-    until("sheet attachment") { paneWindow.sheetParent === window }
-    precondition(host.attachRoute(owner, to: pane))
-    precondition(editor.window === paneWindow)
-    func attach(_ name: String, to content: AppRoutePane) {
-      let id = find(name)!
-      let key = ExactContentOwnerId(node: id, generation: host.snapshot!.node(id)!.generation)
-      let page = host.views[id]!
-      precondition(host.attachRoute(key, to: content))
-      host.routeOwners.update(host, key, content: content, cover: true)
-      host.take()
-      until("page allocation") { page.bounds.size == content.bounds.size }
-      precondition(page.superview === content && page.frame.origin == .zero)
-    }
+    precondition(!host.attachRoute(owner, to: AppRoutePane(frame: allocation)))
+    precondition(
+      window.toolbar === documentToolbar && window.toolbar?.items.map(\.label) == documentItems)
+    precondition(macInputWindow(host) === paneWindow && paneWindow.title == "Compose")
+    paneWindow.setContentSize(allocation.size)
     func checkEdges(_ top: CGFloat, _ size: CGSize) {
       until("local top \(top) in \(size)") {
         guard let local = host.snapshot?.node(find("local-top")!),
@@ -368,7 +360,6 @@ extension ExactMacAppDelegate {
       host.additionalSafeAreaInsets = value
       window.layoutIfNeeded()
       precondition(pane.safeAreaInsets.top == local)
-      report(pane)
       checkEdges(local, allocation.size)
       precondition(editor.superview === pane && editor.window === paneWindow)
       let revision = host.snapshot!.header.revision
@@ -388,8 +379,26 @@ extension ExactMacAppDelegate {
     host.take()
     checkEdges(pane.safeAreaInsets.top, allocation.size)
     precondition(editor.superview === pane)
-    func labels() -> [String] { window.toolbar?.items.map(\.label) ?? [] }
+    func labels() -> [String] { paneWindow.toolbar?.items.map(\.label) ?? [] }
     precondition(labels().contains("Save"), "missing sheet action \(labels())")
+    func button(_ owner: NSWindow, _ label: String) -> NSButton {
+      owner.layoutIfNeeded()
+      guard let toolbar = owner.toolbar, toolbar.isVisible,
+        let control = toolbar.visibleItems?.first(where: { $0.label == label })?.view as? NSButton,
+        control.window === owner, !control.isHiddenOrHasHiddenAncestor, !control.visibleRect.isEmpty
+      else { fatalError("unreachable toolbar control \(label)") }
+      return control
+    }
+    precondition(host.performAccessiblePress(find("review-send")!))
+    until("background confirmation") { appOpenDialogsCount(host) == 1 }
+    guard let overlay = mounted("review-dialog")?.superview?.superview,
+      overlay.superview === pane, overlay.frame == pane.bounds,
+      macInputWindow(host) === paneWindow
+    else { fatalError("dialog covered the document") }
+    precondition(host.performAccessiblePress(find("cancel-send")!))
+    until("background confirmation dismissed") { appOpenDialogsCount(host) == 0 }
+    precondition(overlay.superview == nil)
+    let save = button(paneWindow, "Save")
     precondition(host.performAccessiblePress(find("choose")!))
     until("address") { mounted("address") != nil }
     guard editor.isHidden, !labels().contains("Save"), labels().contains("Accept") else {
@@ -399,6 +408,10 @@ extension ExactMacAppDelegate {
     let addressKey = ExactContentOwnerId(
       node: find("address")!, generation: host.snapshot!.node(find("address")!)!.generation)
     let pixel = mounted("pixel")!
+    precondition(address.window === paneWindow && address.superview === pane)
+    precondition(paneWindow.title == "Address")
+    let attached = pixel.frame
+    precondition(host.detachRoute(addressKey, from: pane))
     let beforeMove = pixel.frame
     let scale = PixelGrid(scale: host.textScale)
     let localX = scale.snap(0.3125)
@@ -407,58 +420,164 @@ extension ExactMacAppDelegate {
       "need fractional offset \(address.frame) \(beforeMove) \(host.textScale)")
     precondition(host.attachRoute(addressKey, to: pane))
     precondition(pixel.frame.minX == localX, "old pixel origin after attach")
-    precondition(host.detachRoute(addressKey, from: pane))
-    precondition(pixel.frame == beforeMove, "sheet pixel origin after detach")
-    attach("address", to: pane)
+    precondition(attached == pixel.frame, "wrong initial sheet origin")
+    until("address allocation") { address.bounds.size == pane.bounds.size }
     precondition(editor.isHidden && editor.superview === pane)
     precondition(labels().contains("Back"))
+    let lock = mounted("lock")!
+    precondition(paneWindow.makeFirstResponder(lock), "Lock focus refused")
+    let oldBack = paneWindow.toolbar!.items.first!
     precondition(host.performAccessiblePress(find("confirm-link")!))
     until("nested sheet") { mounted("confirmation") != nil }
-    let innerFrame = NSRect(x: 0, y: 0, width: 272, height: 172)
-    let inner = NSWindow(
-      contentRect: innerFrame, styleMask: [.titled], backing: .buffered, defer: true)
-    inner.isReleasedWhenClosed = false
-    let nested = AppRoutePane(frame: innerFrame)
-    inner.contentView = nested
-    var childDone = false
-    paneWindow.beginSheet(inner) { _ in childDone = true }
-    until("nested attachment") { inner.sheetParent === paneWindow }
-    attach("confirmation", to: nested)
+    let confirmation = mounted("confirmation")!
+    guard let inner = confirmation.window, inner.sheetParent === paneWindow,
+      let nested = confirmation.superview as? AppRoutePane
+    else { fatalError("Missing nested sheet") }
+    precondition(macInputWindow(host) === inner && inner.title == "Confirm address")
+    precondition(inner.toolbar?.items.map(\.label) == ["Close"])
+    inner.setContentSize(NSSize(width: 272, height: 172))
+    inner.layoutIfNeeded()
+    until("nested allocation") { confirmation.bounds.size == NSSize(width: 272, height: 172) }
     precondition(!host.attachRoute(owner, to: nested))
     precondition(!host.detachRoute(owner, from: nested))
     precondition(address.superview === pane && editor.superview === pane)
-    precondition(labels() == ["Close"], "nested sheet toolbar \(labels())")
-    precondition(host.performNavigationBack())
-    until("restore address") { find("confirmation") == nil }
-    paneWindow.endSheet(inner)
-    until("nested dismissal") { childDone }
-    inner.close()
+    precondition(labels().contains("Accept") && !labels().contains("Close"))
+    _ = button(inner, "Close")
+    _ = NSApp.sendAction(oldBack.action!, to: oldBack.target, from: oldBack)
+    precondition(macInputWindow(host) === inner)
+    inner.cancelOperation(nil)
+    until("restore address") {
+      find("confirmation") == nil && inner.sheetParent == nil && macInputWindow(host) === paneWindow
+    }
     precondition(address.superview === pane && editor.superview === pane)
+    precondition(paneWindow.firstResponder === lock, "Lost focus after nested sheet")
     precondition(mounted("address") === address && labels().contains("Accept") && editor.isHidden)
+    let visit = host.snapshot!.entries.first { $0.node == addressKey.node }!.visit
+
+    // A generation-only replacement retains its entry and removes the old node.
+    // Supply the prior attachment and the removal that precedes this snapshot.
+    let prior = addressKey.generation &- 1
+    let key = UInt64(prior) << 32 | UInt64(addressKey.node)
+    func applyRemoval(_ table: SceneTable, _ value: UInt64) {
+      let removal = ExactSceneRemoval(key: value, table: table.rawValue)
+      _ = [removal].withUnsafeBufferPointer { rows in
+        host.routeRoots.update(host, host.snapshot!, entriesChanged: false, removals: rows)
+      }
+    }
+    applyRemoval(.paint, UInt64(addressKey.node))
+    applyRemoval(.node, UInt64(find("lock")!))
+    precondition(!host.routeSheets.transitioning, "unrelated removal reconciled sheets")
+    host.routeOwners.mounts[addressKey.node] = .init(generation: prior, pane: pane)
+    address.removeFromSuperview()
+    applyRemoval(.node, key)
+    host.routeSheets.settle(host)
+    guard host.routeOwners.pane(addressKey.node, addressKey.generation) === pane,
+      address.superview === pane, address.window === paneWindow
+    else { fatalError("replacement without an entry delta lost its sheet") }
+    let resized = NSSize(width: 410, height: 285)
+    paneWindow.setContentSize(resized)
+    paneWindow.layoutIfNeeded()
+    until("replacement allocation") { address.bounds.size == resized }
+    paneWindow.setContentSize(allocation.size)
+    paneWindow.layoutIfNeeded()
+    until("restore replacement allocation") { address.bounds.size == allocation.size }
     precondition(host.performAccessiblePress(find("lock")!))
     until("disabled modal Back") { appToolbarBack(host)?.enabled == false }
-    window.toolbar?.validateVisibleItems()
-    guard let item = window.toolbar?.items.first, item.label == "Back", !item.isEnabled,
+    paneWindow.toolbar?.validateVisibleItems()
+    guard let item = paneWindow.toolbar?.items.first, item.label == "Back", !item.isEnabled,
       appToolbarBack(host)?.id == find("cancel"), !host.performNavigationBack()
     else { fatalError("disabled modal Back left the address picker") }
     precondition(host.performAccessiblePress(find("lock")!))
     until("enabled modal Back") { appToolbarBack(host)?.enabled == true }
-    window.toolbar?.validateVisibleItems()
-    precondition(window.toolbar?.items.first === item && item.isEnabled)
-    precondition(host.performNavigationBack())
+    paneWindow.toolbar?.validateVisibleItems()
+    precondition(paneWindow.toolbar?.items.first === item && item.isEnabled)
+    let retiredAccept = button(paneWindow, "Accept")
+    precondition(host.performAccessiblePress(find("use-recent")!))
+    until("replace the address page") {
+      mounted("recent")?.bounds.size == allocation.size && find("address") == nil
+    }
+    let recent = mounted("recent")!
+    let recentID = find("recent")!
+    guard let replacement = host.snapshot!.entries.first(where: { $0.visit == visit }),
+      recentID != addressKey.node, replacement.node == recentID, recent.superview === pane,
+      recent.window === paneWindow,
+      address.window == nil, host.routeOwners.pane(addressKey.node, addressKey.generation) == nil,
+      paneWindow.title == "Recent", labels().contains("All"), !labels().contains("Accept")
+    else { fatalError("same visit failed to transfer the address page") }
+    precondition(
+      host.routeOwners.pane(recentID, host.snapshot!.node(recentID)!.generation) === pane)
+    precondition(host.routeOwners.update(host, addressKey, content: nil, cover: true) == 0)
+    _ = NSApp.sendAction(retiredAccept.action!, to: retiredAccept.target, from: retiredAccept)
+    paneWindow.setContentSize(resized)
+    pane.additionalSafeAreaInsets = NSEdgeInsets(top: 17, left: 0, bottom: 0, right: 0)
+    paneWindow.layoutIfNeeded()
+    until("resize the new page in the original sheet") {
+      guard let top = find("recent-top") else { return false }
+      return recent.bounds.size == resized && host.snapshot?.node(top)?.height == 17
+    }
+    button(paneWindow, "All").performClick(nil)
+    until("return to all addresses") {
+      mounted("address")?.bounds.size == resized && find("recent") == nil
+    }
+    guard let restored = find("address"), restored != addressKey.node,
+      host.snapshot!.entries.first(where: { $0.visit == visit })?.node == restored,
+      let current = host.snapshot!.node(restored),
+      host.routeOwners.pane(restored, current.generation) === pane,
+      mounted("address")?.window === paneWindow, recent.window == nil
+    else { fatalError("returning to all addresses lost the sheet") }
+    precondition(paneWindow.title == "Address" && labels().contains("Accept"))
+    paneWindow.setContentSize(allocation.size)
+    paneWindow.layoutIfNeeded()
+    until("restore allocation for all addresses") {
+      mounted("address")?.bounds.size == allocation.size
+    }
+    paneWindow.cancelOperation(nil)
     until("restore sheet") { find("address") == nil && !editor.isHidden }
     precondition(mounted("editor") === editor && labels().contains("Save"))
     precondition(editor.superview === pane && editor.window === paneWindow)
     checkEdges(pane.safeAreaInsets.top, allocation.size)
-    precondition(host.detachRoute(owner, from: pane))
-    report(nil)
-    checkEdges(host.safeAreaInsets.top, host.bounds.size)
-    precondition(editor.window === window)
-    window.endSheet(paneWindow)
-    until("sheet dismissal") { completed }
-    paneWindow.close()
-    precondition(host.performNavigationBack())
-    until("close sheet") { find("editor") == nil && !list.isHiddenOrHasHiddenAncestor }
+    let currentSave = button(paneWindow, "Save")
+    precondition(currentSave.isEnabled, "Covered header disabled its own Save action")
+    currentSave.performClick(nil)
+    until("close sheet") {
+      find("editor") == nil && !list.isHiddenOrHasHiddenAncestor && paneWindow.sheetParent == nil
+        && macInputWindow(host) === window
+    }
+    precondition(
+      window.toolbar === documentToolbar && window.toolbar?.items.map(\.label) == documentItems)
+    precondition(window.firstResponder === invoker, "Lost focus on sheet return")
+    precondition(host.performAccessiblePress(find("compose")!))
+    until("new sheet") { mounted("editor")?.window?.sheetParent === window }
+    let dialogs = MacDialogHost(background: false)
+    dialogs.host = host
+    host.dialogHostStorage = dialogs
+    let reopened = mounted("editor")!.window!
+    precondition(reopened !== paneWindow)
+    save.performClick(nil)
+    paneWindow.cancelOperation(nil)
+    precondition(macInputWindow(host) === reopened)
+    precondition(host.performAccessiblePress(find("review-send")!))
+    until("dialog on the reopened sheet") {
+      mounted("send-message")?.window?.sheetParent === reopened
+    }
+    let review = mounted("send-message")!.window!
+    precondition(macInputWindow(host) === review)
+    precondition(host.performAccessiblePress(find("send-message")!))
+    until("replace after confirmation") {
+      if review.sheetParent === reopened {
+        guard reopened.sheetParent === window else {
+          fatalError("presenter dismissed before dialog")
+        }
+      }
+      return mounted("receipt")?.window?.sheetParent === window
+    }
+    let receipt = mounted("receipt")!.window!
+    guard review.sheetParent == nil && reopened.sheetParent == nil && receipt !== reopened else {
+      fatalError("replacement appeared before the native dialog and its presenter closed")
+    }
+    precondition(macInputWindow(host) === receipt && receipt.title == "Sent")
+    receipt.cancelOperation(nil)
+    until("dismiss new sheet") { find("receipt") == nil && macInputWindow(host) === window }
     print("Checked list navigation, window cover, toolbar clearance, overlay hits and Back")
   }
 }
