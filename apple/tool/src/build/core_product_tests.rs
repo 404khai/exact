@@ -866,3 +866,37 @@ fn date_picker_selects_the_scene_reader_only_in_products_that_present_dates() {
         );
     }
 }
+
+#[test]
+fn only_ios_products_with_a_select_measure_option_labels() {
+    let hello = contract::compile_path(&root().join("apps/hello/app.contract")).unwrap();
+    let select = contract::compile(
+        r#"component App:
+  view:
+    select aria-label="Mood":
+      option "Calm" value="c"
+"#,
+    )
+    .unwrap();
+    for (app, enabled) in [(&hello, false), (&select, true)] {
+        let mut own = Selected::of(&BuildAction::LinkOwn(Own::Core));
+        own.register(
+            app,
+            false,
+            false,
+            true,
+            true,
+            &mut String::new(),
+            &mut String::new(),
+        )
+        .unwrap();
+        let plan = own.ios_plan(false, ("rust-native", "aarch64-apple-ios", "session"), true);
+        let args = core_archive_recipe("out", &plan, Some("links.rs")).unwrap();
+        assert_eq!(
+            args.iter().any(|a| a.contains("exact_select_control")),
+            enabled
+        );
+    }
+    let dev = dynamic_recipe("out", "aarch64-apple-ios", "rust-native", "inputs", &[]);
+    assert!(dev.iter().any(|a| a.contains("exact_select_control")));
+}
