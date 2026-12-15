@@ -210,8 +210,11 @@ pub(crate) struct Selections {
 }
 
 pub(crate) fn site_css(id: exact_kernel_style::StyleId) -> bool {
-    use exact_kernel_style::StyleId::{BoxShadow, PressHaptic};
-    matches!(id, BoxShadow | PressHaptic)
+    use exact_kernel_style::StyleId::*;
+    matches!(
+        id,
+        BoxShadow | PressHaptic | MaskImage | PositionArea | PositionTryFallbacks
+    )
 }
 
 pub(crate) fn sites(

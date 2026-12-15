@@ -229,7 +229,7 @@ fn seeded_window_turn_requires_the_draft_and_acceptance_points() {
     let runtime = super::full_transaction();
     let wire = |template| crate::window_mode::turn(&plan, template, false);
     let installed = wire(runtime.clone()).unwrap();
-    assert!(installed.contains("commitView();publishMode(mode);"));
+    assert!(installed.contains("commitView();/*cache.accept*/publishMode(mode);"));
     for anchor in [
         "/*mode.begin*/",
         "/*mode.body*/",

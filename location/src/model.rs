@@ -220,6 +220,7 @@ impl StaticPages {
 
 #[derive(Debug, Default)]
 struct RouteIndex<'a> {
+    reserve_literals: bool,
     names: BTreeMap<&'a str, usize>,
     pages: BTreeMap<&'a str, StaticPages>,
     patterns: Vec<PatternNode<'a>>,
@@ -523,7 +524,12 @@ pub struct PathPattern<'a> {
 
 /// Check disjointness of declared open URL patterns in source order.
 pub fn check_path_patterns(rows: &[PathPattern<'_>]) -> Result<(), Refusal> {
-    index_patterns(rows, |row| *row, |_| true, |_, _, _| {})
+    index_patterns(rows, false, |row| *row, |_| true, |_, _, _| {})
+}
+
+/// Check plain open patterns when earlier literals reserve their exact paths.
+pub fn check_reserved_path_patterns(rows: &[PathPattern<'_>]) -> Result<(), Refusal> {
+    index_patterns(rows, true, |row| *row, |_| true, |_, _, _| {})
 }
 
 fn segment_overlaps(a: PathPattern<'_>, sx: &str, b: PathPattern<'_>, sy: &str) -> bool {
@@ -590,6 +596,7 @@ fn check_static_paths(
 
 fn index_patterns<'a, T>(
     rows: &'a [T],
+    reserve_literals: bool,
     pattern_of: impl Fn(&'a T) -> PathPattern<'a>,
     open: impl Fn(&T) -> bool,
     mut accepted: impl FnMut(usize, &[&'a str], usize),
@@ -613,11 +620,13 @@ fn index_patterns<'a, T>(
             }
         };
         if open(item) && overlaps(&mut shapes, &pattern, visit) {
-            let truly_overlaps = !has_typed_params
+            let after_literals = reserve_literals && pattern.iter().any(|p| p.starts_with(':'));
+            let truly_overlaps = (!after_literals && !has_typed_params)
                 || rows[..i].iter().filter(|b| open(b)).any(|b| {
                     let b = pattern_of(b);
                     let y: Vec<_> = parts(b.pattern).collect();
-                    pattern.len() == y.len()
+                    (!after_literals || y.iter().any(|s| s.starts_with(':')))
+                        && pattern.len() == y.len()
                         && pattern
                             .iter()
                             .zip(&y)
@@ -679,6 +688,18 @@ impl<'a> Routes<'a> {
             RouteIndex {
                 pages: pages.into_iter().collect(),
                 lookup_visits: Some(Default::default()),
+                ..Default::default()
+            },
+        )
+    }
+
+    /// A full literal path declared before a capture reserves that one URL.
+    /// Both the lookup trie and a first-match browser codec select the literal.
+    pub fn with_reserved_literals(rows: &'a [Route<'a>]) -> Result<Self, Refusal> {
+        Self::checked(
+            rows,
+            RouteIndex {
+                reserve_literals: true,
                 ..Default::default()
             },
         )
@@ -795,6 +816,7 @@ impl<'a> Routes<'a> {
         check_static_paths(rows, &pages)?;
         index_patterns(
             rows,
+            index.reserve_literals,
             |row| PathPattern {
                 name: row.name,
                 pattern: row.pattern,
@@ -862,6 +884,21 @@ impl<'a> Routes<'a> {
         route: &str,
         params: BTreeMap<String, Parameter>,
     ) -> Result<Destination, Refusal> {
+        self.unshadowed_destination(route, params)?.ok_or_else(|| {
+            refuse(
+                Reason::UnknownRoute,
+                route,
+                "choose a path value that does not name a reserved literal",
+            )
+        })
+    }
+
+    /// A shadowed ancestor is omitted from a longer path's cold stack.
+    pub(crate) fn unshadowed_destination(
+        &self,
+        route: &str,
+        params: BTreeMap<String, Parameter>,
+    ) -> Result<Option<Destination>, Refusal> {
         let row = self.row(route)?;
         for (name, value) in &params {
             let p = row.params.iter().find(|p| p.name == name).ok_or_else(|| {
@@ -931,10 +968,24 @@ impl<'a> Routes<'a> {
                 }
             }
         }
-        Ok(Destination {
+        if self.index.reserve_literals && row.pattern.contains(':') {
+            let segments = parts(row.pattern)
+                .map(|part| match part.strip_prefix(':') {
+                    Some(name) => params[name].spelling(),
+                    None => part.to_owned(),
+                })
+                .collect::<Vec<_>>();
+            if self
+                .path_row(&segments)
+                .is_some_and(|owner| owner.name != route)
+            {
+                return Ok(None);
+            }
+        }
+        Ok(Some(Destination {
             route: route.to_owned(),
             params,
-        })
+        }))
     }
     /// Construction canonicalizes an explicitly supplied, empty default context to None.
     pub fn location(

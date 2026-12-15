@@ -1260,6 +1260,68 @@ pub fn expand_path<'a>(
 
 /// Every query read in the app's executable expressions, before route selection.
 pub fn query_calls(file: &File) -> Vec<&Expr> {
+    calls(file, "searchParam")
+}
+
+/// A named path becomes a string during lowering. Reject a call that could
+/// produce a different destination before that name is lost.
+pub fn check_reserved_paths(file: &File) -> Result<(), TypeError> {
+    let Some(routes) = &file.routes else {
+        return Ok(());
+    };
+    if file.fns.iter().any(|f| f.name == "path") {
+        return Ok(());
+    }
+    for call in calls(file, "path") {
+        let Expr::Call(_, args, span) = call else {
+            continue;
+        };
+        let [Expr::Str(name, _), values @ ..] = args.as_slice() else {
+            continue;
+        };
+        let Some(index) = routes.rows.iter().position(|r| &r.name == name) else {
+            continue;
+        };
+        let pattern = &routes.rows[index].pattern;
+        if !pattern.contains(':') {
+            continue;
+        }
+        for earlier in &routes.rows[..index] {
+            if earlier.notfound || earlier.pattern.contains(':') {
+                continue;
+            }
+            let mut input = values.iter();
+            let mut literal = earlier.pattern.split('/');
+            let matches = pattern.split('/').all(|part| {
+                let Some(value) = literal.next() else {
+                    return false;
+                };
+                if !part.starts_with(':') {
+                    return part == value;
+                }
+                match input.next() {
+                    Some(Expr::Str(s, _)) => {
+                        exact_route::encode_route_segment(s).as_deref() == Ok(value)
+                    }
+                    Some(Expr::Number(n, _)) => n.to_string() == value,
+                    Some(Expr::Bool(b, _)) => b.to_string() == value,
+                    Some(Expr::NamedArg(..)) | None => false,
+                    Some(_) => true,
+                }
+            });
+            if matches && literal.next().is_none() {
+                return err(
+                    "route-unknown",
+                    format!("path(\"{name}\", ...) could open another destination. {} is reserved for {}. Use distinct path patterns or a non-reserved literal value.", earlier.pattern, earlier.name),
+                    *span,
+                );
+            }
+        }
+    }
+    Ok(())
+}
+
+fn calls<'a>(file: &'a File, function: &str) -> Vec<&'a Expr> {
     use contract_syntax::{Node, Stmt};
     fn statements<'a>(body: &'a [Stmt], roots: &mut Vec<&'a Expr>) {
         for stmt in body {
@@ -1363,7 +1425,7 @@ pub fn query_calls(file: &File) -> Vec<&Expr> {
     roots
         .into_iter()
         .flat_map(Expr::walk)
-        .filter(|e| matches!(e, Expr::Call(name, _, _) if name == "searchParam"))
+        .filter(|e| matches!(e, Expr::Call(name, _, _) if name == function))
         .collect()
 }
 

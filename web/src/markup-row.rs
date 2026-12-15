@@ -95,7 +95,7 @@ impl Readers {
                     let mutable = !slots.is_disjoint(crate::active::writable(plan));
                     let in_each =
                         frames(plan, node.arm).any(|id| plan.region(id).kind == RegionKind::Each);
-                    if !in_each && authored.live {
+                    if authored.live && (!in_each || replies.editor) {
                         replies.select_reader(site, text.expr);
                         continue;
                     }

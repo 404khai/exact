@@ -48,13 +48,14 @@ fn every_generated_event_has_one_disposition() {
 #[test]
 fn event_payloads_and_attachments_follow_the_runner() {
     assert_eq!(admit(E::Input).unwrap().carried, Carried::Text);
-    for kind in ["checkbox", "range", "select"] {
+    for kind in ["checkbox", "range", "select", "file"] {
         let input = events::on_control(admit(E::Input).unwrap(), kind);
         let change = events::on_control(admit(E::Change).unwrap(), kind);
         assert_eq!(
             input.carried,
             match kind {
                 "checkbox" => Carried::Checked,
+                "file" => Carried::Files,
                 "range" => Carried::Number,
                 _ => Carried::Text,
             }
@@ -583,26 +584,21 @@ fn cases() -> serde_json::Value {
             .iter()
             .map(|h| format!("{:?}", h.event)),
     );
-    let extra_gestures = include_str!("fixtures/gestures-extra.contract");
-    let (_extra_site, extra_result) = build_source(extra_gestures);
-    assert_eq!(extra_result.exit_code, 0, "{:?}", extra_result.findings);
-    actual.extend(
-        contract::compile(extra_gestures)
-            .unwrap()
-            .handlers
-            .iter()
-            .map(|h| format!("{:?}", h.event)),
-    );
-    let pointer_rows = include_str!("fixtures/pointer-rows.contract");
-    let (_, result) = build_source(pointer_rows);
-    assert_eq!(result.exit_code, 0, "{:?}", result.findings);
-    actual.extend(
-        contract::compile(pointer_rows)
-            .unwrap()
-            .handlers
-            .iter()
-            .map(|h| format!("{:?}", h.event)),
-    );
+    for source in [
+        include_str!("fixtures/gestures-extra.contract"),
+        include_str!("fixtures/pointer-rows.contract"),
+        include_str!("fixtures/selection-popover.contract"),
+    ] {
+        let (_, result) = build_source(source);
+        assert_eq!(result.exit_code, 0, "{:?}", result.findings);
+        actual.extend(
+            contract::compile(source)
+                .unwrap()
+                .handlers
+                .iter()
+                .map(|h| format!("{:?}", h.event)),
+        );
+    }
     let media_events = include_str!("fixtures/media-events.contract");
     let media_temp = tempfile::tempdir().unwrap();
     let media_app = media_temp.path().join("app");

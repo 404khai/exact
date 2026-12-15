@@ -1205,7 +1205,7 @@ pub fn pinned_headers(plan: &exact_plan::Plan) -> bool {
     })
 }
 
-pub(crate) fn header_search(plan: &exact_plan::Plan) -> bool {
+pub fn header_search(plan: &exact_plan::Plan) -> bool {
     plan.router.is_some()
         && plan.nodes.iter().any(|node| {
             node.node_type == NodeType::TextInput as u8

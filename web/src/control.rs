@@ -226,7 +226,7 @@ pub(crate) fn cold_doors(
                 if cold.text_inputs {
                     "input"
                 } else if cold.calendar {
-                    "input:not([type=checkbox],[type=range],[type=date],[type=time])"
+                    "input:not([type=checkbox],[type=range],[type=date],[type=time],[type=datetime-local])"
                 } else {
                     "input:not([type=checkbox],[type=range])"
                 },
@@ -265,7 +265,11 @@ pub(crate) fn cold_doors(
                 targets.push("input[type=range]");
             }
             if cold.calendar_reader {
-                targets.extend(["input[type=date]", "input[type=time]"]);
+                targets.extend([
+                    "input[type=date]",
+                    "input[type=time]",
+                    "input[type=datetime-local]",
+                ]);
             }
             let values = cold.choice_values();
             script.extend(
@@ -282,7 +286,7 @@ pub(crate) fn cold_doors(
         if cold.reader {
             let edit = pick(cold.ordered(), "if(e.type==='input'){sample(n);edit(n);}");
             let edit = if choices && cold.calendar {
-                "if(e.type==='input'){sample(n);choiceInput(e);if(!n.matches('select,[type=checkbox],[type=range],[type=date],[type=time]'))edit(n);}"
+                "if(e.type==='input'){sample(n);choiceInput(e);if(!n.matches('select,[type=checkbox],[type=range],[type=date],[type=time],[type=datetime-local]'))edit(n);}"
             } else if choices {
                 "if(e.type==='input'){sample(n);choiceInput(e);if(n.type!=='checkbox'&&n.type!=='range'&&n.localName!=='select')edit(n);}"
             } else {
@@ -385,6 +389,7 @@ pub(crate) fn readonly(plan: &Plan, site: usize, node: &exact_plan::NodesRow) ->
 
 #[derive(Clone, Default)]
 pub(crate) struct Hooks {
+    input_detail: bool,
     selected: bool,
     retired_events: bool,
     unread: bool,
@@ -469,6 +474,16 @@ pub(crate) fn activate(plan: &Plan, page: &mut crate::projection::Page) -> Resul
 }
 
 impl Hooks {
+    fn delivery(&self, text_only: bool) -> String {
+        let detail = pick(self.input_detail, "raw:e,field:n,");
+        let payload = format!("{{target:p,{detail}stopPropagation:()=>e.stopPropagation()}}");
+        match (text_only, self.ordinary) {
+            (false, _) => format!("return run?.call(n,p?{payload}:e)"),
+            (true, true) => format!("return n._input?.({payload})"),
+            (true, false) => format!("return run?.call(n,{payload})"),
+        }
+    }
+
     fn range_paint(&self) -> &'static str {
         if self.slider_fill {
             "if(n.type==='range'){n._painted=n.value;r._rangePaint?.(n);}"
@@ -496,6 +511,12 @@ impl Hooks {
         let any_prop = |prop| (0..plan.nodes.len()).any(|site| props::has_prop(plan, site, prop));
         let mut hooks = Self {
             selected: crate::projection::nodes::controlled(plan),
+            input_detail: plan.handlers.iter().any(|h| {
+                matches!(
+                    h.event,
+                    exact_plan::EventKind::Input | exact_plan::EventKind::Change
+                ) && plan.action(h.action).params.len == h.args.len + 2
+            }),
             retired_events,
             development: plan.facts.development,
             routed: plan.router.is_some(),
@@ -582,7 +603,7 @@ impl Hooks {
             hooks.click |= reads && events().any(|event| event == Press);
             match props::literal(plan, site, PropId::Type).as_deref() {
                 Some("checkbox" | "switch") => hooks.checked = true,
-                Some("date" | "time") => hooks.calendar = true,
+                Some("date" | "time" | "datetime-local") => hooks.calendar = true,
                 Some("range") => {
                     hooks.range = true;
                     hooks.slider_fill |= node
@@ -844,7 +865,7 @@ impl Hooks {
                 ("offer", if text_only { "" } else if self.change { include_str!("control/offer.js") } else { "n._shown=p;" }),
                 ("click-start", pick(self.click, "const click=e.type==='click'&&n._reader,edit=n._edit;n._click=click;")),
                 ("reading", if text_only { "p.value" } else if self.checked { "p===n._shown?p?.checked??p?.value:undefined" } else { "p===n._shown?p?.value:undefined" }),
-                ("deliver", if text_only { "return run?.call(n,{target:p,stopPropagation:()=>e.stopPropagation()})" } else { "return run?.call(n,p?{target:p,stopPropagation:()=>e.stopPropagation()}:e)" }),
+                ("deliver", &self.delivery(text_only)),
                 ("click-end", pick(self.click, "n._click=false;if(click)setTimeout(()=>{if(r.contains(n)&&edit===n._edit)controlRepair(n)},0);else ")),
                 ("finally-repair", &self.present_repair(text_only, pick(self.change, "&&!(n._offer&&!run)"))),
         ])).transpose()?.unwrap_or_default();

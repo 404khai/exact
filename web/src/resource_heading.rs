@@ -38,7 +38,8 @@ pub(crate) fn heading_tag(
                 })?;
                 continue;
             }
-            _ => return Err("Heading levels need constant numbers".into()),
+            // Keep the authored role and live aria-level on the same element.
+            _ => return Ok(None),
         };
         let (id, value) = exact_plan_kernel_helpers::bridge::prop_value(b.id, &value)
             .map_err(|e| format!("{e:?}"))?;

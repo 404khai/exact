@@ -127,6 +127,7 @@ fn a_policy_names_every_inline_script_of_the_finished_document_and_nothing_else(
         &Default::default(),
         false,
         false,
+        false,
     )
     .unwrap();
     for script in found {

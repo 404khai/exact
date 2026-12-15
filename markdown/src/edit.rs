@@ -48,6 +48,8 @@ pub enum Command {
     ToggleTask,
     /// The Return key: continue a list or quote, or end it on an empty item.
     Newline,
+    /// Start a new paragraph in prose. Other blocks keep their Return behavior.
+    Paragraph,
 }
 
 /// Replacements against the source the command was given, sorted and never
@@ -691,7 +693,7 @@ fn split_inline(source: &str, sel: &B, text: String, constructs: &[Construct]) -
     }
 }
 
-fn newline(source: &str, mut sel: B) -> Draft {
+fn newline(source: &str, mut sel: B, paragraph: bool) -> Draft {
     let lines = Lines { source };
     let line = lines.start(sel.start)..lines.end(sel.start);
     // Inside a fence a line is literal: Return keeps its indent and nothing else.
@@ -705,7 +707,27 @@ fn newline(source: &str, mut sel: B) -> Draft {
     });
     let p = prefix(source, &line);
     // A selection from inside the block prefix still splits what it ends in.
-    let split = !coded && (p.kind.is_some() || p.quoted);
+    let block = p.kind.is_some() || p.quoted;
+    let prose = |at| {
+        match analysis
+            .blocks
+            .iter()
+            .find(|b| b.range.start <= at && at <= b.range.end)
+        {
+            Some(b) => b.kind == BlockKind::Body && b.depth == 0 && b.quote == 0,
+            // A trailing empty line may still be inside an open fence.
+            None => {
+                at != source.len()
+                    || analysis.blocks.last().is_none_or(|b| match b.kind {
+                        BlockKind::Code => false,
+                        BlockKind::Fence => b.range.start != b.group.start,
+                        _ => true,
+                    })
+            }
+        }
+    };
+    let spaced = paragraph && !coded && !block && prose(sel.start) && prose(sel.end);
+    let split = !coded && (block || spaced);
     if split {
         // At an inline edge, keep the whole construct on its side of the break.
         for edge in [&mut sel.start, &mut sel.end] {
@@ -746,7 +768,7 @@ fn newline(source: &str, mut sel: B) -> Draft {
         Some(BlockKind::Bullet | BlockKind::Ordered | BlockKind::Task(_))
     );
     if (!listed && !p.quoted) || sel.start < p.content {
-        return plain("\n".to_string());
+        return plain(if spaced { "\n\n" } else { "\n" }.to_string());
     }
     if source[p.content..line.end].trim().is_empty() {
         // Return on an empty item ends the list.
@@ -843,7 +865,9 @@ pub fn edit(source: &str, selection: Range, command: Command) -> Edit {
         Command::Indent => indent(source, sel.clone(), false),
         Command::Outdent => indent(source, sel.clone(), true),
         Command::ToggleTask => toggle_task(source, sel.clone()),
-        Command::Newline => newline(source, sel.clone()),
+        Command::Newline | Command::Paragraph => {
+            newline(source, sel.clone(), command == Command::Paragraph)
+        }
     };
     let mut reps = draft.reps;
     reps.retain(|(range, text)| !range.is_empty() || !text.is_empty());

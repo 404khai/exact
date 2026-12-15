@@ -547,11 +547,17 @@ final class SessionView: NSView {
     return nil
   }
 
+  func acceptsMacEditor(_ node: ExactSceneNode, _ scene: Snapshot) -> Bool {
+    guard node.flags & SceneFlag.disabled == 0 else { return false }
+    if !scene.inert(node.node) { return true }
+    return node.kind == SceneKind.field.rawValue && appSearchField(self, node.node) != nil
+  }
+
   /// Focuses `nodeId` in AppKit (and optionally dispatches `NativeEvent.focus (4)` to the engine).
   @discardableResult func focusMacNodeById(_ nodeId: UInt32, notifyEngine: Bool) -> Bool {
+    if let focused = focusAppSearchField(self, nodeId, notifyEngine) { return focused }
     guard let snapshot, let node = snapshot.node(nodeId),
-      !snapshot.inert(nodeId), (node.flags & SceneFlag.disabled) == 0,
-      let v = views[nodeId]
+      acceptsMacEditor(node, snapshot), let v = views[nodeId]
     else { return false }
     let responderView = macTabKeyView(v.superview) ?? macFocusTargetView(v)
     guard !responderView.isHiddenOrHasHiddenAncestor,
@@ -570,7 +576,7 @@ final class SessionView: NSView {
 
   func deliverMacNodeFocus(_ nodeId: UInt32, focused: Bool) {
     guard let session, let snapshot, let node = snapshot.node(nodeId) else { return }
-    let allowed = !snapshot.inert(nodeId) && node.flags & SceneFlag.disabled == 0
+    let allowed = acceptsMacEditor(node, snapshot)
     if node.kind == SceneKind.field.rawValue {
       // A host command, first responder change and first keystroke can all
       // report the same visit to the shared AppKit editor.
@@ -835,7 +841,7 @@ final class SessionView: NSView {
 
   private func nodeByTestId(_ tid: String) -> UInt32? {
     for (id, value) in testIds where value == tid {
-      if views[id] != nil { return id }
+      if views[id] != nil || appSearchField(self, id) != nil { return id }
     }
     return nil
   }

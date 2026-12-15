@@ -531,3 +531,168 @@ pub extern "C" fn m_gp_cancel_node(node: f64) -> u32 {
         codec::status_bitmask(&events)
     }
 }
+
+// The host interns authored keys for one drag. No application strings traverse the numeric ABI.
+#[derive(Default)]
+struct Order {
+    session: exact_motion::gesture::ReorderSession,
+    engine: exact_motion::Engine,
+    lists: Vec<exact_motion::gesture::ReorderListDesc>,
+    handles: Vec<exact_motion::gesture::ReorderHandleDesc>,
+}
+
+static mut ORDER: Option<Order> = None;
+
+fn order() -> &'static mut Order {
+    unsafe { ORDER.get_or_insert_with(Order::default) }
+}
+
+#[no_mangle]
+pub extern "C" fn m_order_reset(still: u32) {
+    unsafe {
+        ORDER = None;
+    }
+    order().engine.set_still(still != 0);
+}
+
+#[no_mangle]
+#[allow(clippy::too_many_arguments)]
+pub extern "C" fn m_order_list(
+    id: u32,
+    group: u32,
+    count: u32,
+    x: f64,
+    y: f64,
+    width: f64,
+    height: f64,
+    scroll: f64,
+    extent: f64,
+) {
+    order().lists.push(exact_motion::gesture::ReorderListDesc {
+        list_node: id.into(),
+        list_id: id.to_string(),
+        group: (group != 0).then(|| group.to_string()),
+        document_x: x,
+        top_clip: 0.,
+        viewport_origin: [x, y],
+        viewport_size: [width, height],
+        scroll_y: scroll,
+        max_scroll_y: (extent - height).max(0.),
+        content_extent: extent,
+        total_count: count as usize,
+        first_y: 0.,
+        slots: Vec::new(),
+    });
+}
+
+#[no_mangle]
+pub extern "C" fn m_order_row(node: u32, index: u32, key: u32, y: f64, height: f64, active: u32) {
+    use exact_motion::gesture::{ReorderHandleDesc, ReorderSlot};
+    let state = order();
+    let Some(list) = state.lists.last_mut() else {
+        return;
+    };
+    list.slots.push(ReorderSlot {
+        row_node: node.into(),
+        key: key.to_string(),
+        logical_index: index as usize,
+        y,
+        height,
+    });
+    if active != 0 {
+        state.handles.push(ReorderHandleDesc {
+            handle_node: node.into(),
+            row_node: node.into(),
+            list_node: list.list_node,
+            disabled: false,
+        });
+    }
+}
+
+/// Scroll one viewport edge by a bounded frame step.
+#[no_mangle]
+pub extern "C" fn m_order_scroll(position: f64, size: f64, dt: f64) -> f64 {
+    use exact_motion::gesture::reorder::{edge_velocity, REORDER_AUTOSCROLL_MAX_DT};
+    edge_velocity(position, 0., size) * dt.clamp(0., REORDER_AUTOSCROLL_MAX_DT)
+}
+
+/// Input and preview share one call. m_out carries the target, insertion key, overlay transform
+/// and edge scroll speed, followed by (row, displacement) pairs. A negative length commits.
+#[no_mangle]
+pub extern "C" fn m_order_sample(kind: u32, row: u32, x: f64, y: f64, now: f64) -> i32 {
+    use exact_motion::gesture::{GestureProgramEvent, ReorderKeyDir::*, ReorderPhase};
+    let Order {
+        session,
+        engine,
+        lists,
+        handles,
+    } = order();
+    if !lists.is_empty() {
+        session.sync_lists(std::mem::take(lists), std::mem::take(handles), engine, now);
+    }
+    let events = match kind {
+        1..=3 => {
+            session
+                .step_pointer_root(
+                    1,
+                    [PointerPhase::Down, PointerPhase::Move, PointerPhase::Up][kind as usize - 1],
+                    x,
+                    y,
+                    now,
+                    &[row.into()],
+                    0.,
+                    engine,
+                )
+                .1
+        }
+        4 => session.key_begin(row.into(), now, engine),
+        5..=8 => session.key_step(
+            [Up, Down, PrevList, NextList][kind as usize - 5],
+            now,
+            engine,
+        ),
+        9 => session.key_drop(now, engine),
+        _ => Vec::new(),
+    };
+    let commit = events
+        .iter()
+        .any(|e| matches!(e, GestureProgramEvent::Commit(_)));
+    session.advance(now, engine);
+    if session.phase() == ReorderPhase::Armed {
+        return 1;
+    }
+    if !commit
+        && !matches!(
+            session.phase(),
+            ReorderPhase::Dragging | ReorderPhase::KeyActive
+        )
+    {
+        return 0;
+    }
+    let out = unsafe { &mut OPS };
+    out.clear();
+    if let Some([x, y]) = session.key_position() {
+        out.extend([0., 0., x, y, 1., 0.]);
+    } else if let Some(v) = session.lifted_visual(engine) {
+        out.extend([
+            v.target_list_node as f64,
+            v.target_before_key
+                .and_then(|s| s.parse::<f64>().ok())
+                .unwrap_or(0.),
+            v.origin_rect[0] + v.dx,
+            v.origin_rect[1] + v.dy,
+            v.scale,
+            session.autoscroll_hint().map_or(0., |h| h.velocity_dp_s),
+        ]);
+    } else {
+        return 0;
+    }
+    for node in session.active_sibling_nodes() {
+        out.extend([node as f64, session.sibling_offset(node, engine)]);
+    }
+    if commit {
+        -(out.len() as i32)
+    } else {
+        out.len() as i32
+    }
+}

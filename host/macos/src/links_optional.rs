@@ -1028,8 +1028,22 @@ fn emit_chrome_material_and_scope_links(selected: &SelectedPlan, swift: &mut Str
             "@inline(__always) func prepareAppBackEdit(_ host: SessionView) -> Bool { true }\n",
         );
     }
+    let search = selected.header_search && selected.nav_chrome && selected.native_hints;
+    if search {
+        swift.push_str(include_str!("../swift/ToolbarSearch.swift"));
+    } else {
+        swift.push_str(
+            "@inline(__always) func appSearchField(_ host: SessionView, _ id: UInt32) -> NSTextField? { nil }\n\
+             @inline(__always) func focusAppSearchField(_ host: SessionView, _ id: UInt32, _ notifyEngine: Bool) -> Bool? { nil }\n",
+        );
+    }
     if selected.nav_chrome && selected.native_hints {
         swift.push_str(include_str!("../swift/NavigationCover.swift"));
+        if !search {
+            swift.push_str(
+                "@inline(__always) func macToolbarSearch(_: SessionView, _: Snapshot, _: NSWindow, _: MacToolbarHost, _: Set<UInt32>, _: [MacToolbarHost.Action]) -> NSToolbarItem? { nil }\n",
+            );
+        }
         if selected.scroll && selected.viewport && !selected.origin {
             swift.push_str(
                 r#"private func syncNavigationScroll(_ host: SessionView, _ snapshot: Snapshot, _ revision: Revision, _ th: MacToolbarHost, whole: Bool) {
@@ -1094,7 +1108,7 @@ func refreshNavigationInsets(_ host: SessionView, route: UInt32? = nil) {
   }
   return (readField(), readField(), readField())
 }
-func syncAppToolbarChrome(
+@MainActor func syncAppToolbarChrome(
   _ host: SessionView, _ snapshot: Snapshot, _ revision: Revision, whole: Bool,
   changed: Set<UInt32>, removed: [UInt32], reordered: Bool
 ) {
@@ -1119,6 +1133,7 @@ func syncAppToolbarChrome(
     default: break
     }
   }
+  var fieldChanged = false
   let updated = th.actions.update(
     whole: whole, candidates: candidates, changed: changed, removed: removed, reordered: reordered,
     refreshAll: routesChanged || modalChanged,
@@ -1127,6 +1142,13 @@ func syncAppToolbarChrome(
   ) { id in
     guard let row: ExactSceneChromeItem = snapshot.row(id, .chromeitem),
       let node = snapshot.node(id) else { return nil }
+    if node.kind == SceneKind.field.rawValue {
+      fieldChanged = true
+      let item = MacToolbarHost.ItemSpec(identifier: "exact.search.\(id).\(node.generation)",
+        title: snapshot.name(id), toolTip: nil, symbolName: nil, nodeId: id,
+        enabled: snapshot.acceptsTarget(id, generation: node.generation))
+      return MacToolbarHost.Action(route: row.route, ordinal: row.ordinal, trailing: false, item: item, field: true)
+    }
     let raw = stringBytes {
       exact_snapshot_side_text(snapshot.raw, SceneTable.chromeitem.rawValue, UInt64(id), $0)
     }
@@ -1141,17 +1163,18 @@ func syncAppToolbarChrome(
     return MacToolbarHost.Action(route: row.route, ordinal: row.ordinal, trailing: (row.flags & 1) != 0, item: item)
   }
   let backChanged = appToolbarBack(host).map { changed.contains($0.id) || removed.contains($0.id) } ?? false
-  guard updated || whole || routesChanged || modalChanged || backChanged else { return }
+  guard updated || whole || routesChanged || modalChanged || backChanged || fieldChanged else { return }
   host.routeSheets.changedChrome()
   installMacToolbar(host, snapshot, win, th, th, host.routeRoots.toolbarRoutes,
     host.routeRoots.showBack, host.routeRoots.backRoute)
 }
-private func installMacToolbar(_ host: SessionView, _ snapshot: Snapshot, _ win: NSWindow,
+@MainActor private func installMacToolbar(_ host: SessionView, _ snapshot: Snapshot, _ win: NSWindow,
   _ source: MacToolbarHost, _ th: MacToolbarHost, _ activeRoutes: Set<UInt32>,
   _ showBack: Bool, _ backRoute: UInt32?) {
     let actions = source.actions.values
+    let search = macToolbarSearch(host, snapshot, win, th, activeRoutes, actions)
     let items = actions.filter { action in
-      activeRoutes.isEmpty || action.route == 0 || activeRoutes.contains(action.route)
+      !action.field && (activeRoutes.isEmpty || action.route == 0 || activeRoutes.contains(action.route))
     }.sorted {
       $0.trailing != $1.trailing ? !$0.trailing : $0.ordinal < $1.ordinal
     }.map(\.item)
@@ -1162,7 +1185,7 @@ private func installMacToolbar(_ host: SessionView, _ snapshot: Snapshot, _ win:
     } else {
       th.back = nil
     }
-    if items.isEmpty && !showBack {
+    if items.isEmpty && !showBack && search == nil {
       th.sync(items: [], showBack: false)
       if win.toolbar === th.toolbar {
         let prevSize = win.contentView?.bounds.size ?? .zero
@@ -1173,7 +1196,7 @@ private func installMacToolbar(_ host: SessionView, _ snapshot: Snapshot, _ win:
       }
       return
     }
-    th.sync(items: items, showBack: showBack)
+    th.sync(items: items, showBack: showBack, search: search)
     if win.toolbar !== th.toolbar {
       // Preserve `SessionView`'s exact content size across `win.toolbar` attachment so AppKit
       // never adds a +32pt dead band below the laid-out scene (`Wave 5a B2`).

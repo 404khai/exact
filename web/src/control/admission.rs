@@ -731,15 +731,17 @@ fn classify(plan: &Plan) -> Admission {
                 replayed.extend(action.writes.iter().map(|w| plan.write(w).slot.0));
             }
             for code in active::handler_codes(plan, &handler) {
-                for derive in active::access(plan, code, Opcode::LoadDerive) {
-                    if reads(plan.derives[derive as usize].body)
+                if !owners.is_empty()
+                    && !facts.contains_key("derived")
+                    && active::access(plan, code, Opcode::LoadDerive)
                         .iter()
-                        .any(|s| owners.contains_key(s))
-                    {
-                        facts
-                            .entry("derived")
-                            .or_insert(Source::Handler(site, handler.event));
-                    }
+                        .any(|&id| {
+                            reads(plan.derives[id as usize].body)
+                                .iter()
+                                .any(|s| owners.contains_key(s))
+                        })
+                {
+                    facts.insert("derived", Source::Handler(site, handler.event));
                 }
                 read.extend(reads(code));
             }

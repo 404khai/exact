@@ -1169,3 +1169,33 @@ fn mac_editor_refuses_uncontrolled_sizing_and_drag_handles() {
         );
     }
 }
+
+#[test]
+fn only_routed_header_search_links_the_toolbar_editor() {
+    let source = include_str!("mail/search.contract");
+    for worker in [true, false] {
+        let mut config = MacosAppConfig::defaults_for("Mail");
+        config.worker_engine = worker;
+        for (source, expected) in [
+            (source.to_owned(), true),
+            (
+                source
+                    .replace(
+                        "            header inert=blocked:",
+                        "            column inert=blocked:",
+                    )
+                    .replace("            header:", "            column:")
+                    .replace(" searchResultsPlacement=\"detail\"", ""),
+                false,
+            ),
+        ] {
+            let plan = contract::compile(&source).unwrap();
+            let selected = select_for_plan(&plan, &config, true);
+            assert_eq!(selected.worker_engine, worker);
+            assert_eq!(
+                emit_links(&selected).1.contains("NSSearchToolbarItem"),
+                expected
+            );
+        }
+    }
+}

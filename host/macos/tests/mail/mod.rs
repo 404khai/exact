@@ -403,6 +403,27 @@ fn list_fields_on_main() {
 }
 
 #[test]
+#[ignore = "edits a toolbar search on the worker"]
+fn header_search_on_appkit() {
+    exercise_search(true);
+}
+
+#[test]
+#[ignore = "edits a toolbar search with the worker disabled"]
+fn header_search_on_main() {
+    exercise_search(false);
+}
+
+fn exercise_search(worker: bool) {
+    exercise_list_fixture(
+        worker,
+        "Search",
+        include_str!("search.contract"),
+        include_str!("SearchWindow.swift"),
+    );
+}
+
+#[test]
 #[ignore = "grows a controlled editor on the worker"]
 fn growing_on_appkit() {
     exercise_growth(true);

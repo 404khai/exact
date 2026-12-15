@@ -1006,6 +1006,9 @@ func matchesMacFieldView(_ view: NSView, multiline: Bool, hints: MacFieldHints?)
 func macFieldNodeId(_ view: NSView) -> UInt32? {
 "#,
         );
+        if selected.header_search && selected.nav_chrome && selected.native_hints {
+            swift.push_str("  if let f = view as? MacHeaderSearch { return f.nodeId }\n");
+        }
         if selected.recipient_fields {
             swift.push_str(
                 r#"  if let f = view as? SceneRecipientField { return f.nodeId }

@@ -1395,9 +1395,9 @@ test('the work law refuses a press loader that scans the route rows', async () =
 test('the work law refuses a loader that looks up every route on each press', async () => {
   await requestLaw(8);
   await assert.rejects(() => requestLaw(64, {press: html => {
-    const anchor = 'if(!name||need.some(([,p])=>held.has(p)))return;';
+    const anchor = 'if(!name||!resume&&need.some(([,p])=>held.has(p)))return;';
     assert.equal(html.split(anchor).length, 2, 'the seed has exactly one anchor');
-    return html.replace(anchor, 'if(!name||rows.filter(([,p])=>held.has(p)).length||need.some(([,p])=>held.has(p)))return;');
+    return html.replace(anchor, 'if(!name||rows.filter(([,p])=>held.has(p)).length||!resume&&need.some(([,p])=>held.has(p)))return;');
   }}), /each press does the same bookkeeping at every size/);
 }, 300000);
 

@@ -230,7 +230,9 @@ extension SessionView {
     var fonts = MacUpdateFonts()
     for id in updates {
       guard let node = snapshot.node(id) else { continue }
-      let tier = routeRoots.contains(id) ? SceneTier.view : snapshot.tier(node)
+      let projected = node.kind == SceneKind.field.rawValue && isAppToolbarChromeNode(snapshot, id)
+      let tier =
+        projected ? SceneTier.nothing : (routeRoots.contains(id) ? .view : snapshot.tier(node))
       if tier == .nothing {
         if let old = views[id] {
           if !whole { movedParents.insert(id) }
