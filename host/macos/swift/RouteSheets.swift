@@ -14,6 +14,11 @@ final class AppRouteSheets {
 
   var transitioning: Bool { applying || ending != nil || pending != nil }
 
+  // AppKit can finish presentation before the page receives its first local allocation.
+  @MainActor var probePending: Bool {
+    transitioning || windows.contains { $0.measuring }
+  }
+
   func deferTake() -> Bool {
     if applying { takeAgain = true }
     return applying
@@ -125,7 +130,8 @@ final class MacRouteSheet: NSWindow {
   private(set) var visit: UInt64 = 0
   private var pages: [ExactContentOwnerId] = []
   private var observation: NSKeyValueObservation?
-  private var measuring = false
+  private var appearanceObservation: NSKeyValueObservation?
+  fileprivate var measuring = false
   private(set) weak var presenter: NSWindow?
   private(set) weak var previous: NSView?
   var route: UInt32? { pages.last?.node }
@@ -137,6 +143,11 @@ final class MacRouteSheet: NSWindow {
     presenter = parent
     previous = parent.firstResponder as? NSView
     isReleasedWhenClosed = false
+    // A new sheet otherwise inherits from the app, even with a window override.
+    appearanceObservation = parent.observe(\.appearance, options: [.initial, .new]) {
+      [weak self] presenter, _ in
+      self?.appearance = presenter.appearance
+    }
     contentView = pane
     observation = pane.observe(\.safeAreaInsets) { view, _ in view.needsLayout = true }
     pane.onLayout = { [weak self] in self?.measure() }
@@ -194,6 +205,7 @@ final class MacRouteSheet: NSWindow {
   }
 
   func end(live: Bool) {
+    appearanceObservation = nil
     observation = nil
     pane.onLayout = nil
     if let host, live {
