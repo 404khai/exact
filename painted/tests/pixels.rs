@@ -20,11 +20,19 @@ const FIXTURES: [&str; 6] = [
 /// Fixtures whose list cannot draw exact2's pixels: where they differ, and what the list
 /// lacks. A listed fixture must differ, inside that frame only; one that matches while
 /// listed fails until its entry is removed.
-const AWAITED: [(&str, Frame, &str); 1] = [(
-    "round-clip",
-    (12., 12., 40., 28.),
-    "a clip has no radii, and a rounded scroller clips its content at its rounded padding edge",
-)];
+const AWAITED: &[(&str, Frame, &str)] = &[
+    (
+        "round-clip",
+        (12., 12., 40., 28.),
+        "a clip has no radii, and a rounded scroller clips its content at its rounded padding edge",
+    ),
+    #[cfg(not(exact_native))]
+    (
+        "dashed",
+        (8., 8., 56., 36.),
+        "only the native scene carries border patterns",
+    ),
+];
 
 /// Horizontal and vertical radius of each corner: top-left, top-right, bottom-right, bottom-left.
 type Radii = [(f32, f32); 4];
@@ -73,6 +81,8 @@ fn fills(list: &[Drawing]) -> Vec<Fill> {
             node,
             rectangle,
             paint,
+            #[cfg(exact_native)]
+            border_pattern,
             text,
             font,
             heading,
@@ -97,7 +107,7 @@ fn fills(list: &[Drawing]) -> Vec<Fill> {
             top, top_light, top_dark: _, right, right_light, right_dark: _,
             bottom, bottom_light, bottom_dark: _, left, left_light, left_dark: _,
             top_left_x, top_left_y, top_right_x, top_right_y,
-            bottom_right_x, bottom_right_y, bottom_left_x, bottom_left_y, patterns,
+            bottom_right_x, bottom_right_y, bottom_left_x, bottom_left_y,
         } = *paint;
         let radii = [
             (top_left_x, top_left_y),
@@ -135,9 +145,12 @@ fn fills(list: &[Drawing]) -> Vec<Fill> {
                 out.push(Fill {
                     outer,
                     hole: Some(inset(outer, widths)),
-                    dash_width: (patterns != 0).then(|| {
+                    #[cfg(not(exact_native))]
+                    dash_width: None,
+                    #[cfg(exact_native)]
+                    dash_width: border_pattern.map(|pattern| {
                         let dash = exact_scene::KernelBorderStyle::Dashed as u8;
-                        assert_eq!(patterns.to_le_bytes(), [dash; 4]);
+                        assert_eq!(pattern.patterns.to_le_bytes(), [dash; 4]);
                         assert_eq!(radii, [(0., 0.); 4]);
                         assert_eq!(widths, [top; 4]);
                         assert!(top >= 3.);
@@ -378,14 +391,14 @@ fn seeded_child_clipped_against_the_wrong_box_is_refused() {
     }
 }
 
+#[cfg(exact_native)]
 #[test]
 fn seeded_solid_in_place_of_dashes_is_refused() {
     let mut list = list("dashed");
     let border = list
         .iter_mut()
-        .filter_map(|d| d.paint.as_mut())
-        .find(|p| p.patterns != 0)
+        .find(|d| d.border_pattern.is_some())
         .unwrap();
-    border.patterns = 0;
+    border.border_pattern = None;
     refused(&fills(&list), "dashed", |p| within((8., 8., 56., 36.), p));
 }
