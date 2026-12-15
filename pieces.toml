@@ -1011,6 +1011,7 @@ grow = [
   [95, "Give UIKit adjacent sidebar and inspector columns and confine extended image paint to the requested bands. LLP 1263.001."],
   [3, "Publish native controls once when two columns share a split view. LLP 1263.002."],
   [15, "Use the mounted detail page to size search results across split changes. LLP 1263.002."],
+  [40, "Keep the front scroll content at zero so UIKit draws the native edge, and preserve sibling order (LLP 1172.002 E7)."],
   [4, "Apply the committed selection to UIKit buttons. LLP 1172.015 E3."],
   [18, "Move the outlet's navigation stack into the selected UIKit tab slot before selecting it without animation, and keep a hidden tab bar hidden when a stack enters it."],
 ]
