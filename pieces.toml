@@ -1131,6 +1131,7 @@ grow = [
   [4, "Keep Canvas haptic and snapshot entries distinct from the captured and image archives (LLP 1266.000 D1)."],
   [215, "Present opt-in UIKit document selection and exercise all-or-nothing imports and release linkage (LLP 1069.002)."],
   [22, "Respect explicit iOS scene destinations across restoration. LLP 1212.003."],
+  [1, "Report the session refusal when publishing the first button measurements fails."],
 ]
 
 [[piece]]
