@@ -30,10 +30,12 @@ macro_rules! admission {
             // A property with no row of its own is carried as a column of the schema's
             // kind for it: its ordinal and kind, in ordinal order.
             let mut carried = std::collections::BTreeMap::new();
+            let no_std = env::var_os("CARGO_CFG_EXACT_CORE_NO_STD").is_some();
             for prop in PropId::ALL {
                 if prop == PropId::ImageSource && !image_nodes {continue;}
                 let rule = match prop {
                     $(PropId::$prop => stringify!($rule),)*
+                    PropId::NavigationDetent | PropId::NavigationGrabber if no_std => continue,
                     p if [$(PropId::$no),*].contains(&p) => continue,
                     p if native && [$(PropId::$shown),*].contains(&p) => continue,
                     $($(PropId::$scene_reader if native && !metadata => continue,)*)*

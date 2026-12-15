@@ -177,7 +177,13 @@ final class MacDialogHost {
     }
   }
 
+  // A native presentation can cover a pressed row without publishing a new scene.
+  private func cancelPointer() {
+    MainActor.assumeIsolated { host?.pointerInput.cancel() }
+  }
+
   private func present(_ opening: MacDialogOpening) {
+    cancelPointer()
     presentedCount += 1
     stack.append(opening)
     reportPresentedStack()
@@ -530,6 +536,7 @@ final class MacDialogHost {
     let alertWin = alert?.window
     let sheetWin = openSheets.removeValue(forKey: dialogId)
     let hadPopover = openPopovers.removeValue(forKey: dialogId) != nil
+    if stack.last?.node == dialogId { cancelPointer() }
     if let alertWin, !background {
       if let parentWin = alertWin.sheetParent ?? host?.window {
         transitions.performImmediate {

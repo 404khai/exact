@@ -2158,3 +2158,25 @@ Its record:
 
 It has no machine-applicable fix: its fixes are steps to complete.
 ```
+
+<a id="push.unavailable"></a>
+## `push.unavailable`
+
+This CLI cannot publish an OTA update. environment, error; emitted by cli.
+
+```text
+A local distribution check cannot confirm publication. Use `exact push --check`
+for profile validation. Supply both --recovery and --candidate to check
+persisted-state compatibility. This command never signs or uploads an update.
+
+Failing input:
+  $ exact push
+
+Its record:
+  error[push.unavailable] environment: This CLI cannot publish an OTA update
+    This CLI cannot publish over-the-air updates. No update was uploaded.
+    fix       Check the distribution profile locally without publishing: exact push --check --profile app-store [possibly wrong: read it first]
+    doc       diag/REFERENCE.md#push.unavailable
+
+It has no machine-applicable fix: its fixes are steps to complete.
+```

@@ -48,6 +48,8 @@ struct ExactSceneDialog {
   var kind: UInt32
   var commanded: UInt32
   var closedby: UInt32
+  var has_detents: UInt32 = 0
+  var grabber: UInt32 = 0
 }
 struct ExactSceneDialogPart {
   var node: UInt32

@@ -926,6 +926,17 @@ impl List {
                     let span = index.prefix(last + 1).unwrap() - index.prefix(first).unwrap();
                     let spare = span / height - 2.;
                     self.lead_mult[forward] = self.lead_mult[forward].max(lead.min(spare));
+                    // Crossing one viewport on the first step away can drop
+                    // the edge just before the clip turns back a second time.
+                    // Keep it only if the full outgoing lead still fits.
+                    let back = if step > 0. { self.offset } else { total - end };
+                    if back - step.abs() <= height
+                        && back <= height * lead
+                        && back + height * (1. + lead) <= span
+                    {
+                        // The clipped lead also covers a second departure.
+                        self.lead_mult[1 - forward] = lead;
+                    }
                 }
             }
         }

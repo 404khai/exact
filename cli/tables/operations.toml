@@ -2265,10 +2265,11 @@ output = '''
 
 [[operation]]
 verb = "push"
-summary = "Publish an E4-checked signed OTA update for a distribution profile."
+summary = "Check OTA policy locally. Publishing is unavailable."
 description = """
-Checks distribution profile policy and directional persisted-state evolution
-manifests before publishing a signed OTA update (LLP 1209.000 D3, LLP 1209.002 D2)."""
+Without --check, push fails. To check rollback safety, supply both
+--recovery and --candidate. No update is signed or uploaded."""
+flags = [{ name = "check", help = "Validate the profile and supplied manifests." }]
 handler = "crate::ops::release::push"
 hosts = []
 args = [
@@ -2276,10 +2277,10 @@ args = [
   { name = "recovery", type = "path", required = false, help = "Recovery EvolutionManifest JSON path." },
   { name = "candidate", type = "path", required = false, help = "Candidate EvolutionManifest JSON path." },
 ]
-side_effects = ["network"]
+side_effects = []
 progress = "none"
 cancellation = "instant"
-refusals = []
+refusals = ["push.unavailable"]
 output = '''
 {
   "type": "object",

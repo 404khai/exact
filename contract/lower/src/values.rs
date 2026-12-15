@@ -1092,38 +1092,27 @@ pub(crate) fn check_prop_value(
     // of the sheet's maximum (§9.13).
     if syntax == PropSyntax::Detent {
         if let Expr::Str(s, _) = value {
-            if let Some(word) = s
-                .split(' ')
-                .filter(|w| !w.is_empty())
-                .find(|w| !vocab::detent_word(w))
-            {
-                return err(
+            use exact_kernel_style::detents::{validate, Error};
+            match validate(s) {
+                Ok(()) => {}
+                Err(Error::Word(word)) => return err(
                     "lower-attr-value",
                     format!(
                         "`navigationDetent` accepts {}; given \"{word}\"",
                         vocab::accepts(prop).unwrap()
                     ),
                     span,
-                );
-            }
-            // UIKit's detents go from shortest to tallest; the content's
-            // height changes, so only `large` is always above it.
-            let words: Vec<&str> = s.split(' ').filter(|w| !w.is_empty()).collect();
-            if words.contains(&"fit-content")
-                && !matches!(words[..], ["fit-content"] | ["fit-content", "large"])
-            {
-                return err(
+                ),
+                Err(Error::Fit) => return err(
                     "lower-attr-value",
                     format!("`navigationDetent` accepts {}: a content height can pass any other detent, and UIKit's go from shortest to tallest; given \"{s}\"", vocab::accepts(prop).unwrap()),
                     span,
-                );
-            }
-            if let Some(word) = vocab::detent_out_of_order(&words) {
-                return err(
+                ),
+                Err(Error::Order(word)) => return err(
                     "lower-attr-value",
                     format!("`navigationDetent`'s heights go from shortest to tallest on every screen, as UIKit takes them; a point height and a share of the screen (`medium`, half, or a percentage) cross on some screen, so use one kind, each taller than the one before, with `large` last; given \"{word}\" in \"{s}\""),
                     span,
-                );
+                ),
             }
         }
     }
