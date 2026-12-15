@@ -901,7 +901,8 @@ extension SessionView {
       #endif
       type = sliderViewType(self, n.kind) ?? type
       if n.kind == SceneKind.date.rawValue || n.kind == SceneKind.time.rawValue,
-        let pickerType = datePickerType(self) {
+        let pickerType = datePickerType(self)
+      {
         type = pickerType
       }
       if n.kind == SceneKind.select.rawValue, let selectType = selectViewType(self) {

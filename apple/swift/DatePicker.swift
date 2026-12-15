@@ -60,7 +60,8 @@ final class SceneDatePicker: UIDatePicker {
 
   private func parseDay(_ value: String) -> Date? {
     guard value.utf8.count == 10, !value.hasPrefix("0000"), let day = try? iso.parse(value),
-      iso.format(day) == value else { return nil }
+      iso.format(day) == value
+    else { return nil }
     return day
   }
 
@@ -71,14 +72,16 @@ final class SceneDatePicker: UIDatePicker {
 
   private func parseTime(_ value: String) -> Date? {
     guard value.utf8.count == 5, let h = Int(value.prefix(2)), let m = Int(value.suffix(2)),
-      (0..<24).contains(h), (0..<60).contains(m) else { return nil }
+      (0..<24).contains(h), (0..<60).contains(m)
+    else { return nil }
     let time = clock(h, m)
     return display(time) == value ? time : nil
   }
 
   private func display(_ value: Date) -> String {
     guard datePickerMode == .time else { return iso.format(value) }
-    return String(format: "%02d:%02d", calendar.component(.hour, from: value),
+    return String(
+      format: "%02d:%02d", calendar.component(.hour, from: value),
       calendar.component(.minute, from: value))
   }
 
