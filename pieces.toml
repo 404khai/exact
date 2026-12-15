@@ -347,6 +347,7 @@ grow = [
   [19, "Correlate game send refusals and wake the current Contract canvas once when input capacity returns (LLP 1183.011 B9)."],
   [3, "Watch the web TypeScript entry and its relative imports through publication (LLP 1199 D4)."],
   [19, "Keep date and time values in the native control session from the first edit through publication (LLP 1172.011.000 D2)."],
+  [88, "Check publication inputs against Contract declarations and report skipped checks (LLP 1172.011 E10)."],
 ]
 
 [[piece]]
