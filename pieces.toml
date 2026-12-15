@@ -1672,6 +1672,7 @@ grow = [
   [415, "Publish placement requests from the surviving row shift and match host replies to the active windowed list (LLP 1172.002.001 D1 to D3)."],
   [545, "Commit the wake result with its mounted holders, admit wakelock where a consumer reads it, and answer the hostless wake question (LLP 1172.008.001 D1, D2)."],
   [274, "Admit sized buttons and retain each face receipt throughout layout and environment changes (LLP 1258.004)."],
+  [8, "Round fractional native button titles out to a whole point before adding control chrome."],
 ]
 
 [[piece]]
