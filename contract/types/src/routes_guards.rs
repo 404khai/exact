@@ -45,14 +45,10 @@ pub(crate) fn check_route_guards(file: &File, scope: &Scope, types: &Types, sink
         let mut scope_err = false;
         for name in &idents {
             if !root_allowed.contains(name.as_str()) {
-                sink.errors.push(TypeError {
-                    id: "type-route-guard-scope",
-                    message: format!(
+                sink.errors.push(TypeError::new("type-route-guard-scope", format!(
                         "guard on route `{}` references `{name}`, which is not a root state, derive, or resource",
                         row.name
-                    ),
-                    span: guard.span,
-                });
+                    ), guard.span));
                 scope_err = true;
             }
         }
@@ -60,14 +56,14 @@ pub(crate) fn check_route_guards(file: &File, scope: &Scope, types: &Types, sink
             match infer(&guard.condition, scope, &types.shapes) {
                 Ok(Ty::Bool) => {}
                 Ok(other) => {
-                    sink.errors.push(TypeError {
-                        id: "type-route-guard-bool",
-                        message: format!(
+                    sink.errors.push(TypeError::new(
+                        "type-route-guard-bool",
+                        format!(
                             "guard condition on route `{}` must have type `bool`, got `{other:?}`",
                             row.name
                         ),
-                        span: guard.span,
-                    });
+                        guard.span,
+                    ));
                 }
                 Err(e) => sink.errors.push(e),
             }
@@ -81,14 +77,10 @@ pub(crate) fn check_route_guards(file: &File, scope: &Scope, types: &Types, sink
                     || res.pages.is_some()
                     || !res.args.is_empty()
                 {
-                    sink.errors.push(TypeError {
-                        id: "route-guard-resource-shape",
-                        message: format!(
+                    sink.errors.push(TypeError::new("route-guard-resource-shape", format!(
                             "guard on route `{}` reads resource `{rname}`, which must be an ungated, zero-argument root resource without `for` or `pages`",
                             row.name
-                        ),
-                        span: guard.span,
-                    });
+                        ), guard.span));
                 }
             }
         }
@@ -124,25 +116,24 @@ fn check_link_attrs(file: &File, scope: &Scope, types: &Types, sink: &mut Sink) 
             let has_target = attrs.iter().any(|a| a.name == "target");
             if let Some(win) = attrs.iter().find(|a| a.name == "window") {
                 if file.routes.is_none() {
-                    sink.errors.push(TypeError {
-                        id: "type-link-window",
-                        message: "declare `routes` to use `window=` on `link`".into(),
-                        span: win.span,
-                    });
+                    sink.errors.push(TypeError::new(
+                        "type-link-window",
+                        "declare `routes` to use `window=` on `link`".into(),
+                        win.span,
+                    ));
                 } else if has_target {
-                    sink.errors.push(TypeError {
-                        id: "type-link-window",
-                        message: "`link` cannot combine `target=` and `window=`".into(),
-                        span: win.span,
-                    });
+                    sink.errors.push(TypeError::new(
+                        "type-link-window",
+                        "`link` cannot combine `target=` and `window=`".into(),
+                        win.span,
+                    ));
                 } else if !matches!(&win.value, Expr::Str(s, _) if matches!(s.as_str(), "auto" | "reuse" | "new"))
                 {
-                    sink.errors.push(TypeError {
-                        id: "type-link-window",
-                        message: "`window=` on `link` must be \"auto\", \"reuse\", or \"new\""
-                            .into(),
-                        span: win.span,
-                    });
+                    sink.errors.push(TypeError::new(
+                        "type-link-window",
+                        "`window=` on `link` must be \"auto\", \"reuse\", or \"new\"".into(),
+                        win.span,
+                    ));
                 }
             }
             let Some(table) = &types.shapes.routes else {
@@ -162,11 +153,11 @@ fn check_link_attrs(file: &File, scope: &Scope, types: &Types, sink: &mut Sink) 
                         .as_ref()
                         .is_some_and(|rt| rt.matches_pattern(url).is_some());
                     if !matches_route && !matches_redirect {
-                        sink.errors.push(TypeError {
-                            id: "type-link-href",
-                            message: format!("no route or redirect matches `{url}`"),
-                            span: *span,
-                        });
+                        sink.errors.push(TypeError::new(
+                            "type-link-href",
+                            format!("no route or redirect matches `{url}`"),
+                            *span,
+                        ));
                     }
                 }
                 Expr::Template(parts, _) => {

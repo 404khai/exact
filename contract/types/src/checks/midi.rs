@@ -33,8 +33,10 @@ pub(super) fn args(
         }
         _ => return err("type-send-midi", SEND, span),
     };
-    if !infer(output, scope, shapes)?.is_string() {
-        return err(
+    let output_type = infer(output, scope, shapes)?;
+    if !output_type.is_string() {
+        return crate::err_for_type(
+            &output_type,
             "type-send-midi",
             format!("the output is a string, its `id`: {SEND}"),
             output.span(),

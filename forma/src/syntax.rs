@@ -26,6 +26,8 @@ pub struct Design {
     /// (`post.contract#PostButton.radius`) or its short one
     /// (`PostButton.radius`), with a token's value and `when` lines.
     pub params: Vec<Token>,
+    /// Trailing comments by source line for history edits that recreate a row.
+    pub comments: std::collections::BTreeMap<u32, String>,
 }
 
 /// Something with the place it was written.
@@ -117,8 +119,10 @@ pub struct When {
 
 /// Parse a `.forma` source. Every line with a refusal reports one.
 pub fn parse(src: &str) -> Result<Design, Vec<Diagnostic>> {
-    let (lines, mut errors) = lex::lines(src);
     let mut design = Design::default();
+    let (lines, mut errors) = lex::lines_with_comments(src, |line, comment| {
+        design.comments.insert(line, comment.to_owned());
+    });
     let mut rest = lines.as_slice();
     match rest.first() {
         Some(l) if l.indent == 0 && l.text.starts_with("forma ") => {

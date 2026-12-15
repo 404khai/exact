@@ -436,6 +436,7 @@ impl Engine {
         validate_value(token.property, velocity)?;
         self.advance(now_s)?;
         self.held.remove(&token.serial);
+        let basis = self.translate_box(token.node, token.property);
         let key = (token.node, token.property);
         let slot = self.slots.get_mut(&key).expect("live hold");
         let from = slot.presented();
@@ -470,8 +471,15 @@ impl Engine {
         let pend = (self.start_on_frame && !fling).then_some(at);
         let mut running = declaration.map(|declaration| {
             let start = if pend.is_some() { at } else { now_s };
-            let mut curve =
-                Running::start(declaration, from, slot.target, velocity, start, from, 1.0);
+            let mut curve = Running::start(
+                declaration,
+                (from, velocity),
+                slot.target,
+                start,
+                from,
+                1.0,
+                basis,
+            );
             curve.pending = pend;
             curve
         });

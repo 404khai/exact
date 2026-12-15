@@ -63,7 +63,8 @@ pub mod routes;
 mod selection;
 mod shadows;
 mod sink;
-pub(crate) use sink::Sink;
+pub(crate) use sink::{err, err_dependent, err_for_type, Sink};
+pub use sink::{TypeError, MAX_REFUSALS};
 mod static_data;
 mod surface_arguments;
 use surface_arguments::SurfaceArguments;
@@ -161,35 +162,6 @@ impl Ty {
     pub fn from_roster(spec: &str) -> Ty {
         ids::from_roster_ty(spec)
     }
-}
-
-/// A typed rejection.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct TypeError {
-    /// Stable id.
-    pub id: &'static str,
-    /// What went wrong.
-    pub message: String,
-    /// Where.
-    pub span: Span,
-}
-
-impl std::fmt::Display for TypeError {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "{} [{}] {}", self.span, self.id, self.message)
-    }
-}
-
-/// At most this many refusals from one check: enough to repair a file in
-/// one pass, few enough to read.
-pub const MAX_REFUSALS: usize = 20;
-
-fn err<T>(id: &'static str, message: impl Into<String>, span: Span) -> Result<T, TypeError> {
-    Err(TypeError {
-        id,
-        message: message.into(),
-        span,
-    })
 }
 
 type TaggedEnumVariant = (String, Vec<(String, Ty)>);
@@ -712,7 +684,7 @@ fn infer_unbounded(e: &Expr, scope: &Scope, shapes: &Shapes) -> Result<Ty, TypeE
                         } else {
                             ""
                         };
-                        return err(
+                        return crate::err_for_type(&t,
                             "type-template-part",
                             format!("a template part must be a number, string, or bool, not `{t}`{hint}"),
                             x.span(),
@@ -797,7 +769,7 @@ fn infer_unbounded(e: &Expr, scope: &Scope, shapes: &Shapes) -> Result<Ty, TypeE
                         .map(|guess| format!("; did you mean `{guess}`?"))
                         .unwrap_or_default()
                 };
-                return err(
+                return crate::err_dependent(name == "?",
                     "type-unknown-name",
                     format!("unknown name `{name}`{hint}"),
                     *span,
@@ -832,7 +804,7 @@ fn infer_unbounded(e: &Expr, scope: &Scope, shapes: &Shapes) -> Result<Ty, TypeE
                         }
                         _ => String::new(),
                     };
-                    return err(
+                    return crate::err_for_type(other,
                         "type-not-a-record",
                         format!("`{other}` has no fields{fix}"),
                         *span,
@@ -1025,7 +997,8 @@ pub fn infer_recording_ternaries(
             let tc = infer(c, scope, shapes)?;
             if tc != Ty::Bool {
                 memo.insert(e as *const Expr, None);
-                return err(
+                return crate::err_for_type(
+                    &tc,
                     "type-condition",
                     format!("a condition must be a bool, given `{tc}`"),
                     c.span(),
@@ -1053,7 +1026,8 @@ pub fn infer_recording_ternaries(
         } => {
             let ts = infer(subject, scope, shapes)?;
             let Ty::Option(inner) = ts else {
-                return err(
+                return crate::err_for_type(
+                    &ts,
                     "type-match-subject",
                     format!("`match` needs an option, given `{ts}`"),
                     subject.span(),
@@ -1096,7 +1070,8 @@ pub(crate) fn arms(
             // round skips it, and the strict pass reports what never types.
             let tc = infer(c, scope, shapes)?;
             if tc != Ty::Bool {
-                return err(
+                return crate::err_for_type(
+                    &tc,
                     "type-condition",
                     format!("a condition must be a bool, given `{tc}`"),
                     c.span(),
@@ -1113,7 +1088,8 @@ pub(crate) fn arms(
         } => {
             let ts = infer(subject, scope, shapes)?;
             let Ty::Option(inner) = ts else {
-                return err(
+                return crate::err_for_type(
+                    &ts,
                     "type-match-subject",
                     format!("`match` needs an option, given `{ts}`"),
                     subject.span(),
@@ -1136,11 +1112,11 @@ pub(crate) fn disagree(e: &Expr, ta: &Ty, tb: &Ty) -> TypeError {
         Expr::Match { .. } => "`match` arms disagree",
         _ => "branches disagree",
     };
-    TypeError {
-        id: "type-branches",
-        message: format!("{what}: `{ta}` and `{tb}`"),
-        span: e.span(),
-    }
+    TypeError::new(
+        "type-branches",
+        format!("{what}: `{ta}` and `{tb}`"),
+        e.span(),
+    )
 }
 
 /// Check shared shapes and functions, including a module without a root component.
@@ -1357,11 +1333,11 @@ fn check_with_sites(
 ) {
     if file.components.is_empty() {
         return (
-            Err(vec![TypeError {
-                id: "analyze-no-component",
-                message: "a file needs a component".into(),
-                span: Span::point(1, 1),
-            }]),
+            Err(vec![TypeError::new(
+                "analyze-no-component",
+                "a file needs a component".into(),
+                Span::point(1, 1),
+            )]),
             BTreeMap::new(),
         );
     }
@@ -1402,22 +1378,18 @@ fn check_with_sites(
         sink.push(refusal);
     }
     for a in &ambiguous {
-        sink.push(TypeError {
-            id: contract_syntax::inline::calls::Ambiguous::ID,
-            message: a.message(),
-            span: a.span,
-        });
+        sink.push(TypeError::new(
+            contract_syntax::inline::calls::Ambiguous::ID,
+            a.message(),
+            a.span,
+        ));
     }
     posts::check_targets(file, &types.shapes.ambiguous, &mut sink);
     // Each component's calls of its own actions, expanded in its own scope
     // before any body is checked (LLP 1089 D7): a child's body holds them.
     let (called, refused) = contract_syntax::inline::calls::expand_file(file);
     for e in refused {
-        sink.push(TypeError {
-            id: e.id,
-            message: e.message,
-            span: e.span,
-        });
+        sink.push(TypeError::new(e.id, e.message, e.span));
     }
     vnext::check_children(&called, &mut types, &mut sink);
     // The root is checked against its inlined view, so a handler's real call
@@ -1442,11 +1414,7 @@ fn check_with_sites(
         contract_syntax::inline::expand_checked_for_verification(&called)
     };
     for e in refused {
-        sink.push(TypeError {
-            id: e.id,
-            message: e.message,
-            span: e.span,
-        });
+        sink.push(TypeError::new(e.id, e.message, e.span));
     }
     owned::host_rows_by_placement(&called, &types, &expanded, &mut sink);
     if let Some(collections) = &types.shapes.collections {

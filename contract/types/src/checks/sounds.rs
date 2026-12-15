@@ -254,7 +254,8 @@ fn hits(args: &[Expr], scope: &Scope, shapes: &Shapes, span: Span) -> Result<(),
             }
         },
         other => {
-            return err(
+            return crate::err_for_type(
+                &other,
                 "type-play-sound",
                 format!("`playSounds` takes a list, not `{other}`: {HITS}"),
                 list.span(),

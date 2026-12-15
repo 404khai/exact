@@ -66,23 +66,15 @@ pub(crate) fn root_derives(root: &Component, types: &ComponentTypes, sink: &mut 
 /// their parameter signatures differ).
 pub(crate) fn compared(ta: &Ty, tb: &Ty, span: Span) -> Result<(), TypeError> {
     if matches!(ta, Ty::Action(_)) && matches!(tb, Ty::Action(_)) {
-        return Err(TypeError {
-            id: "type-operand",
-            message: format!(
+        return Err(TypeError::new("type-operand", format!(
                 "cannot compare `{ta}` with `{tb}`: an action is code, not a value, and has no equality"
-            ),
-            span,
-        });
+            ), span));
     }
     Ok(())
 }
 
 fn refusal(lead: &str, span: Span) -> TypeError {
-    TypeError {
-        id: "type-action-held",
-        message: format!(
+    TypeError::new("type-action-held", format!(
             "{lead}: an action is passed to a component only as a prop or an inject (`run: action` under `props`) and bound by a handler (`press=run`); to act on a row, write one action that takes the row's id (`press=open(item.id)`)"
-        ),
-        span,
-    }
+        ), span)
 }

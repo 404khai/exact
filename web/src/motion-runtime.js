@@ -183,6 +183,13 @@ export async function engine({
     const speed = typeof velocity === 'string' ? velocity.trim().split(/\s+/).map((v) => (/^[+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?$/i.test(v) ? Math.fround(Number(v)) : NaN)) : [];
     const supplied = speed.length === 2 && speed.every(Number.isFinite);
     n.velocity = velocity;
+    // A spring returning from a percentage still needs its untransformed box.
+    const relative = px !== 0 || py !== 0;
+    if ((relative || n.relative) && transition?.includes('-exact-spring')) {
+      const el = views.get(id);
+      w.m_translate_box(id, el?.offsetWidth ?? NaN, el?.offsetHeight ?? NaN);
+    }
+    n.relative = relative;
     const ok = cause === 'environment' && w.m_observe_cause
       ? w.m_observe_cause(id, x, y, px, py, num(scale, 1), num(rotate, 0), num(opacity, 1), supplied ? 1 : 0, supplied ? speed[0] : 0, supplied ? speed[1] : 0, 1, now() / 1000)
       : w.m_observe(id, x, y, px, py, num(scale, 1), num(rotate, 0), num(opacity, 1), supplied ? 1 : 0, supplied ? speed[0] : 0, supplied ? speed[1] : 0, now() / 1000);
