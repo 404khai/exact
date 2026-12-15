@@ -15,6 +15,7 @@ use std::path::{Path, PathBuf};
 const MAX_ESM_BYTES: usize = 256 * 1024;
 
 const FORBIDDEN_GLOBALS: &[&str] = &[
+    "__exactNativeCall",
     "Date",
     "localStorage",
     "sessionStorage",
@@ -57,6 +58,7 @@ pub(crate) struct AppModule {
     /// Local names backed by app.ts or a typed package operation.
     pub(crate) exports: BTreeSet<String>,
     assets: BTreeMap<String, Vec<u8>>,
+    local: bool,
 }
 
 const APP_SOURCES: &str = "exact-app-modules/index.mjs";
@@ -148,6 +150,7 @@ pub(crate) fn prepare(
     entry: &Path,
     entry_bytes: Vec<u8>,
     required_exports: &[String],
+    plan: &exact_plan::Plan,
     resolve: &mut crate::ResolveInput,
 ) -> Result<(Inputs, AppModule), String> {
     let mut files = vec![entry.to_owned()];
@@ -155,6 +158,7 @@ pub(crate) fn prepare(
     let mut entry_bytes = Some(entry_bytes);
     let mut inputs = Inputs::new();
     let mut modules = Vec::new();
+    let mut local = false;
     let mut required = vec![(0, required_exports.to_vec())];
     while modules.len() < files.len() {
         let file = files[modules.len()].clone();
@@ -172,6 +176,17 @@ pub(crate) fn prepare(
             std::str::from_utf8(&bytes).map_err(|_| format!("{name} must be valid UTF-8"))?;
         let parent = file.parent().expect("canonical app file");
         let module = transpile_and_admit(source, |specifier, names| {
+            if specifier.starts_with("local/") {
+                for name in names {
+                    if !plan.modules.iter().any(|m| {
+                        m.send && plan.str(m.package) == specifier && plan.str(m.declared) == name
+                    }) {
+                        return Err(format!("{specifier} has no selected operation {name}"));
+                    }
+                }
+                local = true;
+                return Ok(specifier.to_string());
+            }
             let path = relative_module(root, parent, specifier, resolve)?;
             let index = *indices.entry(path.clone()).or_insert_with(|| {
                 files.push(path);
@@ -190,7 +205,7 @@ pub(crate) fn prepare(
         inputs.insert(name, bytes);
         modules.push(module);
     }
-    let grouped = required.len() > 1;
+    let grouped = !local && required.len() > 1;
     for (index, names) in required {
         for name in names {
             if !modules[index].1.contains(&name) {
@@ -200,6 +215,25 @@ pub(crate) fn prepare(
                 ));
             }
         }
+    }
+    if local {
+        use exact_js_ts_build::{bundle_local_esm, BuildMode, BuildRequest};
+        let req = BuildRequest {
+            app_dir: root,
+            entry_file: super::MODULE,
+            contract_dts: &contract::typescript(plan)?,
+            expected_sources: required_exports,
+            dep_root: None,
+            grants: Default::default(),
+            mode: BuildMode::Release,
+        };
+        let linked = modules
+            .iter()
+            .map(|(js, _)| js.as_str())
+            .collect::<Vec<_>>();
+        let bundle = bundle_local_esm(&req, &linked).map_err(|e| e.to_string())?;
+        modules.truncate(1);
+        modules[0].0 = bundle;
     }
     let mut digest = Sha256::new();
     for (js, _) in &modules {
@@ -220,6 +254,7 @@ pub(crate) fn prepare(
         inputs,
         AppModule {
             asset_path: path(0),
+            local,
             exports: required_exports.iter().cloned().collect(),
             assets: modules
                 .into_iter()
@@ -976,7 +1011,7 @@ pub(crate) fn runtime(plan: &Plan) -> String {
             load = package.into();
         } else {
             dispatch.push_str(&format!(
-                "function $appLoad(name){{return Object.hasOwn($packageCalls,name)?{package}:$loadLocal();}}"
+                "function $appLoad(name,live){{return Object.hasOwn($packageCalls,name)?{package}:$loadLocal(name,live);}}"
             ));
         }
     }
@@ -1005,15 +1040,16 @@ pub(crate) fn runtime(plan: &Plan) -> String {
             "const i of only===undefined?resources.keys():[only]",
         )
     };
+    let local = module.local;
     let (ready, before_import, before_call) =
-        if plan.resource_pages.is_empty() && !has_provider && !owned {
-            ("", "", "")
+        if plan.resource_pages.is_empty() && !has_provider && !owned && !local {
+            ("$appMod", "", "")
         } else {
             (
                 if owned {
-                    "&&$appMod[fnName]?.pure===true"
+                    "$appMod&&$appMod[fnName]?.pure===true"
                 } else {
-                    "&&!row.afterPages"
+                    "$appMod&&!row.afterPages"
                 },
                 "if(!prom&&(hidden||resources[i]?.seq!==seq))continue;",
                 "if(hidden||resources[i]?.seq!==seq)return;",
@@ -1024,7 +1060,7 @@ pub(crate) fn runtime(plan: &Plan) -> String {
     } else {
         ""
     };
-    let (stream, retire, start, close, ask, landed) = if owned {
+    let (stream, retire_stream, start, close, ask, landed) = if owned {
         (
             include_str!("source-stream.js"),
             "$retireSources();",
@@ -1042,11 +1078,42 @@ pub(crate) fn runtime(plan: &Plan) -> String {
         "fn(...args)"
     };
     let immediate = landed.replace("cur.", "row.");
+    // A local call can change native state. Release these jobs only after the
+    // app turn commits, including when the browser has already loaded the ESM.
+    let (ready, loader, retire, owner) = if local {
+        // Cache the JavaScript module. Each call receives its own closure so
+        // a suspended continuation cannot inherit a replacement's owner.
+        let loader = format!(
+            "const $appScopes=new Map();\
+             async function {loader}(_name,live){{\
+               const m=$appMod??await ($appModP??={load}.then(v=>($appMod=v)).catch(e=>{{$appModP=null;throw e;}}));\
+               const lease=new AbortController();\
+               if(live){{if(hidden||!live())throw Error('retired');$appScopes.set(lease,live);}}\
+               return m.bind((pkg,op,args)=>$modReady.then(h=>{{\
+                 if(lease.signal.aborted||(live&&(hidden||!live())))throw Error('retired');\
+                 return h.call(pkg,op,[args],lease.signal);\
+               }}));\
+             }}"
+        );
+        (
+            "false",
+            loader,
+            "for(const [lease,live]of $appScopes)if(hidden||!live()){$appScopes.delete(lease);lease.abort();}",
+            ",()=>resources[i]?.seq===seq&&resources[i].pending",
+        )
+    } else {
+        (
+            ready,
+            format!("function {loader}(){{return $appMod?Promise.resolve($appMod):($appModP??={load}.then(m=>($appMod=m)).catch(e=>{{$appModP=null;throw e;}}));}}"),
+            "",
+            "",
+        )
+    };
     // Rollback replaces the pending row. Mark its spent answer before the recovery snapshot.
     format!(
         "{stream}function $appMessage(e){{try{{return String(e?.message??e)}}catch{{return 'module failure'}}}}\
          let $appMod=null,$appModP=null,$appSeq=0,$appPending=[];\
-         {dispatch}function {loader}(){{return $appMod?Promise.resolve($appMod):($appModP??={load}.then(m=>($appMod=m)).catch(e=>{{$appModP=null;throw e;}}));}}\
+         {dispatch}{loader}\
          function appEsmSync(clear=true{selection}){{\
            if(clear)$appPending=[];\
            let esmChanged=false;\
@@ -1059,7 +1126,7 @@ pub(crate) fn runtime(plan: &Plan) -> String {
              if(row.enabled&&!forced.has(i)&&row.lastKey===key)continue;\
              esmChanged=true;row.enabled=true;row.lastKey=key;{ask}\
              const seq=row.seq=++$appSeq,fnName=row.appEsm;\
-             if($appMod{ready}){{\
+             if({ready}){{\
                try{{\
                  const fn=$appMod[fnName];\
                  if(typeof fn!=='function')throw Error('missing export '+fnName);\
@@ -1075,7 +1142,7 @@ pub(crate) fn runtime(plan: &Plan) -> String {
            return esmChanged;\
          }}\
          function appEsmRelease(){{\
-           const jobs=$appPending;$appPending=[];{retire}\
+           {retire}const jobs=$appPending;$appPending=[];{retire_stream}\
            {release}\
              {before_import}\
              const settle=(ok,val)=>{{\
@@ -1093,7 +1160,7 @@ pub(crate) fn runtime(plan: &Plan) -> String {
                  {member}turn(()=>{{}});\
                }}\
              }};\
-             (prom||$appLoad(fnName).then(m=>{{{before_call}const fn=m[fnName];if(typeof fn!=='function')throw Error('missing export '+fnName);return {call};}})).then(v=>{start},e=>settle(false,e));\
+             (prom||$appLoad(fnName{owner}).then(m=>{{{before_call}const fn=m[fnName];if(typeof fn!=='function')throw Error('missing export '+fnName);return {call};}})).then(v=>{start},e=>settle(false,e));\
            }}\
          }}"
     )
@@ -1213,4 +1280,114 @@ pub(crate) fn admit_resources(plan: &exact_plan::Plan, names: &[String]) -> Resu
         crate::resource::sources::resource(&wrapped, &member)?;
     }
     Ok(())
+}
+#[cfg(test)]
+#[test]
+fn local_ts_calls_bind_per_root_and_keep_import_aliases() {
+    use std::fs;
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path().canonicalize().unwrap();
+    fs::write(
+        root.join("app.json"),
+        r#"{"app":{"id":"example.meter","name":"Meter"},"packages":["local/one","local/two"]}"#,
+    )
+    .unwrap();
+    for slug in ["one", "two"] {
+        let dir = root.join("modules").join(slug);
+        fs::create_dir_all(dir.join("web")).unwrap();
+        fs::write(dir.join("web/index.mjs"), "export async function read(){}").unwrap();
+        fs::write(
+            dir.join("module.contract"),
+            "module:\n  async read(label: string) -> string\n",
+        )
+        .unwrap();
+    }
+    let app = root.join("app.ts");
+    let source = r#"import {read as first} from 'local/one'
+import {other} from './other'
+export async function lookup():Promise<string> {
+    return other(await first({label:"begin"}))
+}"#;
+    fs::write(&app, source).unwrap();
+    fs::write(
+        root.join("other.ts"),
+        "import {read as second} from 'local/two'\nexport function other(label:string){return second({label})}",
+    ).unwrap();
+    fs::write(
+        root.join("app.contract"),
+        r#"component App:
+  resource result = lookup() as shape string else empty()
+  view:
+    text "Demo"
+"#,
+    )
+    .unwrap();
+    let plan = contract::compile_path(&root.join("app.contract")).unwrap();
+    let (_, m) = prepare(
+        &root,
+        &app,
+        source.as_bytes().to_vec(),
+        &["lookup".into()],
+        &plan,
+        &mut |p| p.canonicalize(),
+    )
+    .unwrap();
+    let text = std::str::from_utf8(&m.assets[&m.asset_path]).unwrap();
+    let mut bound = Plan::new(&plan);
+    bound.facts.app_module = m.clone();
+    let loader = runtime(&bound).replace(
+        &format!("import({})", quote(&format!("/{}", m.asset_path))),
+        "Promise.resolve({bind})",
+    );
+    let check = r#"
+function session(prefix) {
+    const $modReady=Promise.resolve({
+        call(pkg,op,[{label}]) { return label + "/" + prefix + "/" + pkg + "/" + op; }
+    });
+    LOAD
+    return $appLoad();
+}
+const [a,b]=await Promise.all([session("a"),session("b")]);
+if(await a.lookup() !== "begin/a/local/one/read/a/local/two/read" ||
+   await b.lookup() !== "begin/b/local/one/read/b/local/two/read") throw Error("incorrect provider");
+let finish,started,observed;
+const first=new Promise(resolve=>{finish=resolve});
+const called=new Promise(resolve=>{started=resolve});
+const calls=[];
+const $modReady=Promise.resolve({call(pkg,op,args,signal){
+  calls.push(pkg); observed=signal; started(); return first;
+}});
+const resources=[{seq:1,pending:true}]; let hidden=false;
+LOAD
+$appPending.push([0,1,"lookup",[],null]);
+appEsmRelease();
+await called;
+resources[0].seq=2;
+appEsmRelease();
+finish("late");
+await Bun.sleep(1);
+if(!observed?.aborted||calls.length!==1)throw Error("retired resource called a provider again");
+"#.replace("LOAD",&loader);
+    let out = std::process::Command::new("bun")
+        .args(["-e", &format!("{text}\n{check}")])
+        .output()
+        .unwrap();
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let wrong = source.replace("\"begin\"", "123");
+    fs::write(&app, &wrong).unwrap();
+    let Err(why) = prepare(
+        &root,
+        &app,
+        wrong.into_bytes(),
+        &["lookup".into()],
+        &plan,
+        &mut |p| p.canonicalize(),
+    ) else {
+        panic!("expected the wrong argument type to fail")
+    };
+    assert!(why.contains("app.ts") && why.contains("number"), "{why}");
 }

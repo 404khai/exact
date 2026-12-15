@@ -737,11 +737,12 @@ fn nested(
             let routed_input =
                 scope.instances && plan.facts.route_inputs.contains(&(id.0 as usize));
             let extra = crate::active::events::extended(h.event);
-            if extra
-                || matches!(
-                    h.event,
-                    exact_plan::EventKind::Press | exact_plan::EventKind::Input
-                )
+            if plan.view_event_name(&h).is_none()
+                && (extra
+                    || matches!(
+                        h.event,
+                        exact_plan::EventKind::Press | exact_plan::EventKind::Input
+                    ))
             {
                 let authored = h.args.len as usize;
                 let count = (plan.action(h.action).params.len as usize)
@@ -818,6 +819,7 @@ fn nested(
             if captures_row {
                 press = format!("(($ids)=>{press})($ids.slice())");
             }
+            press = crate::modules::local::handler(plan, &h, press)?;
             if node.handlers.len > 1 {
                 handlers.push(format!(
                     "{{press:{press}{}}}",
