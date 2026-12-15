@@ -1486,3 +1486,6 @@ component App
 
 #[path = "layout_env_1245/root_lengths.rs"]
 mod root_lengths;
+
+#[path = "layout_env_1245/scroll_resize.rs"]
+mod scroll_resize;
