@@ -298,6 +298,19 @@ fn navigation_helpers(
     if deferred {
         js.push_str("routeCapture();");
     }
+    // Interception commits a new entry before the handler runs. Let an
+    // authored return to an ancestor pop its original entry and restore focus.
+    if !deferred
+        && authored
+        && plan.facts.route_options.client_shell
+        && plan.route_guards.is_empty()
+    {
+        js.push_str(concat!(
+            "if(event.cancelable&&anchor&&owner&&r.contains(anchor)&&",
+            "nav.stack.slice(0,-1).some(e=>e[2]===destination)){",
+            "event.preventDefault();queueMicrotask(()=>routeInput(destination,owner));return;}"
+        ));
+    }
     js.push_str("  event.intercept({focusReset:'manual',");
     js.push_str(mode);
     if deferred {

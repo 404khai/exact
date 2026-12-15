@@ -154,6 +154,8 @@ component App:
         if entry.name == "item":
           column navigationKey=entry.id.toString() testId="detail":
             text entry.url
+            link href="/":
+              text "Overview"
 `;
       const config = {name:'Catalog',app:{id:'dev.exact.catalog',name:'Catalog'},web_routes:{client_shell:true}};
       const {result,out} = build(`bound-split-${dev}`, source, dev, {'app.json':JSON.stringify(config)});
@@ -161,6 +163,7 @@ component App:
       await visit(readFileSync(join(out,'index.html'),'utf8'), async (page,url) => {
         await page.setViewportSize({width:800,height:600});
         await page.goto(url.href);
+        const home = await page.evaluate(() => navigation.currentEntry.key);
         const list = page.getByTestId('list');
         const empty = page.getByTestId('empty');
         const detail = page.getByTestId('detail');
@@ -181,6 +184,10 @@ component App:
         await page.setViewportSize({width:1200,height:640});
         await list.waitFor({state:'visible'});
         expect((await detail.boundingBox()).x).toBe(360);
+        await page.getByRole('link',{name:'Overview'}).press('Enter');
+        await page.waitForURL(url.href);
+        expect(await page.evaluate(() => navigation.currentEntry.key)).toBe(home);
+        expect(await list.locator(':focus').allTextContents()).toEqual(['Show']);
       }, path => path.startsWith('/assets/session.') ? new Response(Bun.file(join(out,path))) : undefined);
     });
     test(`a bound split yields to modal sheets (dev=${dev})`, async () => {
