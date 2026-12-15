@@ -9,7 +9,7 @@ function controlRun(n,e,run,p){
   /*control.blocked*/
   /*control.resume*/
   /*control.heard*/
-  try{return run(p?{target:p,stopPropagation:()=>e?.stopPropagation?.()}:e)}
+  try{return run(p?{target:p,/*control.detail*/stopPropagation:()=>e?.stopPropagation?.()}:e)}
   finally{/*control.live*/controlRepair(n);}
 }
 function controlEditor(n){

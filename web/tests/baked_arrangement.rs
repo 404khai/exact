@@ -239,11 +239,6 @@ fn live_menu_refusals() -> Vec<Refusal> {
             }
         }
     }
-    for message in [MENU_AREA, MENU_AREA_COLD] {
-        for (start, end) in [(3042, 3680), (3689, 4301), (4310, 5148), (5157, 5804)] {
-            expected.push((message.to_owned(), file.to_owned(), start, end));
-        }
-    }
     expected.sort_unstable();
     expected
 }

@@ -355,9 +355,10 @@ test('a standalone state edit updates the selected preview without a stream',asy
   }
 },30000);
 
-for(const mode of ['direct','forwarded','siblings','guarded'])test('live Markdown follows keyed resource rows, '+mode,async()=>{
+for(const mode of ['direct','forwarded','siblings','guarded','routed','shell'])test('live Markdown follows keyed resource rows, '+mode,async()=>{
   const forwarded=mode==='forwarded';
-  const guarded=mode==='guarded';
+  const routed=mode==='routed'||mode==='shell';
+  const guarded=routed||mode==='guarded';
   const siblings=mode==='siblings';
   const row=guarded?`column gap=4 padding=2:
           text e.id
@@ -372,8 +373,9 @@ for(const mode of ['direct','forwarded','siblings','guarded'])test('live Markdow
   let browser;
   try{
     const config={app:{id:'dev.exact.transcript',name:'Transcript'},name:'Transcript',host:{web:{}}};
-    const source=`type Entry = { id: string, text: string, assistant: bool }
-type Reply = { entries: Entry[] }
+    if(mode==='shell')config.web_routes={client_shell:true};
+    const source=`${routed?'routes nav:\n  home "/"\n\n':''}type Message = { id: string, text: string, assistant: bool }
+type Reply = { entries: Message[] }
 
 component App:
   state query = "Hello"
@@ -403,7 +405,7 @@ component App:
 
 component Transcript:
   props:
-    entries: Entry[]
+    entries: Message[]
   view:
     column:
       `:''}for e in ${forwarded?'entries':'reply.entries'} key=e.id:
@@ -441,6 +443,7 @@ component Transcript:
     expect(built.exitCode,built.stdout.toString().slice(0,900)).toBe(0);
     writeFileSync(out+'.json',built.stdout);
     const serve=staticPublication(out);
+    if(routed)expect((await serve('/')).found.policy).toContain("'wasm-unsafe-eval'");
     browser=await suiteBrowser();
     const page=await browser.newPage();
     page.setDefaultTimeout(4000);
@@ -510,6 +513,282 @@ component Transcript:
   }
 },30000);
 
+for(const [dev,styled] of [[false,false],[true,false],[false,true]])test('Markdown editing preserves UTF-16 ranges, undo and safe link sharing dev='+dev+' styled='+styled,async()=>{
+  const app=mkdtempSync(join(tmpdir(),'exact-editor-')),out=join(app,'site');
+  let browser;
+  try{
+    writeFileSync(join(app,'app.json'),JSON.stringify({name:'Editor',web_styled_markdown:styled,app:{name:'Editor',id:'dev.exact.editor'},data:['markdown-source-selection','markdown-paragraphs','markdown-links','markdown-preview','markdown-tables'],web_live_markdown:true}));
+    writeFileSync(join(app,'app.contract'),`
+routes nav:
+  tab home "/":
+    item "/item/:id"
+
+component App:
+  state editing = ${!styled}
+  action openEditor:
+    editing = true
+  state body = "(🐱)"
+  state offset = 0
+  state range = ""
+  state ready = false
+  state facts = ""
+  state selected = ""
+  action edit(value: string, e: InputEvent):
+    body = value
+    offset = e.selectionEnd
+  action move(e: InputEvent):
+    range = (ready ? "" : "loading ") + e.selectionStart.toString() + "/" + e.selectionEnd.toString()
+  action inspect(e: MarkdownSelection):
+    ready = true
+    facts = e.formats
+  action pick(s: Selection):
+    selected = s.start.toString() + "/" + s.end.toString()
+  action follow:
+    openURL(body)
+  action sendLink:
+    share(title="Draft", url=body)
+  action bold:
+    format("draft", "bold")
+  view:
+    column:
+      text top(nav).name
+      if !editing:
+        button "Edit" press=openEditor
+      else:
+        textarea id="draft" aria-label="Draft" value=body markup="markdown" data-markdown-paragraphs="true" input=edit select=inspect selectionchange=move
+      button "Bold" press=bold
+      button "Open" press=follow
+      button "Share" press=sendLink
+      for name in ["reader"] key=name:
+        text body testId=name markup="markdown" selectionchange=pick data-markdown-links="true" data-markdown-tables="true" data-markdown-source-selection=(body == "**drag**!" ? "true" : "false") user-select="text"
+      for entry in stack(nav) key=entry.id:
+        column navigationKey=entry.id.toString():
+          LinkTool()
+      text body markup="markdown" testId="caption" data-markdown-preview="true" data-markdown-links="true" data-markdown-tables="true"
+      text offset.toString() testId="offset"
+      text range testId="range"
+      text facts testId="facts"
+      text selected testId="selected"
+
+component LinkTool:
+  state armed = true
+  action apply:
+    let insert = armed
+    armed = false
+    if insert:
+      format("draft", "link", "https://example.org/plan")
+  view:
+    button "Apply link" press=apply
+
+`);
+    const built=Bun.spawnSync([cli,'--static-web','build',app,...dev?['--dev']:[],'--out',out,'--json']);
+    expect(built.exitCode,built.stdout.toString().slice(0,1400)).toBe(0);
+    writeFileSync(out+'.json',built.stdout);
+    const serve=staticPublication(out);
+    browser=await suiteBrowser();
+    const page=await browser.newPage();
+    page.setDefaultTimeout(4000);
+    const errors=[];
+    page.on('pageerror',e=>errors.push(e.message));
+    await page.route('https://editor.example/**',async route=>{
+      const {found}=await serve(new URL(route.request().url()).pathname);
+      if(!found)return route.abort();
+      const headers={'Content-Type':found.policy?'text/html; charset=utf-8':'text/javascript'};
+      if(found.policy)headers['Content-Security-Policy']=found.policy;
+      await route.fulfill({body:found.body,headers});
+    });
+    await page.addInitScript(()=>{
+      const instantiate=WebAssembly.instantiate;
+      const ready=new Promise(resolve=>window.releaseEditor=resolve);
+      WebAssembly.instantiate=async(...args)=>{await ready;return instantiate(...args)};
+    });
+    await page.goto('https://editor.example/');
+    if(styled)await page.getByRole('button',{name:'Edit',exact:true}).click();
+    const field=page.getByRole('textbox',{name:'Draft'}),reader=page.getByTestId('reader');
+    const value=()=>field.evaluate(n=>n.value);
+    const show=(id,text)=>until(async()=>await page.getByTestId(id).textContent()===text,id+'='+text);
+    await field.focus();
+    await field.evaluate(n=>n.setSelectionRange(1,3));
+    await show('range','loading 1/3');
+    await page.evaluate(()=>window.releaseEditor());
+    await reader.locator('span').first().waitFor();
+    await show('range','1/3');
+    await page.getByRole('button',{name:'Bold'}).click();
+    expect(await value()).toBe('(**🐱**)');
+    await show('offset','5');
+    await show('facts','bold');
+    await reader.evaluate(n=>getSelection().selectAllChildren(n.children[1]));
+    await show('selected','3/5');
+    await field.press('ControlOrMeta+z');
+    expect(await value()).toBe('(🐱)');
+    await field.evaluate(n=>n.setSelectionRange(1,3));
+    await field.press('ControlOrMeta+b');
+    expect(await value()).toBe('(**🐱**)');
+    await field.press('ControlOrMeta+z');
+    await field.press('ControlOrMeta+Shift+z');
+    expect(await value()).toBe('(**🐱**)');
+    await field.fill('- task');
+    await field.press('Enter');
+    expect(await value()).toBe('- task\n- ');
+    await field.fill('🐱');
+    await field.press('Enter');
+    expect(await value()).toBe('🐱\n\n');
+    await show('offset','4');
+    await field.press('ControlOrMeta+z');
+    expect(await value()).toBe('🐱');
+    expect(await field.evaluate(n=>[n.selectionStart,n.selectionEnd])).toEqual([2,2]);
+    await field.press('Shift+Enter');
+    expect(await value()).toBe('🐱\n');
+    const virtualReturn=isComposing=>field.evaluate((n,isComposing)=>
+      n.dispatchEvent(new InputEvent('beforeinput',{cancelable:true,isComposing,inputType:'insertLineBreak'})),isComposing);
+    expect(await virtualReturn(true)).toBe(true);
+    expect(await virtualReturn(false)).toBe(false);
+    expect(await value()).toBe('🐱\n\n\n');
+    await field.fill('**drag**!');
+    const box=await reader.locator('span').first().boundingBox(),y=box.y+box.height/2;
+    await page.mouse.click(box.x+1,y);
+    await show('selected','2/2');
+    await page.mouse.down();
+    await page.mouse.move(box.x+box.width-1,y,{steps:4});
+    expect(await page.getByTestId('selected').textContent()).toBe('2/2');
+    await page.mouse.up();
+    await show('selected','2/6');
+    await page.evaluate(()=>{
+      window.targets=[];
+      window.open=(...args)=>targets.push(args);
+      navigator.canShare=()=>true;
+      navigator.share=async data=>targets.push(data);
+    });
+    for(const value of ['javascript:alert(1)','//example.org','/\\example.org','https://user:pass@example.org','/item/1']){
+      await field.fill(value);
+      for(const name of ['Open','Share'])await page.getByRole('button',{name,exact:true}).click();
+    }
+    expect(await page.evaluate(()=>targets)).toEqual([
+      ['https://editor.example/item/1','_blank','noopener,noreferrer'],
+      {title:'Draft',url:'https://editor.example/item/1'}
+    ]);
+    await field.fill('Reference');
+    await field.press('ControlOrMeta+a');
+    const apply=page.getByRole('button',{name:'Apply link'});
+    await apply.click();
+    expect(await value()).toBe('[Reference](https://example.org/plan)');
+    await field.fill('Other');
+    await apply.click();
+    expect(await value()).toBe('Other');
+    if(styled){
+      await field.fill('**🐱**!');
+      expect(await field.innerText()).toBe('🐱!');
+      expect(await field.locator('span').first().evaluate(n=>getComputedStyle(n).fontWeight)).toBe('700');
+      await field.evaluate(n=>n.setSelectionRange(4,4));
+      await field.press('Backspace');
+      expect(await value()).toBe('!');
+      await field.press('ControlOrMeta+z');
+      expect(await value()).toBe('**🐱**!');
+      const ime=await page.context().newCDPSession(page);
+      await ime.send('Input.imeSetComposition',{text:'に',selectionStart:1,selectionEnd:1});
+      expect(await value()).toBe('**🐱に**!');
+      await ime.send('Input.insertText',{text:'日本'});
+      expect(await value()).toBe('**🐱日本**!');
+      await show('reader','🐱日本!');
+      await ime.detach();
+      await field.press('ControlOrMeta+z');
+      expect(await value()).toBe('**🐱**!');
+      await field.fill('**abcd**');
+      await field.evaluate(n=>n.setSelectionRange(3,5));
+      await field.press('ControlOrMeta+x');
+      expect(await value()).toBe('**ad**');
+      await field.press('ControlOrMeta+v');
+      expect(await value()).toBe('**abcd**');
+      for(const blur of [true,false]){
+        await field.fill('A');
+        await field.evaluate((n,blur)=>{
+          n.dispatchEvent(new CompositionEvent('compositionstart'));
+          n.textContent='A字';
+          n.dispatchEvent(new InputEvent('input',{data:'字',isComposing:true,inputType:'insertCompositionText'}));
+          if(blur)n.blur();
+          else n.dispatchEvent(new InputEvent('input',{data:'字',inputType:'insertText'}));
+          n.dispatchEvent(new CompositionEvent('compositionend',{data:'字'}));
+        },blur);
+        await show('reader','A字');
+        await field.press('End');await field.press('b');
+        expect(await value()).toBe('A字b');
+      }
+    }
+    const caption=page.getByTestId('caption');
+    for(const href of ['javascript:alert(1)','data:text/html,hi','//bad.test','https://a:b@bad.test']){
+      await field.fill('[label]('+href+')');
+      expect(await reader.locator('a').count()).toBe(0);
+    }
+    await field.fill('[<img src=x>](https://example.org/plan)\n\nMore');
+    const link=reader.getByRole('link');
+    expect(await link.getAttribute('href')).toBe('https://example.org/plan');
+    expect(await link.getAttribute('rel')).toContain('noopener');
+    expect(await reader.locator('img').count()).toBe(0);
+    expect(await caption.locator('a').count()).toBe(0);
+    await show('caption','<img src=x>');
+    await field.fill('**'+'海'.repeat(6000)+'**');
+    expect((await reader.textContent()).length).toBe(6000);
+    const table='| Area | Cost |\n| --- | ---: |\n| 😀 | **10** |';
+    await field.fill(table);
+    expect(await reader.locator('.exact-markdown-table th').allTextContents()).toEqual(['Area','Cost']);
+    expect(await reader.locator('td').allTextContents()).toEqual(['😀','10']);
+    expect(await reader.locator('td').last().evaluate(node=>node.style.textAlign)).toBe('right');
+    await show('caption','Area · Cost');
+    await reader.locator('td').last().evaluate(node=>getSelection().selectAllChildren(node));
+    const start=table.indexOf('10');
+    await show('selected',start+'/'+(start+2));
+    expect(errors).toEqual([]);
+  }finally{
+    await browser?.close();
+    rmSync(app,{recursive:true,force:true});
+  }
+},30000);
+
+test('a reader grants same-origin workers only with an inventoried app worker', async () => {
+  const app = mkdtempSync(join(tmpdir(), 'exact-owned-worker-'));
+  const out = join(app, 'site');
+  try {
+    await Bun.write(join(app, 'modules/web/index.mjs'),'export function implementation(){return {load:()=>"hi"}}');
+    await Bun.write(join(app, 'modules/web/work.mjs'),'postMessage("ok")');
+    writeFileSync(join(app, 'app.contract'), `component App:
+  resource content = load() as shape string
+  view:
+    text content markup="markdown"
+`);
+    function build(worker, destination = out) {
+      writeFileSync(join(app, 'app.json'),JSON.stringify({
+        app:{id:'dev.test.worker',name:'Test'}, modules:['app-sources'],
+        web_live_markdown:true, web_source_worker:worker,
+      }));
+      return Bun.spawnSync([cli,'--static-web','build',app,'--out',destination,'--json']);
+    }
+    for (const name of ['missing.mjs','../work.mjs','index.mjs']) {
+      const invalid = build(name);
+      expect(invalid.exitCode).not.toBe(0);
+      expect(invalid.stdout.toString()).toContain('web_source_worker');
+    }
+    const result = build('work.mjs');
+    expect(result.exitCode,result.stdout.toString().slice(0,850)).toBe(0);
+    writeFileSync(out+'.json',result.stdout);
+    const {found} = await staticPublication(out)('/');
+    expect(found.policy).toContain("worker-src 'self';");
+    const record = JSON.parse(result.stdout);
+    let digest = record.receipt.input.inputs_sha256;
+    for (const [file, source] of [['index.mjs', 'export function implementation(){return {load:()=>"yo"}}'],
+                                  ['work.mjs', 'postMessage("go")']]) {
+      writeFileSync(join(app, 'modules/web', file), source);
+      const rebuilt = build('work.mjs', out + '-' + file);
+      expect(rebuilt.exitCode).toBe(0);
+      const next = JSON.parse(rebuilt.stdout).receipt.input.inputs_sha256;
+      expect(next).not.toBe(digest);
+      digest = next;
+    }
+    delete record.result.reader_worker;
+    writeFileSync(out+'.json',JSON.stringify(record));
+    expect(() => staticPublication(out)).toThrow('Invalid recorded policy');
+  } finally { rmSync(app,{recursive:true,force:true}); }
+},30000);
+
 test('a stream callback alone can send ordered world messages',async()=>{
   const app=mkdtempSync(join(tmpdir(),'exact-stream-world-'));
   const out=join(app,'site');
@@ -562,6 +841,169 @@ component App:
     expect(errors).toEqual([]);
     expect(await page.evaluate(()=>window.log)).toEqual([['edit','first'],['edit','second']]);
   }finally{
+    await browser?.close();
+    rmSync(app,{recursive:true,force:true});
+  }
+},30000);
+
+for (const [gated, shell] of [[false, false], [true, false], [true, true]]) test(
+  `read-only routed transcript from a serving source, gated=${gated} shell=${shell}`, async () => {
+  const app = mkdtempSync(join(tmpdir(), 'exact-routed-feed-'));
+  const out = join(app, 'site');
+  let browser;
+  try {
+    const config = JSON.parse(readFileSync('apps/hello/app.json', 'utf8'));
+    if (shell) config.web_routes = {client_shell: true};
+    writeFileSync(join(app, 'app.json'), JSON.stringify({...config, web_live_markdown: true}));
+    writeFileSync(join(app, 'app.contract'), `routes nav:
+  home "/"
+type Message = { id: string, text: string }
+type Feed = { entries: Message[] }
+source feed() -> Feed:
+  origin serving
+  url "/feed"
+  method "GET"
+component App:
+  ${gated ? 'state ready = true\n  ' : ''}resource replies = feed()${gated ? ' when ready' : ''} as shape Feed else empty()
+  view:
+    column:
+      for entry in replies.entries key=entry.id:
+        text entry.id
+        text entry.text markup="markdown" testId="reply"
+`);
+    for (const args of [['check', 'web', 'app.contract'], ['--static-web', 'build', '.', '--out', out]]) {
+      const result = Bun.spawnSync([cli, ...args, '--json'], {cwd: app});
+      expect(result.exitCode, result.stdout.toString().slice(0, 900)).toBe(0);
+      if (args[0] === '--static-web') writeFileSync(out + '.json', result.stdout);
+    }
+    const serve = staticPublication(out);
+    expect((await serve('/')).found.policy).toContain("'wasm-unsafe-eval'");
+    browser = await suiteBrowser();
+    const page = await browser.newPage();
+    page.setDefaultTimeout(4000);
+    const errors = [];
+    page.on('pageerror', e => errors.push(e.message));
+    await page.route('https://transcript.example/**', async route => {
+      const path = new URL(route.request().url()).pathname;
+      if (path === '/feed') {
+        return route.fulfill({json: {entries: [{id: '**literal**', text: '**reply**'}]}});
+      }
+      const {found} = await serve(path);
+      if (!found) return route.abort();
+      const headers = {'Content-Type': found.policy ? 'text/html; charset=utf-8' : 'text/javascript'};
+      if (found.policy) headers['Content-Security-Policy'] = found.policy;
+      await route.fulfill({body: found.body, headers});
+    });
+    await page.goto('https://transcript.example/');
+    const formatted = page.getByTestId('reply').locator('span').first();
+    await formatted.waitFor();
+    expect(await formatted.textContent()).toBe('reply');
+    expect(await formatted.evaluate(n => Number(getComputedStyle(n).fontWeight))).toBeGreaterThan(500);
+    expect(await page.getByText('**literal**', {exact: true}).count()).toBe(1);
+    expect(errors).toEqual([]);
+  } finally {
+    await browser?.close();
+    rmSync(app, {recursive: true, force: true});
+  }
+});
+
+test('a routed live reader does not enable event streams', () => {
+  const app = mkdtempSync(join(tmpdir(), 'exact-routed-stream-'));
+  try {
+    writeFileSync(join(app, 'app.json'), readFileSync(join(fixture, 'app.json')));
+    const source = readFileSync(join(fixture, 'app.contract'), 'utf8');
+    writeFileSync(join(app, 'app.contract'), 'routes nav:\n  home "/"\n\n' + source);
+    const checked = Bun.spawnSync([cli, 'check', 'web', 'app.contract', '--json'], {cwd: app});
+    expect(checked.exitCode).toBe(1);
+    expect(checked.stdout.toString()).toContain('Live replies require a standalone web entry');
+  } finally {
+    rmSync(app, {recursive: true, force: true});
+  }
+});
+
+for (const shell of [true, false]) test('a late transcript cannot replace the active visit across Back and Forward, shell=' + shell, async () => {
+  const app = mkdtempSync(join(tmpdir(), 'exact-routed-visits-'));
+  const out = join(app, 'site');
+  let browser;
+  const held = Promise.withResolvers();
+  try {
+    const config = JSON.parse(readFileSync('apps/hello/app.json', 'utf8'));
+    writeFileSync(join(app, 'app.json'), JSON.stringify({...config, web_live_markdown: true, ...(shell ? {web_routes: {client_shell: true}} : {})}));
+    writeFileSync(join(app, 'app.contract'), `routes nav:
+  home "/"
+    detail "/other"
+type Message = { id: string, text: string }
+type Feed = { entries: Message[] }
+source feed(room: string) -> Feed:
+  origin serving
+  url "/feed/{room}"
+  method "GET"
+component App:
+  resource replies = feed(top(nav).name) as shape Feed else empty()
+  action visit:
+    nav = push(nav, "/other")
+  view:
+    main:
+      button "Visit" press=visit
+      text top(nav).name testId="room"
+      for entry in replies.entries key=entry.id:
+        text entry.text markup="markdown" testId="reply"
+`);
+    const result = Bun.spawnSync([cli, '--static-web', 'build', '.', '--out', out, '--json'], {cwd:app});
+    expect(result.exitCode, result.stdout.toString().slice(0, 1200)).toBe(0);
+    writeFileSync(out + '.json', result.stdout);
+    const serve = staticPublication(out);
+    browser = await suiteBrowser();
+    const page = await browser.newPage();
+    page.setDefaultTimeout(4500);
+    const errors = [];
+    page.on('pageerror', e => errors.push(e.message));
+    let first = true;
+    const started = Promise.withResolvers();
+    const finished = Promise.withResolvers();
+    await page.route('https://transcript.example/**', async route => {
+      const path = new URL(route.request().url()).pathname;
+      if (path.startsWith('/feed/')) {
+        const delay = path === '/feed/home' && first;
+        if (delay) {
+          first = false;
+          started.resolve();
+          await held.promise;
+        }
+        const text = delay ? 'stale' : path.slice('/feed/'.length);
+        try {
+          await route.fulfill({json:{entries:[{id:'same',text:'**' + text + '**'}]}});
+        } finally {
+          if (delay) finished.resolve();
+        }
+        return;
+      }
+      const {found} = await serve(path);
+      if (!found) return route.abort();
+      const headers = {'Content-Type':found.policy?'text/html; charset=utf-8':'text/javascript'};
+      if (found.policy) headers['Content-Security-Policy'] = found.policy;
+      await route.fulfill({body:found.body,headers});
+    });
+    await page.goto('https://transcript.example/');
+    await started.promise;
+    const show = async (name, path) => {
+      await page.waitForURL('https://transcript.example' + path);
+      await page.getByTestId('reply').locator('span').filter({hasText:name}).first().waitFor();
+      expect(await page.getByTestId('room').textContent()).toBe(name);
+      expect(await page.getByTestId('reply').allTextContents()).toEqual([name]);
+    };
+    await page.getByRole('button',{name:'Visit'}).click();
+    await show('detail','/other');
+    held.resolve();
+    await finished.promise;
+    await show('detail','/other');
+    await page.goBack();
+    await show('home','/');
+    await page.goForward();
+    await show('detail','/other');
+    expect(errors).toEqual([]);
+  } finally {
+    held.resolve();
     await browser?.close();
     rmSync(app,{recursive:true,force:true});
   }

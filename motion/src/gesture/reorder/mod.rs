@@ -44,6 +44,24 @@ pub const REORDER_HOLD_TIMEOUT_S: f64 = 1.0;
 /// Float32 remeasure tolerance before treating a source row height change as genuine.
 pub const REORDER_HEIGHT_NOISE: f64 = 0.01;
 
+/// Signed edge velocity along either axis of a scroll viewport.
+pub fn edge_velocity(probe: f64, start: f64, size: f64) -> f64 {
+    let band = REORDER_AUTOSCROLL_BAND.min(size * 0.4);
+    if !size.is_finite() || band <= 0.0 {
+        return 0.0;
+    }
+    let end = start + size;
+    let (distance, sign) = if probe < start + band {
+        (probe - start, -1.0)
+    } else if probe > end - band {
+        (end - probe, 1.0)
+    } else {
+        return 0.0;
+    };
+    let t = ((band - distance) / band).clamp(0.0, 1.0);
+    sign * REORDER_AUTOSCROLL_SPEED * (0.25 + 0.75 * t * t)
+}
+
 const SIBLING_SPRING: SpringConfig = SpringConfig {
     stiffness: 300.0,
     damping: 30.0,
@@ -847,38 +865,19 @@ impl ReorderSession {
             return None;
         }
         let target = self.lists.get(&drag.target_list_node)?;
-        let h = target.viewport_size[1];
-        if !h.is_finite() || h <= 0.0 || target.max_scroll_y <= 0.0 {
-            return None;
-        }
-        let band = REORDER_AUTOSCROLL_BAND.min(h * 0.4);
-        if band <= 0.0 {
-            return None;
-        }
-        let top = target.viewport_origin[1];
-        let bottom = top + h;
-        let probe_y = drag.pointer[1];
-        if probe_y < top + band && target.scroll_y > 0.0 {
-            let dist = probe_y - top;
-            let t = ((band - dist) / band).clamp(0.0, 1.0);
-            let speed = REORDER_AUTOSCROLL_SPEED * (0.25 + 0.75 * t * t);
-            return Some(AutoScrollHint {
+        let velocity = edge_velocity(
+            drag.pointer[1],
+            target.viewport_origin[1],
+            target.viewport_size[1],
+        );
+        (target.max_scroll_y > 0.0
+            && ((velocity < 0.0 && target.scroll_y > 0.0)
+                || (velocity > 0.0 && target.scroll_y < target.max_scroll_y)))
+            .then_some(AutoScrollHint {
                 list_node: target.list_node,
                 axis: 1,
-                velocity_dp_s: -speed,
-            });
-        }
-        if probe_y > bottom - band && target.scroll_y < target.max_scroll_y {
-            let dist = bottom - probe_y;
-            let t = ((band - dist) / band).clamp(0.0, 1.0);
-            let speed = REORDER_AUTOSCROLL_SPEED * (0.25 + 0.75 * t * t);
-            return Some(AutoScrollHint {
-                list_node: target.list_node,
-                axis: 1,
-                velocity_dp_s: speed,
-            });
-        }
-        None
+                velocity_dp_s: velocity,
+            })
     }
 
     /// Sample the source and its group before resolving the gap. A parent may have

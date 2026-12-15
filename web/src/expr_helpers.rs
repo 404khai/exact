@@ -67,6 +67,8 @@ pub(crate) enum Helper {
     CheckedList,
     Finite,
     Data,
+    Date,
+    SelectIds,
 }
 
 impl Helper {
@@ -74,7 +76,7 @@ impl Helper {
         measure_value!()
     }
 
-    pub(crate) const ALL: [Self; 17] = [
+    pub(crate) const ALL: [Self; 19] = [
         Self::Equal,
         Self::Slice,
         Self::Number,
@@ -92,6 +94,8 @@ impl Helper {
         Self::CheckedList,
         Self::Finite,
         Self::Data,
+        Self::Date,
+        Self::SelectIds,
     ];
 
     pub(crate) fn require(self, plan: &Plan) {
@@ -139,6 +143,8 @@ impl Helper {
                 "measure(value,0);return value};"
             ),
             Self::Finite => include_str!("finite.js"),
+            Self::Date => include_str!("format-date.js"),
+            Self::SelectIds => include_str!("select-ids.js"),
             Self::Data => include_str!("dataset.js"),
         }
     }

@@ -23,7 +23,8 @@ pub use catalog::{AdmissionHost, CATALOGUE};
 pub mod baked;
 pub use code::{
     admit_clipboard, clipboard_command, clipboard_module, clipboard_writer_required,
-    derive_evaluation_order, native_action_entries, resource_evaluation_order, ClipboardSite,
+    deferred_evaluation_order, derive_evaluation_order, native_action_entries,
+    resource_evaluation_order, ClipboardSite,
 };
 mod code;
 #[cfg(exact_host_appkit)]

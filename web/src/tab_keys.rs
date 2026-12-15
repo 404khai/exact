@@ -1,7 +1,6 @@
 //! Build-time selection of the optional browser tab focus helper (LLP 1172.011 E6).
 use crate::{expr, plan::Plan, projection::props};
 use exact_kernel_style::PropId;
-use exact_plan::{RegionKind, Value};
 use std::collections::{BTreeMap, BTreeSet};
 
 #[derive(Clone, Default)]
@@ -19,17 +18,9 @@ pub(crate) fn select(plan: &Plan) -> Selection {
     let mut lists = BTreeMap::new();
     let mut keys = Vec::new();
     let mut authored = BTreeSet::new();
-    let mut guarded = Plan::new(plan);
+    let mut guarded = plan.unselected();
     let mut arms = plan.facts.route_arms.clone().unwrap_or_default();
-    for (id, region) in plan.regions.iter().enumerate() {
-        if region.kind != RegionKind::When || arms.contains_key(&(id as u32)) {
-            continue;
-        }
-        let scope = props::site_scope(&guarded, region.parent, region.arm);
-        if let Some(Value::Bool(yes)) = expr::constant(&guarded, region.subject, &scope) {
-            arms.insert(id as u32, usize::from(!yes));
-        }
-    }
+    expr::constant_guards(&guarded, &mut arms, true);
     guarded.facts.route_arms = (!arms.is_empty()).then_some(arms);
     for (id, node) in plan.nodes.iter().enumerate() {
         let Some(binding) = props::binding(plan, id, PropId::AccessibilityRole) else {
@@ -88,7 +79,7 @@ pub(crate) fn select(plan: &Plan) -> Selection {
 }
 
 pub(crate) fn select_arms(plan: &Plan, arms: BTreeMap<u32, usize>) -> Selection {
-    let mut selected = Plan::new(plan);
+    let mut selected = plan.unselected();
     selected.facts.route_arms = Some(arms);
     select(&selected)
 }

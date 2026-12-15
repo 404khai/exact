@@ -12,6 +12,7 @@ import { once } from './support/differential.mjs';
 import { intrinsicWidths, tooltipContent, tooltipFixture } from './support/tooltip-content.mjs';
 import { followingHints, shortcutHints } from './support/shortcut-hints.mjs';
 import { componentPercent, functionIcons } from './support/component-values.mjs';
+import { registerPublications } from './support/publications.mjs';
 import { appShortcuts } from './support/app-shortcuts.mjs';
 
 for (const engine of ['chromium','firefox']) for (const dev of [false,true]) {
@@ -212,81 +213,7 @@ component App:
 
 const read = (page, id) => page.getByTestId(id).textContent();
 
-for (const dev of [false,true]) {
-  test(`declared settings survive publication and import each typed value once (${dev ? 'development' : 'release'})`, async () => {
-    const source = `component App:
-  state maximum = 2 persist
-  state factor = 1 persist
-  action choose:
-    factor = 0.5
-  action increase:
-    maximum = 3
-  view:
-    column:
-      text maximum.toString() testId="maximum"
-      text factor.toString() testId="factor"
-      button "Choose" press=choose
-      button "Increase" press=increase
-`;
-    const old = 'vfx-editor:renderScale';
-    const settings = {
-      namespace:'dev.exact.editor', version:1,
-      slots:{maximum:{from:[{key:old,path:['max']}]},factor:{from:[{key:'editor:bad'}, {key:old,path:['factor']}]}}
-    };
-    const buildPage = (tag, id, config, cosmetic = '') => {
-      const manifest = {name:'Editor',app:{id,name:'Editor'},web_settings:config};
-      const {result,out} = build(`settings-${dev}-${tag}`, source + cosmetic, dev, {'app.json':JSON.stringify(manifest)});
-      expect(result.exitCode,result.stdout.toString()).toBe(0);
-      return readFileSync(join(out,'index.html'),'utf8');
-    };
-    const first=buildPage('first','dev.exact.studio',settings);
-    const rebuilt=buildPage('rebuild','dev.exact.studio',settings,'      text "Help"\n');
-    const peer=buildPage('peer','dev.exact.game',{...settings,slots:{maximum:{},factor:{}}});
-    expect(peer).not.toContain('Object.hasOwn(item');
-    const unrelated=buildPage('other','dev.exact.other',{version:1,slots:{factor:{}}});
-    const pages=new Map([['/other',unrelated],['/game',peer],['/rebuild',rebuilt]]);
-    await visit(first, async (page, url) => {
-      await page.goto(new URL('/seed',url).href);
-      await page.evaluate(old=>{
-        localStorage.setItem(old,JSON.stringify({max:1,factor:0.75}));
-        localStorage.setItem('editor:bad','{');
-        localStorage.setItem('untouched','sentinel');
-      },old);
-      await page.goto(url.href);
-      expect(await read(page,'maximum')).toBe('1');
-      expect(await read(page,'factor')).toBe('0.75');
-      await page.evaluate(old=>localStorage.setItem(old,JSON.stringify({max:9,factor:0.9})),old);
-      await page.reload();
-      expect(await read(page,'factor')).toBe('0.75');
-      const stale=await page.context().newPage();
-      await stale.goto(new URL('/game',url).href);
-      expect(await read(stale,'factor')).toBe('0.75');
-      await page.getByRole('button',{name:'Choose'}).click();
-      await stale.getByRole('button',{name:'Increase'}).click();
-      await stale.close();
-      for (const route of ['/rebuild','/game']) {
-        await page.goto(new URL(route,url).href);
-        expect(await read(page,'factor')).toBe('0.5');
-        expect(await read(page,'maximum')).toBe('3');
-      }
-      await page.goto(new URL('/other',url).href);
-      expect(await read(page,'factor')).toBe('1');
-      expect(await page.evaluate(()=>localStorage.getItem('untouched'))).toBe('sentinel');
-      await page.evaluate(old=>{
-        localStorage.clear();
-        localStorage.setItem(old,JSON.stringify({max:'wrong',factor:0.25}));
-      },old);
-      await page.goto(url.href);
-      expect(await read(page,'maximum')).toBe('2');
-      expect(await read(page,'factor')).toBe('0.25');
-      await page.addInitScript(()=>Object.defineProperty(window,'localStorage',{get(){throw new DOMException('storage unavailable','SecurityError')}}));
-      await page.reload();
-      expect(await read(page,'factor')).toBe('1');
-      await page.getByRole('button',{name:'Choose'}).click();
-      expect(await read(page,'factor')).toBe('0.5');
-    }, path => path==='/seed' ? new Response('<html></html>',{headers:{'content-type':'text/html'}}) : pages.has(path) ? new Response(pages.get(path),{headers:{'content-type':'text/html'}}) : undefined);
-  });
-}
+registerPublications(build, visit, read, cli);
 for (const engine of ['chromium', 'firefox']) {
   test(`a native color well fills its cell and keeps keyboard focus in ${engine}`, async () => {
     const html = publish(`color-well-${engine}`, `component App:
@@ -860,6 +787,59 @@ test('element geometry tracks border boxes, transformed frames and natural heigh
     await page.getByText('Hide').click();
     await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
     expect(await read(page, 'samples')).toBe('2');
+  });
+});
+
+test('a newly mounted list exposes a kept row to focus during the same turn', async () => {
+  const html = publish('kept-reveal', `component App:
+  state items = range(100)
+  state show = false
+  action jump:
+    show = true
+    scrollIntoView("choice-99", block="nearest")
+    focus("choice-99")
+  view:
+    column:
+      button "Jump" press=jump
+      if show:
+        column:
+          list id="choices" virtualized=true height=160 keep-mounted=[some("99")]:
+            for item in items key=item.toString():
+              row height=32:
+                button "Choice" id=\`choice-\${item}\`
+`, false);
+  await visit(html, async (page, url) => {
+    await page.goto(url.href);
+    await page.getByRole('button', {name:'Jump'}).click();
+    expect(await page.evaluate(() => document.activeElement.id)).toBe('choice-99');
+    expect(await page.locator('#choices').evaluate(node => node.scrollTop)).toBeGreaterThan(0);
+  });
+});
+
+test('a capped list reveals a keyed row taller than its estimate', async () => {
+  const html = publish('capped-reveal', `component App:
+  state items = range(100)
+  action jump:
+    scrollIntoView("choices", "99", block="nearest", behavior="instant")
+  view:
+    column:
+      button "Jump" press=jump
+      list id="choices" virtualized=true min-height=0 max-height="min(10rem, 50vh)" estimated-item-height=32:
+        for item in items key=item.toString():
+          row height=(item >= 80 ? 51 : 32) id=\`choice-\${item}\`:
+            text item.toString()
+`, false);
+  await visit(html, async (page, url) => {
+    await page.goto(url.href);
+    await page.locator('#choice-0').waitFor();
+    const last = page.locator('#choice-99');
+    expect(await last.count()).toBe(0);
+    await page.getByRole('button').click();
+    await page.evaluate(() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))));
+    const port = await page.locator('#choices').boundingBox();
+    const row = await last.boundingBox();
+    expect(row.y).toBeGreaterThanOrEqual(port.y);
+    expect(row.y + row.height).toBeLessThanOrEqual(port.y + port.height);
   });
 });
 

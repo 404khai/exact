@@ -171,6 +171,17 @@ impl ReorderSession {
         })]
     }
 
+    /// Root-space position of the focused row during keyboard reorder.
+    pub fn key_position(&self) -> Option<[f64; 2]> {
+        let drag = self.active.as_ref().filter(|d| d.key_mode)?;
+        let [dx, dy] = if drag.gap_resolved {
+            compute_destination_delta(&self.lists, drag)
+        } else {
+            [0., 0.]
+        };
+        Some([drag.origin_rect[0] + dx, drag.origin_rect[1] + dy])
+    }
+
     /// Commits the active keyboard reorder session (`Space` / `Enter`).
     pub fn key_drop(&mut self, now_s: f64, engine: &mut Engine) -> Vec<GestureProgramEvent> {
         if self.phase() != ReorderPhase::KeyActive {

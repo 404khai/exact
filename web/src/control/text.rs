@@ -111,6 +111,7 @@ impl Hooks {
                 ("hold", hold),
                 ("work", visits),
                 ("plain", plain),
+                ("detail", pick(self.input_detail, "raw:e,field:n,")),
                 ("resume", resume),
                 (
                     "heard",

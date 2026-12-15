@@ -4,9 +4,10 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { engine, mountMotion } from '../src/motion-runtime.js';
 import { webPublisher } from './support/browser.mjs';
+import { suiteBrowser } from '../../tools/browser/launch.mjs';
 
-const publisher = webPublisher();
-let html, wasmBytes;
+const publisher = webPublisher(process.env.EXACT_WEB_PUBLISHER);
+let html, wasmBytes, moduleText;
 
 beforeAll(() => {
   const repoRoot = resolve(import.meta.dir, '../..');
@@ -22,11 +23,64 @@ beforeAll(() => {
     expect(envelope.verdict).toBe('pass');
     expect(existsSync(join(distDir, 'exact-motion.mjs'))).toBe(true);
     wasmBytes = readFileSync(join(distDir, 'motion.wasm'));
+    moduleText = readFileSync(join(distDir, 'exact-motion.mjs'), 'utf8');
     html = readFileSync(join(distDir, 'index.html'), 'utf8');
   } finally {
     rmSync(outDir, { recursive: true, force: true });
   }
 }, 60_000);
+
+test('mounted grips cancel, reorder by key, and drag across lists into an empty lane', async () => {
+  const browser = await suiteBrowser();
+  try {
+    const page = await browser.newPage({viewport: {width: 920, height: 980}});
+    const id = name => page.getByTestId(name);
+    await page.route('http://localhost/**', route => {
+      const path = new URL(route.request().url()).pathname;
+      if (path === '/') return route.fulfill({body: html, contentType: 'text/html'});
+      if (path === '/motion.wasm') return route.fulfill({body: wasmBytes});
+      if (path === '/exact-motion.mjs') return route.fulfill({body: moduleText, contentType: 'text/javascript'});
+      return route.abort();
+    });
+    await page.goto('http://localhost/');
+    await id('tab-reorder').click();
+    const grip = page.getByRole('button', {name: 'Reorder t2', exact: true});
+    await grip.press('Space', {timeout: 5000});
+    await page.keyboard.press('ArrowUp');
+    await page.keyboard.press('Escape');
+    expect(await id('single-summary').innerText()).toContain('t1, t2');
+    await grip.press('Space');
+    await page.keyboard.press('ArrowUp');
+    await page.keyboard.press('Enter');
+    await id('single-summary').filter({hasText: 't2, t1'}).waitFor();
+    // Fit one lane and part of its height. The destination starts offscreen.
+    const board=await id('col-todo').evaluateHandle(el=>{
+      const board=el.parentElement.parentElement;
+      Object.assign(board.style,{width:'320px',height:'160px',overflow:'auto',flexShrink:'0'});
+      for(const lane of board.children)lane.style.flex='0 0 400px';
+      return board;
+    });
+    await id('board-grip-c2').hover();
+    const edge=await board.evaluate(el=>{
+      const rect=el.getBoundingClientRect();
+      return {x:rect.left+el.clientWidth-4,y:rect.top+el.clientHeight-4};
+    });
+    await page.mouse.down();
+    await page.mouse.move(edge.x,edge.y);
+    await page.waitForFunction(el=>el.scrollLeft>60&&el.scrollTop>0,board);
+    // Pull back within the hot zone. A stationary pointer must stay put.
+    await page.mouse.move(edge.x-8,edge.y-8);
+    expect(await board.evaluate(async el=>{
+      const x=el.scrollLeft;
+      for(let i=0;i<3;i++)await new Promise(requestAnimationFrame);
+      return el.scrollLeft===x;
+    })).toBe(true);
+    await page.mouse.move(edge.x,edge.y);
+    await page.waitForFunction(el=>el.scrollLeft>220,board);
+    await page.mouse.up();
+    await id('board-summary').filter({hasText: 'Todo: c1,c3 | Done: c2'}).waitFor();
+  } finally { await browser.close(); }
+}, 45_000);
 
 function makeFakeElement(id) {
   return {

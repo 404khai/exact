@@ -7,7 +7,7 @@ const RUNTIME: &str = include_str!("sources-pages.js");
 // pass reopened it. Settle the inputs first, keeping the request slots fixed.
 pub(crate) fn order_gates(plan: &Plan, head: &mut String, runtime: String) -> Checked<String> {
     use crate::active::events::replace_once;
-    let order = exact_core_engine::resource_evaluation_order(plan)?;
+    let order = crate::derive::reply_order(plan, true)?;
     if order.iter().copied().eq(0..order.len()) {
         return Ok(runtime);
     }
