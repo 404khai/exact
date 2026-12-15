@@ -76,6 +76,26 @@ final class AppearanceChecks {
             return
         }
 #if HOVER
+      if CommandLine.arguments.contains("--hover-button") {
+        guard
+          let (id, label) = host.views.first(where: {
+            type(of: $0.value) == host.tier2TextViewType($0.key)
+          }),
+          let button = label.superview as? UIControl, let window = host.window
+        else {
+          check(false, "missing Tier-2 button label")
+          finish()
+          return
+        }
+        let effect: ExactSceneEffect? = host.snapshot?.row(id, .effect)
+        check(button.alpha == 0.5, "button opacity")
+        check(effect == nil, "label has an effect")
+        let rect = label.convert(label.bounds, to: window)
+        check(
+          window.hitTest(CGPoint(x: rect.midX, y: rect.midY), with: nil) === button, "button hit")
+        finish()
+        return
+      }
         if CommandLine.arguments.contains("--appearance-hover") {
             for (name, expected) in [("Enabled hover", true), ("Blocked hover", false),
                                      ("Disabled hover", false), ("Plain label", false)] {

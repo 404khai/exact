@@ -157,14 +157,56 @@ fn styled_labels_keep_their_hover_gate() -> Result<()> {
     deleted
 }
 
+#[test]
+#[ignore = "checks the UIKit hit target over a Tier-2 button label"]
+fn glyph_text_passes_hits_to_its_button_with_hover_and_visual_style() -> Result<()> {
+    let _lease = appearance_lease()?;
+    let path = hover_source(include_str!("appearance/hover-button.contract"))?;
+    let product = build::build_app_from(
+        Options {
+            simulator: true,
+            development: true,
+            reference: false,
+        },
+        "apple-appearance",
+        &path,
+    )?;
+    let mut device =
+        Simulator::named_for_automation(&format!("hover-button-{}", std::process::id()))?;
+    device.install(&product)?;
+    for (seed, expected) in [
+        ("control", serde_json::json!([])),
+        ("touching-labels", serde_json::json!(["stage 0 button hit"])),
+    ] {
+        let _ = fs::remove_file(device.documents(&product)?.join("appearance.json"));
+        let pid = device.start(
+            &product,
+            &[
+                "--appearance-suite",
+                "--hover-button",
+                "--applier-seed",
+                seed,
+            ],
+        )?;
+        let row = device.tree(&product, "appearance.json", pid)?;
+        device.stop(pid)?;
+        assert_eq!(row["comparisons"], 3, "{seed}: {row}");
+        assert_eq!(row["failures"], expected, "{seed}: {row}");
+    }
+    device.delete()
+}
+
 fn styled_hover_source() -> Result<PathBuf> {
+    hover_source(include_str!("appearance/hover.contract"))
+}
+
+fn hover_source(fixture: &str) -> Result<PathBuf> {
     let source = root().join("target/lane/styled-hover");
     fs::create_dir_all(&source).map_err(|error| error.to_string())?;
     fs::copy(root().join("apps/hello/app.json"), source.join("app.json"))
         .map_err(|error| error.to_string())?;
     let path = source.join("app.contract");
-    fs::write(&path, include_str!("appearance/hover.contract"))
-        .map_err(|error| error.to_string())?;
+    fs::write(&path, fixture).map_err(|error| error.to_string())?;
     Ok(path)
 }
 

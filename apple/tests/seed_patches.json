@@ -656,8 +656,8 @@
         "touching-labels"
       ],
       "infrastructure": false,
-      "find": "      #elseif !HOVER\n        let interactive = enabled && !isNonInteractiveTextView(view)\n        if view.isUserInteractionEnabled != interactive {\n",
-      "replace": "      #elseif !HOVER\n        let interactive = enabled && (!isNonInteractiveTextView(view) || seeded(\"touching-labels\"))\n        if view.isUserInteractionEnabled != interactive {\n"
+      "find": "        let interactive = enabled && !isNonInteractiveTextView(view)\n",
+      "replace": "        let interactive = enabled && (!isNonInteractiveTextView(view) || seeded(\"touching-labels\"))\n"
     },
     {
       "file": "ApplierApply.swift",
