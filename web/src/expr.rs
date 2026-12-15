@@ -39,9 +39,7 @@ pub(crate) mod dataset;
 /// What the web does with one operation or function.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Disposition {
-    /// Printed in the page's script in this form; `$name` is a helper emitted
-    /// only into a page that reaches it. A call whose arguments are constant
-    /// is folded at build by the runner's own function instead.
+    /// Emit reached helpers only. Fold constant calls with the runner at build time.
     Lowered(&'static str),
     /// Lowered, and compared by another fixture, which the reason names.
     Elsewhere(&'static str),

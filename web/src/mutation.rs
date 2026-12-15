@@ -620,8 +620,7 @@ pub(crate) fn script(
             .replace("defer=false,", "")
             .replace("defer?'Accepted':", "")
             .replace("hidden||defer||pumping", "hidden||pumping")
-            // Retire entries out of `book` immediately in release builds so `book.size` and
-            // `release()` scans stay O(live) instead of O(lifetime requests) (`LLP 1247.002` D1).
+            // Retire entries now to keep release scans O(live) (LLP 1247.002 D1).
             .replace(
                 "for(const entry of book.values())if(entry.status==='Pending'&&!wanted.includes(entry)){entry.status='Cancelled';",
                 "for(const entry of book.values())if(entry.status==='Pending'&&!wanted.includes(entry)){book.delete(entry.capability);",

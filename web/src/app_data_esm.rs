@@ -1040,7 +1040,7 @@ pub(crate) fn runtime(plan: &Plan) -> String {
             "const i of only===undefined?resources.keys():[only]",
         )
     };
-    let local = module.local;
+    let AppModule { local, .. } = *module;
     let (ready, before_import, before_call) =
         if plan.resource_pages.is_empty() && !has_provider && !owned && !local {
             ("$appMod", "", "")
