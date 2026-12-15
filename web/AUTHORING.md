@@ -154,11 +154,7 @@ For build-time data, declare a finite list of URLs in `web.url_states` and map r
 
 ## Data layers and `app.ts`
 
-The [web data guide](DATA.md) covers declared sources, porting TypeScript logic, routed saves and recovery.
-
-### Formatted replies and ordered history
-
-Use [typed runs for a feed](DATA.md#formatted-replies-and-ordered-history) or [live Markdown for a selected document or a keyed transcript](DATA.md#preview-a-selected-markdown-document). The [streaming example](DATA.md#follow-a-declared-stream) receives ordered events on one connection.
+The [web data guide](DATA.md) covers declared sources, porting TypeScript logic, routed saves and recovery. Use [typed runs for a feed](DATA.md#formatted-replies-and-ordered-history) or [live Markdown for a selected document or a keyed transcript](DATA.md#preview-a-selected-markdown-document). The [streaming example](DATA.md#follow-a-declared-stream) receives ordered events on one connection.
 
 ## Read the browser clock and color scheme
 

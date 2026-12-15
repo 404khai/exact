@@ -76,8 +76,10 @@ impl Replies {
     pub fn enabled(&self) -> bool {
         self.editor || !self.streams.is_empty() || !self.sites.is_empty()
     }
-    pub fn routed_editor(&self) -> bool {
-        self.editor && self.streams.is_empty()
+    // Keyed readers and editors follow the current document. Streams still
+    // require a standalone entry with a single subscription lifetime.
+    pub fn has_streams(&self) -> bool {
+        !self.streams.is_empty()
     }
     pub fn actions(&self) -> impl Iterator<Item = ActionsId> + '_ {
         self.streams

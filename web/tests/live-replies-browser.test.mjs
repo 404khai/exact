@@ -355,9 +355,10 @@ test('a standalone state edit updates the selected preview without a stream',asy
   }
 },30000);
 
-for(const mode of ['direct','forwarded','siblings','guarded'])test('live Markdown follows keyed resource rows, '+mode,async()=>{
+for(const mode of ['direct','forwarded','siblings','guarded','routed'])test('live Markdown follows keyed resource rows, '+mode,async()=>{
   const forwarded=mode==='forwarded';
-  const guarded=mode==='guarded';
+  const routed=mode==='routed';
+  const guarded=routed||mode==='guarded';
   const siblings=mode==='siblings';
   const row=guarded?`column gap=4 padding=2:
           text e.id
@@ -372,8 +373,8 @@ for(const mode of ['direct','forwarded','siblings','guarded'])test('live Markdow
   let browser;
   try{
     const config={app:{id:'dev.exact.transcript',name:'Transcript'},name:'Transcript',host:{web:{}}};
-    const source=`type Entry = { id: string, text: string, assistant: bool }
-type Reply = { entries: Entry[] }
+    const source=`${routed?'routes nav:\n  home "/"\n\n':''}type Message = { id: string, text: string, assistant: bool }
+type Reply = { entries: Message[] }
 
 component App:
   state query = "Hello"
@@ -403,7 +404,7 @@ component App:
 
 component Transcript:
   props:
-    entries: Entry[]
+    entries: Message[]
   view:
     column:
       `:''}for e in ${forwarded?'entries':'reply.entries'} key=e.id:
@@ -665,7 +666,7 @@ component LinkTool:
       {title:'Draft',url:'https://editor.example/item/1'}
     ]);
     await field.fill('Reference');
-    await field.press('Control+a');
+    await field.press('ControlOrMeta+a');
     const apply=page.getByRole('button',{name:'Apply link'});
     await apply.click();
     expect(await value()).toBe('[Reference](https://example.org/plan)');
@@ -832,3 +833,75 @@ component App:
     rmSync(app,{recursive:true,force:true});
   }
 },30000);
+
+for (const gated of [false, true]) test('read-only routed transcript from a serving source, gated=' + gated, async () => {
+  const app = mkdtempSync(join(tmpdir(), 'exact-routed-feed-'));
+  const out = join(app, 'site');
+  let browser;
+  try {
+    const config = JSON.parse(readFileSync('apps/hello/app.json', 'utf8'));
+    writeFileSync(join(app, 'app.json'), JSON.stringify({...config, web_live_markdown: true}));
+    writeFileSync(join(app, 'app.contract'), `routes nav:
+  home "/"
+type Message = { id: string, text: string }
+type Feed = { entries: Message[] }
+source feed() -> Feed:
+  origin serving
+  url "/feed"
+  method "GET"
+component App:
+  ${gated ? 'state ready = true\n  ' : ''}resource replies = feed()${gated ? ' when ready' : ''} as shape Feed else empty()
+  view:
+    column:
+      for entry in replies.entries key=entry.id:
+        text entry.id
+        text entry.text markup="markdown" testId="reply"
+`);
+    for (const args of [['check', 'web', 'app.contract'], ['--static-web', 'build', '.', '--out', out]]) {
+      const result = Bun.spawnSync([cli, ...args, '--json'], {cwd: app});
+      expect(result.exitCode, result.stdout.toString().slice(0, 900)).toBe(0);
+      if (args[0] === '--static-web') writeFileSync(out + '.json', result.stdout);
+    }
+    const serve = staticPublication(out);
+    browser = await suiteBrowser();
+    const page = await browser.newPage();
+    page.setDefaultTimeout(4000);
+    const errors = [];
+    page.on('pageerror', e => errors.push(e.message));
+    await page.route('https://transcript.example/**', async route => {
+      const path = new URL(route.request().url()).pathname;
+      if (path === '/feed') {
+        return route.fulfill({json: {entries: [{id: '**literal**', text: '**reply**'}]}});
+      }
+      const {found} = await serve(path);
+      if (!found) return route.abort();
+      const headers = {'Content-Type': found.policy ? 'text/html; charset=utf-8' : 'text/javascript'};
+      if (found.policy) headers['Content-Security-Policy'] = found.policy;
+      await route.fulfill({body: found.body, headers});
+    });
+    await page.goto('https://transcript.example/');
+    const formatted = page.getByTestId('reply').locator('span').first();
+    await formatted.waitFor();
+    expect(await formatted.textContent()).toBe('reply');
+    expect(await formatted.evaluate(n => Number(getComputedStyle(n).fontWeight))).toBeGreaterThan(500);
+    expect(await page.getByText('**literal**', {exact: true}).count()).toBe(1);
+    expect(errors).toEqual([]);
+  } finally {
+    await browser?.close();
+    rmSync(app, {recursive: true, force: true});
+  }
+});
+
+test('a routed live reader does not enable event streams', () => {
+  const app = mkdtempSync(join(tmpdir(), 'exact-routed-stream-'));
+  try {
+    writeFileSync(join(app, 'app.json'), readFileSync(join(fixture, 'app.json')));
+    const source = readFileSync(join(fixture, 'app.contract'), 'utf8');
+    writeFileSync(join(app, 'app.contract'), 'routes nav:\n  home "/"\n\n' + source);
+    const checked = Bun.spawnSync([cli, 'check', 'web', 'app.contract', '--json'], {cwd: app});
+    expect(checked.exitCode).toBe(1);
+    expect(checked.stdout.toString()).toContain('Live replies require a standalone web entry');
+  } finally {
+    rmSync(app, {recursive: true, force: true});
+  }
+});
