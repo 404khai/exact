@@ -1138,6 +1138,8 @@ grow = [
   [22, "Respect explicit iOS scene destinations across restoration. LLP 1212.003."],
   [1, "Report the session refusal when publishing the first button measurements fails."],
   [120, "Decode bound outlines and metrics on existing layers, exercising Core Graphics and device object generation (LLP 1177.019)."],
+  [18, "Use UIKit pop-up buttons for select alignment, disabled choices, native tint and automatic selection."],
+  [2, "Align the glyphs inside the native select title as well as its frame."],
   [1, "Point unsupported editor resize values to a handle-free textarea (LLP 1245.001 D1)."],
   [14, "Expose the navigation padding sources with their measured clearance. LLP 1245.000."],
 ]

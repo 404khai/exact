@@ -1,39 +1,23 @@
 import UIKit
 
-/// Native UIKit pop-up button presenting `<select>` (`SceneKind.select`) via `UIMenu` (`P9`).
+/// UIKit owns the pop-up indicator, selection and menu transition.
 final class SceneSelect: UIButton {
   weak var host: SessionView?
-  var selectedValue: String = ""
-  private let indicator = UIImageView(
-    image: UIImage(
-      systemName: "chevron.up.chevron.down",
-      withConfiguration: UIImage.SymbolConfiguration(pointSize: 12)))
+  fileprivate var faceDirection: UIUserInterfaceLayoutDirection?
 
-  override func layoutSubviews() {
-    super.layoutSubviews()
-    indicator.isHidden = menu == nil
-    guard !indicator.isHidden else { return }
-    if indicator.superview == nil { addSubview(indicator) }
-    indicator.tintColor = .secondaryLabel
-    indicator.sizeToFit()
-    let rtl = effectiveUserInterfaceLayoutDirection == .rightToLeft
-    let inset: CGFloat = 12
-    let width = indicator.bounds.width
-    indicator.center = CGPoint(
-      x: rtl ? inset + width / 2 : bounds.width - inset - width / 2, y: bounds.midY)
-    titleLabel?.textAlignment = .natural
-    titleLabel?.frame = CGRect(
-      x: rtl ? inset + width + 4 : inset, y: 0,
-      width: max(0, bounds.width - 2 * inset - width - 4), height: bounds.height)
+  func removeOptions() {
+    changesSelectionAsPrimaryAction = false
+    showsMenuAsPrimaryAction = false
+    menu = nil
+    configuration = nil
+    faceDirection = nil
+    setTitle(nil, for: .normal)
   }
 }
 
 extension SessionView {
   func resetRecycledSelect(_ view: UIView) {
-    guard let select = view as? SceneSelect else { return }
-    (select.menu, select.showsMenuAsPrimaryAction, select.selectedValue) = (nil, false, "")
-    select.setTitle(nil, for: .normal)
-    if select.configuration != nil { select.configuration = nil }
+    (view as? SceneSelect)?.removeOptions()
   }
 
   func syncSelectFace(_ id: UInt32) {
@@ -41,36 +25,72 @@ extension SessionView {
       return
     }
     let current = snapshot.text(id)
-    select.selectedValue = current
-    var options: [(label: String, value: String)] = []
+    var options: [(label: String, value: String, disabled: Bool)] = []
     for child in snapshot.children(id) {
       let (label, explicit) = (snapshot.text(child), snapshot.name(child))
       let value = explicit.isEmpty ? label : explicit
-      if !label.isEmpty || !value.isEmpty {
-        options.append((label: label.isEmpty ? value : label, value: value))
+      if !value.isEmpty {
+        let disabled = (snapshot.node(child)?.flags ?? 0) & SceneFlag.disabled != 0
+        options.append((label.isEmpty ? value : label, value, disabled))
       }
     }
-    let chosen =
-      options.first(where: { $0.value == current })?.label
-      ?? (current.isEmpty ? options.first?.label ?? "" : current)
-    select.setTitle(chosen, for: .normal)
-    let size = snapshot.font(id)
-    let body = UIFont.preferredFont(forTextStyle: .body, compatibleWith: traitCollection)
-    select.titleLabel?.adjustsFontForContentSizeCategory = size == nil
-    select.titleLabel?.font = size.map { body.withSize(CGFloat($0)) } ?? body
-    select.titleLabel?.lineBreakMode = .byTruncatingTail
-    let ink: ExactSceneTextColour? = snapshot.row(id, .textcolour)
-    select.setTitleColor(ink.map { packedControlColour($0.light, $0.dark) } ?? .label, for: .normal)
     select.isEnabled = node.flags & SceneFlag.disabled == 0
-    if options.isEmpty {
-      (select.menu, select.showsMenuAsPrimaryAction) = (nil, false)
-    } else {
-      let actions = options.map { opt in
-        UIAction(title: opt.label, state: opt.value == current ? .on : .off) { [weak self] _ in
-          self?.deliverSelectValue(id, opt.value)
-        }
-      }
-      (select.menu, select.showsMenuAsPrimaryAction) = (UIMenu(children: actions), true)
+    // UIKit requires a valid action while automatic selection is on.
+    guard !options.isEmpty else {
+      select.removeOptions()
+      return
     }
+    let chosen = options.firstIndex { $0.value == current } ?? (current.isEmpty ? 0 : nil)
+    let actions = options.enumerated().map { index, option in
+      UIAction(
+        title: option.label, attributes: option.disabled ? .disabled : [],
+        state: index == chosen ? .on : .off
+      ) { [weak self] _ in
+        self?.deliverSelectValue(id, option.value)
+      }
+    }
+    select.semanticContentAttribute =
+      node.flags & SceneFlag.layoutRtl != 0 ? .forceRightToLeft : .unspecified
+    // UIKit retains the indicator placement of an otherwise identical configuration.
+    let direction = select.effectiveUserInterfaceLayoutDirection
+    if select.faceDirection != direction {
+      select.configuration = nil
+      select.faceDirection = direction
+    }
+    let style: ExactSceneTextStyle? = snapshot.row(id, .textstyle)
+    let alignment = style?.alignment ?? 0
+    let position: NSTextAlignment = alignment == 0 ? .natural : textAlignment(alignment - 1)
+    switch position {
+    case .left: select.contentHorizontalAlignment = .left
+    case .right: select.contentHorizontalAlignment = .right
+    case .center: select.contentHorizontalAlignment = .center
+    default: select.contentHorizontalAlignment = .leading
+    }
+
+    var face = UIButton.Configuration.plain()
+    face.indicator = .popup
+    face.contentInsets = .zero
+    face.titleLineBreakMode = .byTruncatingTail
+    face.title = chosen.map { options[$0].label } ?? current
+    let ink: ExactSceneTextColour? = snapshot.row(id, .textcolour)
+    face.baseForegroundColor = ink.map { packedControlColour($0.light, $0.dark) }
+    if let size = snapshot.font(id) {
+      let body = UIFont.preferredFont(forTextStyle: .body, compatibleWith: traitCollection)
+      let font = body.withSize(CGFloat(size))
+      face.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer { attributes in
+        var result = attributes
+        result.font = font
+        return result
+      }
+    }
+    if chosen == nil {
+      select.changesSelectionAsPrimaryAction = false
+      select.setTitle(current, for: .normal)
+    }
+    select.configuration = face
+    select.menu = UIMenu(children: actions)
+    select.showsMenuAsPrimaryAction = true
+    select.changesSelectionAsPrimaryAction = chosen != nil
+    select.titleLabel?.textAlignment = position
   }
 }
