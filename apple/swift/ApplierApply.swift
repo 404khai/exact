@@ -242,6 +242,8 @@ extension SessionView {
       }
     #endif
     #if SCROLL && VIEWPORT && NAV_CHROME
+      // Navigation can retag a controller without moving its view.
+      var checkScrollRoutes = navChanged && !scrollInsets.routes.isEmpty
       let insetBarChanges =
         revision.chrome.compactMap {
           ((chrome($0.node)?.bar ?? 2) == 2) != ($0.bar == 2) ? $0.node : nil
@@ -454,8 +456,10 @@ extension SessionView {
     for id in mountOrder(ordered + tailOrdered + frames)
     where frameSet.contains(id) || orderSet.contains(id) || tailSet.contains(id) {
       #if SCROLL || NOTES
-        if views[id] is UIScrollView && !(views[id] is UITextView) { scrolls.insert(id) }
-        if let scroll = views[id]?.superview as? UIScrollView, !(scroll is UITextView) {
+        let mounting = views[id]
+        let previousParent = mounting?.superview
+        if mounting is UIScrollView && !(mounting is UITextView) { scrolls.insert(id) }
+        if let scroll = previousParent as? UIScrollView, !(scroll is UITextView) {
           scrolls.insert(UInt32(scroll.tag))
         }
       #endif
@@ -472,6 +476,14 @@ extension SessionView {
         id, ordering: orderSet.contains(id), tail: tailSet.contains(id),
         framing: frameSet.contains(id), skipOrder: skipOrder, lastView: &lastView,
         lastLayer: &lastLayer)
+      #if SCROLL && VIEWPORT && NAV_CHROME
+        // A reparented group carries its lists without remounting them.
+        if !checkScrollRoutes, previousParent !== mountedTarget, let mounting,
+          !replacedSet.contains(id), mounting.superview !== previousParent
+        {
+          checkScrollRoutes = true
+        }
+      #endif
       #if ACCESSIBILITY_HIDDEN
         worked("hidden-visit", id)
         projectHidden(id, nil)
@@ -612,7 +624,9 @@ extension SessionView {
     #if VIEWPORT
       let cover = viewportCover
       #if SCROLL && NAV_CHROME
-        applyScrollInsets(cover: cover, barChanges: insetBarChanges, positions: positions)
+        applyScrollInsets(
+          cover: cover, barChanges: insetBarChanges, positions: positions,
+          checkRoutes: checkScrollRoutes)
       #elseif SCROLL
         applyScrollInsets(cover: cover, barChanges: [], positions: positions)
       #endif

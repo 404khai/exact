@@ -32,6 +32,17 @@ fn scroll_inset_writes_follow_fit_and_route_bar_presence() -> Result<()> {
                 &path,
             )?;
             device.install(&product)?;
+            let moved = read_navigation(
+                &mut device,
+                &product,
+                &["--url", "/strips", "--scroll-inset-work", "move"],
+            )?;
+            let group = moved["geometry"]
+                .as_array()
+                .ok_or("missing group readings")?;
+            if moved["failures"] != serde_json::json!([]) || group.len() != 4 {
+                findings.push(format!("moving group development={development}: {moved}"));
+            }
             for (url, n) in [("/", 2), ("/many", 16), ("/strips", 2)] {
                 let strips = url == "/strips";
                 let cases = if development {
@@ -66,7 +77,9 @@ fn scroll_inset_writes_follow_fit_and_route_bar_presence() -> Result<()> {
                         .iter()
                         .map(|r| r["milliseconds"].as_f64().unwrap())
                         .collect::<Vec<_>>();
-                    eprintln!("{context}: writes={writes:?}; origin writes={origins:?}; cumulative ms={times:?}");
+                    eprintln!(
+                        "{context}: writes={writes:?}; origin writes={origins:?}; cumulative ms={times:?}"
+                    );
                 }
             }
         }
