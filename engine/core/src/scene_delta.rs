@@ -1066,7 +1066,7 @@ impl SceneDelta {
                         }
                         bytes.push(border.roles);
                     }
-                    if let Some(s) = beside.scroll.filter(|_| extended & 2 != 0) {
+                    if let Some(s) = beside.scroll().filter(|_| extended & 2 != 0) {
                         for v in [
                             s.left,
                             s.top,
@@ -1087,6 +1087,9 @@ impl SceneDelta {
                     }
                     if let Some(interactive) = beside.interactive {
                         bytes.push(interactive.into());
+                    }
+                    if extended & 64 != 0 {
+                        bytes.extend_from_slice(&beside.paint_body.to_le_bytes());
                     }
                 }
                 n.properties.encode(&mut bytes);

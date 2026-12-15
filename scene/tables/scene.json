@@ -1,5 +1,5 @@
 {
-  "version": 62,
+  "version": 64,
   "paint_styles": [
     "BackgroundColor",
     "BorderWidthTop",
@@ -4233,6 +4233,28 @@
       }
     },
     {
+      "name": "BorderPattern",
+      "rows": "border_patterns",
+      "presented": true,
+      "key": [
+        "node"
+      ],
+      "fields": [
+        [
+          "node",
+          "u32"
+        ],
+        [
+          "styles",
+          "u32",
+          "border_patterns"
+        ]
+      ],
+      "rules": {
+        "styles": "Low to high bytes carry the top, right, bottom and left kernel border style tags. Zero for a solid or absent side. Omit the row when all four are zero."
+      }
+    },
+    {
       "name": "ColourRoles",
       "rows": "colour_roles",
       "sparse_extension": true,
@@ -4930,8 +4952,8 @@
       ]
     }
   ],
-  "core_version": 61,
-  "typography_version": 106,
+  "core_version": 63,
+  "typography_version": 107,
   "uikit_decoration": {
     "none": [],
     "underline": [
@@ -4945,8 +4967,8 @@
       "strikethroughStyle"
     ]
   },
-  "native_version": 115,
-  "admission_version": 116,
+  "native_version": 117,
+  "admission_version": 118,
   "field_traits": {
     "content": [
       [
@@ -5570,10 +5592,10 @@
       }
     ]
   },
-  "vector_version": 202,
-  "typography_vector_version": 203,
-  "native_vector_version": 204,
-  "admission_vector_version": 205,
+  "vector_version": 206,
+  "typography_vector_version": 207,
+  "native_vector_version": 208,
+  "admission_vector_version": 209,
   "vector_kinds": [
     {
       "name": "Svg",

@@ -117,3 +117,90 @@ fn open_z_index_links_on_its_own_and_matches_literal_paint() {
         );
     }
 }
+
+#[test]
+fn root_corners_select_their_own_reader() {
+    use exact_core_plan::paint::{PaintOp, PaintValue};
+    let plan = |length: &str| {
+        contract::compile(&format!(
+            "component App:\n  view:\n    view border-radius=\"{length}\"\n"
+        ))
+        .unwrap()
+    };
+    for (length, reader) in [("1.5rem", "rem"), ("1.5em", "em"), ("4px", "points")] {
+        let links = exact_core_link::emit_appkit(&plan(length), false, false, true, false).unwrap();
+        assert!(links.contains(&format!("PaintOp::{reader}(")));
+        assert_eq!(links.contains("PaintOp::rem("), reader == "rem");
+    }
+    for (property, reads_root) in [("opacity", false), ("border-radius", true)] {
+        let p = contract::compile(&format!(
+            "component App:\n  state n = 0.5\n  action grow:\n    n = n + 0.01\n  view:\n    view {property}=n\n"
+        )).unwrap();
+        let links = exact_core_link::emit_appkit(&p, false, false, true, false).unwrap();
+        let rows: u32 = links
+            .split_once("paint::dynamic_bound_with::<")
+            .unwrap()
+            .1
+            .split_once('>')
+            .unwrap()
+            .0
+            .parse()
+            .unwrap();
+        assert_eq!(rows & exact_core_plan::ROOT_FONT != 0, reads_root);
+    }
+    for n in [-1., f32::NAN, f32::INFINITY, f32::MAX] {
+        assert!(PaintOp::rem(0, n).is_none());
+    }
+    let p = plan("0.5rem");
+    let radius = p
+        .bindings
+        .iter()
+        .find(|b| b.kind == exact_plan::BindingKind::Style && b.written)
+        .unwrap();
+    let parse =
+        |text: &str| exact_core_plan::parse_scalar_open(&p, &radius, &exact_plan::Value::str(text));
+    let Some(exact_core_plan::Declaration::Paint(op)) = parse("0.5rem") else {
+        panic!("open radius")
+    };
+    assert_eq!(op.value, PaintValue::Rem(0.5f32.to_bits()));
+    assert_eq!(parse(" .5REM "), parse("0.5rem"));
+    assert_eq!(parse("1.0000000596046448rem"), parse("1rem"));
+    for invalid in ["-1rem", "1vh", "NaNrem", "1e39rem", "1.rem", "1 rem"] {
+        assert!(parse(invalid).is_none());
+    }
+}
+
+#[test]
+fn root_paint_subscriptions_follow_a_design_replacement() {
+    use exact_core::style_ir::BodyFont;
+    let mut p = contract::compile(
+        "component App:\n  view:\n    view font-size=10 width=80 height=60 border-radius=\"8px\"\n",
+    )
+    .unwrap();
+    let word = p.strings.iter().position(|s| s == "8px").unwrap();
+    p.strings.set(word, "box.radius");
+    let mut builder = exact_plan::builder::PlanBuilder::from_plan(p);
+    let token = builder.theme_token("box.radius", "", "8px", 1, &[]);
+    let p = builder.finish().unwrap();
+    let space = Constraints::new(320 * 64, 640 * 64);
+    let mut s = exact_core_link::boot(p.clone(), 1, space, StyleColumn::Web).unwrap();
+    let root = s.reader().node_at(0).unwrap().id;
+    for (value, body, radius) in [("0.5rem", 22., 11.), ("8px", 18., 8.)] {
+        let mut next = p.clone();
+        next.strings
+            .set(p.theme[token.0 as usize].value.0 as usize, value);
+        s.replace_design_plan(
+            exact_core_plan::PlanRef::new(next),
+            exact_core_link::dynamic(StyleColumn::Web),
+            &[root],
+        )
+        .unwrap();
+        let before = s.reader().epoch();
+        s.resize_session(&[root], space, BodyFont::from_points(body).unwrap())
+            .unwrap();
+        assert_eq!(s.reader().epoch() != before, value == "0.5rem");
+        let row = s.reader().node_at(0).unwrap();
+        let paint = s.style_reader().paint(0, &row, [80., 60.]).unwrap();
+        assert_eq!(paint.corners, [[radius; 2]; 4]);
+    }
+}

@@ -493,13 +493,14 @@ extension SessionView {
     let scheme = traits.userInterfaceStyle.rawValue
     let colour: (UInt32, UInt32) -> UIColor = { self.packedColour($0, $1, in: traits) }
     let key = ObjectIdentifier(layer)
-    if let prev = paintCache[key], prev.1 == size, prev.2 == scheme,
-      var a = Optional(prev.0), var b = Optional(p),
+    let patterns = borderPatternsHook(self, p)
+    if let prev = paintCache[key], prev.size == size, prev.scheme == scheme,
+      prev.patterns == patterns, var a = Optional(prev.paint), var b = Optional(p),
       memcmp(&a, &b, MemoryLayout<ExactScenePaint>.size) == 0
     {
       return
     }
-    paintCache[key] = (p, size, scheme)
+    paintCache[key] = (p, patterns, size, scheme)
     let (w, h) = (size.width, size.height)
     let widths = [p.top, p.right, p.bottom, p.left].map { CGFloat(max(0, $0)) }
     let (t, r, b, l) = (widths[0], widths[1], widths[2], widths[3])
@@ -508,11 +509,12 @@ extension SessionView {
       (p.top_light, p.top_dark), (p.right_light, p.right_dark), (p.bottom_light, p.bottom_dark),
       (p.left_light, p.left_dark),
     ]
+    let factor = radiusScale(radii, w, h)
+    let stroke = borderStrokeHook(self, p, patterns, size, widths, radii)
     #if BOX_PAINT
       let halfShortest = min(w, h) / 2
       let sides = widths.indices.filter { widths[$0] > 0 }
       let (first, radius) = (sides.first ?? 0, radii.map(\.0).max()!)
-      let factor = radiusScale(radii, w, h)
       let scaled = radius * factor
       let native =
         scaled <= halfShortest.nextUp
@@ -520,6 +522,7 @@ extension SessionView {
         && (factor == 1 || widths.allSatisfy { $0 == t })
         && sides.allSatisfy { colours[$0] == colours[first] }
         && radii.allSatisfy { $0.0 == $0.1 && ($0.0 == 0 || $0.0 == radius) }
+        && stroke == nil
       let uniform = native && widths.allSatisfy { $0 == t } && t <= halfShortest
       let ink = sides.isEmpty ? nil : colour(colours[first].0, colours[first].1).cgColor
       layer.cornerRadius = native ? min(scaled, halfShortest) : 0
@@ -580,7 +583,7 @@ extension SessionView {
       )
       layer.sublayers?.forEach { $0.removeFromSuperlayer() }
     }
-    let innerRadii = insetRadii(radii, p, 1)
+    let innerRadii = insetRadii(radii, p, factor)
     let ring = CGMutablePath()
     if useMask {
       ring.addRect(CGRect(origin: .zero, size: size))
@@ -626,11 +629,12 @@ extension SessionView {
       (e.masksToBounds, e.path, e.fillRule, c.path, e.mask, e.fillColor) = (
         true, ring, .evenOdd, g, c, colour(colours[i].0, colours[i].1).cgColor
       )
+      stroke?(i, e, c)
       layer.addSublayer(e)
     }
   }
 }
-private typealias Radii = [(CGFloat, CGFloat)]
+typealias Radii = [(CGFloat, CGFloat)]
 
 private func paintRadii(_ p: ExactScenePaint) -> Radii {
   [
@@ -638,12 +642,12 @@ private func paintRadii(_ p: ExactScenePaint) -> Radii {
     (p.bottom_right_x, p.bottom_right_y), (p.bottom_left_x, p.bottom_left_y),
   ].map { (CGFloat(max(0, $0.0)), CGFloat(max(0, $0.1))) }
 }
-private func radiusScale(_ r: Radii, _ w: CGFloat, _ h: CGFloat) -> CGFloat {
-  min(
-    1, w / max(0.001, r[0].0 + r[1].0, r[3].0 + r[2].0),
-    h / max(0.001, r[0].1 + r[3].1, r[1].1 + r[2].1))
+func radiusScale(_ r: Radii, _ w: CGFloat, _ h: CGFloat) -> CGFloat {
+  let x = max(r[0].0 + r[1].0, r[3].0 + r[2].0)
+  let y = max(r[0].1 + r[3].1, r[1].1 + r[2].1)
+  return min(1, x > 0 ? w / x : 1, y > 0 ? h / y : 1)
 }
-private func insetRadii(_ r: Radii, _ p: ExactScenePaint, _ scale: CGFloat) -> Radii {
+func insetRadii(_ r: Radii, _ p: ExactScenePaint, _ scale: CGFloat) -> Radii {
   r.indices.map { i in
     let x = i == 0 || i == 3 ? p.left : p.right
     let y = i < 2 ? p.top : p.bottom
@@ -652,7 +656,7 @@ private func insetRadii(_ r: Radii, _ p: ExactScenePaint, _ scale: CGFloat) -> R
     )
   }
 }
-private func roundedBoxPath(
+func roundedBoxPath(
   _ x: CGFloat, _ y: CGFloat, _ w: CGFloat, _ h: CGFloat, _ r: Radii
 ) -> CGPath {
   let factor = radiusScale(r, w, h)
@@ -710,3 +714,14 @@ private func notifyScrollRebalanceImages<T: UIView>(_: T) {}
 @inline(__always) private func refreshGradient<T: UIView>(_: T) {}
 @inline(__always) private func syncGradient<T: UIView>(_: T, _: UInt32, _: Snapshot) {}
 @inline(__always) private func separateTextPaint<T: UIView>(_: T, _: UIView) -> Bool { false }
+
+typealias LayerPaint = (paint: ExactScenePaint, patterns: UInt32, size: CGSize, scheme: Int)
+typealias BorderStroke = (Int, CAShapeLayer, CAShapeLayer) -> Void
+
+@inline(__always)
+private func borderPatternsHook<T: UIView>(_: T, _: ExactScenePaint) -> UInt32 { 0 }
+
+@inline(__always)
+private func borderStrokeHook<T: UIView>(
+  _: T, _: ExactScenePaint, _: UInt32, _: CGSize, _: [CGFloat], _: Radii
+) -> BorderStroke? { nil }

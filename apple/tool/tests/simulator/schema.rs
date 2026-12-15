@@ -63,12 +63,16 @@ macro_rules! initial_row {
 }
 // Exhaustive patterns make a new record field a compile error, even before the schema audit.
 macro_rules! rows {
-    ($ops:ident, $ty:ident, $table:ident, $id:expr, {$($field:ident: $value:expr),* $(,)?}, {$($wire:ident: $reason:expr),* $(,)?}) => {{
+    ($ops:ident, $ty:ident, $table:ident $(+ $companion:ident)?, $id:expr, {$($field:ident: $value:expr),* $(,)?}, {$($wire:ident: $reason:expr),* $(,)?}) => {{
         let $ty { node: _, $($field: _,)* $($wire: _,)* } = $ty::default();
+        let remove = |sides: &mut Sides, key: u64| {
+            sides.$table.remove(&key);
+            $(sides.$companion.remove(&key);)?
+        };
         $(for action in ["set", "change", "remove"] {
             add(&mut $ops, concat!(stringify!($ty), ".", stringify!($field)), action, move |t| {
                 let key = $id as u64;
-                if action == "remove" { t.sides.$table.remove(&key); }
+                if action == "remove" { remove(&mut t.sides, key); }
                 else {
                     let row = t.sides.$table.entry(key).or_insert((initial_row!($ty,$id), String::new()));
                     row.0.$field = if action == "set" { $value } else { $value + $value };
@@ -131,6 +135,7 @@ pub fn operations() -> Vec<Operation> {
         entries: _,
         sites: _,
         paints: _,
+        border_patterns: _,
         stacking: _,
         colours: _,
         clips: _,
@@ -227,7 +232,7 @@ pub fn operations() -> Vec<Operation> {
     rows!(ops, ClipRect, clips, 50, {x:5.,y:5.,width:70.,height:30.}, {});
     rows!(ops, ScrollExtent, scroll_extents, 50, {width:100.,height:140.,keyboard_dismissal:1}, {});
     rows!(ops, PaintOrder, stacking, 1, {rank:1i64,isolated:1,policy:1}, {});
-    rows!(ops, Paint, paints, 1, {
+    rows!(ops, Paint, paints + border_patterns, 1, {
         background_light:0x11223344u32,background_dark:0x22334455u32,
         top:2.,top_light:0x11223344u32,top_dark:0x22334455u32,
         right:2.,right_light:0x11223344u32,right_dark:0x22334455u32,
@@ -236,6 +241,27 @@ pub fn operations() -> Vec<Operation> {
         top_left_x:4.,top_left_y:4.,top_right_x:4.,top_right_y:4.,
         bottom_right_x:4.,bottom_right_y:4.,bottom_left_x:4.,bottom_left_y:4.
     }, {});
+    let BorderPattern { node: _, styles: _ } = BorderPattern::default();
+    for action in ["set", "change", "remove"] {
+        add(&mut ops, "BorderPattern.styles", action, move |t| {
+            t.sides
+                .paints
+                .entry(1)
+                .or_insert_with(|| (initial_row!(Paint, 1), String::new()));
+            if action == "remove" {
+                t.sides.border_patterns.remove(&1);
+            } else {
+                let style = if action == "set" {
+                    KernelBorderStyle::Dashed
+                } else {
+                    KernelBorderStyle::Dotted
+                };
+                t.sides
+                    .border_patterns
+                    .insert(1, (BorderPattern::new(1, style as u32), String::new()));
+            }
+        });
+    }
     let Text {
         node: _,
         text_offset: _,
@@ -289,6 +315,11 @@ pub fn operations() -> Vec<Operation> {
         let mut row = t.sides.paints.remove(&1).unwrap();
         row.0.node = 50;
         t.sides.paints.insert(50, row);
+        t.sides.border_patterns.remove(&50);
+        if let Some(mut pattern) = t.sides.border_patterns.remove(&1) {
+            pattern.0.node = 50;
+            t.sides.border_patterns.insert(50, pattern);
+        }
     });
     let Entry {
         visit: _,
@@ -546,6 +577,32 @@ fn case_with_coverage(
     }
     json!({"name":format!("schema-{}",sequence.iter().map(usize::to_string).collect::<Vec<_>>().join("-")),"revisions":revisions})
 }
+#[test]
+fn patterned_paint_moves_and_retires_with_its_style() {
+    let ops = operations();
+    let find = |field, action| {
+        ops.iter()
+            .position(|op| op.field == field && op.action == action)
+            .unwrap()
+    };
+    let dashed = find("BorderPattern.styles", "set");
+    for (next, moved) in [
+        (find("Paint.background_light", "remove"), false),
+        (find("Paint.node", "move"), true),
+    ] {
+        let mut scene = Snapshot::default();
+        for step in case(&ops, &[dashed, next])["revisions"].as_array().unwrap() {
+            scene
+                .apply(&serde_json::from_value(step.clone()).unwrap())
+                .unwrap();
+        }
+        assert!(scene.row::<Paint>(1).is_none());
+        assert!(scene.row::<BorderPattern>(1).is_none());
+        assert_eq!(scene.row::<Paint>(50).is_some(), moved);
+        assert_eq!(scene.row::<BorderPattern>(50).is_some(), moved);
+    }
+}
+
 #[test]
 fn schema_operations_cover_single_records() {
     let ops = operations();
@@ -951,6 +1008,11 @@ fn applier_schema_refuses_zero_border_rounded_corner_mutations() -> Result<()> {
 typealias SceneScrollBase = UIScrollView
 
 func isSceneScrollSurface(_ view: UIView) -> Bool { false }
+func hasGestureBridge(_ view: UIView) -> Bool { false }
+
+extension SceneBox {
+    func refreshScopedPaint(after _: UITraitCollection?) {}
+}
 
 func exact_snapshot_observe(
     _ raw: UnsafeMutableRawPointer?,
@@ -975,9 +1037,9 @@ final class Snapshot {
         table == .paint ? (paints[id] as? T) : nil
     }
     func node(_ id: UInt32) -> ExactSceneNode? { nil }
-    func node(_ id: Int32) -> ExactSceneNode? { nil }
-    func parent(_ id: UInt32) -> Int32 { -1 }
-    func parent(_ id: Int32) -> Int32 { -1 }
+    func node(_ id: Int64) -> ExactSceneNode? { nil }
+    func parent(_ id: UInt32) -> Int64 { -1 }
+    func parent(_ id: Int64) -> Int64 { -1 }
     func children(_ id: UInt32) -> [UInt32] { [] }
     func text(_ id: UInt32) -> String { "" }
     func font(_ id: UInt32) -> Float? { nil }
@@ -988,6 +1050,16 @@ final class SessionView: UIView {
     var snapshot: Snapshot?
     var views: [UInt32: UIView] = [:]
     var layers: [UInt32: CALayer] = [:]
+    var contentRect: CGRect { bounds }
+    var paintCache: [ObjectIdentifier: LayerPaint] = [:]
+    var inkCache: [UInt64: UIColor] = [:]
+    var paintOrderNodes = Set<UInt32>()
+    func takePooledLayer() -> CALayer? { nil }
+    func poolRemovedLayer(_ layer: CALayer) { layer.removeFromSuperlayer() }
+    func frameLayer(_ layer: CALayer, _ rect: CGRect) { layer.frame = rect }
+    func placeLayer(_ layer: CALayer, below: CALayer, in parent: CALayer) {
+        parent.insertSublayer(layer, below: below)
+    }
     var navigation: [UInt32: UINavigationController] = [:]
     var pressSink: ((ExactSceneTarget) -> Void)?
     var textSink: ((ExactSceneTarget) -> Void)?

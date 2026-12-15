@@ -512,6 +512,7 @@ grow = [
   [7, "Generate typography edge and trim cases from the kernel enums (LLP 1172.001 E11)."],
   [62, "Keep only the active projected header eligible for document titles and test competing covers. LLP 1172.023.000 R8."],
   [115, "Resolve physical edges once per display with incremental parent fractions (LLP 1172.001 E12)."],
+  [8, "Generate the kernel border style enum and reject malformed packed side styles before applying a revision (LLP 1172.023.000)."],
 ]
 
 [[piece]]
@@ -1156,9 +1157,12 @@ grow = [
   [1, "Point unsupported editor resize values to a handle-free textarea (LLP 1245.001 D1)."],
   [14, "Expose the navigation padding sources with their measured clearance. LLP 1245.000."],
   [2, "Keep unmatched select values visible and check action ownership when the menu changes (LLP 1258.003)."],
+  [10, "Keep displayed subtree shadows in the exit image and discard partial hierarchy captures."],
   [18, "Share safe-area style selection between UIKit and AppKit. LLP 1252 D3."],
   [47, "Validate and select the declared route for fresh UIKit windows. LLP 1212.003."],
   [14, "Notify AppKit of changed worker deadlines even without a new revision (LLP 1250.001 D3)."],
+  [20, "Link displayed subtree capture only for UIKit products with motion and box shadows (LLP 1258.003 D2)."],
+  [174, "Cache and draw fitted UIKit dashes and dots for selected plans and scene fixtures (LLP 1172.023.000)."],
 ]
 
 [[piece]]
@@ -1748,6 +1752,8 @@ grow = [
   [17, "Select computed z-index and read signed paint levels or auto in generated products (LLP 1190 C7)."],
   [12, "Accept body-relative header sizes in platform font metrics (LLP 1263.004 D1)."],
   [21, "Select eligible live timers across deadline, batch and replay while preserving seek timing (LLP 1258.003 D3)."],
+  [8, "Publish a border pattern row only for sides that draw dots or dashes (LLP 1172.023.000)."],
+  [19, "Expand implied style metrics before selecting the border painter for open, dotted or dashed styles."],
 ]
 
 [[piece]]
@@ -2055,6 +2061,7 @@ grow = [
   [76, "Share Android SDK discovery and platform selection with build planning and APK packaging."],
   [17, "Check tar and gzip sizes against the install limit before publication (LLP 1172.025.001)."],
   [5, "Compile packed Windows web modules against the evaluator's Wasm sysroot and check the compiler argument."],
+  [4, "Carry a changed border pattern through the painted display list without altering solid paint rows."],
 ]
 
 [[piece]]
