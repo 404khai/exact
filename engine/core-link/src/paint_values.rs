@@ -85,7 +85,7 @@ pub fn plan_uses_box_shadow(p: &Plan) -> bool {
 /// A reloadable host or an open declaration can switch patterns after the first paint.
 pub fn plan_uses_border_patterns(p: &Plan) -> bool {
     use super::{Declaration, StyleValue};
-    use exact_scene::KernelBorderStyle;
+    use exact_kernel_style::BorderStyle;
     p.bindings.iter().any(|b| {
         b.kind == exact_plan::BindingKind::Style
             && matches!(
@@ -104,8 +104,8 @@ pub fn plan_uses_border_patterns(p: &Plan) -> bool {
                 match super::parse(p, &b, &value)? {
                     Declaration::Clear => Some(()),
                     Declaration::Set(StyleValue::Keyword(k)) => {
-                        match KernelBorderStyle::of(k.into())? {
-                            KernelBorderStyle::Dashed | KernelBorderStyle::Dotted => None,
+                        match BorderStyle::from_wire(k.try_into().ok()?)? {
+                            BorderStyle::Dashed | BorderStyle::Dotted => None,
                             _ => Some(()),
                         }
                     }
