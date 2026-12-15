@@ -259,7 +259,11 @@ impl Engine {
             };
             // The source owns its time: nothing waits for a frame.
             play.pending = None;
-            moved |= play.hold.replace(local).map(f64::to_bits) != Some(local.to_bits());
+            // A later switch to the clock needs the actual time, even during fill.
+            moved |= play.hold.replace(local).is_none_or(|previous| {
+                previous.to_bits() != local.to_bits()
+                    && play.animation.sample_time(previous) != play.animation.sample_time(local)
+            });
         }
         self.animating.remove(&node);
         if !moved {
