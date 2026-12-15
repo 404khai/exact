@@ -1076,6 +1076,27 @@ The AppKit tests `mail::list_video_on_appkit` and
 scroll to another clip and remove the list. They retain each departed
 view to check its player directly, including at shutdown.
 
+An internal link can name a window independently of the route's entity
+policy (LLP 1212.002 D3). Boot the window at that route and keep its
+name across navigation. Reusing the name for a different destination
+navigates the existing window. A name reader sees `main` in the primary
+window and an empty name in an unnamed secondary. Bind the name before
+running initial tasks. The launch handle shares the app, and the worker
+owns its copy before the caller releases the handle.
+
+The Settings shortcut on an internal link without a target opens
+`settings`. A click, the app menu and the shortcut all activate the same
+link. An explicit target takes precedence. An action keeps its own handler.
+Show the active pane heading in the title bar. Disable minimize, zoom and
+tabbing. Repeating the Settings command keeps the shown pane. Remember
+its frame and pane for the same entry route and authorization epoch
+during this run. Closing the window still retires its session.
+
+`menus::settings_link_opens_and_reuses_its_own_window` checks clicks,
+menu commands, keys, pane titles, reopening and distinct names at one URL.
+`mail::list_windows_on_appkit` and `mail::list_windows_on_main` check page
+names, navigation of an existing window and sign-out on both engine paths.
+
 `host.macos.window.keepRunning` is a boolean that defaults to false.
 In a regular app with this setting enabled or a status item placed, Close
 and `hideWindow()` hide the primary window and keep its session. Refuse

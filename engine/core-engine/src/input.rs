@@ -418,18 +418,19 @@ where
                     .get(id)
                     .and_then(|row| carried::target_prop(&row.properties));
                 let kind = exact_plan::EventKind::Navigate;
-                let verdict =
-                    if let Some(id) = reader.ancestor(id, |i| session.handler(i, kind).is_some()) {
-                        let payload = Some(Value::str(value));
-                        self.deliver_action(id, kind, payload, writes)
-                    } else if let Some(verdict) = link_target
-                        .as_deref()
-                        .and_then(|t| self.open_link_target(value, t))
-                    {
-                        verdict
-                    } else {
-                        self.go(value, writes)
-                    };
+                let handler = reader.ancestor(id, |i| session.handler(i, kind).is_some());
+                // A Mac window owns its route. Only local navigation goes to the source's router.
+                let verdict = if let Some(verdict) = link_target
+                    .as_deref()
+                    .filter(|_| cfg!(exact_host_appkit) || handler.is_none())
+                    .and_then(|t| self.open_link_target(value, t))
+                {
+                    verdict
+                } else if let Some(id) = handler {
+                    self.deliver_action(id, kind, Some(Value::str(value)), writes)
+                } else {
+                    self.go(value, writes)
+                };
                 if verdict == Verdict::Accepted {
                     self.view.native_decision = exact_scene::NativeDecision::new(
                         *request,
@@ -1156,10 +1157,16 @@ where
         Verdict::Accepted
     }
 
-    /// Handle a link carrying `PropId::Target` (`_blank` or `_exact_*`) by emitting
-    /// a typed `WindowIntent::Open` directly from `CoreEngine` (`LLP 1212.002` D3).
+    /// Emit the link's window intent before committing a local route (LLP 1212.002 D3).
     fn open_link_target(&mut self, url: &str, link_target: &str) -> Option<Verdict> {
-        if !link_target.eq_ignore_ascii_case("_blank") && !link_target.starts_with("_exact_") {
+        let named = cfg!(exact_host_appkit)
+            && exact_core_plan::native_tables::appkit_window_name(link_target)
+            && url.starts_with('/')
+            && !url.starts_with("//");
+        if !named
+            && !link_target.eq_ignore_ascii_case("_blank")
+            && !link_target.starts_with("_exact_")
+        {
             return None;
         }
         let session = self.session.as_ref()?;
@@ -1168,7 +1175,9 @@ where
             "_exact_auto" => None,
             _ => Some(false),
         };
-        let resolved = if link_target.starts_with("_exact_") {
+        let resolved = if named {
+            Some((Some(format!("exact:window:{link_target}")), true))
+        } else if link_target.starts_with("_exact_") {
             session.route().and_then(|(routes, _)| {
                 routes
                     .entity_key(url, reuse_override, self.window.webpage_origin.as_deref())

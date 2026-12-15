@@ -91,6 +91,9 @@ pub struct HostFacts {
     pub activities_linked: bool,
     /// Only a subscribed host supplies this field. A baked page has focus.
     pub window_page: Option<Page>,
+    /// Fixed before opening the route, including the root's initial tasks.
+    #[cfg(exact_host_appkit)]
+    pub window_name: Option<String>,
     pub activities_json: Option<String>,
     pub surfaces: BTreeMap<String, String>,
 }
@@ -108,6 +111,8 @@ impl Default for HostFacts {
             delivery: DeliveryFacts::default(),
             activities_linked: false,
             window_page: None,
+            #[cfg(exact_host_appkit)]
+            window_name: None,
             activities_json: None,
             surfaces: BTreeMap::new(),
         }
@@ -246,6 +251,9 @@ pub fn project_page(plan: &Plan, row: &ResourcesRow, facts: &HostFacts) -> Optio
             let field = plan.field(i);
             let name = plan.str(field.name);
             let value = match name {
+                #[cfg(exact_host_appkit)]
+                "name" => Value::str(facts.window_name.as_deref().unwrap_or("main")),
+                #[cfg(not(exact_host_appkit))]
                 "name" => Value::str(""),
                 "platform" if cfg!(target_os = "ios") => Value::str("ios"),
                 "platform" if cfg!(target_os = "macos") => Value::str("macos"),
