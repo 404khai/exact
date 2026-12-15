@@ -63,7 +63,7 @@ fn c_abi_struct_layouts_match_session_h_1245() {
 
     assert_eq!(
         (size_of::<ViewportSample>(), align_of::<ViewportSample>()),
-        (204, 4)
+        (208, 4)
     );
     assert_eq!(offset_of!(ViewportSample, width), 0);
     assert_eq!(offset_of!(ViewportSample, height), 4);
@@ -72,6 +72,7 @@ fn c_abi_struct_layouts_match_session_h_1245() {
     assert_eq!(offset_of!(ViewportSample, regions), 28);
     assert_eq!(offset_of!(ViewportSample, keyboard_height), 112);
     assert_eq!(offset_of!(ViewportSample, fold), 116);
+    assert_eq!(offset_of!(ViewportSample, preferences), 204);
 
     assert_eq!(
         (size_of::<ColumnRectC>(), align_of::<ColumnRectC>()),
