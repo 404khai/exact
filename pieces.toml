@@ -1091,6 +1091,7 @@ grow = [
   [-41, "Share UIKit label updates and recycling while retaining tracking history for projected text (LLP 1172.004 E8)."],
   [10, "Fit detached native views to the scene before UIKit window attachment. LLP 1172.001 E5."],
   [18, "Keep the shared UIKit split stable until compact layout settles. LLP 1263.001 D1 and LLP 1212.003 D2."],
+  [-15, "Cast UIKit inset shadows without painting their source layers (LLP 1258.003 D2)."],
 ]
 
 [[piece]]
