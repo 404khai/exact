@@ -417,6 +417,61 @@ fn mac_fast_turn_covers_three_clip_steps_before_the_worker_catches_up() {
 
 #[cfg(exact_host_appkit)]
 #[test]
+fn mac_second_turn_keeps_the_edge_ready_in_both_directions() {
+    let mut s = boot(
+        r#"component App
+  view
+    list listStyle="none" virtualized=true estimated-item-height=5 height=96 width=120 testId="window"
+      for i in range(200) key=i
+        view height=5 testId=`row-${i}`
+"#,
+    );
+    let id = s.target("window").unwrap();
+    settle(&mut s, id, 0.);
+    for (edge, direction, row) in [(0., 1., "row-0"), (904., -1., "row-199")] {
+        let at = |distance: f64| edge + direction * distance;
+        for distance in [686., 566., 446., 326., 206., 86.] {
+            settle(&mut s, id, at(distance));
+        }
+        let slot = s.target(row).unwrap();
+        let (lo, hi) = s.window_quiet_interval(id).unwrap();
+        assert!(lo <= edge && edge <= hi);
+        // The clip reached the edge without a report, turned, and can
+        // return again before another worker reply.
+        settle(&mut s, id, at(112.));
+        assert_eq!(s.target(row), Some(slot), "lost {row} on the turn");
+        let (lo, hi) = s.window_quiet_interval(id).unwrap();
+        assert!(lo <= edge && edge <= hi);
+        let rows = mounted_rows(&s, id);
+        assert_eq!(
+            rows.len(),
+            71,
+            "keep the forward lead and only the edge behind"
+        );
+        settle(&mut s, id, at(124.));
+        assert!(s.target(row).is_none(), "release the edge on a slow step");
+        // AppKit skipped the second visit to the edge. The short
+        // reported step can be followed by another full-speed step.
+        let next = at(244.) as usize;
+        let rows = mounted_rows(&s, id);
+        for i in next / 5..(next + 96).div_ceil(5) {
+            assert!(rows.contains(&i), "missing row {i} on departure");
+        }
+
+        // A shorter approach has enough space for the forward lead
+        // but would need a larger window to hold the edge as well.
+        for distance in [182., 86.] {
+            settle(&mut s, id, at(distance));
+        }
+        assert!(s.target(row).is_some());
+        settle(&mut s, id, at(112.));
+        assert!(s.target(row).is_none(), "do not grow to keep the edge");
+        assert_eq!(mounted_rows(&s, id).len(), 68);
+    }
+}
+
+#[cfg(exact_host_appkit)]
+#[test]
 fn mac_reversal_keeps_the_loaded_return_rows_within_the_window_budget() {
     let mut s = boot(
         r#"component App

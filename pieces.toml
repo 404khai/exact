@@ -1571,6 +1571,7 @@ grow = [
   [4, "Publish the range control row when the bounds and step are implicit."],
   [117, "Measure the widest option in the native pop-up font and invalidate its flex width when labels change."],
   [49, "Resolve internal named links and the Settings shortcut on AppKit and publish the page name. LLP 1212.002 D3."],
+  [11, "Keep the mounted AppKit list edge ready for a second turn within the previous row span (LLP 1190 C10)."],
 ]
 
 [[piece]]
