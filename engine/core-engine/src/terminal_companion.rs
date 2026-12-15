@@ -37,6 +37,15 @@ pub struct TerminalNodeMeta {
     pub content_bottom: Option<f32>,
 }
 
+impl TerminalNodeMeta {
+    fn plain() -> Self {
+        Self {
+            opacity: 1.0,
+            ..Default::default()
+        }
+    }
+}
+
 /// Companion snapshot locked to a specific `exact_scene::Revision` sequence number.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct TerminalCompanion {
@@ -143,17 +152,35 @@ where
         &mut self,
         previous: Option<&TerminalCompanion>,
     ) -> Result<Option<(Revision, TerminalCompanion)>, String> {
+        self.take_companion::<false>(previous)
+    }
+
+    /// The pixel painter reads plain, passive boxes directly from the scene.
+    /// Their missing companion entry means opaque, with no extra properties.
+    pub fn take_revision_with_display(
+        &mut self,
+        previous: Option<&TerminalCompanion>,
+    ) -> Result<Option<(Revision, TerminalCompanion)>, String> {
+        self.take_companion::<true>(previous)
+    }
+
+    fn take_companion<const SPARSE: bool>(
+        &mut self,
+        previous: Option<&TerminalCompanion>,
+    ) -> Result<Option<(Revision, TerminalCompanion)>, String> {
         #[cfg(not(exact_native))]
         let was_ready = self
             .session
             .as_ref()
             .is_some_and(|s| self.view.status.ready(s.core()));
         if let Some(rev) = self.take_revision()? {
-            let companion = self.extract_terminal_companion(rev.header.revision);
+            let companion = self.extract_terminal_companion::<SPARSE>(rev.header.revision);
             return Ok(Some((rev, companion)));
         }
         #[cfg(not(exact_native))]
-        if was_ready && previous.is_some_and(|prev| self.has_terminal_metadata_change(prev)) {
+        if was_ready
+            && previous.is_some_and(|prev| self.has_terminal_metadata_change::<SPARSE>(prev))
+        {
             let roots = self
                 .view
                 .last
@@ -165,14 +192,17 @@ where
             session
                 .taken(&mut self.view.status, Some(rev.header.revision))
                 .map_err(|e| format!("freeze published core epoch: {e:?}"))?;
-            let companion = self.extract_terminal_companion(rev.header.revision);
+            let companion = self.extract_terminal_companion::<SPARSE>(rev.header.revision);
             return Ok(Some((rev, companion)));
         }
         Ok(None)
     }
 
     #[cfg(not(exact_native))]
-    fn has_terminal_metadata_change(&self, previous: &TerminalCompanion) -> bool {
+    fn has_terminal_metadata_change<const SPARSE: bool>(
+        &self,
+        previous: &TerminalCompanion,
+    ) -> bool {
         let Some(session) = self.session.as_ref() else {
             return false;
         };
@@ -183,12 +213,15 @@ where
         else {
             return false;
         };
+        let plain = TerminalNodeMeta::plain();
         for row in &updates {
             let Some(node_num) = self.view.numbers.held(row.id) else {
                 continue;
             };
-            let Some(prev) = previous.nodes.get(&node_num) else {
-                continue;
+            let prev = match previous.nodes.get(&node_num) {
+                Some(meta) => meta,
+                None if SPARSE => &plain,
+                None => continue,
             };
             if negative_tab_index(row) != prev.negative_tab_index {
                 return true;
@@ -408,7 +441,7 @@ where
         Ok(closed)
     }
 
-    fn extract_terminal_companion(&self, revision: u64) -> TerminalCompanion {
+    fn extract_terminal_companion<const SPARSE: bool>(&self, revision: u64) -> TerminalCompanion {
         let Some(session) = self.session.as_ref() else {
             return TerminalCompanion {
                 revision,
@@ -422,19 +455,10 @@ where
         let reader = session.style_reader();
         let raw_reader = session.reader();
         let mut nodes = BTreeMap::new();
-        let items: Vec<(u32, [f32; 2])> = self
-            .view
-            .last
-            .as_ref()
-            .map(|proj| {
-                proj.tables
-                    .items
-                    .iter()
-                    .map(|i| (i.node.node, [i.node.width, i.node.height]))
-                    .collect()
-            })
-            .unwrap_or_default();
-        for (node_num, box_size) in items {
+        let plain = TerminalNodeMeta::plain();
+        for item in self.view.last.iter().flat_map(|p| p.tables.items.iter()) {
+            let node_num = item.node.node;
+            let box_size = [item.node.width, item.node.height];
             let Some(slot_id) = self.view.numbers.resolve(&raw_reader, node_num) else {
                 continue;
             };
@@ -442,10 +466,7 @@ where
                 continue;
             };
             let site_info = self.view.sites.site(session.core(), slot_id);
-            let mut meta = TerminalNodeMeta {
-                opacity: 1.0,
-                ..Default::default()
-            };
+            let mut meta = TerminalNodeMeta::plain();
             meta.id = row.properties.owned(StringProperty::Id).ok().flatten();
             meta.test_id = row
                 .properties
@@ -526,6 +547,15 @@ where
                 if let Some(scroll) = ext.scroll {
                     meta.content_bottom = Some(scroll.overflow_bottom as f32 / 64.0);
                 }
+            }
+            use exact_scene::{flag, Kind};
+            let active = flag::EDITABLE | flag::FOCUSABLE | flag::PRESSABLE | flag::SCROLLS;
+            if SPARSE
+                && Kind::of(item.node.kind) == Some(Kind::Box)
+                && item.node.flags & active == 0
+                && meta == plain
+            {
+                continue;
             }
             nodes.insert(node_num, meta);
         }

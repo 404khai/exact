@@ -10,6 +10,9 @@ pub use win32::run;
 #[cfg(all(windows, feature = "quads"))]
 pub use win32::run_animated;
 
+mod offsets;
+use offsets::Effects;
+
 type Sample = dyn FnMut(&Host, Duration, &mut HashMap<u32, Effect>) -> Result<Option<Duration>, String>
     + Send
     + std::panic::UnwindSafe;
@@ -17,7 +20,7 @@ type Sample = dyn FnMut(&Host, Duration, &mut HashMap<u32, Effect>) -> Result<Op
 /// A window samples its animation on the engine thread. The next deadline
 /// and displayed commands change together after successful presentation.
 pub struct Animation {
-    sample: Box<Sample>,
+    sample: Option<Box<Sample>>,
     next: Option<Duration>,
     projected: Option<u64>,
     effects: HashMap<u32, Effect>,
@@ -35,7 +38,7 @@ impl Animation {
             + 'static,
     ) -> Self {
         Self {
-            sample: Box::new(sample),
+            sample: Some(Box::new(sample)),
             next: Some(Duration::ZERO),
             projected: None,
             effects: HashMap::new(),
@@ -46,23 +49,13 @@ impl Animation {
     /// Use the engine clock and its committed offsets for passive keyed leaves.
     pub fn from_contract(host: &mut Host) -> Option<Self> {
         host.project_positions()?;
-        let mut animation = Self::new(|host, _, effects| {
-            if let Some((_, offsets)) = host.presentation_offsets() {
-                for &(id, dx, dy) in offsets {
-                    effects.insert(
-                        id,
-                        Effect {
-                            dx,
-                            dy,
-                            background: None,
-                        },
-                    );
-                }
-            }
-            Ok(None)
-        });
-        animation.projected = Some(0);
-        Some(animation)
+        Some(Self {
+            sample: None,
+            next: Some(Duration::ZERO),
+            projected: Some(0),
+            effects: HashMap::new(),
+            pending: Vec::new(),
+        })
     }
 
     pub fn deadline(&self) -> Option<Duration> {
@@ -202,13 +195,20 @@ fn dispatch_frame<const HARDWARE: bool>(
         let mut next = None;
         let mut painted = if let Some((a, now)) = animation.as_mut() {
             a.effects.clear();
-            next = (a.sample)(host, *now, &mut a.effects)?;
-            if next.is_some_and(|t| t <= *now) {
-                return Err("request an animation deadline after the sample time".into());
-            }
-            host.stage_layers::<HARDWARE>(pixels, &mut a.pending, |id| {
-                a.effects.get(&id).copied().unwrap_or_default()
-            })
+            let effects = if let Some(sample) = &mut a.sample {
+                next = sample(host, *now, &mut a.effects)?;
+                if next.is_some_and(|t| t <= *now) {
+                    return Err("request an animation deadline after the sample time".into());
+                }
+                Effects::Indexed(&a.effects)
+            } else {
+                let rows = host
+                    .presentation_offsets()
+                    .map(|(_, rows)| rows)
+                    .unwrap_or_default();
+                Effects::rows(rows, &mut a.effects)
+            };
+            host.stage_layers::<HARDWARE>(pixels, &mut a.pending, |id| effects.get(id))
         } else if let Some(quads) = batch.as_deref_mut() {
             host.stage_layers::<HARDWARE>(pixels, quads, |_| Effect::default())
         } else {
