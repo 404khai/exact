@@ -59,10 +59,48 @@ extension ExactMacAppDelegate {
       }
     }
     contentBox(0)
+    let subjectFace = resolveMacFont(size: 13, weight: 400, slant: 1, numeric: 0, family: 3)
+    let noteFace = resolveMacFont(size: 14, weight: 400, slant: 0, numeric: 1)
+    let passwordFace = resolveMacFont(size: 13, weight: 400, slant: 0, numeric: 0, family: 5)
+    func checkHint(_ expected: NSColor) {
+      guard field.stringValue.isEmpty, field.font == subjectFace,
+        let hint = field.placeholderAttributedString, hint.string == "Subject",
+        hint.attribute(.font, at: 0, effectiveRange: nil) as? NSFont == subjectFace,
+        hint.attribute(.foregroundColor, at: 0, effectiveRange: nil) as? NSColor == expected
+      else { fatalError("wrong subject font or placeholder") }
+
+      func pixels() -> Data {
+        let bitmap = field.bitmapImageRepForCachingDisplay(in: field.bounds)!
+        field.cacheDisplay(in: field.bounds, to: bitmap)
+        return Data(bytes: bitmap.bitmapData!, count: bitmap.bytesPerRow * bitmap.pixelsHigh)
+      }
+      let placeholder = pixels()
+      let ink = field.textColor
+      field.placeholderAttributedString = nil
+      defer {
+        field.textColor = ink
+        field.stringValue = ""
+        field.placeholderAttributedString = hint
+      }
+      guard pixels() != placeholder else { fatalError("missing subject placeholder") }
+      field.textColor = expected
+      field.stringValue = hint.string
+      guard pixels() == placeholder else { fatalError("placeholder painted differently from text") }
+    }
+    let before = window.appearance
+    for dark in [false, true, false] {
+      window.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
+      host.refreshAllAppearances()
+      checkHint(packedNSColor(dark ? 0x33df_76bf : 0xcc22_2299))
+    }
+    window.appearance = before
+    host.refreshAllAppearances()
     guard let prompt = area.subviews.compactMap({ $0 as? NSTextField }).first,
       prompt.stringValue == "Write a message", prompt.frame.origin == area.textContainerOrigin,
       prompt.frame.width == area.bounds.width
     else { fatalError("message placeholder missed its content box") }
+    guard area.font == noteFace, prompt.font == noteFace, secure.font == passwordFace
+    else { fatalError("wrong message or password font") }
     precondition(window.makeFirstResponder(host))
     window.becomeKey()
     window.resignKey()
@@ -112,6 +150,10 @@ extension ExactMacAppDelegate {
           "caret \(String(describing: editor.insertionPointColor)), expected \(packedNSColor(rgba))"
         )
       }
+    }
+    guard editor.font == subjectFace else {
+      fatalError(
+        "focused field switched to \(String(describing: editor.font)), expected \(subjectFace)")
     }
     checkEditor(field, editor, inset: 0)
     checkCaret(editor, 0xed18_18ff)
@@ -680,7 +722,9 @@ extension ExactMacAppDelegate {
       !to.drawsBackground, to.layer?.borderWidth == 1, to.layer?.cornerRadius == 6,
       to.layer?.backgroundColor == packedNSColor(0xeaf2_ffff).cgColor,
       to.textColor == packedNSColor(0x1837_5aff),
+      to.font == resolveMacFont(size: 14, weight: 400, slant: 0, numeric: 0, family: 7),
       let hint = to.placeholderAttributedString, hint.string == "To",
+      hint.attribute(.font, at: 0, effectiveRange: nil) as? NSFont == to.font,
       hint.attribute(.foregroundColor, at: 0, effectiveRange: nil) as? NSColor
         == packedNSColor(0x365a_b7ff)
     else { fatalError("recipient field ignored its border, colors or placeholder") }

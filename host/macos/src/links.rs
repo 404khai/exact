@@ -994,7 +994,7 @@ func deliverAppFieldFocus(_ host: SessionView, _ id: UInt32, _ focused: Bool) {
 }
 @MainActor func configureMacFieldView(
   _ view: NSView, _ id: UInt32, _ node: ExactSceneNode, _ snapshot: Snapshot, _ host: SessionView,
-  _ disabled: Bool, _ inert: Bool, _ testId: String?
+  _ disabled: Bool, _ inert: Bool, _ testId: String?, _ fonts: inout MacUpdateFonts
 ) -> Bool {
   let hasPolicy = (node.flags & SceneFlag.fieldPolicy) != 0
   let permitsEdit =
@@ -1006,9 +1006,8 @@ func deliverAppFieldFocus(_ host: SessionView, _ id: UInt32, _ focused: Bool) {
     field.isEnabled = !disabled && !inert
     field.isEditable = permitsEdit
     if disabled && field.alphaValue == 1 { field.alphaValue = 0.45 }
-    let fontSize = CGFloat(snapshot.font(id) ?? Float(NSFont.systemFontSize))
     let ts: ExactSceneTextStyle? = snapshot.row(id, .textstyle)
-    let font = resolveMacFont(size: fontSize, weight: ts?.weight ?? 0, slant: 0, numeric: 0)
+    let font = fonts.textFont(host, snapshot, id, ts, ts.map(snapshotTextStyleExtra))
     if field.font != font { field.font = font }
     if let input = field as? SceneTextField {
       let alignRaw = ts?.alignment ?? 0
@@ -1069,9 +1068,8 @@ func deliverAppFieldFocus(_ host: SessionView, _ id: UInt32, _ focused: Bool) {
     area.isSelectable = !disabled && !inert
     area.changeOnly = changeOnly
     if disabled && areaScroll.alphaValue == 1 { areaScroll.alphaValue = 0.45 }
-    let fontSize = CGFloat(snapshot.font(id) ?? Float(NSFont.systemFontSize))
     let ts: ExactSceneTextStyle? = snapshot.row(id, .textstyle)
-    let font = resolveMacFont(size: fontSize, weight: ts?.weight ?? 0, slant: 0, numeric: 0)
+    let font = fonts.textFont(host, snapshot, id, ts, ts.map(snapshotTextStyleExtra))
     let dark = areaScroll.superview != nil ? macViewIsDark(areaScroll) : host.isDarkAppearance
     let ink: ExactSceneTextColour? = snapshot.row(id, .textcolour)
     let color = ink.map { packedNSColor(dark ? $0.dark : $0.light) } ?? .labelColor
@@ -1120,7 +1118,7 @@ func deliverAppFieldFocus(_ host: SessionView, _ id: UInt32, _ focused: Bool) {
 @inline(__always) func deliverAppFieldFocus(_ host: SessionView, _ id: UInt32, _ focused: Bool) {}
 @inline(__always) func configureMacFieldView(
   _ view: NSView, _ id: UInt32, _ node: ExactSceneNode, _ snapshot: Snapshot, _ host: SessionView,
-  _ disabled: Bool, _ inert: Bool, _ testId: String?
+  _ disabled: Bool, _ inert: Bool, _ testId: String?, _ fonts: inout MacUpdateFonts
 ) -> Bool { false }
 "#,
         );
