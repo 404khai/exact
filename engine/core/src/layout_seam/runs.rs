@@ -95,6 +95,7 @@ impl LayoutSeam {
                     });
                     out.try_reserve(1)?;
                     out.push(OwnedTextRun {
+                        whitespace: style.typography().whitespace,
                         text,
                         size,
                         weight,
@@ -145,4 +146,61 @@ impl LayoutSeam {
         self.needs_flush = true;
         Ok(())
     }
+}
+
+// The native measure callback takes one whitespace mode per paragraph. Resolve
+// its runs here on Tier 1, leaving source strings and Tier 2 offsets intact.
+#[cfg(exact_host_appkit)]
+pub(super) fn mac_measure_text(
+    runs: &[OwnedTextRun],
+    mut paragraph: crate::style_ir::TypographyRows,
+) -> (crate::style_ir::TypographyRows, Vec<String>) {
+    const PRE_WRAP: u8 = 1;
+    const PRE_LINE: u8 = 3;
+    if !runs
+        .iter()
+        .any(|r| r.text.bytes().any(|b| b.is_ascii_whitespace()))
+    {
+        return (paragraph, Vec::new());
+    }
+    let mut result: Vec<String> = Vec::with_capacity(runs.len());
+    let mut pending: Option<usize> = None;
+    let mut after_cr = false;
+    let mut at_start = true;
+    for (i, run) in runs.iter().enumerate() {
+        let preserve = matches!(run.whitespace, WHITE_SPACE_PRE | PRE_WRAP);
+        let lines = preserve || run.whitespace == PRE_LINE;
+        result.push(String::with_capacity(run.text.len()));
+        for ch in run.text.chars() {
+            let pair = after_cr && ch == '\n';
+            after_cr = ch == '\r';
+            if pair {
+                continue;
+            }
+            if lines && matches!(ch, '\r' | '\n') {
+                pending = None;
+                result[i].push('\n');
+                at_start = true;
+            } else if !preserve && ch.is_ascii_whitespace() {
+                if !at_start {
+                    pending.get_or_insert(i);
+                }
+            } else {
+                if let Some(previous) = pending.take() {
+                    result[previous].push(' ');
+                }
+                result[i].push(ch);
+                at_start = false;
+            }
+        }
+    }
+    // Keep the paragraph's wrapping and clamp, but never trim a run again.
+    if paragraph.whitespace == WHITE_SPACE_NOWRAP {
+        paragraph.clamp = 1;
+    }
+    paragraph.whitespace = match paragraph.whitespace {
+        WHITE_SPACE_NOWRAP | WHITE_SPACE_PRE => WHITE_SPACE_PRE,
+        _ => PRE_WRAP,
+    };
+    (paragraph, result)
 }

@@ -197,6 +197,61 @@ extension ExactMacAppDelegate {
       guard let snapshot = host.snapshot, let bar = find("bar"), let title = find("title-0"),
         macCoreOffMain == expectsWorker
       else { fatalError("missing labels or worker") }
+      guard let summary = find("summary"),
+        let text = host.views[summary] as? SceneTextView, let label = text.label
+      else { fatalError("missing inline paragraph") }
+      let expected = heavy ? "Subject  Notes" : "Subject  Draft"
+      guard text.accessibilityLabel() == expected else {
+        fatalError("inline label [\(label.text)] expected [\(expected)]")
+      }
+      let shown = text.readerText(label)
+      let lead = shown.attribute(.font, at: 0, effectiveRange: nil) as! NSFont
+      let rest = shown.attribute(.font, at: 9, effectiveRange: nil) as! NSFont
+      var problems: [String] = []
+      if lead.fontName == rest.fontName || lead.pointSize != 13 || rest.pointSize != 13 {
+        problems.append("incorrect inline faces \(lead) \(rest)")
+      }
+      func checkInk(_ view: SceneTextView, green: Bool) {
+        view.updateLayer()
+        guard let contents = view.layer?.contents else {
+          problems.append("missing pixels for \(view.label!.text) in \(view.frame)")
+          return
+        }
+        let image = contents as! CGImage
+        let bytes = image.dataProvider!.data! as Data
+        var red = false
+        var secondary = false
+        for i in stride(from: 0, to: bytes.count, by: 4) where bytes[i + 3] > 100 {
+          if bytes[i + 2] > bytes[i + 1] && bytes[i + 2] > bytes[i] { red = true }
+          if bytes[green ? i + 1 : i] > bytes[i + 2]
+            && bytes[green ? i + 1 : i] > bytes[green ? i : i + 1]
+          {
+            secondary = true
+          }
+        }
+        if !red || !secondary {
+          problems.append("missing run ink \(red) \(secondary) in \(view.label!.text)")
+        }
+      }
+      let cached = host.views[find("inline-0")!] as! SceneTextView
+      for dark in [false, true, false] {
+        cached.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
+        checkInk(cached, green: dark)
+      }
+      cached.appearance = nil
+      checkInk(text, green: false)
+      checkInk(host.views[find("short")!] as! SceneTextView, green: heavy)
+      for (name, expected) in [("summary", expected), ("normal", "One two"), ("single", "  Solo")] {
+        let view = host.views[find(name)!] as! SceneTextView
+        if view.accessibilityLabel() != expected { problems.append("wrong content for \(name)") }
+        let line = CTLineCreateWithAttributedString(view.readerText(view.label!))
+        let advance = CTLineGetTypographicBounds(line, nil, nil, nil)
+        let width = ceil(advance * scale) / scale
+        if view.frame.width != width {
+          problems.append("\(name) measured \(view.frame.width) expected \(width)")
+        }
+      }
+      if !problems.isEmpty { fatalError(problems.joined(separator: ", ")) }
       guard let chip = host.views[find("chip")!], let edge = host.views[find("edge")!],
         chip.superview === host.views[find("panel")!]
       else { fatalError("missing nested button") }

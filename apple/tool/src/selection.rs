@@ -563,7 +563,7 @@ fn container_nodes(plan: &exact_plan::Plan) -> impl Iterator<Item = exact_plan::
 }
 
 /// A text container needs the styled measurer even when its runs use the default font.
-pub(crate) fn inline_paragraphs(plan: &exact_plan::Plan) -> bool {
+pub fn inline_paragraphs(plan: &exact_plan::Plan) -> bool {
     container_nodes(plan).any(|parent| plan.node(parent).node_type == NodeType::Text as u8)
 }
 
