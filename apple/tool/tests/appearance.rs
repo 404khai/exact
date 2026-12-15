@@ -384,7 +384,7 @@ final class SessionView: UIView {
     var snapshot: Snapshot? = Snapshot()
     var views: [UInt32: UIView] = [:]
     var layers: [UInt32: CALayer] = [:]
-    var paintCache: [ObjectIdentifier: (ExactScenePaint, CGSize, Int)] = [:]
+    var paintCache: [ObjectIdentifier: LayerPaint] = [:]
     var inkCache: [UInt64: UIColor] = [:]
     var paintOrderNodes = Set<UInt32>()
     func isNonInteractiveTextView(_ view: UIView) -> Bool { view is UILabel }

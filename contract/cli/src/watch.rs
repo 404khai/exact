@@ -296,7 +296,7 @@ pub(crate) fn compile_loaded_watch(
     entry: &crate::manifest::WatchEntry,
     capture: contract_lower::CaptureSites,
     file: File,
-    sources: crate::sources::Sources,
+    mut sources: crate::sources::Sources,
 ) -> Result<(Plan, Option<crate::SourceMap>), Vec<CompileError>> {
     let path = app.join(&entry.source);
     check(&file).map_err(|all| {
@@ -320,6 +320,7 @@ pub(crate) fn compile_loaded_watch(
     // The app's own plan's profile: the watch runs the same runner and kernel.
     // Its manifest and package selection are the app directory's, wherever
     // the watch source sits below it.
+    sources.watch_entry = true;
     crate::compile_loaded(
         &path,
         &crate::app_root(&app.join("app.json"))?,

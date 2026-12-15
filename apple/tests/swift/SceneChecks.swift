@@ -178,7 +178,10 @@ func sceneChecks(_ host: SessionView, _ expected: Snapshot) -> [String] {
         failures.append("clip: node \(id) clip rectangle differs from ClipRect")
       }
     }
-    if let paint = row("paints", id) { failures += paintChecks(host, view, paint, id) }
+    if let paint = row("paints", id) {
+      let patterns = (row("border_patterns", id)?["styles"] as? NSNumber)?.uint32Value ?? 0
+      failures += paintChecks(host, view, paint, id, patterns: patterns)
+    }
   }
   // The scene's reader supplies every hit, including empty space and non-control samples.
   if host.navigation.isEmpty, let window = host.window {
@@ -266,7 +269,9 @@ func sceneInputChecks(_ host: SessionView, _ expected: Snapshot) -> [String] {
   return failures
 }
 
-func paintChecks(_ host: SessionView, _ view: UIView, _ row: [String: Any], _ id: UInt32)
+func paintChecks(
+  _ host: SessionView, _ view: UIView, _ row: [String: Any], _ id: UInt32, patterns: UInt32 = 0
+)
   -> [String]
 {
   let w = view.bounds.width
@@ -335,10 +340,10 @@ func paintChecks(_ host: SessionView, _ view: UIView, _ row: [String: Any], _ id
       "fill centre", (w + number("left") - number("right")) / 2,
       (h + number("top") - number("bottom")) / 2, background)
   }
-  for (edge, opposite, vertical, near) in [
+  for (index, (edge, opposite, vertical, near)) in [
     ("top", "bottom", true, true), ("right", "left", false, false),
     ("bottom", "top", true, false), ("left", "right", false, true),
-  ] {
+  ].enumerated() {
     let width = number(edge)
     guard width > 0 else { continue }
     let extent = vertical ? h : w
@@ -350,13 +355,30 @@ func paintChecks(_ host: SessionView, _ view: UIView, _ row: [String: Any], _ id
     func sample(_ location: String, _ at: CGFloat, _ colour: [Int]) {
       probe("\(edge) \(location)", vertical ? w / 2 : at, vertical ? at : h / 2, colour)
     }
-    sample("midpoint", origin + direction * width / 2, border)
+    let patterned = (patterns >> (index * 8)) & 255 != 0
+    let midpoint = origin + direction * width / 2
+    if patterned {
+      let count = vertical ? cg.width : cg.height
+      let strip = (count / 4..<(count * 3 / 4)).map { i in
+        let at = (CGFloat(i) + 0.5) / scale
+        return vertical ? pixel(at, midpoint) : pixel(midpoint, at)
+      }
+      for (target, colour) in [("ink", border), ("gap", background)] {
+        if !strip.contains(where: { zip($0, colour).allSatisfy { abs($0 - $1) <= 4 } }) {
+          details.append("\(edge) pattern lacks \(target)")
+        }
+      }
+    } else {
+      sample("midpoint", midpoint, border)
+    }
     // Use the first whole pixel on each side of the authored boundary.
     let boundary = (origin + direction * width) * scale
     let lower = (floor(boundary) - 0.5) / scale
     let upper = (ceil(boundary) + 0.5) / scale
     let (borderSide, fillSide) = near ? (lower, upper) : (upper, lower)
-    if (0..<extent).contains(borderSide) { sample("border side of inner edge", borderSide, border) }
+    if !patterned && (0..<extent).contains(borderSide) {
+      sample("border side of inner edge", borderSide, border)
+    }
     if abs(fillSide - origin) + 0.5 / scale <= extent - number(opposite) {
       sample("fill side of inner edge", fillSide, background)
     }
@@ -380,7 +402,7 @@ func paintChecks(_ host: SessionView, _ view: UIView, _ row: [String: Any], _ id
     let widths = sides.map { max(0, number($0)) }
     let uniformWidth = widths.allSatisfy { $0 == widths[0] }
     let platformCorners =
-      horizontal == vertical && horizontal.allSatisfy { $0 == 0 || $0 == radius }
+      patterns == 0 && horizontal == vertical && horizontal.allSatisfy { $0 == 0 || $0 == radius }
       && radius * fit <= halfShortest.nextUp && Set(activeColours).count <= 1
       && (fit == 1 || uniformWidth)
     for (index, corner) in corners.enumerated() {
