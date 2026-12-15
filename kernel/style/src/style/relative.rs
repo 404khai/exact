@@ -179,11 +179,18 @@ pub use exact_schema::metrics::{column_index, ramp, text_style_size, text_style_
 
 /// Text style `id`'s leading in `column`: a line height over its size, or
 /// `normal`, the face's own (LLP 1115.000 D12.2).
-pub fn text_style_leading(id: u8, column: crate::style::metrics::Column) -> crate::LineHeight {
-    crate::TEXT_STYLES
-        .get(usize::from(id))
-        .and_then(|s| s.leadings[column_index(column)])
-        .map_or(crate::LineHeight::Normal, crate::LineHeight::Number)
+pub fn text_style_leading(
+    id: u8,
+    column: crate::style::metrics::Column,
+    root: f32,
+) -> crate::LineHeight {
+    let Some(row) = crate::TEXT_STYLES.get(usize::from(id)) else {
+        return crate::LineHeight::Normal;
+    };
+    if column == crate::style::metrics::Column::Ios {
+        return crate::LineHeight::Number(ramp(row.ios_pitches, root) / ramp(row.sizes, root));
+    }
+    row.leadings[column_index(column)].map_or(crate::LineHeight::Normal, crate::LineHeight::Number)
 }
 
 /// The rows of one style authored as relative lengths, with the factor written.

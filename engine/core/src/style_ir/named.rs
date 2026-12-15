@@ -11,6 +11,7 @@ use alloc::boxed::Box;
 /// leading in each column.
 struct Row {
     sizes: [f32; BODY_COUNT],
+    ios_pitches: [f32; BODY_COUNT],
     weights: [u16; 4],
     leading: [u32; 4],
 }
@@ -428,7 +429,8 @@ fn start(style: &mut ComputedStyle, named: Start) -> Result<(), CoreFault> {
         body,
     } = named;
     let row = ROWS.get(usize::from(id)).ok_or(MalformedStyle)?;
-    style.set_font_points(ramp(&row.sizes, body.points()).min(cap))?;
+    let size = ramp(&row.sizes, body.points());
+    style.set_font_points(size.min(cap))?;
     style.inherits &= !2;
     let index = usize::from(column);
     if shorthand {
@@ -442,7 +444,13 @@ fn start(style: &mut ComputedStyle, named: Start) -> Result<(), CoreFault> {
         }
     }
     if !own_leading && (shorthand || style.text.start.leading_kind == LeadingKind::Fallback) {
-        style.text.start.leading = row.leading[index];
+        // The preferred font's pitch supplies a ratio, so a capped or
+        // inherited size scales its line box along with the face.
+        style.text.start.leading = if index == IOS_COLUMN {
+            (ramp(&row.ios_pitches, body.points()) / size).to_bits()
+        } else {
+            row.leading[index]
+        };
         style.text.start.leading_kind = if shorthand {
             LeadingKind::Shorthand
         } else {

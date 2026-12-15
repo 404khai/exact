@@ -700,7 +700,7 @@ fn a_named_style_is_measured_at_the_kernels_row_for_the_sessions_body() {
             // What the kernel gives the style at a body: its size, weight and line height.
             let row = |body: f32| {
                 let size = relative::text_style_size(id, body);
-                let leading = match relative::text_style_leading(id, column) {
+                let leading = match relative::text_style_leading(id, column, body) {
                     exact_kernel_style::LineHeight::Number(n) => Some(n * size),
                     _ => None,
                 };
@@ -932,4 +932,73 @@ fn a_named_size_is_the_kernels_at_every_body_on_the_grid() {
         (s0 + (s1 - s0) * ((f64::from(body) - b0) / (b1 - b0))) as f32
     };
     assert!(departs(wide).is_some());
+}
+
+/// UIKit adds its preferred style's line pitch for each further line of a label.
+/// The pitch tracks Dynamic Type, including a body between two categories.
+#[test]
+fn uikit_pitch_tracks_the_body_and_respects_authored_leading() {
+    use exact_kernel_style::style::{metrics::Column, relative};
+    let body = relative::text_style("-exact-body").unwrap();
+    let mut inputs = SessionInputs::with_column(1, relative::column_index(Column::Ios)).unwrap();
+    inputs.driver = Some(exact_core_layout::driver_all_without_inline);
+    let mut session = inputs.session();
+    let space = Constraints::new(320 * 64, 640 * 64);
+    let site = |leading| {
+        let mut rules = vec![property(
+            StylePropId::FONT_SIZE,
+            StyleValue::NamedFont(body.into()),
+        )];
+        if let Some(value) = leading {
+            rules.push(property(StylePropId::LINE_HEIGHT, value));
+        }
+        StyleSite::new(StyleIr::compile(&rules).unwrap())
+    };
+    let (root, named, authored, natural) = session
+        .turn(|turn| {
+            let root =
+                turn.layout_node("", None, LayoutKind::Container, space, StyleSite::default())?;
+            let mut label = |value| {
+                turn.layout_node(
+                    "Ag",
+                    Some(root),
+                    LayoutKind::Text,
+                    Constraints::default(),
+                    site(value),
+                )
+            };
+            Ok((
+                root,
+                label(None)?,
+                label(Some(StyleValue::Length(31 * 64)))?,
+                label(Some(StyleValue::Auto))?,
+            ))
+        })
+        .unwrap();
+    for (size, pitch) in [
+        (14., 19.),
+        (17., 22.),
+        (18., 23.),
+        (23., 29.),
+        (28., 34.),
+        (53., 62.),
+    ] {
+        session
+            .resize_session(&[root], space, BodyFont::from_points(size).unwrap())
+            .unwrap();
+        let height = |node| {
+            let style = session.computed_style(node).unwrap();
+            style
+                .text
+                .start
+                .line_height(style.text.size(style.font_size))
+        };
+        assert!(
+            (height(named).unwrap_or(0.) - pitch).abs() < 0.00001,
+            "body {size} expected {pitch}, got {:?}",
+            height(named)
+        );
+        assert_eq!(height(authored), Some(31.));
+        assert_eq!(height(natural), None);
+    }
 }

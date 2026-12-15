@@ -1012,6 +1012,7 @@ grow = [
   [4, "Keep Mac draft review pending while AppKit has unread window commands (LLP 1250.001 D3)."],
   [95, "Give UIKit adjacent sidebar and inspector columns and confine extended image paint to the requested bands. LLP 1263.001."],
   [3, "Publish native controls once when two columns share a split view. LLP 1263.002."],
+  [11, "Use UIKit named fonts with the shared style metrics in both Apple launch paths (LLP 1242 D2.2)."],
   [15, "Use the mounted detail page to size search results across split changes. LLP 1263.002."],
   [4, "Apply the committed selection to UIKit buttons. LLP 1172.015 E3."],
 ]
@@ -2566,6 +2567,7 @@ grow = [
   [34, "Compute the paragraph trim and edge in the existing typography row (LLP 1186.000)."],
   [18, "Share space between live values and free links and verify pool growth, refusal and reuse across the full slot range (LLP 1190 C1)."],
   [63, "Resolve Mac inline spaces across runs for Tier 1 measurement while retaining source offsets (LLP 1186.005 D1)."],
+  [12, "Resolve UIKit line pitch at the body size only for named styles (LLP 1115 D3)."],
 ]
 
 [[piece]]
