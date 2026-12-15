@@ -255,6 +255,7 @@ test('embedded routeArrive detects host top-layer dialog:modal blocking backgrou
       },
     };
     const pane = {
+      querySelectorAll: () => [],
       querySelector: () => heading,
       hasAttribute: () => false,
       focus(opts) {

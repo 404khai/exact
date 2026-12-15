@@ -10,15 +10,10 @@ const routeWindowRs = readFileSync(resolve(root, 'web/src/route_window.rs'), 'ut
 const routeUrlInputJs = readFileSync(resolve(root, 'web/src/route-url-input.js'), 'utf8');
 const routeUrlEncodeJs = readFileSync(resolve(root, 'web/src/route-url-encode.js'), 'utf8');
 
-function extractSearchParamExpr(source, pattern, entryExpr, nameExpr) {
-  const match = source.match(pattern);
-  expect(match, `missing SearchParam format in source`).not.toBeNull();
-  return match[1]
-    .replaceAll('{entry}', entryExpr)
-    .replaceAll('{name}', nameExpr)
-    .replaceAll('{}', nameExpr)
-    .replaceAll('{{', '{')
-    .replaceAll('}}', '}');
+function extractSearchParamExpr(entryExpr) {
+  const match = routesRs.match(/fn query_param\([^\n]*\{\s*format!\("([^"]+)"\)/);
+  expect(match, 'missing query_param format in routes.rs').not.toBeNull();
+  return match[1].replaceAll('{entry}', entryExpr).replaceAll('{name}', 'name');
 }
 
 function evalSearchParam(jsExpr, url, name) {
@@ -44,21 +39,9 @@ function extractRouteWinKey() {
   );
 }
 
-const routesExpr = extractSearchParamExpr(
-  routesRs,
-  /SearchParam\s*=>\s*\{[\s\S]*?format!\("([^"]+)"\)/,
-  'entry',
-  'name'
-);
-
-const routeRequestsExpr = extractSearchParamExpr(
-  routeRequestsRs,
-  /Term::Query\(q\)\s*=>\s*format!\("([^"]+)",\s*quote\(q\)\)/,
-  'routeTop()',
-  'name'
-);
-
 test('routes.rs searchParam preserves values containing ? and =', () => {
+  expect(routesRs).toContain('query_param(&entry, &name)');
+  const routesExpr = extractSearchParamExpr('entry');
   const url = '/login?next=/search?q=1&token=abc==&expr=a=b&url=https://a.test/?x=1&empty=&flag';
   expect(evalSearchParam(routesExpr, url, 'next')).toBe('/search?q=1');
   expect(evalSearchParam(routesExpr, url, 'token')).toBe('abc==');
@@ -77,6 +60,8 @@ test('routes.rs searchParam preserves values containing ? and =', () => {
 });
 
 test('route_requests.rs Term::Query preserves values containing ? and =', () => {
+  expect(routeRequestsRs).toContain('Term::Query(q) => super::query_param("routeTop()", &quote(q))');
+  const routeRequestsExpr = extractSearchParamExpr('routeTop()');
   const url = '/login?next=/a?b=1&token=abc==&expr=x=y=z';
   expect(evalSearchParam(routeRequestsExpr, url, 'next')).toBe('/a?b=1');
   expect(evalSearchParam(routeRequestsExpr, url, 'token')).toBe('abc==');
