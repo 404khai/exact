@@ -9,7 +9,7 @@
 use super::super::engine::{
     layout_seam::{Extended, LayoutOutput},
     scene_delta::{ReaderProjection, StringProperty},
-    style_ir::{named::LeadingKind, BorderPaint, TypographyRows},
+    style_ir::{named::LeadingKind, BodyFont, BorderPaint, TypographyRows},
     CoreSession,
 };
 use alloc::{collections::BTreeMap, format, string::String, vec, vec::Vec};
@@ -53,6 +53,7 @@ pub struct Frame {
     pub typography: TypographyRows,
     pub interactive: Option<bool>,
     pub scrollbar_width: u8,
+    pub paint_body: u32,
     /// The scroll bounds, where the record carries them.
     pub bounds: Option<[i32; 7]>,
     /// The scroll port, left, top, width and height in points as bits, and the furthest
@@ -224,6 +225,7 @@ pub fn read(s: &CoreSession) -> Scene {
                     .map_or_else(Default::default, |s| s.typography()),
                 interactive: style.as_ref().and_then(|s| s.interactive()),
                 scrollbar_width: s.layout_extended(n.id).map_or(0, |e| e.scrollbar_width),
+                paint_body: s.layout_extended(n.id).map_or(0, |e| e.paint_body),
                 bounds: s.layout_extended(n.id).and_then(|e| e.scroll).map(|b| {
                     [
                         b.left,
@@ -365,10 +367,11 @@ fn frame(r: &mut Bytes<'_>, raw: u8) -> Result<Frame, String> {
     let mut typography = TypographyRows::default();
     let mut interactive = None;
     let mut scrollbar_width = 0;
+    let mut paint_body = 0;
     if raw & 0x10 != 0 {
         let extended = r.u8("extended")?;
-        scrollbar_width = extended >> 4;
-        if extended == 0 || scrollbar_width > 2 {
+        scrollbar_width = (extended >> 4) & 3;
+        if extended == 0 || extended & 128 != 0 || scrollbar_width > 2 {
             return Err(format!("an extended byte {extended:#x}"));
         }
         if extended & 1 != 0 {
@@ -398,6 +401,12 @@ fn frame(r: &mut Bytes<'_>, raw: u8) -> Result<Frame, String> {
                 byte => return Err(format!("invalid pointer events byte {byte}")),
             });
         }
+        if extended & 64 != 0 {
+            paint_body = r.u32("paint body")?;
+            if BodyFont::from_points(f32::from_bits(paint_body)).is_none() {
+                return Err("invalid paint body".into());
+            }
+        }
     }
     let precise_size = presentation.is_some_and(|p| p.0 & 32 != 0);
     Ok(Frame {
@@ -424,6 +433,7 @@ fn frame(r: &mut Bytes<'_>, raw: u8) -> Result<Frame, String> {
         typography,
         interactive,
         scrollbar_width,
+        paint_body,
         bounds,
         clip: clip(rect, bounds),
     })

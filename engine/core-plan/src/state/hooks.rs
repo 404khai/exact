@@ -516,6 +516,18 @@ impl<const DATA: bool, const SELECT: u32> Session<DATA, SELECT> {
         let stateful = self.state.as_ref().is_some();
         let next_styles = (SELECT & crate::MOUNTED_STYLE != 0)
             .then(|| crate::baked::mount_operands(&plan, links, stateful));
+        let next_paint = next_styles
+            .as_ref()
+            .and_then(|s| s.as_ref())
+            .and_then(|s| s.paint());
+        // Stateless boots do not keep a Sites table. Their static slot numbers
+        // follow the same order as the declaration lookup used by paint.
+        let paint_link = next_paint.and_then(|p| p.link_body.map(|link| (p, link)));
+        let order = if !stateful || paint_link.is_some() {
+            translate::mount_order(&plan, links.regions)
+        } else {
+            Vec::new()
+        };
         let mut mounted_slots: Vec<(SlotId, exact_plan::NodesId, Option<Context<Value>>)> =
             Vec::new();
         {
@@ -532,6 +544,10 @@ impl<const DATA: bool, const SELECT: u32> Session<DATA, SELECT> {
                     .filter(|&id| id != crate::lists::VIEW)
                 {
                     mounted_slots.push((slot, exact_plan::NodesId(id), None));
+                } else if !stateful && slot.generation == 0 {
+                    if let Some(id) = order.get(slot.slot as usize) {
+                        mounted_slots.push((slot, *id, None));
+                    }
                 }
                 let order = reader.child_order(slot);
                 for i in (0..order.len()).rev() {
@@ -619,6 +635,14 @@ impl<const DATA: bool, const SELECT: u32> Session<DATA, SELECT> {
         self.core
             .turn(|turn| {
                 turn.with_baked_styles(baked, |turn| {
+                    if next_styles.is_some() {
+                        for (slot, id, _) in &mounted_slots {
+                            turn.set_body_paint(
+                                *slot,
+                                next_paint.is_some_and(|p| p.reads_body(id.0)),
+                            )?;
+                        }
+                    }
                     for (slot, prop, val) in updates {
                         turn.set_style_value(slot, prop, val)?;
                     }
@@ -637,6 +661,11 @@ impl<const DATA: bool, const SELECT: u32> Session<DATA, SELECT> {
                 })
             })
             .map_err(|verdict| format!("replace_design_plan refused: {verdict:?}"))?;
+        if let Some((paint, link)) = paint_link {
+            link(paint, &mut self.core, &order);
+        } else if next_styles.is_some() {
+            self.core.clear_body_paint();
+        }
         self.plan = plan;
         if let Some(styles) = next_styles {
             self.styles = styles;

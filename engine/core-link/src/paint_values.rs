@@ -516,10 +516,18 @@ pub(super) fn parse(
     }
     super::set_binding_style(&mut patch, b, v, p).ok()?;
     if let Some((unit, n)) = patch.relative.get(k) {
-        if let (PaintField::Corner(i), exact_kernel_style::style::relative::Unit::Em) = (f, unit) {
-            return (n.is_finite() && n >= 0.).then(|| PaintOp::em(i, n.to_bits()));
+        use exact_kernel_style::style::relative::Unit;
+        let PaintField::Corner(i) = f else {
+            return None;
+        };
+        if !n.is_finite() || n < 0. {
+            return None;
         }
-        return None;
+        return match unit {
+            Unit::Em => Some(PaintOp::em(i, n.to_bits())),
+            Unit::Rem => PaintOp::rem(i, n),
+            _ => None,
+        };
     }
     if !patch.mask.has(k) {
         return None;

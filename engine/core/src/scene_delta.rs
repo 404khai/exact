@@ -1088,6 +1088,9 @@ impl SceneDelta {
                     if let Some(interactive) = beside.interactive {
                         bytes.push(interactive.into());
                     }
+                    if extended & 64 != 0 {
+                        bytes.extend_from_slice(&beside.paint_body.to_le_bytes());
+                    }
                 }
                 n.properties.encode(&mut bytes);
             }
