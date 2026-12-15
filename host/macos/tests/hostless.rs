@@ -97,17 +97,14 @@ fn scene_swift_table_and_array_ids_match_rust_and_compile_under_appkit_with_w1_s
         "textAlignment must be available under AppKit"
     );
 
-    // Verify GlyphLines sits strictly before sparse extensions in Tier-2 headers (`LLP 1252` D2.1).
+    // Tier-2 keeps the GlyphLines ABI when new tables precede the sparse extensions (LLP 1252 D2.1).
     let (_, tier2_swift) = exact_scene::TIER2_HEADERS[0];
     let tier2_tables = parse_swift_enum(tier2_swift, "SceneTable");
-    assert!(
-        tier2_tables.contains_key("glyphlines"),
-        "Tier-2 Scene.swift must declare SceneTable.glyphlines"
-    );
-    let max_non_sparse = *tier2_tables.values().max().unwrap();
+    assert_eq!(tier2_tables["glyphlines"], 15);
+    assert_eq!(tier2_tables["borderpattern"], 16);
     assert_eq!(
-        tier2_tables["glyphlines"], max_non_sparse,
-        "GlyphLines must sit at the end of non-sparse tables before sparse extensions"
+        tier2_tables.values().max(),
+        Some(&tier2_tables["borderpattern"])
     );
 
     // W1 seeded mutation: shifting a SceneTable discriminant by +1 must be refused.

@@ -40,8 +40,7 @@ pub struct Drawing {
     pub node: u32,
     pub rectangle: Frame,
     pub paint: Option<Paint>,
-    #[cfg(exact_native)]
-    pub border_pattern: Option<exact_scene::BorderPattern>,
+    pub patterns: u32,
     pub text: Option<String>,
     /// None leaves the font metric or colour to the platform, as the scene specifies.
     pub font: Option<Font>,
@@ -162,8 +161,9 @@ pub fn read(s: &Snapshot) -> Result<Read, String> {
             node,
             rectangle,
             paint: s.row::<Paint>(node).map(|(r, _)| *r),
-            #[cfg(exact_native)]
-            border_pattern: s.row::<exact_scene::BorderPattern>(node).map(|(r, _)| *r),
+            patterns: s
+                .row::<exact_scene::BorderPattern>(node)
+                .map_or(0, |(r, _)| r.styles),
             text,
             font: s
                 .row::<Font>(node)
@@ -225,8 +225,8 @@ impl Read {
             .iter()
             .map(|d| {
                 format!(
-                    "{} {:?} paint={:?} text={:?} font={:?} colour={:?} role={:?} clip={:?}\n",
-                    d.node, d.rectangle, d.paint, d.text, d.font, d.colour, d.drawn_by_role, d.clip
+                    "{} {:?} paint={:?} patterns={} text={:?} font={:?} colour={:?} role={:?} clip={:?}\n",
+                    d.node, d.rectangle, d.paint, d.patterns, d.text, d.font, d.colour, d.drawn_by_role, d.clip
                 )
             })
             .collect();
