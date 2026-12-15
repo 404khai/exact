@@ -684,8 +684,6 @@ fn unbuilt_native_control_kinds_keep_actionable_refusals() {
     for (kind, mechanism) in [
         ("radio", "controlled group selection"),
         ("file", "picker and file-record delivery"),
-        ("date", "calendar inputs"),
-        ("time", "calendar inputs"),
         ("datetime-local", "calendar inputs"),
     ] {
         let temp = tempfile::tempdir().unwrap();

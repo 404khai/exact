@@ -72,6 +72,8 @@ pub(crate) struct ColdControls {
     pub discrete: bool,
     pub choice_reader: bool,
     pub range_reader: bool,
+    pub calendar_reader: bool,
+    pub calendar: bool,
     pub select_reader: bool,
     pub checked_reader: bool,
     pub unread: bool,
@@ -94,12 +96,12 @@ impl ColdControls {
     }
 
     fn choice_values(self) -> String {
-        if !self.select_reader && !self.range_reader {
+        if !self.select_reader && !self.range_reader && !self.calendar_reader {
             return "const choice=n=>({checked:n.checked}),initial=n=>n.defaultChecked;".into();
         }
         let checked = self.checked_reader || !self.routed;
         let select = self.select_reader || !self.routed;
-        let range = self.range_reader || !self.routed;
+        let input_value = self.range_reader || self.calendar_reader || !self.routed;
         let bounds = pick(self.range_reader, ",step:n.step,min:n.min,max:n.max");
         let value = format!("{{value:n.value{bounds}}}");
         let choice = if checked {
@@ -112,10 +114,10 @@ impl ColdControls {
             initial.push_str("if(n.type==='checkbox')return n.defaultChecked;");
         }
         if select {
-            initial.push_str(pick(range, "if(n.localName==='select')"));
+            initial.push_str(pick(input_value, "if(n.localName==='select')"));
             initial.push_str("return (n.querySelector('option[selected]')??n.querySelector('option:not(:disabled)'))?.value??'';");
         }
-        if range {
+        if input_value {
             initial.push_str(
                 "const copy=n.cloneNode();copy.value=copy.defaultValue;return copy.value;",
             );
@@ -223,6 +225,8 @@ pub(crate) fn cold_doors(
                 "{}{}",
                 if cold.text_inputs {
                     "input"
+                } else if cold.calendar {
+                    "input:not([type=checkbox],[type=range],[type=date],[type=time])"
                 } else {
                     "input:not([type=checkbox],[type=range])"
                 },
@@ -259,6 +263,9 @@ pub(crate) fn cold_doors(
             }
             if cold.range_reader {
                 targets.push("input[type=range]");
+            }
+            if cold.calendar_reader {
+                targets.extend(["input[type=date]", "input[type=time]"]);
             }
             let values = cold.choice_values();
             script.extend(
@@ -381,6 +388,7 @@ pub(crate) struct Hooks {
     unread: bool,
     range: bool,
     range_reader: bool,
+    calendar: bool,
     slider_fill: bool,
     range_cancel: bool,
     select: bool,
@@ -572,6 +580,7 @@ impl Hooks {
             hooks.click |= reads && events().any(|event| event == Press);
             match props::literal(plan, site, PropId::Type).as_deref() {
                 Some("checkbox" | "switch") => hooks.checked = true,
+                Some("date" | "time") => hooks.calendar = true,
                 Some("range") => {
                     hooks.range = true;
                     hooks.slider_fill |= node
@@ -666,6 +675,7 @@ impl Hooks {
             && !self.general_events
             && !self.checked
             && !self.range
+            && !self.calendar
             && !self.select
             && !self.editable
     }
@@ -702,7 +712,7 @@ impl Hooks {
     }
 
     fn shared_activation(&self, adopting: bool) -> Result<String, String> {
-        let values = self.text_rows || self.range;
+        let values = self.text_rows || self.range || self.calendar;
         #[rustfmt::skip]
         let select = pick(self.select, if self.checked || values { "if(n.localName==='select'){controlSelect(n,write);return}" } else { "controlSelect(n,write);" });
         #[rustfmt::skip]

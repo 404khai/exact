@@ -220,7 +220,9 @@ fn control(plan: &Plan, site: usize, node: &NodesRow) -> Option<Option<Kind>> {
     }
     match literal_type(plan, site) {
         Some("button") => None,
-        Some("checkbox" | "switch" | "range" | "select") => Some(Some(Kind::Choice)),
+        Some("checkbox" | "switch" | "range" | "select" | "date" | "time") => {
+            Some(Some(Kind::Choice))
+        }
         _ => Some(None),
     }
 }

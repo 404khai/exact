@@ -86,7 +86,7 @@ pub(crate) fn needs(plan: &Plan, map: &contract::SourceMap, app: &Path) -> Needs
             .flatten();
         let discrete = matches!(
             kind.as_deref(),
-            Some("checkbox" | "range" | "select" | "switch")
+            Some("checkbox" | "range" | "select" | "switch" | "date" | "time")
         );
         if !text && !discrete {
             continue;

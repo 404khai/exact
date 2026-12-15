@@ -6,7 +6,7 @@ impl Hooks {
         if !self.selected {
             return Ok(String::new());
         }
-        let values = self.text_rows || self.range;
+        let values = self.text_rows || self.range || self.calendar;
         #[rustfmt::skip]
         let select = pick(self.select, if self.checked || values { "if(n.localName==='select'){controlSelect(n,write);return}" } else { "controlSelect(n,write);" });
         #[rustfmt::skip]
@@ -193,7 +193,7 @@ impl Hooks {
             );
             let bound_val = pick(self.unbound_text, "value!==undefined&&");
             let discrete = pick(
-                self.checked || self.range || self.select,
+                self.checked || self.range || self.calendar || self.select,
                 "if(n._control!==2){controlPublish(n,value,shape);continue;}",
             );
             let unread = if self.unread_row {
