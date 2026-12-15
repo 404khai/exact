@@ -788,6 +788,32 @@ test('element geometry tracks border boxes, transformed frames and natural heigh
   });
 });
 
+test('a newly mounted list exposes a kept row to focus during the same turn', async () => {
+  const html = publish('kept-reveal', `component App:
+  state items = range(100)
+  state show = false
+  action jump:
+    show = true
+    scrollIntoView("choice-99", block="nearest")
+    focus("choice-99")
+  view:
+    column:
+      button "Jump" press=jump
+      if show:
+        column:
+          list id="choices" virtualized=true height=160 keep-mounted=[some("99")]:
+            for item in items key=item.toString():
+              row height=32:
+                button "Choice" id=\`choice-\${item}\`
+`, false);
+  await visit(html, async (page, url) => {
+    await page.goto(url.href);
+    await page.getByRole('button', {name:'Jump'}).click();
+    expect(await page.evaluate(() => document.activeElement.id)).toBe('choice-99');
+    expect(await page.locator('#choices').evaluate(node => node.scrollTop)).toBeGreaterThan(0);
+  });
+});
+
 test('a capped list reveals a keyed row taller than its estimate', async () => {
   const html = publish('capped-reveal', `component App:
   state items = range(100)

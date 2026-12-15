@@ -79,11 +79,11 @@ function windowSlot(state,i){
 }
 function windowBand(node,state/*control.fragment-argument*//*control.placement-argument*/){
   const {rail,port,slots,next:rows,rowAt,offsetAt}=state;
-  if(!node.isConnected)return;
+  if(!node.isConnected/*control.detached-pins*/)return;
   const height=/*control.edge-height*/port.clientHeight;/*control.port-rect*/
   let actual=/*control.read-offset*/;
   /*control.work-frame*/
-  if(!height/*control.hidden-document-rail*/)return;
+  if(!height/*control.hidden-pins*//*control.hidden-document-rail*/)return;
   /*control.observe-approach*/const previous=state.rows;
   let offset=actual,changed=previous!==rows;
   const at=rowAt(actual),key=previous?.[at]?.key;

@@ -896,6 +896,9 @@ pub(crate) fn runtime(
         &[
             ("check-pitch",if selection.resize_pitch {"state.nextPitch=pitch;if(state.next===rows&&pitch!==state.pitch)state.queue();"}else{""}),
             ("declared-pins", if selection.keep {"if(row.windowKeep)windowKeep(state,rows,row.windowKeep);"} else {""}),
+            // A newly built subtree can receive a focus command as soon as the turn mounts it.
+            ("detached-pins", if selection.keep {"&&!state.requestPins"} else {""}),
+            ("hidden-pins", if selection.keep {"&&!state.requestPins"} else {""}),
             ("deliver-pins", if selection.keep {"if(state.requestPins)windowBand(node,state);"} else {""}),
             ("include-pins", if selection.keep {"for(const i of state.authoredPins||[])if((i<first||i>=end)&&!pins.includes(i))pins.push(i);state.requestPins=false;"}else{""}),
             ("height-holder", keep("const windowHeights=new Map();")),
