@@ -1120,6 +1120,7 @@ grow = [
   [31, "Resolve moved UIKit lists without requiring controller reports. LLP 1245.000 S3."],
   [11, "Repaint a retained UIKit card when it finishes inheriting a sheet's appearance."],
   [3, "Select the retained box repaint hook with UIKit colour scopes (LLP 1258.003)."],
+  [37, "Keep the editing subtree mounted during split changes. LLP 1263.001."],
   [-19, "Share UIKit corner geometry, layer cleanup and repaint accounting when a card inherits its colour scheme (LLP 1258.003 D2)."],
   [17, "Select the bytecode carrier for standalone Canvas products that bundle app calls (LLP 1266.000 D1)."],
   [4, "Keep Canvas haptic and snapshot entries distinct from the captured and image archives (LLP 1266.000 D1)."],
