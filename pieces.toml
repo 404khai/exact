@@ -1120,6 +1120,7 @@ grow = [
   [31, "Resolve moved UIKit lists without requiring controller reports. LLP 1245.000 S3."],
   [11, "Repaint a retained UIKit card when it finishes inheriting a sheet's appearance."],
   [3, "Select the retained box repaint hook with UIKit colour scopes (LLP 1258.003)."],
+  [37, "Keep the editing subtree mounted during split changes. LLP 1263.001."],
 ]
 
 [[piece]]
