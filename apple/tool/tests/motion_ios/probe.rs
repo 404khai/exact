@@ -491,6 +491,7 @@ pub(crate) fn run_ios_simulator_motion_host_probe() {
     let mut bad_trailing = valid_raw.clone();
     bad_trailing.push(0x99);
     let round3_checks = round3::swift_checks();
+    let exit_checks = include_str!("ExitSnapshots.swift");
 
     let harness = format!(
         r#"import Foundation
@@ -646,26 +647,6 @@ final class DeferredView: UIView {{
   override class var layerClass: AnyClass {{ DeferredLayer.self }}
 }}
 
-// Stand in for a frame already presented, even when the probe has no display server.
-final class PresentedLayer: CALayer {{
-  var displayed = true
-  override func presentation() -> Self? {{ displayed ? self : nil }}
-}}
-
-final class ExitView: UIView {{
-  override class var layerClass: AnyClass {{ PresentedLayer.self }}
-  var complete = true
-  var captures = 0
-
-  override func drawHierarchy(in rect: CGRect, afterScreenUpdates updates: Bool) -> Bool {{
-    check(!updates && rect == bounds, "exit must use the last displayed frame")
-    captures += 1
-    UIColor.green.withAlphaComponent(0.5).setFill()
-    UIRectFillUsingBlendMode(rect, .normal)
-    return complete
-  }}
-}}
-
 @MainActor
 final class SessionView: UIView {{
   var snapshot: Snapshot?
@@ -716,6 +697,7 @@ func triggerEvent(_ control: UIControl, _ event: UIControl.Event) {{
   check(fired > 0, "expected at least one registered target-action for event \(event.rawValue)")
 }}
 
+{exit_checks}
 @MainActor
 func runProbe() {{
   let enterWire = {enter_wire:?}
@@ -1378,50 +1360,7 @@ func runProbe() {{
   let pausedAlpha2 = ptView.alpha
   check(pausedAlpha2 > pausedAlpha1 + 0.08, "second pause after resume must advance monotonically: \(pausedAlpha1) -> \(pausedAlpha2)")
 {round3_checks}
-  // A nested shadow belongs in the displayed exit image. A failed capture may
-  // have drawn partial pixels, and must not double the separate paint layer.
-  for (index, mode) in ["shown", "partial", "alpha", "fill", "plain", "new"].enumerated() {{
-    let id = UInt32(index + 401)
-    let wire = mode == "fill" ? exitBgWire : exitWire
-    let view = ExitView(frame: CGRect(x: 0, y: 0, width: 16, height: 16))
-    (view.layer as! PresentedLayer).displayed = mode != "new"
-    view.complete = mode != "partial"
-    view.alpha = mode == "alpha" ? 0.5 : 1
-    if mode != "fill" {{ view.backgroundColor = UIColor.red.withAlphaComponent(0.25) }}
-    let child = UIView(frame: view.bounds)
-    view.addSubview(child)
-    let shade = CALayer()
-    shade.frame = child.bounds
-    shade.shadowOpacity = mode == "plain" ? 0 : 1
-    child.layer.addSublayer(shade)
-    let paint = CALayer()
-    paint.frame = view.frame
-    paint.backgroundColor = UIColor.blue.withAlphaComponent(0.5).cgColor
-    session.layer.addSublayer(paint)
-    session.addSubview(view)
-    session.views[id] = view
-    session.layers[id] = paint
-    snap.nodes[id] = ExactSceneNode(node: id, generation: 1, width: 16, height: 16)
-    snap.keyframeAnims[id] = ExactSceneKeyframeAnim(node: id, flags: 2)
-    snap.keyframeWires[id] = Array(wire.utf8)
-    session.syncMotionApply([id])
-    snap.nodes.removeValue(forKey: id)
-    session.prepareExitMotion(id)
-    let captures = mode == "shown" || mode == "partial" ? 1 : 0
-    check(view.captures == captures, "unexpected displayed capture count for \(mode)")
-    let ghost = session.layer.sublayers!.last!
-    let pixel = centerPixelRGBA(ghost.contents as! CGImage)
-    if mode == "fill" {{
-      check(pixel.3 == 0 && ghost.backgroundColor != nil, "animated fill baked into exit")
-    }} else if mode == "shown" {{
-      check(pixel.1 > 100 && pixel.2 > 40 && (185...198).contains(pixel.3),
-        "displayed pixels must composite over paint, got \(pixel)")
-    }} else {{
-      check(pixel.0 > 45 && pixel.1 < 10 && pixel.2 > 75 && (154...166).contains(pixel.3),
-        "fallback must paint the view and its backing exactly once, got \(pixel)")
-    }}
-    session.retireMotion(id)
-  }}
+  checkExitSnapshots(session, snap, exitWire, exitBgWire)
 
   // Clean detach releases host and removes all active ghosts.
   session.detachMotionHost()
