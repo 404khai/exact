@@ -198,7 +198,7 @@ pub(crate) struct Facts {
     pub(crate) keyed_resources: OnceCell<bool>,
     pub(crate) joined: OnceCell<bool>,
     pub(crate) scroll_retention: OnceCell<bool>,
-    pub(crate) indexed: OnceCell<bool>,
+    pub(crate) indexed: Rc<OnceCell<bool>>,
     pub(crate) url_prelude: OnceCell<String>,
     /// Single-session transactional route-template splitting.
     pub(crate) tx_split: bool,
@@ -300,8 +300,15 @@ impl<'p> Plan<'p> {
         }
     }
 
-    pub(crate) fn selection(&self) -> Plan<'p> {
+    /// Index reads depend on the underlying bytecode, even in an isolated ID proof.
+    pub(crate) fn unselected(&self) -> Plan<'p> {
         let mut plan = Plan::new(self.plan);
+        plan.facts.indexed.clone_from(&self.facts.indexed);
+        plan
+    }
+
+    pub(crate) fn selection(&self) -> Plan<'p> {
+        let mut plan = self.unselected();
         plan.facts.replies.clone_from(&self.facts.replies);
         plan.router_cache = self.router_cache;
         plan.timers = self.timers;

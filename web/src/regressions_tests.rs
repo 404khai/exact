@@ -499,6 +499,7 @@ fn reads_given_facts(lower: impl Fn(&crate::plan::Plan, &mut census::Census)) ->
         std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../apps/web-fixture/app.contract");
     let (compiled, _) = contract::compile_path_mapped(&entry).unwrap();
     let plan = crate::plan::Plan::new(&compiled);
+    let proof = plan.selection().unselected();
     let mut census = census::Census::default();
     lower(&plan, &mut census);
     let (slots, writable) = (plan.facts.slots.get(), plan.facts.writable.get());
@@ -507,6 +508,8 @@ fn reads_given_facts(lower: impl Fn(&crate::plan::Plan, &mut census::Census)) ->
         && plan.facts.transactional.get().is_some()
         && plan.facts.joined.get().is_some()
         && plan.facts.indexed.get().is_some()
+        && proof.facts.indexed.get() == plan.facts.indexed.get()
+        && proof.facts.slots.get().is_none()
 }
 #[test]
 #[ignore = "hourly: lowering reads plan facts computed once"]
