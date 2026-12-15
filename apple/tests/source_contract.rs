@@ -1194,7 +1194,8 @@ SUPPORT
 struct UIWindowScene {}
 struct Context { let url: URL }
 struct Options { let userActivities: [NSUserActivity]; let urlContexts: [Context] }
-struct Session { let stateRestorationActivity = NSUserActivity(activityType: "saved") }
+struct Session { let stateRestorationActivity: NSUserActivity? }
+func freshWindowLocation(_ controller: ScreenController) -> String { "/gallery?x=1#top" }
 final class ScreenController: UIViewController {
   var location = ""
   var rootedLaunch = false
@@ -1205,13 +1206,13 @@ struct Scene {
   func sceneLocation(_ controller: ScreenController, _ raw: String, _ count: Int) -> String? {
     count > 1 || raw.hasPrefix("callback:") ? nil : raw
   }
-  func connect(_ urls: [String] = [], _ activity: NSUserActivity? = nil) {
+  func connect(_ urls: [String] = [], _ activity: NSUserActivity? = nil, saved: Bool = true) {
     let scene: Any = UIWindowScene()
-    let session = Session()
+    let session = Session(stateRestorationActivity: saved ? NSUserActivity(activityType: "saved") : nil)
     let options = Options(userActivities: [activity].compactMap { $0 },
                           urlContexts: urls.map { Context(url: URL(string: $0)!) })
     CONNECT
-    print(controller.location, controller.restorationActivity === session.stateRestorationActivity)
+    print(controller.location, saved && controller.restorationActivity === session.stateRestorationActivity)
   }
   METHOD
   func check() {
@@ -1247,6 +1248,9 @@ struct Scene {
     cli = ""
     UIApplication.shared.delegate = AppDelegate()
     connect()
+    connect(saved: false)
+    connect(["exact3:///"], saved: false)
+    connect(["callback:///done"], saved: false)
   }
 }
 Scene().check()
@@ -1290,6 +1294,9 @@ print(supportsWindowRestoration(UIViewController()))
             "exact3:/// false",
             "exact3:/// true",
             "exact3:/// true",
+            "/gallery?x=1#top false",
+            "exact3:/// false",
+            "exact3:/// false",
             "false",
         ]
     );

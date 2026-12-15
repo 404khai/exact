@@ -255,6 +255,30 @@ pub(crate) fn product_refusals(plan: &Plan, has_canvas: bool, has_world: bool) -
     refusals
 }
 
+/// A linked window can start at an in-app path. Keep redirects, parameter
+/// validation and URL spelling with the router that opens the window.
+pub(crate) fn fresh_entry(
+    plan: &Plan,
+    manifest: &serde_json::Value,
+) -> Result<Option<String>, String> {
+    let Some(raw) = manifest["start_url"].as_str() else {
+        return Ok(None);
+    };
+    if plan.router.is_none() || matches!(raw, "" | "/") {
+        return Ok(None);
+    }
+    if !raw.starts_with('/')
+        || raw.starts_with("//")
+        || raw.contains('\\')
+        || raw.chars().any(char::is_control)
+    {
+        return Err("/start_url must be a same-origin path beginning with one slash".into());
+    }
+    exact_core_route::canonical_url(plan, Some(raw))
+        .map(Some)
+        .map_err(|error| format!("/start_url {error}"))
+}
+
 /// Checks whether `plan` is admitted for native iOS without spawning Cargo or Swift.
 pub fn admit_ios_plan(
     plan: &Plan,
@@ -281,6 +305,15 @@ pub fn check_ios_plan(
         }]
     })?;
     let mut refusals = Vec::new();
+    if let Err(message) = fresh_entry(plan, &manifest.json) {
+        refusals.push(IosAdmissionRefusal {
+            nodes: Vec::new(),
+            binding: None,
+            key: Some("start_url".into()),
+            message,
+            guidance: Some("use a path declared in the app's routes".into()),
+        });
+    }
     if let Err(message) = crate::build::haptics::Patterns::for_plan(app_dir, &manifest.json, plan) {
         refusals.push(IosAdmissionRefusal {
             nodes: Vec::new(),

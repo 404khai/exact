@@ -679,6 +679,9 @@ pub(super) fn metric_with_roles(
         d @ Declaration::Clear => Some(d),
         d @ Declaration::Paint(_) if is_paint => Some(d),
         d @ Declaration::Set(StyleValue::Em(_)) if row_length => Some(d),
+        d @ Declaration::Set(StyleValue::Rem(_)) if id == exact_kernel_style::StyleId::FontSize => {
+            Some(d)
+        }
         Declaration::Set(
             v @ (StyleValue::Length(_)
             | StyleValue::ControllerMargin(_)

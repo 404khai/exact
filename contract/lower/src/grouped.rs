@@ -628,7 +628,7 @@ fn section(
             [
                 m("padding-top", "header-padding-top", span),
                 m("padding-bottom", "header-padding-bottom", span),
-                s("font-size", BODY, span),
+                m("font-size", "header-font", span),
                 m("color", "header-color", span),
             ]
         });

@@ -964,3 +964,35 @@ fn svg_path_admission_accepts_bound_data_with_and_without_paint() {
         admit_ios_plan(&fixed, dir.path(), false).unwrap();
     }
 }
+
+#[test]
+fn linked_fresh_window_entry() {
+    let (dir, plan) = compile_ios_plan(
+        r#"routes nav:
+  home "/"
+  gallery "/gallery"
+component App:
+  view:
+    text "Entry"
+"#,
+    );
+    for (raw, allowed) in [
+        ("/", true),
+        ("/gallery", true),
+        ("/missing", false),
+        ("//foreign.example/gallery", false),
+        ("https://foreign.example/gallery", false),
+        ("/\\foreign.example/gallery", false),
+    ] {
+        let app = serde_json::json!({
+            "app":{"id":"org.exact.test","name":"Test"},
+            "start_url":raw
+        });
+        fs::write(dir.path().join("app.json"), app.to_string()).unwrap();
+        let result = admit_ios_plan(&plan, dir.path(), false);
+        assert_eq!(result.is_ok(), allowed, "{raw}: {result:?}");
+        if let Err(errors) = result {
+            assert!(errors.iter().any(|e| e.key.as_deref() == Some("start_url")));
+        }
+    }
+}

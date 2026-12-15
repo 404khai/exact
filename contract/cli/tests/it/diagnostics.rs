@@ -1412,3 +1412,72 @@ fn scroll_payload_arity_is_a_diagnostic() {
 
 #[path = "diagnostics/authored.rs"]
 mod authored;
+
+#[test]
+fn missing_providers_merge_across_paths_to_the_same_site() {
+    let app = App::new("shared-providers");
+    let shared = r#"component Left
+  provide
+    mode = "day"
+  view
+    Shared()
+component Right
+  provide
+    heading = "OK"
+  view
+    Shared()
+component Shared
+  view
+    Display()
+component Display
+  inject
+    mode: string
+    heading: string
+  view
+    text mode
+    text heading
+"#;
+    for calls in ["Left()\n      Right()", "Right()\n      Left()"] {
+        let src = format!("component App\n  view\n    column\n      {calls}\n{shared}");
+        let path = app.write("app.contract", &src);
+        let all = contract::compile_path_source_all(&path, &src, false)
+            .err()
+            .unwrap();
+        let errors: Vec<_> = all
+            .iter()
+            .filter(|e| e.id == "syntax-missing-provide")
+            .collect();
+        assert_eq!(errors.len(), 1, "{all:?}");
+        assert!(
+            errors[0].message.contains("injects `mode`, `heading`"),
+            "{errors:?}"
+        );
+        assert!(
+            errors[0].message.contains("`mode = …`, `heading = …`"),
+            "{errors:?}"
+        );
+    }
+}
+
+#[test]
+fn an_element_key_explains_list_identity_and_keyboard_input() {
+    let src = "component App\n  state index = 0\n  view\n    column key=index\n      text \"x\"\n";
+    for attr in ["key", "keydown", "press"] {
+        let error = contract::compile(&src.replace("key=", &format!("{attr}="))).unwrap_err();
+        assert_eq!(error.id, "analyze-unknown-action");
+        assert_eq!(
+            error.message.contains("`for`"),
+            attr != "press",
+            "{error:?}"
+        );
+        assert_eq!(
+            error.message.contains("`keydown`"),
+            attr != "press",
+            "{error:?}"
+        );
+    }
+    contract::compile(
+        "component App\n  view\n    column\n      for n in [1, 2] key=n\n        text `${n}`\n",
+    )
+    .unwrap();
+}

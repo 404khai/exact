@@ -1487,3 +1487,13 @@ fn right_to_left_leads_to_the_strings_table() {
     let out = stdout(&vocab(&["direction"]));
     assert!(out.contains("`contract vocab rtl`"), "{out}");
 }
+
+#[test]
+fn safe_area_concepts_are_names_and_unknown_switches_are_errors() {
+    for edge in ["left", "top", "right", "bottom"] {
+        let name = format!("--exact-safe-area-inset-{edge}");
+        let answer = stdout(&vocab(&[&name]));
+        assert!(answer.contains("safe-area-inset"), "{answer}");
+    }
+    assert_eq!(vocab(&["--no-such-concept"]).status.code(), Some(2));
+}

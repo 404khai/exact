@@ -570,6 +570,7 @@ grow = [
   [15, "Write manifest orientation sets for iPhone and iPad in linked and stamped bundles (LLP 1172.008.001 D3)."],
   [15, "Require a per-app link for initial list end placement on both prebuilt iOS templates (LLP 1242 D4 and LLP 1172.002.001)."],
   [7, "Require a per-app archive for measured UIKit buttons (LLP 1258.004)."],
+  [9, "Require a linked host for nonroot entries in routed apps. LLP 1242 D3."],
 ]
 
 [[piece]]
@@ -1192,6 +1193,7 @@ grow = [
   [14, "Expose the navigation padding sources with their measured clearance. LLP 1245.000."],
   [2, "Keep unmatched select values visible and check action ownership when the menu changes (LLP 1258.003)."],
   [18, "Share safe-area style selection between UIKit and AppKit. LLP 1252 D3."],
+  [47, "Validate and select the declared route for fresh UIKit windows. LLP 1212.003."],
 ]
 
 [[piece]]
@@ -1823,6 +1825,7 @@ grow = [
   [30, "Omit plain passive boxes from display metadata and detect opacity changes across missing rows (LLP 1211 D3)."],
   [107, "Reserve only retained keyed bindings and omit blank ordinary properties from section records (LLP 1190 C3 and C4)."],
   [17, "Select computed z-index and read signed paint levels or auto in generated products (LLP 1190 C7)."],
+  [12, "Accept body-relative header sizes in platform font metrics (LLP 1263.004 D1)."],
 ]
 
 [[piece]]
