@@ -1265,6 +1265,7 @@ grow = [
   [17, "Select authored test admission for apps, standalone components and collections."],
   [238, "Share compiled app modules across fresh workers and read committed values during authored tests (LLP 1172.025.000)."],
   [8, "Count a committed list by a final `length` step in an authored state assertion (LLP 1172.025.000)."],
+  [32, "Let real time pass with the clock for a hostless test's `clock +N real` step in session/src/test_driver.rs."],
 ]
 
 [[piece]]
