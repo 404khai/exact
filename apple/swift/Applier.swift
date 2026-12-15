@@ -105,9 +105,6 @@ final class SessionView: UIView {
   #if APPEARANCE
     var layers: [UInt32: CALayer] = [:]
     var paintCache: [ObjectIdentifier: (ExactScenePaint, CGSize, Int)] = [:]
-    override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
-      sceneHit(self, point, event)
-    }
   #endif
   #if COLOUR_SCOPES
     var installedColourScopes = Set<UInt32>()
@@ -242,6 +239,11 @@ final class SessionView: UIView {
   #endif
   #if VIEWPORT
     var viewportInsets = UIEdgeInsets.zero, viewportUpdatePending = false
+    // https://developer.apple.com/documentation/uikit/uiview/safeareainsetsdidchange()
+    override func safeAreaInsetsDidChange() {
+      super.safeAreaInsetsDidChange()
+      scheduleViewportUpdate()
+    }
   #endif
   #if SCROLL && VIEWPORT
     var scrollInsets = ViewportScrollInsets()
@@ -328,6 +330,11 @@ final class SessionView: UIView {
       return Set(views.keys)
     #endif
   }
+  #if APPEARANCE
+    override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
+      sceneHit(self, point, event)
+    }
+  #endif
   init(
     frame: CGRect, identity: UInt64, openAtCreation: Bool = true,
     exactApp: UnsafeMutableRawPointer? = nil, isPrimary: Bool = true, rooted: Bool = false
@@ -542,13 +549,6 @@ final class SessionView: UIView {
     #endif
     _ = resize(frame)
   }
-  #if VIEWPORT
-    // https://developer.apple.com/documentation/uikit/uiview/safeareainsetsdidchange()
-    override func safeAreaInsetsDidChange() {
-      super.safeAreaInsetsDidChange()
-      scheduleViewportUpdate()
-    }
-  #endif
   func resize(_ frame: CGRect) -> Bool {
     let changed = frame != self.frame
     if changed { self.frame = frame }
