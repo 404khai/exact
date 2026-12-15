@@ -149,3 +149,39 @@ fn worlds_manifest_plist_and_swift_hooks_add_zero_cost_to_hello() {
     assert!(!hello_hooks.contains("ensureSplitHost"));
     assert!(!hello_hooks.contains("ensureWindowHost"));
 }
+
+#[test]
+fn declared_ios_url_schemes_open_the_app_after_its_own() {
+    let manifest = |json| contract::Manifest {
+        json,
+        ..contract::Manifest::default()
+    };
+    let render = |json: serde_json::Value| {
+        let manifest = manifest(json);
+        let opts = publication::plist_options(
+            "org.exact.hello",
+            "Hello",
+            false,
+            false,
+            false,
+            Vec::new(),
+            &manifest,
+        );
+        exact_apple_stamp::plist::render_info_plist(&opts)
+    };
+    // An app that declares no scheme of its own keeps exactly the Info.plist it had.
+    let plain = plist("org.exact.hello", false);
+    assert_eq!(render(json!({})), plain);
+    // open_url.schemes names other apps' schemes to open, never schemes this app answers.
+    assert_eq!(render(json!({"open_url": {"schemes": ["vscode"]}})), plain);
+    let declared = render(json!({"host": {"ios": {"urlSchemes": [
+        "pocketlab-exact", "EXACT3", "exact3-hello", "Pocketlab-Exact", "lab.v2"
+    ]}}}));
+    assert!(
+        declared.contains(
+            "<key>CFBundleURLSchemes</key><array><string>exact3-hello</string><string>exact3</string><string>pocketlab-exact</string><string>lab.v2</string></array>"
+        ),
+        "{declared}"
+    );
+    assert_eq!(declared.matches("CFBundleURLTypes").count(), 1);
+}

@@ -156,7 +156,7 @@ entry!(exact_account_view_open(v, url: *const u8, len: usize) -> bool {
         let url = read(url, len)?;
         let url = exact_apple_session::strip_app_scheme(url);
         engine
-            .open(url)
+            .open(&url)
             .map_err(|e| format!("unknown location {url}: {e:?}; open exact3:///"))
     })
     .is_some()
