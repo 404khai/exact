@@ -8,6 +8,8 @@ Author app logic on the `Contract -> .ts -> Rust` ladder:
 - **Durable local rows** on hosts with an origin collection port use Contract `collection` and `write`. For static publication, see [Offline data on the web](#offline-data-on-the-web).
 - **TypeScript (`app.ts`)** exports one named pure function per declared Contract source. Share helpers with named relative imports such as `import { label } from "./effects/label"`. Static web checks every imported `.ts` file inside the app, up to 256 KiB per file, and publishes the group as browser ES modules. Use declared Contract sources for HTTP mutations and authenticated requests. A keyed resource can call the same export for each item. For example, `resource answers = read(id) for id in ids as shape string` calls `read(id)` and returns answers in the order of `ids`.
 
+With the TypeScript tools installed, `exact check web` and static publication check the selected `app.ts` files against the same generated source declarations as `contract build`. A call such as `greet(name)` cannot use an export requiring both `name` and `suffix`. Supply the second argument or make it optional in the export. Editor checks use the supplied Contract buffers. If the tools are unavailable, `web.ts-check-skipped` reports the missing signature check. The publisher still checks imports, exports and purity.
+
 ### Calling an API after web sign-in
 
 For a page at `https://app.example.org` whose API requires a bearer token, expose the API through a backend on `https://app.example.org`. Configure `auth.web.kind` as `cookie-session` and set its `session`, `signIn` and `signOut` paths. The backend holds the token and sets an `HttpOnly`, `Secure`, `SameSite=Lax` session cookie. The browser sends that cookie to the page’s own origin. The backend checks the session and adds the bearer header when it calls the upstream API.
@@ -86,13 +88,18 @@ A malformed event stops this reader. Earlier commits remain visible. Refresh exp
 
 ## Preview a selected Markdown document
 
-Turn on `"web_live_markdown": true` in the manifest and use `text event.text markup="markdown"` for a single reply. For a transcript, read a list field directly from an ungated resource or pass the field to a component as a list prop.
+Turn on `"web_live_markdown": true` in the manifest and use `text event.text markup="markdown"` for a single reply. For a transcript, read a list field directly from a live resource or pass the field to a component as a list prop. The resource can wait for startup with a `when` gate.
 
 ```contract
 for entry in reply.entries key=entry.id:
-  text entry.text markup="markdown"
+  column gap=4:
+    text entry.id
+    if entry.assistant:
+      text entry.text markup="markdown" testId=entry.id
+    else:
+      text entry.text
 ```
 
-Keep the text as the only node in the row. Use a stable row field as the key so changing one reply or moving it leaves the others formatted without parsing them again. Avoid filters, nested loops, windowing and handlers on the row.
+Use a stable row field as the key. The reader formats only the selected text, so a user message like `**hello**` stays literal. Moving a reply leaves it formatted without parsing it again. Plain text siblings may show literals or row fields. An optional `column` or `row` can use numeric `gap` and `padding`. Keep one Markdown binding per row and avoid filters, nested loops, windowing and handlers. A precomputed row still requires a single unconditional Markdown text with constant properties.
 
 The publisher includes the shared Rust reader only for a changing binding. The bundled server uses the recorded script digests and `'wasm-unsafe-eval'` on this page. On an external host use its recorded `reader_policies` header. If the reader is unavailable the original text stays visible. Links, images and values above 16 KiB or 512 pieces also stay literal. Use typed runs for feeds.
