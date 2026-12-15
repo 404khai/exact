@@ -4246,7 +4246,8 @@
         ],
         [
           "styles",
-          "u32"
+          "u32",
+          "border_patterns"
         ]
       ],
       "rules": {

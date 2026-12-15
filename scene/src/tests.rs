@@ -571,6 +571,29 @@ fn motion_exka_wire_codec_roundtrips_and_rejects_malformed_payloads() {
     assert!(decode_base64_wire("not-valid-base64!").is_err());
 }
 
+#[test]
+fn malformed_border_patterns_cannot_replace_a_valid_snapshot() {
+    let mut producer = Producer::new(1, 1).unwrap();
+    let mut snapshot = Snapshot::default();
+    let mut screen = text("chart");
+    screen.sides.paints.insert(1, (Paint { node: 1, top: 1., ..Paint::default() }, String::new()));
+    snapshot.apply(&producer.next(screen.clone()).unwrap().unwrap()).unwrap();
+    producer.acknowledge(&ack(1)).unwrap();
+    let dash = KernelBorderStyle::Dashed as u32;
+    screen.sides.border_patterns.insert(1, (BorderPattern::new(1, dash), String::new()));
+    let mut change = producer.next(screen.clone()).unwrap().unwrap();
+    let before = snapshot.tables();
+    for styles in [0, KernelBorderStyle::Solid as u32, dash | (0xff << 24)] {
+        change.border_patterns[0].styles = styles;
+        let error = snapshot.apply(&change).unwrap_err();
+        assert!(error.contains("BorderPattern.styles"), "{error}");
+        assert_eq!(snapshot.tables(), before);
+    }
+    change.border_patterns[0].styles = dash;
+    snapshot.apply(&change).unwrap();
+    assert_eq!(snapshot.tables(), screen);
+}
+
 #[cfg(exact_native)]
 #[test]
 fn snapshot_apply_refuses_invalid_press_feedback_and_keyframe_anim_rows() {

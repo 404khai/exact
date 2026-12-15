@@ -301,6 +301,13 @@ fn side(t: &Value) -> String {
             if f[2].is_array() {
                 let (low, high) = (&f[2][0], &f[2][1]);
                 Some(format!("if !({low}..={high}).contains(&self.{field}) {{ return Err(\"{name}.{field} outside {low}..={high}; publish a valid value\".into()); }}\n"))
+            } else if f[2].as_str() == Some("border_patterns") {
+                Some(format!(
+                    "if self.{field} == 0 || self.{field}.to_le_bytes().into_iter().any(|byte| \
+                     byte != 0 && !matches!(KernelBorderStyle::of(byte.into()), \
+                     Some(KernelBorderStyle::Dashed | KernelBorderStyle::Dotted))) {{ \
+                     return Err(\"{name}.{field} must contain a dash or dot and no other patterns\".into()); }}\n"
+                ))
             } else if f[2].as_str() == Some("finite") {
                 Some(format!("if !self.{field}.is_finite() {{ return Err(\"{name}.{field} must be finite; publish a valid value\".into()); }}\n"))
             } else if f[2].as_str() == Some("finite_nonneg") {
