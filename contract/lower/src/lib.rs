@@ -248,6 +248,8 @@ pub(crate) struct Lowerer<'a> {
     pub types: &'a Types,
     sharing: sharing::Sharing<'a>,
     pub root: &'a contract_syntax::Component,
+    /// Check keyed targets before repeated views become component calls.
+    reveal_view: &'a [Node],
     pub canvas_targets: std::collections::BTreeSet<String>,
     pub ty_ids: BTreeMap<String, TypesId>,
     pub slots: Vec<exact_plan::SlotsId>,
@@ -416,20 +418,7 @@ fn lower_with_sites(
 ) -> Result<(Plan, Option<Sites>), Vec<LowerError>> {
     let ex = selective.map_or(full_ex, |p| &p.expanded);
     let root = &ex.root;
-    let projected_types = selective
-        .and_then(|_| {
-            crate::components_frames::maybe_project_root_types(
-                &full_ex.root,
-                &types.components[0],
-                root,
-            )
-        })
-        .map(|root_ct| {
-            let mut projected = types.clone();
-            projected.components[0] = root_ct;
-            projected
-        });
-    let types = projected_types.as_ref().unwrap_or(types);
+    let types = selective.and_then(|p| p.types.as_ref()).unwrap_or(types);
     let is_fn = |name: &str| file.fns.iter().any(|f| f.name == name);
     let shared: Vec<Expr> = file
         .fns
@@ -449,6 +438,7 @@ fn lower_with_sites(
         types,
         sharing: sharing::Sharing::new(ex),
         root,
+        reveal_view: &full_ex.root.view,
         canvas_targets: file
             .components
             .iter()
@@ -732,20 +722,7 @@ fn lower_body<'a>(
             params.push((p.name.clone(), Ref::Param(u32::from(at)), ty));
         }
         inner.push(params);
-        let mut asm = Asm::new();
-        let mut locals = 0u16;
-        let first = l.sites.as_ref().map_or(0, |s| s.writes.len());
-        if let Some(origin) = &mut l.origin {
-            origin.set_action(l.actions[i]);
-        }
-        l.block(l.actions[i], &mut asm, &a.body, &inner, &mut locals)?;
-        let code = l.b.code(asm);
-        if let Some(sites) = &mut l.sites {
-            for (pc, _) in &mut sites.writes[first..] {
-                *pc |= u64::from(l.actions[i].0) << 32;
-            }
-        }
-        l.b.set_action_body(l.actions[i], code);
+        l.action_body(l.actions[i], &a.body, &inner)?;
     }
     for (i, m) in root.mutations.iter().enumerate() {
         let mode = match m.mode {

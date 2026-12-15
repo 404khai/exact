@@ -505,6 +505,23 @@ pub(crate) fn wire(
         }
         if !plan.resource_pages.is_empty() {
             pages::members(&mut gates, app_families)?;
+        } else if plan.resources.iter().any(|row| {
+            row.each.is_empty()
+                && !crate::app_data::esm::resource(plan, row)
+                && row
+                    .args
+                    .iter()
+                    .any(|arg| crate::active::depends(plan, plan.arg(arg).expr))
+        }) {
+            // A changed prop can resolve to the same request. Keep its ticket
+            // until delivery unless the owner requested a fresh read.
+            let update = "row.enabled=enabled;row.signature=signature;";
+            let reuse = concat!(
+                "if(enabled&&!force&&!f.each&&row.active&&",
+                "JSON.stringify(row.active.request)===JSON.stringify(f.request(args)))",
+                "{row.signature=signature;return index;}"
+            );
+            gates = replace_once(&gates, update, &format!("{reuse}{update}"))?;
         }
         replace_section(&mut runtime, head, GATES_END, &gates)?;
     } else {
@@ -631,7 +648,7 @@ fn wire_unhandled_failure_log(plan: &Plan, mut runtime: String) -> Checked<Strin
 #[path = "sources_tests.rs"]
 mod tests;
 
-/// Every request carrier has one admission row. Secrets require a session store.
+/// Every request carrier has one admission row. The web session backend holds secrets.
 #[derive(Clone, Copy, Debug)]
 pub(crate) enum Carrier {
     Method,
@@ -653,7 +670,7 @@ pub(crate) fn carrier(row: Carrier) -> Result<(), &'static str> {
         | Carrier::GraphqlBody
         | Carrier::Pointer => Ok(()),
         Carrier::SecretHeader => Err(
-            "source secret header needs a session secret store; use a public header or a server endpoint",
+            "web refuses a source secret header. Configure auth.web as a cookie-session and send the request to a same-origin backend that adds the header",
         ),
     }
 }

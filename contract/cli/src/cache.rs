@@ -14,7 +14,7 @@ use contract_syntax::{scope::FileRefSummary, File};
 use exact_forma as forma;
 use sha2::{Digest, Sha256};
 use std::collections::HashMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 /// Maximum retained entries per cache map before LRU eviction (`LLP 1243.003` D2).
@@ -31,6 +31,15 @@ pub(crate) struct CachedFileUnit {
 struct Entry<V> {
     value: V,
     last_used: u64,
+}
+
+type FileKey = (PathBuf, [u8; 32]);
+
+/// Entries evicted before their first lookup in this source traversal.
+#[derive(Default)]
+pub(crate) struct FileLoad {
+    before: u64,
+    evicted: HashMap<FileKey, CachedFileUnit>,
 }
 
 /// Session-scoped parse/design/data cache counters for observability and W10 checks.
@@ -54,7 +63,7 @@ pub struct CacheStats {
 #[derive(Default)]
 pub struct SessionCache {
     tick: u64,
-    files: HashMap<(PathBuf, [u8; 32]), Entry<CachedFileUnit>>,
+    files: HashMap<FileKey, Entry<CachedFileUnit>>,
     designs: HashMap<[u8; 32], Entry<Arc<forma::Design>>>,
     data: HashMap<(PathBuf, [u8; 32]), Entry<Arc<str>>>,
     stats: CacheStats,
@@ -83,26 +92,42 @@ impl SessionCache {
         self.tick
     }
 
+    pub(crate) fn file_load(&self) -> FileLoad {
+        FileLoad {
+            before: self.tick,
+            ..FileLoad::default()
+        }
+    }
+
     /// Parse `src` cleanly using the Layer 1 content-addressed `FileUnitCache`, remapping
     /// spans to `source_id`. Files with syntax errors bypass the cache so partial recovery
     /// diagnostics remain identical to a cold parse.
     pub(crate) fn parse_unit(
         &mut self,
-        path: &PathBuf,
+        load: &mut FileLoad,
+        path: &Path,
         src: &str,
         source_id: u32,
     ) -> Result<(File, Arc<FileRefSummary>), contract_syntax::Partial> {
         let hash = sha256_bytes(src.as_bytes());
-        let key = (path.clone(), hash);
-        if let Some(entry) = self.files.get_mut(&key) {
+        let key = (path.to_owned(), hash);
+        let cached = if let Some(entry) = self.files.get_mut(&key) {
             self.tick = self.tick.wrapping_add(1);
             entry.last_used = self.tick;
+            Some(entry.value.clone())
+        } else if let Some(cached) = load.evicted.remove(&key) {
+            self.remember_file(load, key.clone(), cached.clone());
+            Some(cached)
+        } else {
+            None
+        };
+        if let Some(cached) = cached {
             self.stats.file_hits += 1;
-            let mut file = (*entry.value.file).clone();
+            let mut file = (*cached.file).clone();
             if source_id != 0 {
                 file.remap_source_id(source_id);
             }
-            return Ok((file, Arc::clone(&entry.value.summary)));
+            return Ok((file, cached.summary));
         }
         self.stats.file_misses += 1;
         // Parse normalized at source_id = 0 for clean hits, or parse directly at `source_id`
@@ -114,17 +139,7 @@ impl SessionCache {
                     file: Arc::new(parsed.clone()),
                     summary: Arc::clone(&summary),
                 };
-                if self.files.len() >= MAX_CACHE_ENTRIES {
-                    evict_lru(&mut self.files);
-                }
-                let tick = self.next_tick();
-                self.files.insert(
-                    key,
-                    Entry {
-                        value: cached,
-                        last_used: tick,
-                    },
-                );
+                self.remember_file(load, key, cached);
                 let mut file = parsed;
                 if source_id != 0 {
                     file.remap_source_id(source_id);
@@ -143,6 +158,18 @@ impl SessionCache {
                 Err(partial)
             }
         }
+    }
+
+    fn remember_file(&mut self, load: &mut FileLoad, key: FileKey, value: CachedFileUnit) {
+        if self.files.len() == MAX_CACHE_ENTRIES {
+            if let Some((old_key, old)) = evict_lru(&mut self.files) {
+                if old.last_used <= load.before {
+                    load.evicted.insert(old_key, old.value);
+                }
+            }
+        }
+        let last_used = self.next_tick();
+        self.files.insert(key, Entry { value, last_used });
     }
 
     /// Parse a `.forma` design text using the content-addressed `ParsedDesignCache`.
@@ -210,12 +237,12 @@ fn sha256_bytes(bytes: &[u8]) -> [u8; 32] {
     Sha256::digest(bytes).into()
 }
 
-fn evict_lru<K: Eq + std::hash::Hash + Clone, V>(map: &mut HashMap<K, Entry<V>>) {
-    if let Some(oldest) = map
+fn evict_lru<K: Eq + std::hash::Hash + Clone, V>(
+    map: &mut HashMap<K, Entry<V>>,
+) -> Option<(K, Entry<V>)> {
+    let oldest = map
         .iter()
         .min_by_key(|(_, entry)| entry.last_used)
-        .map(|(k, _)| k.clone())
-    {
-        map.remove(&oldest);
-    }
+        .map(|(k, _)| k.clone())?;
+    map.remove_entry(&oldest)
 }

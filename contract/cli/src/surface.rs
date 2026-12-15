@@ -3,10 +3,13 @@ use contract_syntax::Span;
 use exact_plan::Plan;
 use std::{collections::BTreeMap, path::Path};
 
+/// The optional argument declarations emitted by the app's surface build.
+pub const SURFACE_ARGUMENTS_FILE: &str = ".shells/surfaces.json";
+
 pub(super) fn arguments(
     app_root: &Path,
 ) -> Result<Option<BTreeMap<String, Vec<String>>>, CompileError> {
-    let path = app_root.join(".shells/surfaces.json");
+    let path = app_root.join(SURFACE_ARGUMENTS_FILE);
     let refusal = |message| CompileError {
         pass: "analyze",
         id: "analyze-surface-declaration".into(),
@@ -57,7 +60,7 @@ pub(super) fn keys(app_root: &Path) -> BTreeMap<String, BTreeMap<String, Vec<Str
 /// last GPU build's, so it may predate an `Options` edit. Content-stable writes keep an
 /// unchanged declaration's time, so newer Rust only says it may be stale.
 pub(super) fn newer_rust(app_root: &Path) -> Option<std::path::PathBuf> {
-    newer_rust_than(app_root, ".shells/surfaces.json")
+    newer_rust_than(app_root, SURFACE_ARGUMENTS_FILE)
 }
 
 /// The game Rust newer than the declaration at `declaration` (relative to

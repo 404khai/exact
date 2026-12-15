@@ -3,6 +3,7 @@
 const INHERITS_INSET_VISIBILITY: u16 = 1 << 12;
 
 mod compute;
+pub use compute::BorderGrid;
 mod tokens;
 mod typography;
 mod wire;
@@ -322,7 +323,8 @@ impl StylePropId {
             Self::FLEX_DIRECTION => matches!(v, FlexDirection(_)),
             Self::JUSTIFY | Self::ALIGN_CONTENT => matches!(v, Keyword(0..=9)),
             p if p.border_width_side().is_some() => {
-                matches!(v, Factor(bits) if f32::from_bits(bits).is_finite() && f32::from_bits(bits)>=0.)
+                matches!(v, Hairline)
+                    || matches!(v, Factor(bits) if f32::from_bits(bits).is_finite() && f32::from_bits(bits)>=0.)
             }
             p if p.border_style_side().is_some() => matches!(v, Keyword(0..=5)),
             Self::ALIGN_SELF => matches!(v, Keyword(0..=8)),
@@ -414,6 +416,8 @@ pub enum StyleValue {
     /// A named size capped in points (positive, finite f32 bits).
     CappedFont(u16, u32),
     HeadingWeight,
+    /// One physical pixel in the host display grid (LLP 1115.000 D10.3).
+    Hairline,
     /// A template in the session layout driver’s selected table.
     GridColumns(u32),
     Integer(u32),
@@ -434,15 +438,6 @@ pub enum StyleValue {
     GridPlacement([u32; 2]),
 }
 impl StyleValue {
-    /// The scene identity of a closed border width or style, preserved at equal geometry.
-    pub fn edge_scalar(self) -> Option<u32> {
-        match self {
-            Self::Factor(bits) => Some(bits),
-            Self::Keyword(k) => Some(k.into()),
-            _ => None,
-        }
-    }
-
     pub fn length(self, basis: i32) -> Result<Option<i32>, CoreFault> {
         match self {
             Self::Auto => Ok(None),
@@ -1334,8 +1329,13 @@ impl ComputedStyle {
             self.border_style[side] = k as u8;
             return true;
         }
-        if let (Some(side), StyleValue::Factor(bits)) = (p.border_width_side(), v) {
-            self.border_width[side] = bits;
+        if let Some(side) = p.border_width_side() {
+            self.border_width[side] = match v {
+                StyleValue::Factor(bits) => bits,
+                // Admission and hosts without a pixel grid use one logical unit.
+                StyleValue::Hairline => 1f32.to_bits(),
+                _ => return false,
+            };
             return true;
         }
         match (p, v) {

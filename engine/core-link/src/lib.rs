@@ -814,6 +814,7 @@ fn emit_for(
     if plan_uses_host_commands(p)
         || (host == AdmissionHost::UIKit && plan_uses_element_scroll(p))
         || (host == AdmissionHost::AppKit && admission.used.contains_key("command.scrollIntoView"))
+        || (host == AdmissionHost::UIKit && admission.used.contains_key("command.openURL"))
         || (matches!(host, AdmissionHost::UIKit | AdmissionHost::AppKit)
             && admission.used.contains_key("command.share"))
     {

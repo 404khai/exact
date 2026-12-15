@@ -149,29 +149,7 @@ extension SessionView {
         }
       }
     }
-    if macosHasNavChrome {
-      // Only lift a cover that hid this view. Placement reapplies zero scale.
-      func uncover(_ id: UInt32) {
-        if let view = views[id], view.isHidden,
-          let old: ExactSceneCovered = snapshot.row(id, .covered), old.whole != 0
-        {
-          view.isHidden = false
-        }
-      }
-      if whole {
-        for id in views.keys { uncover(id) }
-      } else {
-        for row in revision.covered {
-          if row.whole == 0 { uncover(row.node) }
-          inertRoots.append(row.node)
-        }
-        for removal in revision.removals where removal.table == SceneTable.covered.rawValue {
-          let id = UInt32(truncatingIfNeeded: removal.key)
-          uncover(id)
-          inertRoots.append(id)
-        }
-      }
-    }
+    restoreMacCovers(self, snapshot, revision, &inertRoots)
     restoreMacScaleVisibility(self, snapshot, revision)
     accessibilityRoots += try snapshot.apply(revision)
     fades.retire(self, snapshot, removed, whole) { appRowRecycleContainsOld(recyclePlan, $0) }
@@ -272,7 +250,7 @@ extension SessionView {
       let prevZ = previous?.layer?.zPosition ?? 0
       let view = ensureView(for: id, node: node, focusChanged: &focusTopologyChanged)
       if previous == nil { newlyMountedIds.append(id) }
-      configureView(view, id: id, node: node, snapshot: snapshot, fonts: &fonts)
+      try configureView(view, id: id, node: node, snapshot: snapshot, fonts: &fonts)
       if !whole && (previous !== view || (checkGlass && glass !== macGlassContent(view))) {
         movedParents.insert(id)
       }
@@ -309,16 +287,20 @@ extension SessionView {
       let snapped = grid.snapRect(frame, origin: absOrigin)
       if !whole { transitions.placing(self, snapshot, id) }
       var attachedOrMoved = false
+      var placedBeforeAttachment = false
       if view.superview !== targetParent {
         if let oldParent = view.superview {
           dirtyParentViews[ObjectIdentifier(oldParent)] = oldParent
         }
+        placedBeforeAttachment = placeNewMacNativeView(view, snapped, id, snapshot)
         targetParent.addSubview(view)
         dirtyParentViews[ObjectIdentifier(targetParent)] = targetParent
         focusTopologyChanged = true
         attachedOrMoved = true
       }
-      if placeMacView(view, snapped, id, snapshot) { attachedOrMoved = true }
+      if !placedBeforeAttachment && placeMacView(view, snapped, id, snapshot) {
+        attachedOrMoved = true
+      }
       if let box = view as? SceneBoxView, attachedOrMoved || whole || touched.contains(id) {
         applyAppBoxShadow(box, id, snapshot, self)
       }
@@ -394,6 +376,7 @@ extension SessionView {
 
   private func retireView(_ id: UInt32) {
     guard let view = views.removeValue(forKey: id) else { return }
+    retireMacNativeView(view)
     retireMacVideo(view)
     if macosHasMaterial, let box = view as? SceneBoxView {
       removeAppMaterialFromBox(box, savingFor: self)
@@ -422,14 +405,14 @@ extension SessionView {
       focusChanged = true
       return created
     }
-    if let reader = macReaderView(node.kind, views[id]) {
-      if views[id] !== reader {
+    if let surface = macReaderView(node.kind, views[id]) ?? macNativeView(node.kind, views[id]) {
+      if views[id] !== surface {
         retireView(id)
-        views[id] = reader
+        views[id] = surface
         createdViewCount += 1
         focusChanged = true
       }
-      return reader
+      return surface
     }
     if isVideoSceneKind(node.kind) {
       if let existing = views[id], isMacVideoView(existing) { return existing }
@@ -596,13 +579,11 @@ extension SessionView {
   private func configureView(
     _ view: NSView, id: UInt32, node: ExactSceneNode, snapshot: Snapshot,
     fonts: inout MacUpdateFonts
-  ) {
+  ) throws {
     let disabled = (node.flags & SceneFlag.disabled) != 0
     let inert = snapshot.inert(id)
     // AppKit can draw a button bezel beyond a zero-size projected header.
-    if macosHasNavChrome, inert, !view.isHidden,
-      let cover: ExactSceneCovered = snapshot.row(id, .covered), cover.whole != 0
-    {
+    if inert, !view.isHidden, macHeaderCovered(snapshot, id) {
       view.isHidden = true
     }
     let axHidden = inert || snapshot.hiddenByAuthor(id)
@@ -636,6 +617,10 @@ extension SessionView {
     }
 
     if configureMacVectorView(view, id, snapshot, self, testIds[id]) {
+      return
+    }
+
+    if try configureMacNativeView(view, self, node, disabled || inert || pointerNone) {
       return
     }
 
@@ -991,10 +976,17 @@ extension SessionView {
     guard let snapshot else { return }
     let ap = window?.appearance ?? appearance
     var fonts = MacUpdateFonts()
+    func refresh(_ view: NSView, _ node: ExactSceneNode) {
+      do {
+        try configureView(view, id: node.node, node: node, snapshot: snapshot, fonts: &fonts)
+      } catch {
+        presentRefusal(String(describing: error))
+      }
+    }
     for id in ids {
       guard let view = views[id] else { continue }
       if let linkText = view as? SceneLinkTextView, let node = snapshot.node(id) {
-        configureView(linkText, id: id, node: node, snapshot: snapshot, fonts: &fonts)
+        refresh(linkText, node)
         linkText.textView.needsDisplay = true
         linkText.needsDisplay = true
       } else if let box = view as? SceneBoxView {
@@ -1003,7 +995,7 @@ extension SessionView {
         refreshAppMaterialAppearance(box, ap)
       } else if let textView = view as? SceneTextView {
         if textView.label?.runs.joined != nil, let node = snapshot.node(id) {
-          configureView(view, id: id, node: node, snapshot: snapshot, fonts: &fonts)
+          refresh(view, node)
           textView.needsDisplay = true
           continue
         }
@@ -1013,7 +1005,7 @@ extension SessionView {
         textView.refreshAppearance(
           font: font, decoration: style?.decoration ?? 0, spacing: style?.spacing ?? 0)
       } else if let node = snapshot.node(id) {
-        configureView(view, id: id, node: node, snapshot: snapshot, fonts: &fonts)
+        refresh(view, node)
         view.needsDisplay = true
       }
     }

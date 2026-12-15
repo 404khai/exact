@@ -55,6 +55,7 @@ impl Snapshot {
         value: Option<&serde_json::Value>,
         app: &Path,
         inputs: &mut BTreeMap<String, Vec<u8>>,
+        resolve: &mut crate::ResolveInput,
     ) -> Result<Option<Self>, Box<Diagnostic>> {
         let Some(value) = value else { return Ok(None) };
         let mut snapshot: Self =
@@ -63,10 +64,7 @@ impl Snapshot {
             return Err(error("Declare web.url_states"));
         }
         for (url, file) in &snapshot.snapshots {
-            let path = app
-                .join(file)
-                .canonicalize()
-                .map_err(|e| error(e.to_string()))?;
+            let path = resolve(&app.join(file)).map_err(|e| error(e.to_string()))?;
             if !path.starts_with(app) {
                 return Err(error("Keep snapshot files inside the app"));
             }

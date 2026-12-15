@@ -288,6 +288,53 @@ fn uikit_rotation_on_a_photo_target_reports_the_affected_node() {
 }
 
 #[test]
+fn date_picker_admits_a_controlled_time_and_refuses_canvas() {
+    let source = r#"component App:
+  state meal = "12:30"
+  action choose(v: string):
+    meal = v
+  view:
+    main:
+      input type="time" value=meal input=choose change=choose aria-label="Meal time"
+"#;
+    let (dir, plan) = compile_ios_plan(source);
+    admit_ios_plan(&plan, dir.path(), false).unwrap();
+    check_ios_plan(&plan, dir.path(), false, false).unwrap();
+
+    let (_, canvas) = compile_ios_plan(&format!(
+        "{source}      canvas surface=rectangle(20,\"#14954a\") width=40 height=32\n"
+    ));
+    let drawers = crate::root().join("apple/tool/tests/canvas/resident");
+    let refusals = admit_ios_plan(&canvas, &drawers, false).unwrap_err();
+    assert_eq!(
+        refusals[0].key.as_deref(),
+        Some("host.ios.unpresented-control.time")
+    );
+    assert_eq!(refusals[0].nodes, [NodesId(1)]);
+    assert!(product_refusals(&canvas, true, false)
+        .iter()
+        .any(|r| r.contains("time")));
+}
+
+#[test]
+fn date_picker_rejects_unsupported_clock_precision_and_overnight_bounds() {
+    for attrs in [
+        r#"value="10:20:30""#,
+        r#"min="20:00" max="06:00""#,
+        r#"step="30""#,
+    ] {
+        let source = format!(
+            "component App:\n  view:\n    input type=\"time\" {attrs} aria-label=\"Time\"\n"
+        );
+        let (dir, plan) = compile_ios_plan(&source);
+        let refusals = admit_ios_plan(&plan, dir.path(), false).unwrap_err();
+        assert!(refusals
+            .iter()
+            .any(|r| r.key.as_deref() == Some("host.ios.time-precision")));
+    }
+}
+
+#[test]
 fn date_picker_admits_a_controlled_date_and_refuses_canvas() {
     let source = r#"component App:
   state day = "2024-02-29"
@@ -665,7 +712,6 @@ fn refuses_uikit_unpresented_popovers_and_admits_alertdialog_close_and_dialogs()
     );
 
     for (ty, expected_key) in [
-        ("time", "host.ios.unpresented-control.time"),
         (
             "datetime-local",
             "host.ios.unpresented-control.datetime-local",
@@ -866,4 +912,59 @@ fn range_with_default_bounds_still_selects_the_form_control_row() {
         "component App:\n  view:\n    input type=\"range\" value=33 aria-label=\"Level\"\n",
     );
     assert!(exact_core_plan::needs_columns(&plan));
+}
+
+#[test]
+fn check_ios_refuses_url_opens_the_build_cannot_run() {
+    let source = |call: &str| {
+        format!(
+            "component App:\n  action go:\n    {call}\n  view:\n    column:\n      text \"Status\" id=\"status\"\n      button press=go:\n        text \"Open\"\n"
+        )
+    };
+    let keys = |refusals: Vec<IosAdmissionRefusal>| {
+        refusals
+            .into_iter()
+            .filter_map(|r| r.key)
+            .collect::<Vec<_>>()
+    };
+    let (dir, open) = compile_ios_plan(&source("openURL(\"https://example.com/\")"));
+    check_ios_plan(&open, dir.path(), false, false).unwrap();
+    let origin = keys(check_ios_plan(&open, dir.path(), true, false).unwrap_err());
+    assert!(origin.iter().any(|k| k == "command.openURL"), "{origin:?}");
+    let (_, canvas) = compile_ios_plan(&format!(
+        "{}      canvas surface=rectangle(20,\"#14954a\") width=40 height=32\n",
+        source("openURL(\"https://example.com/\")")
+    ));
+    let drawers = crate::root().join("apple/tool/tests/canvas/resident");
+    let canvas = keys(check_ios_plan(&canvas, &drawers, false, false).unwrap_err());
+    assert!(canvas.iter().any(|k| k == "command.openURL"), "{canvas:?}");
+    let (dir, reply) = compile_ios_plan(&source("openURL(\"https://example.com/\", \"status\")"));
+    let reply = keys(check_ios_plan(&reply, dir.path(), false, false).unwrap_err());
+    assert!(
+        reply.iter().any(|k| k == "command.openURL.reply"),
+        "{reply:?}"
+    );
+}
+
+#[test]
+fn svg_path_admission_reports_the_vector_operand_with_and_without_paint() {
+    for paint in ["", " fill=\"gray\""] {
+        let source = format!(
+            "component App:\n  state pathData = \"M0 0 L100 100\"\n  view:\n    svg width=40 height=40 viewBox=\"0 0 100 100\":\n      path d=pathData{paint}\n"
+        );
+        let (dir, plan) = compile_ios_plan(&source);
+        let refused = admit_ios_plan(&plan, dir.path(), false).unwrap_err();
+        let [issue] = refused.as_slice() else {
+            panic!("{refused:?}")
+        };
+        assert_eq!(issue.key.as_deref(), Some("host.ios.vector"));
+        assert_eq!(issue.nodes, [NodesId(1)]);
+        assert!(
+            issue.message.contains("dynamic") && issue.message.contains("d"),
+            "{issue:?}"
+        );
+        assert!(issue.guidance.is_some(), "{issue:?}");
+        let (dir, fixed) = compile_ios_plan(&source.replace("d=pathData", "d=\"M0 0 L100 100\""));
+        admit_ios_plan(&fixed, dir.path(), false).unwrap();
+    }
 }

@@ -711,6 +711,16 @@ fn push_only_succeeds_for_an_explicit_local_check() {
     let manifest =
         r#"{"collections":{},"byte_store":{"min_reader_version":1,"written_version":1}}"#;
     std::fs::write(dir.path().join("current.json"), manifest).unwrap();
+    std::fs::write(dir.path().join("broken.json"), "{").unwrap();
+    let malformed = run(&[
+        "--check",
+        "--recovery",
+        "current.json",
+        "--candidate",
+        "broken.json",
+    ]);
+    assert_eq!(malformed["verdict"], "usage", "{malformed}");
+    assert_eq!(malformed["findings"][0]["id"], "cli.argument-malformed");
     let pair = ["--candidate", "current.json", "--recovery", "current.json"];
     for args in [&[][..], &pair[..]] {
         let report = run(args);
@@ -724,6 +734,7 @@ fn push_only_succeeds_for_an_explicit_local_check() {
     let checked = run(&["--check"]);
     assert_eq!(checked["verdict"], "pass", "{checked}");
     assert_eq!(checked["result"]["verdict"], "admitted-no-evolution-check");
+    assert_eq!(checked["result"]["published"], false);
     let checked = run(&[
         "--check",
         "--candidate",
@@ -733,4 +744,77 @@ fn push_only_succeeds_for_an_explicit_local_check() {
     ]);
     assert_eq!(checked["verdict"], "pass", "{checked}");
     assert_eq!(checked["result"]["verdict"], "rollback-safe");
+    assert_eq!(checked["result"]["published"], false);
+}
+
+#[test]
+fn web_check_uses_the_entire_unsaved_buffer_set() {
+    use serde_json::{json, Value};
+    use std::{fs, io::Write, process::Stdio};
+    let dir = tempfile::tempdir().unwrap();
+    fs::write(
+        dir.path().join("app.json"),
+        r#"{"app":{"id":"com.exact.reader","name":"Reader"}}"#,
+    )
+    .unwrap();
+    let root = "use Reader from \"./reader.contract\"\ncomponent Workspace:\n  state opened = false\n  action select:\n    opened = true\n  action display:\n    showModal(\"reader\")\n  task reveal when opened:\n    after(1, display)\n  view:\n    column:\n      button \"Open\" press=select\n      Reader()\n";
+    let child = "component Reader:\n  view:\n    dialog id=\"reader\":\n      text \"Hello\"\n";
+    let guarded = "\ncomponent Reader:\n  view:\n    column:\n      if true:\n        dialog id=\"reader\":\n          text \"A page\"\n";
+    fs::write(
+        dir.path().join("app.contract"),
+        "component App:\n  view:\n    text \"disk\"\n",
+    )
+    .unwrap();
+    let buffers = json!({"buffers":[{"path":"app.contract","source":root},{"path":"reader.contract","source":guarded}]});
+    let check = |input: Option<&Value>, args: &[&str]| {
+        let mut cmd = Command::new(env!("CARGO_BIN_EXE_exact"));
+        cmd.current_dir(dir.path())
+            .args(["check", "web", "app.contract", "--json"])
+            .args(args);
+        if input.is_some() {
+            cmd.arg("--overlays-stdin");
+        }
+        let mut process = cmd
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .spawn()
+            .unwrap();
+        if let Some(input) = input {
+            process
+                .stdin
+                .take()
+                .unwrap()
+                .write_all(input.to_string().as_bytes())
+                .unwrap();
+        }
+        let out = process.wait_with_output().unwrap();
+        serde_json::from_slice::<Value>(&out.stdout).unwrap()
+    };
+    let held = check(Some(&buffers), &[]);
+    assert_eq!(held["exit_code"], 1, "{held}");
+    assert!(!dir.path().join("reader.contract").exists());
+    assert_eq!(held["findings"][0]["id"], "web.static-required");
+    assert!(held["findings"][0]["message"]
+        .as_str()
+        .unwrap()
+        .contains("target is conditional"));
+    fs::write(dir.path().join("app.contract"), root).unwrap();
+    fs::write(dir.path().join("reader.contract"), guarded).unwrap();
+    let saved = check(None, &[]);
+    for key in ["exit_code", "result", "findings", "next", "artifacts"] {
+        assert_eq!(held[key], saved[key], "{key}");
+    }
+    let fixed = check(
+        Some(&json!({"buffers":[{"path":"reader.contract","source":child}]})),
+        &[],
+    );
+    assert_eq!(fixed["exit_code"], 0, "{fixed}");
+    let duplicate = json!({"buffers":[{"path":"reader.contract","source":child},{"path":"./reader.contract","source":""}]});
+    for invalid in [
+        check(Some(&duplicate), &[]),
+        check(Some(&buffers), &["--stdin"]),
+        check(Some(&json!({"buffers":[{"source":child}]})), &[]),
+    ] {
+        assert_eq!(invalid["findings"][0]["id"], "cli.argument-malformed");
+    }
 }

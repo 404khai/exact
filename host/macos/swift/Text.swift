@@ -593,7 +593,8 @@ struct MacLabel: Hashable {
 
 /// CoreText-rendered layer-backed text view. Never reads `Snapshot` FFI inside `draw(_:)`,
 /// preserving responsive-scrolling thread safety (`LLP 1252` D3.4).
-final class SceneTextView: SceneIdentifiedView {
+final class SceneTextView: SceneIdentifiedView, MacBorderSurface {
+  var edgeLayers: MacBorderLayers?
   var backgroundTransition = MacBackground()
   private(set) var label: MacLabel?
   private var lightInk: UInt32 = 0
@@ -601,19 +602,25 @@ final class SceneTextView: SceneIdentifiedView {
   private var hasAuthoredInk: Bool = false
   var axHidden: Bool = false
 
-  // Optional authored box paint directly on a `<text>` node (e.g. badge/pill with
-  // `background-color` + `border-radius` + `border`; Wave 1 `B10`).
-  private struct LabelPaint: Equatable {
-    let backgroundLight, backgroundDark, borderLight, borderDark: UInt32
-    let radius, width: CGFloat
+  // Only a painted label retains a scene paint row. A color or edge
+  // change can reuse the glyphs while the label stays a painted box.
+  private final class LabelPaint {
+    var row: ExactScenePaint
 
-    init(_ p: ExactScenePaint) {
-      backgroundLight = p.background_light
-      backgroundDark = p.background_dark
-      borderLight = p.top_light
-      borderDark = p.top_dark
-      radius = CGFloat(max(0, p.top_left_x))
-      width = CGFloat(max(p.top, p.right, p.bottom, p.left))
+    init(_ paint: ExactScenePaint) { row = paint }
+
+    func matches(_ p: ExactScenePaint) -> Bool {
+      row.background_light == p.background_light && row.background_dark == p.background_dark
+        && (row.top, row.top_light, row.top_dark) == (p.top, p.top_light, p.top_dark)
+        && (row.right, row.right_light, row.right_dark) == (p.right, p.right_light, p.right_dark)
+        && (row.bottom, row.bottom_light, row.bottom_dark) == (
+          p.bottom, p.bottom_light, p.bottom_dark
+        )
+        && (row.left, row.left_light, row.left_dark) == (p.left, p.left_light, p.left_dark)
+        && row.top_left_x == p.top_left_x && row.top_left_y == p.top_left_y
+        && row.top_right_x == p.top_right_x && row.top_right_y == p.top_right_y
+        && row.bottom_left_x == p.bottom_left_x && row.bottom_left_y == p.bottom_left_y
+        && row.bottom_right_x == p.bottom_right_x && row.bottom_right_y == p.bottom_right_y
     }
   }
 
@@ -659,10 +666,7 @@ final class SceneTextView: SceneIdentifiedView {
   private func clearBoxPaint() {
     guard paintedBox else { return }
     paintedBox = false
-    layer?.backgroundColor = nil
-    layer?.borderWidth = 0
-    layer?.borderColor = nil
-    layer?.cornerRadius = 0
+    applySurfacePaint(nil, dark: false)
   }
 
   func configure(
@@ -679,17 +683,20 @@ final class SceneTextView: SceneIdentifiedView {
       lineHeight: lineHeight, clamp: effectiveClamp,
       clips: !macWhitespaceWraps(whitespace) && !(ellipsis && effectiveClamp == 1),
       ellipsis: ellipsis)
-    let nextPaint = paint.map(LabelPaint.init)
     if label == next && lightInk == self.lightInk && darkInk == self.darkInk
-      && hasInk == hasAuthoredInk && boxPaint == nextPaint
+      && hasInk == hasAuthoredInk && (boxPaint == nil) == (paint == nil)
     {
+      if let paint, let boxPaint, !boxPaint.matches(paint) {
+        boxPaint.row = paint
+        needsDisplay = true
+      }
       return
     }
     label = next
     self.lightInk = lightInk
     self.darkInk = darkInk
     self.hasAuthoredInk = hasInk
-    boxPaint = nextPaint
+    boxPaint = paint.map(LabelPaint.init)
     self.lastFontHeight = lineHeight ?? ceil(font.ascender - font.descender + font.leading)
     invalidateImage()
   }
@@ -770,7 +777,10 @@ final class SceneTextView: SceneIdentifiedView {
 
   override func layout() {
     super.layout()
-    guard MacParagraph.reader(self) == nil else { return }
+    if MacParagraph.reader(self) != nil {
+      edgeLayers?.layout(self)
+      return
+    }
     let scale = window?.backingScaleFactor ?? NSScreen.main?.backingScaleFactor ?? 2.0
     if cachedImage == nil || cachedSize != bounds.size || cachedScale != scale {
       needsDisplay = true
@@ -783,14 +793,8 @@ final class SceneTextView: SceneIdentifiedView {
     guard let layer else { return }
     let drawing = macViewAppearance(self)
     let dark = drawing.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
-    if let p = boxPaint {
-      let bg = dark ? p.backgroundDark : p.backgroundLight
-      layer.backgroundColor = (bg & 255) != 0 ? packedNSColor(bg).cgColor : nil
-      layer.cornerRadius = min(p.radius, min(bounds.width, bounds.height) * 0.5)
-      layer.cornerCurve = .continuous
-      layer.borderWidth = p.width
-      let bc = dark ? p.borderDark : p.borderLight
-      layer.borderColor = (p.width > 0 && (bc & 255) != 0) ? packedNSColor(bc).cgColor : nil
+    if let boxPaint {
+      applySurfacePaint(boxPaint.row, dark: dark, clampRadius: true)
       paintedBox = true
     } else {
       clearBoxPaint()
@@ -1053,12 +1057,4 @@ func macLabelInk(_ drawing: NSAppearance) -> CGColor {
 
 func macViewIsDark(_ view: NSView) -> Bool {
   macViewAppearance(view).bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
-}
-
-func packedNSColor(_ rgba: UInt32) -> NSColor {
-  NSColor(
-    srgbRed: CGFloat((rgba >> 24) & 255) / 255.0,
-    green: CGFloat((rgba >> 16) & 255) / 255.0,
-    blue: CGFloat((rgba >> 8) & 255) / 255.0,
-    alpha: CGFloat(rgba & 255) / 255.0)
 }

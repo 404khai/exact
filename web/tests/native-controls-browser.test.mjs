@@ -177,3 +177,34 @@ test('press feedback is delivered on the primary down before the action', async 
     expect(await state()).toEqual([[5,12,12],'2']);
   });
 });
+
+test('calendar inputs preserve wall times, labels and accepted model changes', () => page('calendar', async (e,send) => {
+  for (const [type,name] of [['date','Day'],['time','Meal']]) {
+    expect((await ax(send,'input[type='+type+']')).some(node=>node.name===name)).toBe(true);
+  }
+  const values = () => e(`[...document.querySelectorAll('input')].map(n=>[n.type,n.value,n.min,n.max])`);
+  expect(await values()).toEqual([
+    ['date','2024-02-29','2020-01-01','2030-12-31'],['time','12:30','00:00','23:59']
+  ]);
+  await e(`const [day,meal]=document.querySelectorAll('input');
+    day.value='2024-03-10';day.dispatchEvent(new Event('input',{bubbles:true}));
+    meal.value='23:59';meal.dispatchEvent(new Event('input',{bubbles:true}));
+    meal.dispatchEvent(new Event('change',{bubbles:true}));`);
+  expect(await e("document.querySelector('[data-testid=report]').textContent")).toBe('2024-03-10 23:59 23:59');
+  await e("document.querySelector('button').click()");
+  expect((await values()).map(row=>row[1])).toEqual(['2025-01-01','00:00']);
+  await e("meal.focus()");
+  await key(send,'ArrowUp','ArrowUp',38);
+  expect(await e("meal.value!=='00:00' && document.querySelector('[data-testid=report]').textContent.includes(' '+meal.value+' ')")).toBe(true);
+}));
+
+for (const other of ['menu','text']) {
+  test('calendar inputs share a page with a '+other+' control', () => page('calendar-'+other, async (e,send) => {
+    await e("const meal=document.querySelector('input[type=time]');meal.focus()");
+    await key(send,'ArrowUp','ArrowUp',38);
+    expect(await e("meal.value!=='12:30' && document.querySelector('[data-testid=report]').textContent.includes(' '+meal.value+' ')")).toBe(true);
+    await e("document.querySelector('button').click()");
+    expect(await e("meal.value")).toBe('00:00');
+    if(other==='menu')expect(await e("document.querySelector('select').value")).toBe('00:00');
+  }));
+}

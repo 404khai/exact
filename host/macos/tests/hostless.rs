@@ -866,7 +866,6 @@ fn macos_wave4_dogfood_regressions_hold() {
     let app = read("swift/App.swift");
     let applier = read("swift/Applier.swift");
     let materials = read("swift/Materials.swift");
-    let controls = read("swift/Controls.swift");
     let dialogs = read("swift/Dialogs.swift");
     let field = read("swift/Field.swift");
     let session = read("swift/SessionView.swift");
@@ -892,11 +891,12 @@ fn macos_wave4_dogfood_regressions_hold() {
     assert!(materials.contains("override func hitTest(_ point: NSPoint) -> NSView?"));
 
     // 5. Rounded multi-color border wedges clip to `own[side]` with `masksToBounds = true`.
-    assert!(controls.contains("let own: [CGRect] = ["));
-    assert!(controls.contains("edge.masksToBounds = true"));
+    let borders = read("swift/Borders.swift");
+    assert!(borders.contains("let own: [CGRect] = ["));
+    assert!(borders.contains("edge.masksToBounds = true"));
 
     // 6. Native `<progress>` view (determinate bar + indeterminate spinner).
-    assert!(controls.contains("final class SceneProgressView: SceneBoxView"));
+    assert!(read("swift/Controls.swift").contains("final class SceneProgressView: SceneBoxView"));
     assert!(applier.contains("case .progress:\n      wantedType = SceneProgressView.self"));
 
     // 7. Imperative `showModal()` dialog command selector & acknowledgment link generation.

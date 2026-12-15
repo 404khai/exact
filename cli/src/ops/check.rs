@@ -8,6 +8,8 @@ use serde_json::{json, Value};
 use std::path::Path;
 
 use super::check_admit::{self as admit, rel_display};
+#[path = "check_overlays.rs"]
+mod overlays;
 
 const CANVAS_ROTATION: &str =
     "Use a literal angle around the z axis on a view, text, image or button with no children.";
@@ -55,6 +57,27 @@ fn to_diag_fix(cwd: &Path, fix: &contract::DiagnosticFix) -> Fix {
 }
 
 pub fn run(request: &Request) -> Outcome {
+    let mut session = contract::CompileSession::new();
+    if request.flag("overlays-stdin") {
+        if request.host.as_deref() != Some("web")
+            || ["stdin", "grammar-textmate", "grammar-treesitter"]
+                .iter()
+                .any(|name| request.flag(name))
+            || request.string("stdin-as").is_some()
+        {
+            return Outcome::refused(vec![Diagnostic::new(ids::CLI_ARGUMENT_MALFORMED,
+                "Use exact check web <entry> --overlays-stdin with a JSON buffer set as its only input mode.")]);
+        }
+        session = match overlays::read(&request.cwd, std::io::stdin()) {
+            Ok(session) => session,
+            Err(message) => {
+                return Outcome::refused(vec![Diagnostic::new(
+                    ids::CLI_ARGUMENT_MALFORMED,
+                    message,
+                )])
+            }
+        };
+    }
     if request.flag("grammar-textmate") {
         let grammar = contract_lower::editor_grammar::generate_textmate_grammar();
         let text = serde_json::to_string_pretty(&grammar).unwrap_or_default();
@@ -77,7 +100,16 @@ pub fn run(request: &Request) -> Outcome {
         .unwrap_or("app.contract");
     let path = request.cwd.join(target);
 
-    let mut report = if request.flag("stdin") {
+    let mut report = if request.flag("overlays-stdin") {
+        let source = session
+            .contract_overlay(&path)
+            .map(str::to_owned)
+            .or_else(|| std::fs::read_to_string(&path).ok());
+        match source {
+            Some(text) => session.check_path_source(&path, &text),
+            None => contract::check_path(&path),
+        }
+    } else if request.flag("stdin") {
         let buf = match read_bounded_stdin(std::io::stdin(), MAX_CHECK_STDIN_BYTES) {
             Ok(s) => s,
             Err(e) => {
@@ -207,7 +239,8 @@ pub fn run(request: &Request) -> Outcome {
     }
 
     if overall_ok && request.host.as_deref() == Some("web") {
-        target_findings = exact_static_web::check_source(&path, &report.files[&report.file]);
+        session.set_contract_overlay(&path, report.files[&report.file].as_str());
+        target_findings = exact_static_web::check_session(&path, &mut session);
     }
     for mut diagnostic in target_findings {
         error_count += 1;
@@ -330,11 +363,7 @@ pub fn run(request: &Request) -> Outcome {
                 exact_apple_tool::admit::check_ios_plan(&plan, app_dir, is_origin, engine_admitted)
             {
                 for r in refusals {
-                    let sites = r
-                        .nodes
-                        .into_iter()
-                        .map(exact_core_plan::AdmissionSite::Node)
-                        .collect();
+                    let sites = r.sites();
                     refuse(r.message, r.key, r.guidance, sites);
                 }
             }

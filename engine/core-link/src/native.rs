@@ -74,7 +74,9 @@ pub fn clipboard_writer(
     if !exact_core_plan::clipboard_writer_required(plan) {
         return Ok(false);
     }
-    if exact_core_plan::any_command(plan, |name, argc| name == "copyText" && argc != 1) {
+    if exact_core_plan::any_command(plan, |name, argc| {
+        argc != 1 && exact_core_plan::clipboard_command(plan, name)
+    }) {
         return Err("copyText takes one text argument".into());
     }
     let granted = manifest

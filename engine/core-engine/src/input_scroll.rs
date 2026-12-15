@@ -6,6 +6,7 @@ use super::*;
 use crate::no_std_prelude::*;
 
 enum WindowTarget {
+    Prepare,
     Anchor,
     End,
     NativeClip,
@@ -36,13 +37,12 @@ where
             else {
                 continue;
             };
-            self.scroll_window(id, WindowTarget::Anchor, offset, &mut Vec::new())?;
+            self.scroll_window(id, WindowTarget::Prepare, offset, &mut Vec::new())?;
         }
         Ok(())
     }
 
     /// Publish the logical count, keyed displacement and end policy from the same list.
-    #[cfg(exact_host_appkit)]
     pub fn list_placement(&self, node: u32) -> Option<exact_core_plan::ListPlacement> {
         if const { SELECT & exact_core_plan::WINDOWS == 0 } {
             return None;
@@ -163,7 +163,6 @@ where
                     _ if matches!(motion, ScrollMotion::End) => WindowTarget::End,
                     _ => WindowTarget::Anchor,
                 };
-                #[cfg(exact_host_appkit)]
                 let placement = native.and_then(|_| session.list_placement(id));
                 let mut maximum = maximum;
                 if remeasures && reaches {
@@ -187,7 +186,6 @@ where
                     let shown = native.unwrap_or(current);
                     // A reach action can move the reading row before the scroll
                     // listener runs. Preserve the host's extra trailing travel.
-                    #[cfg(exact_host_appkit)]
                     let shown = match placement.and_then(|before| {
                         let after = self.session.as_ref()?.list_placement(id)?;
                         (after.shift != before.shift).then_some(after.shift - before.shift)
@@ -343,7 +341,7 @@ where
                 .session
                 .as_mut()
                 .unwrap()
-                .report_window(id, offset)
+                .measure_window(id, offset, !matches!(target, WindowTarget::Prepare))
                 .map_err(|error| {
                     use exact_core::{CoreFault, CoreVerdict, RefusalCause};
                     use exact_core_plan::ActionError;
@@ -420,7 +418,9 @@ where
                 WindowTarget::End => maximum,
                 // Once measured, accept the anchor's subpixel end adjustment.
                 WindowTarget::NativeClip if !frame.measured => offset.min(maximum),
-                WindowTarget::NativeClip | WindowTarget::Anchor => corrected.clamp(0., maximum),
+                WindowTarget::Prepare | WindowTarget::NativeClip | WindowTarget::Anchor => {
+                    corrected.clamp(0., maximum)
+                }
             };
             if reached_kind.is_none()
                 && frame.measured

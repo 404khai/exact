@@ -55,6 +55,11 @@ exact-core-link = { path = "../engine/core-link" }
 [target.'cfg(all(exact_core_product, exact_core_dynamic))'.dependencies]
 exact-core-link = { path = "../engine/core-link" }
 
+[target.'cfg(all(target_vendor = "apple", not(exact_core_product), not(exact_core_no_std)))'.dependencies]
+core-foundation = "0.10.1"
+core-foundation-sys = "0.8.7"
+exact-plan-observe = { path = "../plan/observe" }
+
 [dev-dependencies]
 contract = { path = "../contract/cli" }
 exact-js-ibex-compile = { path = "../js/ibex-compile" }

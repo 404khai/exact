@@ -55,6 +55,7 @@ ceiling = 1600
 grow = [
   [1070, "Add verified approval diffs, isolated commit audits, session budgets, cursor-safe queries, exact://context validation, field redaction, and standalone manifest runner (LLP 1216.000/001/002)."],
   [591, "Add separated offline DevPreflightSession MCP surface, exact-agent-mcp dev-preflight subcommand, and 6 end-to-end containment/budget/normalization integration tests (LLP 1238.001 D1-D4)."],
+  [18, "Keep the local web check command in size-limited editor reports"],
   [9, "Own a contract::CompileSession in DevPreflightSession to reuse Layer 1 parsed-file, Forma, and static-data caches across preflight calls (LLP 1243.003 D3)."],
 ]
 
@@ -332,7 +333,13 @@ grow = [
   [52, "Follow resized tooltip anchors and resolve declared shortcuts for collapsed controls (LLP 1172.011)."],
   [63, "Publish and resolve a late game delivery through its declared app-local manifest (LLP 1183.011 B4)."],
   [37, "Dispatch typed web package calls through the checked ESM path and accept packages without a companion design (LLP 1241 D3)."],
+  [89, "Report the files read by web publication and return the edited preview’s diagnostics (LLP 1199 D4)."],
+  [65, "Check session buffers, preserve pending reads and account replies, and parse large inspector tables as JSON"],
   [40, "Admit fixed preview origins and update the frame source after a scalar action (LLP 1241)."],
+  [5, "Expose the game send refusal code on its world resource and the original error on the canvas (LLP 1183.011 B9)."],
+  [19, "Correlate game send refusals and wake the current Contract canvas once when input capacity returns (LLP 1183.011 B9)."],
+  [3, "Watch the web TypeScript entry and its relative imports through publication (LLP 1199 D4)."],
+  [19, "Keep date and time values in the native control session from the first edit through publication (LLP 1172.011.000 D2)."],
 ]
 
 [[piece]]
@@ -347,6 +354,7 @@ seeded = "cargo test -p exact-governs --test pieces seeded_"
 interface = "cli/op/src/lib.rs"
 ceiling = 7750
 grow = [
+  [15, "Check the selected macOS SDK without invoking developer tools during setup (LLP 1252 D1)."],
   [14, "Add exact fmt and exact check CLI verbs for Beta table-generated editor basics (LLP 1209.009 D3)."],
   [226, "Add exact setup, build, push, symbolicate, and migrate verbs for LLP 1209.002/004/008."],
   [14, "Wire opt-in --agent-manifest flag into exact --static-web build (LLP 1216.002 D1)."],
@@ -403,7 +411,12 @@ grow = [
   [7, "Locate rejected Contract tools at their declared names."],
   [10, "Report each build target’s mode or missing prerequisite in terminal setup from the same host matrix as JSON (LLP 1209.002 D1)."],
   [8, "Give ranged list and native binding refusals a concrete repair (LLP 1258.003)."],
+  [175, "Track reached imports and publisher inputs through refusal, repair and retirement (LLP 1199 D4)."],
+  [67, "Read unsaved Contract modules for web checks and resolve imported styles in exact fmt"],
   [20, "Require an explicit OTA preflight, refuse unavailable publication and reject a lone evolution manifest (LLP 1209.002 D2)."],
+  [16, "Classify OTA manifest and rollback refusals and include publication status in local check results (LLP 1209.002 D2)."],
+  [10, "Locate a conditional root SVG and explain the stable parent required by its arms (LLP 1254.001 D2, LLP 1258.003 D4)."],
+  [4, "Locate both package and built-in text writes in native command diagnostics (LLP 1172.008 E2)."],
 ]
 
 [[piece]]
@@ -512,6 +525,8 @@ grow = [
   [10, "Validate the deployment requirement once for stamped and linked iOS bundles. LLP 1242 D3."],
   [31, "Limit text box trimming to paragraphs drawn by a single label (LLP 1172.001 E11)."],
   [9, "Honor the iOS status bar preference for both stamped and linked apps. LLP 1242."],
+  [8, "Keep generic UIKit style checks outside authored SVG trees, including drawings the vector compiler refuses (LLP 1258.003 D4)."],
+  [2, "Stamp open_url.schemes into the Info.plist of linked hosts too, where the UIKit opener reads them. LLP 1258.001 D3."],
 ]
 
 [[piece]]
@@ -521,6 +536,9 @@ seeded = "cargo test -p exact-apple-tool --lib seeded_"
 interface = "engine/api/src/lib.rs"
 ceiling = 34750
 grow = [
+  [97, "Share native view lifetimes and Swift source discovery with AppKit (LLP 1252 D1)."],
+  [3, "Keep startup sources for the apple module out of native view discovery (LLP 1252 D1)."],
+  [22, "Recover rejected native view updates and keep pointer hits inside the view (LLP 1172.008 E4)."],
   [122, "Add opt-in Apple Swift IbexCarrierHost and Links.swift hooks per LLP 1208 S1."],
   [2, "Mirror UIView semanticContentAttribute from SceneFlag.layoutRtl (LLP 1209.006 D1)."],
   [449, "Enable core-admitted Apple apps and no_std core Hello runtime (LLP 1190 C8)."],
@@ -1054,6 +1072,7 @@ grow = [
   [15, "Use the mounted detail page to size search results across split changes. LLP 1263.002."],
   [40, "Keep the front scroll content at zero so UIKit draws the native edge, and preserve sibling order (LLP 1172.002 E7)."],
   [4, "Apply the committed selection to UIKit buttons. LLP 1172.015 E3."],
+  [108, "Select and install bounded app preferences for UIKit plans with persisted root state (LLP 1172.009 E3 E4)."],
   [37, "Deliver local route measurements to the Mac worker. LLP 1250.001 D2."],
   [18, "Move the outlet's navigation stack into the selected UIKit tab slot before selecting it without animation, and keep a hidden tab bar hidden when a stack enters it."],
   [10, "Keep single-line UIKit advances on the layout grid and make the same word agree at min-content (LLP 1172.004 E8)."],
@@ -1068,6 +1087,16 @@ grow = [
   [4, "Explain how to separate a scale pivot from rotation in Apple preflight and admission (LLP 1172.012 E1)."],
   [102, "Link native playback controls only for UIKit video plans that can show them and preserve the paused playhead when moving between outputs (LLP 1042)."],
   [45, "Refresh UIKit paint when a route inherits a new scheme and apply selected window scheme commands (LLP 1258.001 D3 and 1258.003 D4)."],
+  [156, "Open a one-argument openURL from UIKit after its frame is shown, only for allowed and declared schemes, with OpenURL.swift linked only when a plan uses it and one refusal shared by the build, exact check ios and the resident preflight. LLP 1258.001 D3."],
+  [-36, "Read one complete URL from the acknowledged UIKit command batch and share the existing drain (LLP 1258.001 D3)."],
+  [54, "Select and test the display grid for UIKit plans with border widths (LLP 1115.000)."],
+  [21, "Keep UIKit selection aligned with top-anchored paragraphs in tall content boxes (LLP 1172.004 E8)."],
+  [-23, "Share drawing, selection bounds and cached attributes between plain and projected UIKit labels (LLP 1172.004 E8)."],
+  [17, "Use the first nonempty UIKit button caption for its title font and trim caption fragments as core layout does (LLP 1258.003 D1)."],
+  [16, "Let UIKit adjust nested strips under the route policy and preserve the reader at the right edge. LLP 1245.000 S3."],
+  [17, "Report SVG compiler refusals and their source nodes during UIKit target admission (LLP 1258.003 D4)."],
+  [16, "Keep UIKit paragraph ink at the content start in tall text boxes (LLP 1172.004 E8)."],
+  [-41, "Share UIKit label updates and recycling while retaining tracking history for projected text (LLP 1172.004 E8)."],
 ]
 
 [[piece]]
@@ -1113,6 +1142,7 @@ grow = [
     [48, "Resolve inlined component calls against the mounted plan node and show their public source locations (LLP 1172.025)."],
     [8, "Use the same mounted plan node for inspection and provenance lookups (LLP 1172.025)."],
   [20, "Retain the published caller when resolving a browser selection after source edits."],
+    [7, "Verify the mounted declaration’s design snapshot before locating inspected tokens"],
   [17, "Select authored test admission for apps, standalone components and collections."],
 ]
 
@@ -1643,6 +1673,7 @@ grow = [
   [1, "Keep every value refusal from the shared native motion check visible with host controls (LLP 1172.012 E1)."],
   [128, "Recheck an isolated window row style and keep the mounted subtree when its value and inputs stand (LLP 1190 C9.2)."],
   [34, "Admit a complete UIKit plan for authored tests and keep committed clipboard writes in the session."],
+  [50, "Restore declared root settings before dependent initializers and save changes after commit (LLP 1172.009 E3 E4)."],
   [16, "Reserve settlement and a retry wake for Mac content owner changes. LLP 1250.001 D2."],
   [4, "Publish the range control row when the bounds and step are implicit."],
   [117, "Measure the widest option in the native pop-up font and invalidate its flex width when labels change."],
@@ -1650,6 +1681,13 @@ grow = [
   [1, "Preserve the haptic refusal alongside native motion refusals when controls are linked (LLP 1172.012 E1)."],
   [6, "Admit UIKit video controls and carry the request with the rest of the playback flags (LLP 1042)."],
   [11, "Keep the mounted AppKit list edge ready for a second turn within the previous row span (LLP 1190 C10)."],
+  [19, "Admit and drain a one-argument openURL on UIKit and refuse the reply form under its own key there. LLP 1258.001 D3."],
+  [13, "Carry the selected grid into sibling windows and link typed hairlines (LLP 1115.000)."],
+  [-1, "Keep the last host position through list preparation and padding changes (LLP 1172.002.001 D1)."],
+  [7, "Cover consecutive fast movements in dense AppKit lists within the existing lead limit (LLP 1190 C10)."],
+  [21, "Publish prepared rows during continuous AppKit scrolling while preserving queued input order (LLP 1250.001 D2)."],
+  [6, "Keep measured Mac rows ahead after a quiet reversal past a viewport from the edge (LLP 1190 C10)."],
+  [11, "Spread growth of the dense AppKit list buffer across two fast refills (LLP 1190 C10)."],
 ]
 
 [[piece]]
@@ -1771,6 +1809,7 @@ interface = "js/api/src/lib.rs"
 ceiling = 13500
 grow = [
   [121, "Stage and watch app-local and shared packages per import while retaining the original diagnostic paths (LLPs 1207 and 1252)."],
+  [14, "Report package icon paths to the live preview when a read succeeds or fails (LLP 1199 D4)."],
 ]
 
 [[piece]]
@@ -2353,6 +2392,8 @@ grow = [
     [-6, "Queue the device callback with its captured input so delivery needs no payload downcast (LLP 1183.008 F5)."],
     [22, "Expose pipeline hints after first frame commit and omit warmup from games without the export."],
   [1, "Expose available development frame reports on the mounted game handle (LLP 1183.011 B4)."],
+    [7, "Distinguish a full game input tick from invalid or oversized messages before encoding (LLP 1183.011 B9)."],
+  [14, "Share a capacity promise across blocked inputs and release it on actual progress (LLP 1183.011 B9)."],
 ]
 
 [[piece]]
@@ -2673,6 +2714,7 @@ grow = [
   [18, "Share space between live values and free links and verify pool growth, refusal and reuse across the full slot range (LLP 1190 C1)."],
   [63, "Resolve Mac inline spaces across runs for Tier 1 measurement while retaining source offsets (LLP 1186.005 D1)."],
   [12, "Resolve UIKit line pitch at the body size only for named styles (LLP 1115 D3)."],
+  [54, "Preserve hairlines and compute border widths in physical pixels for opted-in hosts (LLP 1115.000)."],
 ]
 
 [[piece]]
@@ -3002,6 +3044,9 @@ seeded = "cargo test -p exact-macos seeded_"
 interface = "host/macos/src/lib.rs"
 ceiling = 3500
 grow = [
+  [654, "Link app-owned views and launch parts, stage declared resources and select navigation cover hooks on AppKit (LLP 1252 D1)."],
+  [13, "Keep a closing session until its queued teardown or application termination (LLP 1252 D1)."],
+  [46, "Apply scene clips, defer ordinary factories and recover refused native view revisions (LLP 1252 D1)."],
   [1600, "Implement Slice 1b (Scroll.swift quiet-band/knob-drag/rounded-clip, RowRecycle.swift, Field.swift IME/TextKit 2, GlyphText.swift Tier-2 EXGL, and cached CoreText CGImage rendering; LLP 1252)."],
   [12, "Resolve a single Cargo and Swift work directory across aliased macOS output paths (LLP 1258.002 D2)."],
   [2100, "Implement Slice 1c (links.rs split, Images.swift CGImage+EXIC/SF Symbols, Vectors.swift CAShapeLayer, TransportHost.swift URLCarrier, Wake.swift, Fonts.swift, Router.swift, and stampable dynamic-core dev host; LLP 1252)."],
@@ -3259,7 +3304,11 @@ grow = [
   [51, "Move pointer tracking, hit testing and gesture delivery with the active AppKit route sheet. LLP 1252 D3."],
   [38, "Keep the captured AppKit row live only through its own presentation and final pointer callbacks. LLP 1252 D3."],
   [2, "Release the captured cursor before publishing the final mouse events. LLP 1252 D3."],
+  [21, "Report native Contract inputs through macOS presentation checks and development stamps (LLP 1258.002 D1)."],
   [103, "Share box border rendering with Mac fields and retain separate edges through editing and resize (LLP 1252 D3)."],
+  [-24, "Share the Mac field and box border renderer with labels, images and video (LLP 1252 D3)."],
+  [56, "Keep measured document sizes and report inset-only horizontal travel without changing a virtual list’s axis. LLP 1252 D3."],
+  [18, "Place detached native containers and fit their children before AppKit window attachment. LLP 1252 D1."],
 ]
 
 [[piece]]

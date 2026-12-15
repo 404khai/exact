@@ -101,76 +101,6 @@ fn migration_checklist_inspects_the_named_project_without_writing() {
 }
 
 #[test]
-fn android_check_locates_rotation_outside_the_canvas_presenter() {
-    let source = br#"component App:
-  view:
-    column:
-      text "Turn" rotate="45deg"
-      text "Reverse" rotate="0 0 -1 30deg"
-      text "Tilt" rotate="x 30deg"
-      input aria-label="Name" rotate="45deg"
-"#;
-    let (out, _) = run("exact check android", &[("app.contract", source)]);
-    for key in ["style.rotate", "style.rotate_axis"] {
-        assert!(finding(&out, key).is_none(), "{:?}", out.findings);
-    }
-    for key in ["value.style.rotate", "value.style.rotate_axis"] {
-        assert_eq!(
-            finding_sites(&out, key),
-            [("app.contract", 6), ("app.contract", 7)]
-        );
-        let hint = finding(&out, key).unwrap().expected.as_deref().unwrap();
-        assert!(
-            hint.contains("z axis") && hint.contains("no children"),
-            "{hint}"
-        );
-    }
-}
-
-#[test]
-fn android_motion_requires_a_leaf_after_mounting() {
-    let source = br#"component App:
-  state shown = true
-  view:
-    column:
-      view rotate="30deg" -exact-layout-transition="200ms ease"
-      view rotate="30deg" -exact-layout-transition="200ms ease":
-        if shown:
-          input aria-label="Conditional field"
-      view rotate="30deg" -exact-layout-transition="200ms ease":
-        for label in ["Repeated field"] key=label:
-          input aria-label=label
-      view rotate="30deg" -exact-layout-transition="200ms ease":
-        Editor()
-      Shell():
-        if shown:
-          input aria-label="Slotted field"
-      view rotate="0deg" -exact-layout-transition="none":
-        Editor()
-component Shell:
-  slot
-  view:
-    view rotate="30deg" -exact-layout-transition="200ms ease":
-      children
-component Editor:
-  view:
-    input aria-label="Component field"
-"#;
-    let (out, _) = run("exact check android", &[("app.contract", source)]);
-    for key in [
-        "value.style.rotate",
-        "value.style.rotate_axis",
-        "value.style.layout_transition",
-    ] {
-        assert_eq!(
-            finding_sites(&out, key),
-            [6, 9, 12, 22].map(|line| ("app.contract", line)),
-            "{key}"
-        );
-    }
-}
-
-#[test]
 fn macos_check_uses_appkit_for_pointer_handlers_and_text_fields() {
     let app = br#"component App:
   state x = 0
@@ -300,15 +230,15 @@ fn ios_check_locates_each_unpresented_control_alongside_engine_refusals() {
     let app = br#"component App:
   view:
     column:
-      input type="time" aria-label="Start"
+      input type="datetime-local" aria-label="Start"
       input type="file" aria-label="Attachment"
-      input type="time" aria-label="End"
+      input type="datetime-local" aria-label="End"
       button "Notes" user-select="text"
 "#;
     let (out, _) = run("exact check ios", &[("app.contract", app)]);
     let uses = |key| finding_sites(&out, key);
     assert_eq!(
-        uses("host.ios.unpresented-control.time"),
+        uses("host.ios.unpresented-control.datetime-local"),
         [("app.contract", 4), ("app.contract", 6)]
     );
     assert_eq!(
@@ -1206,10 +1136,12 @@ component CopyButton:
     let child_write = call("copy.contract", child, "writeText");
     let at = entry.find("resource availability").unwrap();
     let resource = ("app.contract", at, at + "resource".len());
+    let sends = [read, write, child_write];
     for host in ["--strict", "ios", "macos", "android"] {
         let (out, _) = run(&format!("exact check {host} app.contract"), &files);
+        let refused = if host == "--strict" { sends.len() } else { 1 };
         for (key, expected) in [
-            ("modules.send", &[read, write, child_write][..]),
+            ("modules.send", &sends[..refused]),
             ("send.modules", &[read][..]),
             ("resource.modules", &[resource][..]),
             ("completion.modules", &[resource, read][..]),

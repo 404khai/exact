@@ -279,19 +279,34 @@ fn standalone_native_view_reaches_contract_and_preserves_its_accessibility_subtr
     fs::write(app.join("modules/apple/Panel.swift"), r#"import UIKit
 let exactModule: ExactModule.Type = PanelModule.self
 final class PanelModule: ExactModule {
+  var rejected = false
+  var destroyed = false
   override class var views: [String: ExactNativeFactory] {
-    ["city-panel": ExactNativeFactory(for: PanelModule.self) { _, _, events in Panel(events: events) }]
+    ["city-panel": ExactNativeFactory(for: PanelModule.self) { module, props, events in
+      Panel(module, props["city"]!, events)
+    }]
   }
 }
 final class Panel: ExactNativeInstance {
   let control = UIButton()
+  let module: PanelModule
   override var view: UIView { control }
-  override init(events: ExactNativeEvents) {
+  init(_ module: PanelModule, _ city: String, _ events: ExactNativeEvents) {
+    self.module = module
     super.init(events: events)
-    DispatchQueue.main.async { [weak self] in self?.events.message("tokyo") }
+    if city == "oslo" {
+      precondition(module.rejected && module.destroyed)
+    }
+    DispatchQueue.main.async { [weak self] in self?.events.message(city == "sf" ? "oslo" : "tokyo") }
   }
+  override func destroy() { module.destroyed = true }
   override func setProps(_ props: [String: String]) throws {
+    if props["city"] == "oslo" {
+      module.rejected = true
+      throw CocoaError(.userCancelled)
+    }
     guard props["city"] == "tokyo" else { return }
+    precondition(module.rejected && module.destroyed)
     DispatchQueue.main.async { [weak self] in
       guard let box = self?.control.superview else { return }
       var ancestor = box.superview
@@ -353,6 +368,7 @@ fn map_overlay(fixture: &str, routes: &str, root: &str) -> exact_apple_tool::Res
     .unwrap();
     let source = app.join("app.contract");
     fs::write(&source, format!(r#"{routes}component App:
+  state intro = "   "
   state open = false
   action toggle:
     open = !open
@@ -365,10 +381,12 @@ fn map_overlay(fixture: &str, routes: &str, root: &str) -> exact_apple_tool::Res
             button press=toggle buttonStyle="filled" width=152 height=46:
               if !open:
                 image "symbol:sf/map.fill" font-size=24 font-weight=700 -exact-tint-color="light-dark(#ff0055, #00ff55)"
-              text "Trail" font-size=14 font-weight=400
+              text intro font-size=36
+              text "  Trail  " font-size=14 font-weight=400
             button press=toggle width=152 height=46:
               image (open ? "symbol:sf/exact.unavailable" : "symbol:sf/map.fill") font-size=24 font-weight=700
-              text "Park" font-size=14 font-weight=400
+              text intro font-size=36
+              text "  Park  " font-size=14 font-weight=400
           column position="absolute" left=32 top=300 align-items="flex-start":
             button press=toggle buttonStyle="prominent-glass":
               text (open ? "View Directions" : "Learn More")

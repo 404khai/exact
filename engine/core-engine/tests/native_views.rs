@@ -978,9 +978,42 @@ fn native_view_uses_reported_size_only_on_the_current_mount_and_auto_axes() {
 
 #[test]
 fn date_picker_publishes_iso_dates_and_delivers_both_events() {
+    check_picker(
+        "date",
+        Kind::Date,
+        "2024-02-29",
+        "2024-01-01",
+        "2024-12-31",
+        (19723., 20088.),
+        "2024-03-10",
+    );
+}
+
+#[test]
+fn time_picker_publishes_clock_minutes_and_delivers_both_events() {
+    check_picker(
+        "time",
+        Kind::Time,
+        "12:30",
+        "00:00",
+        "23:59",
+        (0., 1439.),
+        "00:01",
+    );
+}
+
+fn check_picker(
+    control: &str,
+    kind: Kind,
+    initial: &str,
+    min: &str,
+    max: &str,
+    limits: (f32, f32),
+    changed: &str,
+) {
     use exact_engine_api::{ShownInput, ShownInputs};
-    let plan = contract::compile(r#"component App:
-  state day = "2024-02-29"
+    let plan = contract::compile(&format!(r#"component App:
+  state day = "{initial}"
   state log = ""
   action edit(v: string):
     day = v
@@ -989,9 +1022,9 @@ fn date_picker_publishes_iso_dates_and_delivers_both_events() {
     log = log + " change " + v
   view:
     column:
-      input type="date" value=day min="2024-01-01" max="2024-12-31" input=edit change=commit aria-label="Sample date" testId="day"
+      input type="{control}" value=day min="{min}" max="{max}" input=edit change=commit aria-label="Sample date" testId="day"
       text log testId="log"
-"#).unwrap();
+"#)).unwrap();
     let mut engine = CoreEngine::new(
         plan,
         1,
@@ -1017,13 +1050,16 @@ fn date_picker_publishes_iso_dates_and_delivers_both_events() {
     let day = find("day");
     let log = find("log");
     let node = scene.item(day).unwrap().node;
-    assert_eq!(node.kind, Kind::Date as u32);
+    assert_eq!(node.kind, kind as u32);
     assert_eq!(
         scene.row::<exact_scene::Text>(day).map(|r| r.1.as_str()),
-        Some("2024-02-29")
+        Some(initial)
     );
     let bounds = scene.row::<exact_scene::FormControl>(day).unwrap().0;
-    assert_eq!((bounds.flags, bounds.min, bounds.max), (24, 19723., 20088.));
+    assert_eq!(
+        (bounds.flags, bounds.min, bounds.max),
+        (24, limits.0, limits.1)
+    );
     let target = Target::new(scene.header.revision, day, node.generation);
     assert!(scene.accepts_target(&target));
     assert_eq!(scene.name(day).as_deref(), Some("Sample date"));
@@ -1031,7 +1067,7 @@ fn date_picker_publishes_iso_dates_and_delivers_both_events() {
         let event = Event::Native {
             target,
             kind,
-            value: "2024-03-10".into(),
+            value: changed.into(),
             request: 0,
         };
         assert_eq!(
@@ -1048,9 +1084,9 @@ fn date_picker_publishes_iso_dates_and_delivers_both_events() {
         assert_eq!(engine.run(), Verdict::Accepted);
         apply_next(&mut engine, &mut scene);
     }
-    assert_eq!(scene.row::<exact_scene::Text>(day).unwrap().1, "2024-03-10");
+    assert_eq!(scene.row::<exact_scene::Text>(day).unwrap().1, changed);
     assert_eq!(
         scene.row::<exact_scene::Text>(log).unwrap().1,
-        "input 2024-03-10 change 2024-03-10"
+        format!("input {changed} change {changed}")
     );
 }

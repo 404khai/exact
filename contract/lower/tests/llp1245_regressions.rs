@@ -413,3 +413,132 @@ fn measurement_declarations_explain_where_the_inset_is_read() {
         assert_eq!(error.message.contains("stationary overlay"), line != 9);
     }
 }
+
+#[test]
+fn css_numbers_require_a_digit_after_the_decimal_point() {
+    for (attr, invalid, valid) in [
+        ("border", "1.px solid red", ".5px solid red"),
+        ("border-width", "1.e1px 2px", "+1px 2px"),
+        ("columns", "1.px 2", "10px 2"),
+        ("column-rule", "2.px solid red", "2px solid red"),
+        ("column-width", "2.px", "2px"),
+        ("width", "1.%", "10%"),
+        ("flex-basis", "1.e1%", "1e1%"),
+        ("padding", "1.%", "10%"),
+        ("padding", "0.", "0"),
+        ("flex", "1. 2 0px", "1 2 0px"),
+        ("flex", "1 2. 0px", "1 2 0px"),
+        ("shape-margin", "5.px", "5px"),
+        ("rotate", "1. 0 0 45deg", "1 0 0 45deg"),
+        ("rotate", "5.deg", ".5turn"),
+    ] {
+        let tag = if attr.starts_with("column") {
+            "text \"Story\""
+        } else {
+            "column"
+        };
+        let compile = |v: &str| {
+            let src = format!("component App:\n  view:\n    {tag} {attr}=\"{v}\"\n");
+            lower_all_with_design(&src, None)
+        };
+        compile(valid).unwrap_or_else(|errors| panic!("{attr}={valid:?}: {errors:?}"));
+        assert!(compile(invalid).is_err(), "accepted {attr}={invalid:?}");
+    }
+}
+
+#[test]
+fn transition_and_range_accept_disabled_and_step_timing() {
+    lower_all_with_design(
+        "component App:\n  view:\n    column transition=\"none 1s\" animation-range=\"50% 50%\"\n",
+        None,
+    )
+    .unwrap();
+}
+
+#[test]
+fn a_keyed_reveal_requires_a_possible_virtualized_target() {
+    let source = |call: &str, target: &str| {
+        format!(
+            r#"component App:
+  action go:
+    scrollIntoView({call})
+  view:
+    column
+      button "Go" press=go
+      {target}
+"#
+        )
+    };
+    let list = "list id=\"feed\" virtualized=true height=100\n        for n in range(10) key=n\n          text \"Row\" height=20";
+    for view in [
+        "text \"Empty\"",
+        "scroll id=\"feed\" height=100",
+        "list id=\"feed\" height=100",
+    ] {
+        let errors = lower_all_with_design(&source("\"feed\", 3", view), None).unwrap_err();
+        assert!(
+            errors
+                .iter()
+                .any(|e| e.id == "type-scroll-into-view" && e.span.line == 3),
+            "{errors:?}"
+        );
+    }
+    lower_all_with_design(&source("\"feed\"", "scroll id=\"feed\" height=100"), None).unwrap();
+    lower_all_with_design(&source("\"feed\", 3", list), None).unwrap();
+    let errors = lower_all_with_design(&source("\"feed\", 3, row=1", list), None).unwrap_err();
+    assert_eq!(errors[0].id, "type-scroll-into-view");
+}
+
+#[test]
+fn keyed_reveal_checks_the_same_targets_with_compiled_and_inline_components() {
+    use contract_lower::{lower_at_tier, ComponentTier};
+    let list = r#"list id="feed" virtualized=true height=100
+        for n in range(10) key=n
+          text "Row" height=20"#;
+    let nested = r#"for i in range(3) key=i
+        list id=(i == 1 ? "feed" : i.toString()) virtualized=true height=100
+          for n in range(10) key=n
+            text "Row" height=20"#;
+    // Two uses share a body in lowering. Eight can stay closed during type checking.
+    for (count, row, target, valid) in [
+        (2, "", "", false),
+        (8, ", row=1", list, false),
+        (2, "", list, true),
+        (8, ", row=1", nested, true),
+    ] {
+        let labels = "      Label()\n".repeat(count);
+        let source = format!(
+            r#"component App
+  action go
+    scrollIntoView("feed", 3{row})
+  view
+    column
+      button "Go" press=go
+{labels}      {target}
+component Label
+  view
+    text "Label"
+"#
+        );
+        let file = contract_syntax::parse(&source).unwrap();
+        let checked = contract_types::check(&file, contract_lower::tags::style).unwrap();
+        let analysis = contract_analyze::check(&checked).unwrap();
+        for tier in [
+            ComponentTier::Inline,
+            ComponentTier::Defs,
+            ComponentTier::Frames,
+        ] {
+            let result = lower_at_tier(&checked, &analysis, None, tier);
+            if valid {
+                let plan = result.unwrap();
+                assert_eq!(!plan.component_defs.is_empty(), tier.compiles_defs());
+            } else {
+                let error = result
+                    .err()
+                    .unwrap_or_else(|| panic!("accepted {tier:?}: {source}"));
+                assert_eq!(error.id, "type-scroll-into-view");
+                assert_eq!(error.span.line, 3);
+            }
+        }
+    }
+}

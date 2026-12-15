@@ -9,7 +9,7 @@
 mod origin;
 pub(crate) use origin::{authored_errors, Boundaries};
 
-use crate::fmt::{format, semantic_eq};
+use crate::fmt::{format_checked_in, semantic_eq};
 use crate::lex_raw::{scan_raw, RawKind, RawToken};
 use crate::lexer::template_expr_end;
 use crate::{parse_source_partial_raw, Span, SyntaxError};
@@ -17,9 +17,13 @@ use crate::{parse_source_partial_raw, Span, SyntaxError};
 /// Rewrite valid Contract source into canonical Contract Slate v1 syntax and verify
 /// semantic AST equivalence before returning (`P13`, `P17`, `LLP 1248` D3).
 pub fn format_slate(src: &str) -> Result<String, SyntaxError> {
+    format_slate_in(src, true)
+}
+
+pub(crate) fn format_slate_in(src: &str, normalize: bool) -> Result<String, SyntaxError> {
     let before = parse_source_partial_raw(src, 0).map_err(|mut p| p.errors.swap_remove(0))?;
     let canonical = crate::parser::shorten_optional_types(rewrite_legacy(src));
-    let out = format(&canonical)?;
+    let out = format_checked_in::<SyntaxError>(&canonical, |_| Ok(()), normalize)?;
     let after = parse_source_partial_raw(&out, 0).map_err(|mut p| p.errors.swap_remove(0))?;
     if !semantic_eq(before, after) {
         return Err(SyntaxError {
@@ -63,12 +67,20 @@ fn write_tokens(
     boundary: &mut impl FnMut(usize, usize),
 ) {
     let raw = scan_raw(src);
+    let mut paren_depth = 0usize;
     let mut i = 0usize;
 
     while i < raw.len() {
         let rt = raw[i];
         boundary(out.len(), start + rt.start as usize);
         let text = rt.text(src);
+
+        // A continuation inside a call can start with an operand named like a test step.
+        match text {
+            "(" => paren_depth += 1,
+            ")" => paren_depth = paren_depth.saturating_sub(1),
+            _ => {}
+        }
 
         // `source ... as shape T` -> `source ... -> T`
         if matches!(context, TokenContext::File)
@@ -105,8 +117,9 @@ fn write_tokens(
                 .is_some_and(|n| raw[n].kind == RawKind::Punct && raw[n].text(src) == "=");
             let next_is_colon = next_non_ws(&raw, i + 1)
                 .is_some_and(|n| raw[n].kind == RawKind::Punct && raw[n].text(src) == ":");
-            let opaque_line =
-                matches!(context, TokenContext::File) && is_opaque_word_line(&raw, i, src);
+            let opaque_line = paren_depth == 0
+                && matches!(context, TokenContext::File)
+                && is_opaque_word_line(&raw, i, src);
             if !prev_is_dot && !next_is_eq && !next_is_colon && !opaque_line {
                 match text {
                     "and" => {
@@ -1222,8 +1235,10 @@ fn is_fn_return_colon(raw: &[RawToken], i: usize, src: &str) -> bool {
 
 fn is_opaque_word_line(raw: &[RawToken], i: usize, src: &str) -> bool {
     let head = line_head(raw, i);
-    // An assignment such as `open = not open` still takes an expression.
-    if next_non_ws(raw, head + 1).is_some_and(|n| raw[n].text(src) == "=") {
+    // An action name can also spell a test step, as in `press(a or b)` or `open = not open`.
+    if next_non_ws(raw, head + 1)
+        .is_some_and(|n| raw[n].line == raw[head].line && matches!(raw[n].text(src), "=" | "("))
+    {
         return false;
     }
     matches!(

@@ -6,6 +6,20 @@ use super::*;
 use alloc::rc::Rc;
 use core::cell::RefCell;
 
+/// A session's host preferences for declared root `state ... persist` values.
+/// Return `None` for absent or unreadable settings. Saves follow accepted turns.
+pub trait RootSettings: Send + Sync {
+    fn load(&self, plan: &Plan, id: SlotsId) -> Option<Value>;
+    fn save(&self, plan: &Plan, id: SlotsId, value: &Value);
+}
+
+impl<const DATA: bool, const SELECT: u32> Admitted<DATA, SELECT> {
+    /// Attach a store before boot. A plan without a store uses its initializers.
+    pub fn set_root_settings(&mut self, settings: alloc::sync::Arc<dyn RootSettings>) {
+        self.settings = Some(settings);
+    }
+}
+
 /// Hook registered by an origin collection engine to observe marked action write sites
 /// and receive per-commit conclusion notifications.
 pub trait ActionHook {

@@ -433,50 +433,52 @@ pub(super) fn infer_owned_state_initializers(
     };
     base.push(settled);
     base.push(names);
+    // The first pass can settle independent siblings while a derive is unresolved.
+    let mut first_error = None;
     for (i, state) in c.states.iter().enumerate() {
         let regions = match owners.get(i).copied().unwrap_or(Owner::Root) {
             Owner::Root => None,
             Owner::Instance => Some(Vec::new()),
-            Owner::Arm { tag, arm } => {
-                let Some(owner_scope) = scopes.get(&(tag, arm)) else {
-                    if !complete {
-                        // Its region was skipped: the view check says why.
-                        base.push_name_at(
-                            1,
-                            (state.name.clone(), Ref::Slot(i as u32), ct.slots[i].clone()),
-                        );
-                        continue;
-                    }
-                    return err(
-                        "type-row-slot",
-                        format!("child state `{}` has no owning region", state.name),
-                        state.span,
-                    );
-                };
-                Some(
+            Owner::Arm { tag, arm } => match scopes.get(&(tag, arm)) {
+                Some(owner_scope) => Some(
                     owner_scope
                         .frames
                         .iter()
                         .filter(|frame| frame.region)
                         .cloned()
                         .collect(),
-                )
-            }
+                ),
+                // The view check diagnoses a skipped region.
+                None if !complete => None,
+                None => {
+                    return err(
+                        "type-row-slot",
+                        format!("child state `{}` has no owning region", state.name),
+                        state.span,
+                    )
+                }
+            },
         };
         if let Some(regions) = regions {
             let mut scope = base.clone();
             scope.frames.extend(regions);
-            if let Some(e) = super::component::initializer_scope(c, i, &scope, &types.shapes) {
-                return Err(e);
+            let ty = match super::component::initializer_scope(c, i, &scope, &types.shapes) {
+                Some(e) => Err(e),
+                None => super::component::state_type(state, &scope, &types.shapes),
+            };
+            match ty {
+                Ok(t) => ct.slots[i] = t,
+                Err(e) => {
+                    first_error.get_or_insert(e);
+                }
             }
-            ct.slots[i] = super::component::state_type(state, &scope, &types.shapes)?;
         }
         base.push_name_at(
             1,
             (state.name.clone(), Ref::Slot(i as u32), ct.slots[i].clone()),
         );
     }
-    Ok(())
+    first_error.map_or(Ok(()), Err)
 }
 
 fn collect_owner_scopes(
@@ -768,7 +770,7 @@ fn share_files(value: &Expr, t: &Ty) -> Result<(), TypeError> {
 /// `scrollIntoView("list-id", key, block=, inline=, behavior=, row=)` (LLP
 /// 1070.000 §1): a virtualized list's `id` as a literal, a row key, and the
 /// web's `ScrollIntoViewOptions` by name with literal values; `row=` names an
-/// inner list's outer row. Whether the list exists is the runner's to find.
+/// inner list's outer row. Lowering checks literal targets in the expanded view.
 /// With one positional argument, `scrollIntoView("element-id", block=,
 /// inline=, behavior=)` is `Element.scrollIntoView()` on any element by its
 /// HTML `id`, as `focus("id")` names one: its scroll

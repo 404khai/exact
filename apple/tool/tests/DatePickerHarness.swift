@@ -6,7 +6,7 @@ struct UIAction {
   init(_ run: @escaping (UIAction) -> Void) { self.run = run }
 }
 class UIDatePicker {
-  enum Mode { case date }
+  enum Mode { case date, time }
   enum Style { case compact }
   enum Event { case valueChanged }
   var datePickerMode: Mode?
@@ -38,7 +38,10 @@ struct Input {
   struct Target { let generation: UInt32 = 42 }
   let target = Target()
 }
+enum SceneKind: UInt32 { case date, time }
 final class Snapshot {
+  var kind = SceneKind.date.rawValue
+  func node(_ id: UInt32) -> Snapshot? { self }
   var day = "2024-02-29"
   var blocked = false
   var limits: ExactSceneFormControl?
@@ -104,3 +107,33 @@ precondition(picker.isEnabled)
 view.views.removeAll()
 picker.setDate(Date(), animated: false)
 precondition(view.events.count == 2)
+
+view.views[7] = picker
+view.events.removeAll()
+scene.kind = SceneKind.time.rawValue
+scene.limits = ExactSceneFormControl(flags: 24, min: 0, max: 1439)
+for (value, minutes) in [("12:30", 750), ("00:00", 0), ("23:59", 1439), ("02:30", 150)] {
+  scene.day = value
+  view.syncDatePicker(7)
+  precondition(picker.datePickerMode == .time && picker.accessibilityValue == value)
+  precondition(picker.date.timeIntervalSince1970 == Double(minutes * 60))
+}
+precondition(picker.minimumDate?.timeIntervalSince1970 == 0)
+precondition(picker.maximumDate?.timeIntervalSince1970 == 86340)
+for invalid in ["", "1:00", "24:00", "00:60", "12:30:20", "11.30"] {
+  scene.day = invalid
+  view.syncDatePicker(7)
+  precondition(picker.accessibilityValue == nil)
+}
+scene.limits = ExactSceneFormControl(flags: 24, min: 60, max: 90)
+scene.day = "09:30"
+view.syncDatePicker(7)
+precondition(picker.accessibilityValue == "01:30" && view.events.isEmpty)
+picker.setDate(Date(timeIntervalSince1970: 3660), animated: false)
+precondition(view.events == ["controlinput 01:01", "controlchange 01:01"])
+scene.kind = SceneKind.date.rawValue
+scene.limits = nil
+scene.day = "2024-02-29"
+view.syncDatePicker(7)
+precondition(picker.datePickerMode == .date && picker.accessibilityValue == scene.day)
+precondition(picker.actions.count == 1 && view.events.count == 2)

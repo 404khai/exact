@@ -33,11 +33,9 @@ Use `clip-path="inset(50%)"` to clip a whole box while preserving its layout siz
 | `video` | HTML element of the same name |
 | `feBlend`, `feColorMatrix`, `feComponentTransfer`, `feComposite`, `feConvolveMatrix`, `feDiffuseLighting`, `feDisplacementMap`, `feDistantLight`, `feDropShadow`, `feFlood`, `feFuncA`, `feFuncB` | Refused. SvgFe projection: filter primitives need their fe tag and lighting child cases. |
 | `feFuncG`, `feFuncR`, `feGaussianBlur`, `feMergeNode`, `feMerge`, `feMorphology`, `feOffset`, `fePointLight`, `feSpecularLighting`, `feSpotLight`, `feTile`, `feTurbulence` | Refused. SvgFe projection: filter primitives need their fe tag and lighting child cases. |
-| `input type="date"` | Refused. control Date projection: calendar inputs need their value and accessibility projection; use a text input. |
 | `input type="datetime-local"` | Refused. control DateTimeLocal projection: calendar inputs need their value and accessibility projection; use a text input. |
 | `input type="file"` | Refused. control File projection: file needs picker and file-record delivery; use a file-capable host. |
 | `input type="radio"` | Refused. control Radio projection: radio needs controlled group selection; use a select. |
-| `input type="time"` | Refused. control Time projection: calendar inputs need their value and accessibility projection; use a text input. |
 | `time` | Refused. live time formatting needs locale, zone and scheduled updates; use text with formatted content. |
 | `dd` | Refused. semantic element dd needs its web cases. |
 | `dl` | Refused. semantic element dl needs its web cases. |
@@ -48,7 +46,7 @@ Use `clip-path="inset(50%)"` to clip a whole box while preserving its layout siz
 | `blockquote`, `box`, `column`, `list`, `p`, `row`, `scroll`, `text`, `view`, `widget-surface` | `<div>` |
 | `remote-surface` | `<exact-slot>` |
 | `image` | `<img>` |
-| `input type="checkbox"`, `input type="range"` | `<input>` |
+| `input type="checkbox"`, `input type="date"`, `input type="range"`, `input type="time"` | `<input>` |
 
 | Contract style | Web projection |
 |---|---|

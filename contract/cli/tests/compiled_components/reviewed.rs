@@ -266,6 +266,66 @@ mod checks {
     }
 
     #[test]
+    fn lifted_actions_keep_each_callers_captured_types() {
+        let source = r#"component App:
+  state shown = ""
+  action record(label: string):
+    shown = label
+  action count(value: number):
+    shown = `count ${value}`
+  action pair(value: number, label: string):
+    shown = `${value} ${label}`
+  view:
+    column:
+      Badge(label="a")
+      Badge(label="b")
+      Editor(key="pair", submit=pair(9, "items"))
+      Editor(key="number", submit=count(7))
+      Editor(key="word", submit=record("ready"))
+      text shown testId="result"
+
+component Badge(label: string):
+  state times = 0
+  action add():
+    times = times + 1
+  view:
+    button `${label} ${times}` press=add
+
+component Editor(key: string, submit: action()):
+  state opened = false
+  action save():
+    opened = true
+    submit()
+  view:
+    button "Save" testId=key press=save aria-pressed=opened
+"#;
+        let (compiled, inline) = accepted(source);
+        assert_eq!(compiled.component_defs.len(), 1, "the badges share a body");
+        for plan in [compiled, inline] {
+            let mut runner = boot(plan.redecode().unwrap()).unwrap();
+            for (id, expected) in [
+                ("pair", "9 items"),
+                ("word", "ready"),
+                ("number", "count 7"),
+            ] {
+                let button = find_by_test_id(&runner, id).unwrap();
+                runner.dispatch(button, Event::Press).unwrap();
+                let result = find_by_test_id(&runner, "result").unwrap();
+                let text = runner
+                    .kernel()
+                    .node(result)
+                    .unwrap()
+                    .props
+                    .get(PropId::Text);
+                assert!(
+                    matches!(text, Some(PropValue::Str(s)) if s.as_str() == expected),
+                    "{id}: {text:?}"
+                );
+            }
+        }
+    }
+
+    #[test]
     fn a_queued_choice_compiles_under_its_own_declaration() {
         // The root's class choice is queued, then a body is lowered, then the choices
         // compile: each must see its own declaration's slots and props.

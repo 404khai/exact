@@ -86,9 +86,7 @@ pub unsafe fn unstyled_engine_with<const PAIR: bool>(
         viewport,
     )?;
     #[cfg(all(not(exact_core_product), not(target_os = "android")))]
-    if PAIR {
-        engine.set_row_pairs(reg.row_pairs);
-    }
+    reg.configure::<PAIR>(&mut engine);
     Ok(engine)
 }
 
@@ -143,9 +141,7 @@ pub unsafe fn styled_engine_with<const PAIR: bool>(
         viewport,
     )?;
     #[cfg(all(not(exact_core_product), not(target_os = "android")))]
-    if PAIR {
-        engine.set_row_pairs(reg.row_pairs);
-    }
+    reg.configure::<PAIR>(&mut engine);
     Ok(engine)
 }
 

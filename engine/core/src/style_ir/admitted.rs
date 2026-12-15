@@ -19,6 +19,7 @@ fn candidates() -> Vec<StyleValue> {
         V::Factor(0.5f32.to_bits()),
         V::Factor(2f32.to_bits()),
         V::HeadingWeight,
+        V::Hairline,
         V::CappedFont(0, 12f32.to_bits()),
         V::Em(0.875f32.to_bits()),
         V::Points(12.123f32.to_bits()),
@@ -57,7 +58,8 @@ pub fn layout_values() -> Vec<(StylePropId, StyleValue)> {
     let kind = crate::layout_seam::LayoutKind::Container;
     let body = BodyFont::default();
     let work = TokenWork::default();
-    let Ok(base) = plain.compute(&state, &inline, None, column, kind, body, &work, None) else {
+    let Ok(base) = plain.compute(&state, &inline, None, column, kind, body, &work, None, None)
+    else {
         return Vec::new();
     };
     let mut out = Vec::new();
@@ -78,7 +80,7 @@ pub fn layout_values() -> Vec<(StylePropId, StyleValue)> {
                 continue;
             };
             let site = StyleSite::new(program);
-            let styled = site.compute(&state, &inline, None, column, kind, body, &work, None);
+            let styled = site.compute(&state, &inline, None, column, kind, body, &work, None, None);
             if styled.is_ok_and(|styled| !styled.layout_equal(&base)) {
                 out.push((property, value));
             }

@@ -22,9 +22,27 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 
-fn detect_host_env(target: Option<ReleasePlatform>) -> HostEnvironment {
-    let has_xcode = cfg!(target_os = "macos") && Path::new("/Applications/Xcode.app").exists();
-    let has_android_sdk = matches!(target, None | Some(ReleasePlatform::Android))
+// Setup must also work in the clean toolchain without launching developer tools.
+fn has_macos_sdk(developer: &Path) -> bool {
+    let sdk = "Platforms/MacOSX.platform/Developer/SDKs/MacOSX.sdk";
+    developer.join(sdk).is_dir() || developer.join("Contents/Developer").join(sdk).is_dir()
+}
+
+fn detect_host_env(target: ReleasePlatform) -> HostEnvironment {
+    let has_xcode = cfg!(target_os = "macos")
+        && match target {
+            ReleasePlatform::Macos => {
+                let selected = Path::new("/var/db/xcode_select_link");
+                match std::env::var_os("DEVELOPER_DIR").filter(|dir| !dir.is_empty()) {
+                    Some(dir) => has_macos_sdk(Path::new(&dir)),
+                    None if selected.is_symlink() => has_macos_sdk(selected),
+                    None => has_macos_sdk(Path::new("/Applications/Xcode.app")),
+                }
+            }
+            ReleasePlatform::Ios => Path::new("/Applications/Xcode.app").exists(),
+            _ => false,
+        };
+    let has_android_sdk = target == ReleasePlatform::Android
         && exact_toolchain_api::android_sdk::root().is_some_and(|root| {
             exact_toolchain_api::android_sdk::resolve_platform_jar(&root, true).is_ok()
         });
@@ -57,7 +75,6 @@ fn host_unavailable(refusal: exact_toolchain_api::Refusal) -> Outcome {
 /// `exact setup [--check]`: verifies developer host triple and Web/iOS/Android build readiness.
 pub fn setup(request: &Request) -> Outcome {
     let host = current_target();
-    let env = detect_host_env(None);
     let mut targets = serde_json::Map::new();
     let mut lines = vec![format!("setup ({})", host.tag())];
     for (name, platform) in [
@@ -66,7 +83,7 @@ pub fn setup(request: &Request) -> Outcome {
         ("macos", ReleasePlatform::Macos),
         ("android", ReleasePlatform::Android),
     ] {
-        let row = match plan_host_target(host, platform, env) {
+        let row = match plan_host_target(host, platform, detect_host_env(platform)) {
             Ok(mode) => {
                 let mode = json!(mode);
                 let tag = mode
@@ -227,7 +244,7 @@ fn build_ios(request: &Request, profile: DistributionProfile, release: bool) -> 
     let unsigned = request.flag("unsigned");
     let allow_unpinned = request.flag("allow-unpinned-host-pack");
     let host_target = current_target();
-    let env = detect_host_env(Some(ReleasePlatform::Ios));
+    let env = detect_host_env(ReleasePlatform::Ios);
 
     let dev_pack = match (!release)
         .then(|| load_host_metadata_for_plan(request, sdk))
@@ -530,7 +547,7 @@ pub fn build(request: &Request) -> Outcome {
     if platform == ReleasePlatform::Macos {
         return build_macos(request, profile, release, dmg, sign_identity);
     }
-    let env = detect_host_env(Some(platform));
+    let env = detect_host_env(platform);
     let mode = match plan_host_target(current_target(), platform, env) {
         Ok(m) => m,
         Err(e) => {
@@ -687,7 +704,7 @@ fn build_macos(
         );
     }
     let host_target = current_target();
-    let env = detect_host_env(Some(ReleasePlatform::Macos));
+    let env = detect_host_env(ReleasePlatform::Macos);
     let mode = match plan_host_target(host_target, ReleasePlatform::Macos, env) {
         Ok(m) => Some(m),
         Err(_) if plan_only => None,
@@ -835,7 +852,12 @@ pub fn push(request: &Request) -> Outcome {
         let (rec, cand) = match (read(&rec_path), read(&cand_path)) {
             (Ok(r), Ok(c)) => (r, c),
             (Err(e), _) | (_, Err(e)) => {
-                return Outcome::refused(vec![Diagnostic::new(ids::CLI_INTERNAL, e)]);
+                return Outcome::refused(vec![Diagnostic::new(ids::CLI_ARGUMENT_MALFORMED, e)
+                    .fix(Fix::command(
+                        "Show OTA manifest options",
+                        Applicability::None,
+                        ["exact", "help", "push"],
+                    ))]);
             }
         };
         if let Err(refusal) = check_beta_ota_evolution(&rec, &cand) {
@@ -843,14 +865,24 @@ pub fn push(request: &Request) -> Outcome {
                 json!({
                     "profile": profile.as_str(),
                     "admitted": false,
+                    "published": false,
                     "verdict": format!("{refusal:?}"),
                 }),
                 format!("push refused: {refusal:?}"),
             );
-            out.findings.push(Diagnostic::new(
-                ids::CLI_INTERNAL,
-                format!("OTA evolution refused: {refusal:?}"),
-            ));
+            out.findings.push(
+                Diagnostic::new(
+                    ids::PUSH_EVOLUTION_REFUSED,
+                    format!(
+                        "The candidate failed the persisted-state compatibility check: {refusal:?}"
+                    ),
+                )
+                .fix(Fix::command(
+                    "Show OTA check options",
+                    Applicability::None,
+                    ["exact", "help", "push"],
+                )),
+            );
             return out;
         }
         verdict = "rollback-safe";
@@ -870,6 +902,7 @@ pub fn push(request: &Request) -> Outcome {
         json!({
             "profile": profile.as_str(),
             "admitted": true,
+            "published": false,
             "verdict": verdict,
         }),
         format!(

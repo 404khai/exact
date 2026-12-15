@@ -7,6 +7,8 @@ final class ExactMacAppDelegate: NSObject, NSApplicationDelegate {
   private var sessionView: SessionView?
   private let headless = ProcessInfo.processInfo.arguments.contains("--exact-background")
   private var started = false
+  private var launchParts = MacLaunchParts()
+  var retiringSessions: [ObjectIdentifier: SessionView] = [:]
   private var sigtermSource: DispatchSourceSignal?
   var windowRegistryStorage: AnyObject?
   var keptWindow = MacKeptWindow()
@@ -58,6 +60,10 @@ final class ExactMacAppDelegate: NSObject, NSApplicationDelegate {
       planData = loadMacLaunchPlan(self, embedded: loaded)
     }
     self.planData = planData
+    guard launchParts.start() else {
+      macDeliveryRefused()
+      exit(EXIT_FAILURE)
+    }
     if macosHasMultiWindow && !macosUsesOrigin {
       guard let handle = createMacExactApp(planData) else {
         NSLog("Could not create the shared window application")
@@ -162,11 +168,17 @@ final class ExactMacAppDelegate: NSObject, NSApplicationDelegate {
     // `NSApp.terminate(nil)` exits without running `SessionView.deinit`; stop background hosts
     // and unlink `--exact-control-socket` explicitly here (`Wave 5d Bug #2`).
     sessionView?.teardownForTermination()
+    closeAuxiliarySessions(self)
+    // A closing window can leave the registry before its queued teardown runs.
+    while let (_, view) = retiringSessions.popFirst() {
+      view.teardownForTermination()
+    }
     closeMacUpdates(self)
     if let app = appHandle {
       destroyMacExactApp(app)
       appHandle = nil
     }
+    launchParts.stop()
   }
 
   /// Intercept `SIGTERM` cleanly via `DispatchSource` so teardown finishes instead of leaving

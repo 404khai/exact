@@ -23,7 +23,7 @@ use support::Field;
 mod append;
 mod list;
 pub use list::WindowFeedback;
-pub(crate) use list::Windows;
+pub(crate) use list::{WindowReader, Windows};
 mod mount;
 mod root_font;
 mod selection;
@@ -126,6 +126,8 @@ struct State {
     #[cfg(not(exact_core_no_std))]
     action_hook: Option<alloc::rc::Rc<core::cell::RefCell<dyn hooks::ActionHook>>>,
     #[cfg(not(exact_core_no_std))]
+    settings: Option<alloc::sync::Arc<dyn hooks::RootSettings>>,
+    #[cfg(not(exact_core_no_std))]
     pending_direct_slots: Vec<(SlotsId, Value)>,
     #[cfg(not(exact_core_no_std))]
     geometry_frames: BTreeMap<String, [f64; 4]>,
@@ -225,8 +227,7 @@ impl<const DATA: bool, const SELECT: u32> Session<DATA, SELECT> {
     }
     pub fn style_reader(&self) -> crate::paint::Reader<'_> {
         crate::paint::Reader {
-            list_generations: self.list_generations(),
-            windows: self.windows(),
+            windows: self.window_reader(),
             core: &self.core,
             paint: self.styles.as_ref().and_then(|s| s.paint()),
         }
@@ -1452,3 +1453,6 @@ mod component_work_tests;
 mod landed_tests;
 #[cfg(test)]
 mod remount_tests;
+
+#[cfg(all(test, not(exact_core_no_std)))]
+mod settings_tests;

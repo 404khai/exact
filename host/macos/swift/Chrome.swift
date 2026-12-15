@@ -333,5 +333,13 @@ final class MacWindowRegistry: NSObject, NSWindowDelegate {
     }
   }
 
+  func teardownAuxiliarySessions() {
+    // A module can close a window while it releases its resources.
+    let sessions = windows.values.compactMap(\.sessionView)
+    for session in sessions where !session.isPrimaryWindow {
+      session.teardownForTermination()
+    }
+  }
+
   var liveCount: Int { windows.count }
 }

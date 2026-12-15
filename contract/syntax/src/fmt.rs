@@ -35,8 +35,34 @@ pub fn format_checked<E: From<SyntaxError>>(
     src: &str,
     check: impl FnOnce(&File) -> Result<(), E>,
 ) -> Result<String, E> {
+    format_checked_in(src, check, true)
+}
+
+/// Format a file whose imports are validated by `check`. The callback
+/// checks the input and the output with their module scope, while the
+/// formatter also compares the file's own AST across the rewrite.
+pub fn format_scoped<E: From<SyntaxError>>(
+    src: &str,
+    canonical: bool,
+    mut check: impl FnMut(&str) -> Result<(), E>,
+) -> Result<String, E> {
+    check(src)?;
+    let out = if canonical {
+        crate::fmt_slate::format_slate_in(src, false)?
+    } else {
+        format_checked_in::<SyntaxError>(src, |_| Ok(()), false)?
+    };
+    check(&out)?;
+    Ok(out)
+}
+
+pub(crate) fn format_checked_in<E: From<SyntaxError>>(
+    src: &str,
+    check: impl FnOnce(&File) -> Result<(), E>,
+    normalize: bool,
+) -> Result<String, E> {
     let tokens = Lexer::tokenize(src, 1).map_err(SyntaxError::from)?;
-    let (file, tokens) = parse_tokens(src, tokens)?;
+    let (file, tokens) = parse_tokens(src, tokens, normalize)?;
     check(&file)?;
     let (raw, events) = parse_cst_events(src);
     let cst = crate::cst_build::build_cst(src, &raw, events);
@@ -67,7 +93,7 @@ pub fn format_checked<E: From<SyntaxError>>(
     // Nor may a break change what a line means: a moved line that does not
     // begin `name=` would become a child. The tree, spans
     // aside, must be the one that was read.
-    let (formatted_file, _) = parse_tokens(&out, after)?;
+    let (formatted_file, _) = parse_tokens(&out, after, normalize)?;
     if !semantic_eq(file, formatted_file) {
         return Err(SyntaxError {
             id: "fmt-tree-change",
@@ -401,9 +427,31 @@ impl<'a> Layout<'a> {
     // Ordinary tokens are already grouped in source order for rendering.
     fn position(&self, span: Span) -> Option<usize> {
         let line = self.by_line.get(span.line.checked_sub(1)? as usize)?;
-        line.binary_search_by_key(&span, |&i| self.tokens[i].span)
+        line.binary_search_by_key(&span.col, |&i| self.tokens[i].span.col)
             .ok()
             .map(|at| line[at])
+    }
+
+    // A platform attribute spans three tokens. The first owns the line
+    // break and the last owns the spacing next to the equals sign.
+    fn attribute_end(&self, span: Span) -> Option<usize> {
+        let first = self.position(span)?;
+        let mut end = first;
+        while self.tokens[end].span.end_col < span.end_col {
+            end += 1;
+            if self.tokens.get(end)?.span.line != span.line {
+                return None;
+            }
+        }
+        Some(end)
+    }
+
+    fn mark_attributes(&mut self, attrs: &[Attr]) {
+        for attr in attrs {
+            if let Some(end) = self.attribute_end(attr.span) {
+                self.attributes.insert(self.tokens[end].span);
+            }
+        }
     }
 
     fn file(&mut self, file: &File) {
@@ -740,10 +788,12 @@ impl<'a> Layout<'a> {
                 } => {
                     // The button's normalized text child has its parent's
                     // span, but no corresponding source tag of its own.
-                    if let Some(i) = self
-                        .position(*span)
-                        .filter(|&i| text(&self.tokens[i], self.lines) == tag)
-                    {
+                    if let Some(i) = self.position(*span).filter(|&i| {
+                        let authored = text(&self.tokens[i], self.lines);
+                        authored == tag
+                            || (tag == "text"
+                                && matches!(authored, "h1" | "h2" | "h3" | "h4" | "h5" | "h6"))
+                    }) {
                         let next_is_paren_args = self
                             .tokens
                             .get(i + 1)
@@ -774,8 +824,11 @@ impl<'a> Layout<'a> {
                             .filter(|a| a.name.starts_with(':'))
                             .map(|a| a.span.line)
                             .min();
-                        let (parts, head): (Vec<Attr>, Vec<Attr>) =
-                            attrs.iter().cloned().partition(|a| {
+                        let (parts, head): (Vec<Attr>, Vec<Attr>) = attrs
+                            .iter()
+                            .filter(|a| a.span != *span)
+                            .cloned()
+                            .partition(|a| {
                                 a.name.starts_with(':') || block.is_some_and(|b| a.span.line >= b)
                             });
                         self.attributes.extend(parts.iter().map(|a| a.span));
@@ -829,7 +882,7 @@ impl<'a> Layout<'a> {
     /// exceeds [`WIDTH`]: breaks after `(`, packs arguments greedily up to [`WIDTH`] at
     /// `indent + 1`, and aligns the closing `)` at `indent` so `) {` stays neat.
     fn paren_header(&mut self, span: Span, attrs: &[Attr]) {
-        self.attributes.extend(attrs.iter().map(|a| a.span));
+        self.mark_attributes(attrs);
         let Some(start) = self.position(span) else {
             return;
         };
@@ -961,7 +1014,7 @@ impl<'a> Layout<'a> {
         component: bool,
         last_positional: Option<Span>,
     ) {
-        self.attributes.extend(attrs.iter().map(|a| a.span));
+        self.mark_attributes(attrs);
         let Some(last) = attrs.last() else { return };
         let start = self.position(span).unwrap();
         let mut end = start;
@@ -1008,13 +1061,16 @@ impl<'a> Layout<'a> {
                 // one that does not begin `name=` is a child.
                 // It stays on the line of the attribute before it.
                 if !component
-                    && self.position(a.span).is_some_and(|i| {
+                    && self.attribute_end(a.span).is_some_and(|i| {
                         self.tokens.get(i + 1).map(|t| &t.kind) != Some(&TokenKind::Punct("="))
                     })
                 {
                     continue;
                 }
-                self.breaks.insert(a.span, indent + 1);
+                let Some(start) = self.position(a.span) else {
+                    continue;
+                };
+                self.breaks.insert(self.tokens[start].span, indent + 1);
                 if !component {
                     // Moving an attribute off the element's head creates a
                     // structural continuation level. Its existing multiline

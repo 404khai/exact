@@ -862,6 +862,10 @@ fn emit_checked(
             .props
             .str(PropId::Type)
             .is_some_and(|kind| matches!(kind, "checkbox" | "switch"));
+    page.cold.calendar_reader |= enabled
+        && kind == 1
+        && reader
+        && matches!(node.props.str(PropId::Type), Some("date" | "time"));
     page.cold.range_reader |=
         enabled && kind == 1 && reader && node.props.str(PropId::Type) == Some("range");
     page.cold.mounted_reader |= text_reader;

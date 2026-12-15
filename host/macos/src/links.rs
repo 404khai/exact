@@ -25,9 +25,15 @@ pub(crate) fn emit_with_updates(
         selected.worker_engine,
         exact_scene::state::VALUED
     ));
-    if selected.worker_engine {
+    // An Origin presentation is not a Core or worker session. It has no text-scale entry.
+    swift.push_str(
+        "let macSetTextScale: (@convention(c) (UnsafeMutableRawPointer?, Float) -> Int32)? = ",
+    );
+    if selected.origin {
+        swift.push_str("nil\n");
+    } else if selected.worker_engine {
         header.push_str("int32_t exact_worker_text_scale(void *, float);\n");
-        swift.push_str("let exact_mac_text_scale = exact_worker_text_scale\n");
+        swift.push_str("exact_worker_text_scale\n");
         swift.push_str(
             r#"func workerTextAdvance(_ owner: WorkerCoreTextMeasurer, _ width: CGFloat) -> CGFloat { width }
 func workerLabelText(_ owner: WorkerCoreTextMeasurer, _ text: String, _ whitespace: UInt32) -> String? {
@@ -48,8 +54,10 @@ func workerTextFrame(
         );
     } else {
         header.push_str("int32_t exact_mac_text_scale(void *, float);\n");
+        swift.push_str("exact_mac_text_scale\n");
     }
     swift.push_str(&updates::hooks(delivery, ibex));
+    crate::launch::emit(&selected.launch, &mut swift);
     if selected.origin {
         header.push_str("#include \"Origin.h\"\n");
     }
@@ -116,6 +124,7 @@ func workerTextFrame(
     emit_field_and_tier2_links(selected, &mut swift);
     emit_media_and_vector_links(selected, &mut header, &mut swift);
     crate::reader::emit(selected, &mut header, &mut swift);
+    crate::native_views::emit(selected.native_views, &mut swift);
     emit_font_links(selected, &mut swift);
     crate::links_optional::emit_optional_host_links(selected, &mut header, &mut swift);
     crate::links_desktop::emit_desktop_links(selected, &mut header, &mut swift);
@@ -1022,7 +1031,7 @@ func deliverAppFieldFocus(_ host: SessionView, _ id: UInt32, _ focused: Bool) {
     && (!hasPolicy
       || (node.flags & (SceneFlag.fieldEditable | SceneFlag.fieldInput | SceneFlag.fieldChange)) != 0)
   let changeOnly = hasPolicy && (node.flags & SceneFlag.fieldInput) == 0 && (node.flags & SceneFlag.fieldChange) != 0
-  func configureLine(_ field: NSTextField & MacFieldSurface) -> MacFieldHints? {
+  func configureLine(_ field: NSTextField & MacBorderSurface) -> MacFieldHints? {
     field.isEnabled = !disabled && !inert
     field.isEditable = permitsEdit
     if disabled && field.alphaValue == 1 { field.alphaValue = 0.45 }
@@ -1297,18 +1306,10 @@ func configureMacImageView(
   let sessionId = snapshot.header.session
   let gen = node.generation
   let paint: ExactScenePaint? = snapshot.row(id, .paint)
-  let cornerRadius = CGFloat(paint?.top_left_x ?? 0)
-  let bgRgba = paint.map {{ dark ? $0.background_dark : $0.background_light }} ?? 0
-  let bgColor: CGColor? = (bgRgba & 255) != 0 ? packedNSColor(bgRgba).cgColor : nil
-  let borderWidth = paint.map {{ CGFloat(max($0.top, max($0.right, max($0.bottom, $0.left)))) }} ?? 0
-  let borderRgba = paint.map {{ dark ? $0.top_dark : $0.top_light }} ?? 0
-  let borderColor: CGColor? = (borderWidth > 0 && (borderRgba & 255) != 0) ? packedNSColor(borderRgba).cgColor : nil
   imgView.axHidden = snapshot.isAccessibilityHidden(id)
   imgView.symbolPaintConfiguration = symbolPaint(style, tint)
   imgView.imageEdges = style?.extend ?? 0
-  imgView.applyBoxChrome(
-    cornerRadius: cornerRadius, backgroundColor: bgColor, borderWidth: borderWidth,
-    borderColor: borderColor)
+  imgView.applyBoxChrome(paint, dark: dark)
   imgView.configure(
     source: source, kind: row?.kind ?? 0, fit: style?.fit ?? 0, tint: tint, drawing: drawing, generation: gen,
     label: snapshot.name(id), symbolPointSize: row?.kind == 2 ? snapshot.font(id).map {{ CGFloat($0) }} : nil,

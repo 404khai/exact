@@ -26,6 +26,7 @@ pub(crate) struct RequiredLinks {
     pub(crate) requests: Option<RequestFlag>,
     pub(crate) transport: Option<()>,
     pub(crate) router: Option<()>,
+    pub(crate) settings: Option<()>,
     pub(crate) lists: Option<ListFlag>,
     pub(crate) canvas: Option<()>,
     pub(crate) format: Option<()>,
@@ -192,6 +193,8 @@ fn scan_required_links(
         requests: requests.then(|| RequestFlag(needs_account())),
         transport: transport.then_some(()),
         router: plan.router.is_some().then_some(()),
+        settings: (!origin && plan.slots.iter().any(|s| s.persist && s.owner.is_none()))
+            .then_some(()),
         lists: lists.then_some(ListFlag(seek && lists)),
         canvas: node(NodeType::Canvas).then_some(()),
         format: format.then_some(()),
@@ -364,9 +367,23 @@ fn registry(
     required: &RequiredLinks,
     registry: Registry,
 ) -> Result<((String, String), bool)> {
+    use exact_schema::StyleId::{
+        BorderWidthBottom, BorderWidthLeft, BorderWidthRight, BorderWidthTop,
+    };
+    let edges = [
+        BorderWidthTop,
+        BorderWidthRight,
+        BorderWidthBottom,
+        BorderWidthLeft,
+    ];
+    let borders = matches!(registry, Registry::Ordinary)
+        && plan.bindings.iter().any(|b| {
+            b.kind == exact_plan::BindingKind::Style
+                && edges.iter().any(|edge| *edge as u16 == b.id)
+        });
     let selected = required_rows(required);
     Ok((
-        emit_registry(&selected, accessibility(plan), registry)?,
+        emit_registry(&selected, accessibility(plan), registry, borders)?,
         required.router.is_some(),
     ))
 }
@@ -380,12 +397,19 @@ fn required_rows(required: &RequiredLinks) -> Vec<&'static str> {
 }
 #[cfg(test)]
 fn emit(selected: &[&str], accessible: bool) -> Result<(String, String)> {
-    emit_registry(selected, accessible, Registry::Ordinary)
+    emit_registry(selected, accessible, Registry::Ordinary, false)
+}
+pub(crate) fn link_border_grid(header: &mut String, swift: &mut String) {
+    header.push_str("void exact_links_border_grid(void *, float);\n");
+    swift.push_str(
+        "    exact_links_border_grid(links, Float(UITraitCollection.current.displayScale))\n",
+    );
 }
 fn emit_registry(
     selected: &[&str],
     accessible: bool,
     registry: Registry,
+    borders: bool,
 ) -> Result<(String, String)> {
     let (mut header, mut swift) = match registry {
         Registry::Ordinary => (
@@ -402,6 +426,9 @@ fn emit_registry(
             )
         }
     };
+    if borders {
+        link_border_grid(&mut header, &mut swift);
+    }
     if let Registry::Origin {
         collection,
         account,
@@ -629,6 +656,11 @@ pub(crate) fn switch_control(plan: &exact_plan::Plan, canvas: bool, all_controls
     !canvas && (all_controls || native(plan, "Switch"))
 }
 
+/// Whether this UIKit product links the shared date and time picker.
+pub(crate) fn date_picker(plan: &exact_plan::Plan, canvas: bool, all_controls: bool) -> bool {
+    !canvas && (all_controls || native(plan, "Date") || native(plan, "Time"))
+}
+
 /// Select Swift sources with the complete catalogue. The base catalogue omits Image.
 pub fn native(plan: &exact_plan::Plan, kind: &str) -> bool {
     let Some(want) = exact_scene_images::Kind::named(kind).filter(|k| k.name() == kind) else {
@@ -760,7 +792,7 @@ pub(crate) fn style_refusals_for_product(
     canvas: bool,
 ) -> Vec<(u32, &'static str)> {
     use exact_schema::StyleId;
-    let vectors = vector_sites(plan);
+    let vectors = exact_apple_stamp::classify::authored_vector_sites(plan);
     // An unrelated promotion can coexist with a native row. A promotion
     // inherited by the row or introduced within its content cannot.
     let mut promoted = std::collections::BTreeSet::new();
@@ -1348,3 +1380,7 @@ pub(crate) fn sdui(plan: &exact_plan::Plan) -> bool {
             && names_role(plan, binding.expr, &surfaces)
     })
 }
+
+#[cfg(test)]
+#[path = "selection_border_tests.rs"]
+mod border_tests;

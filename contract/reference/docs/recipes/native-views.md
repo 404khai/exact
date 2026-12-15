@@ -16,12 +16,72 @@ component Clip
       text last testId="last"
 ```
 
-For an app-owned UIKit view, call `events.intrinsicSize(view.intrinsicContentSize)`
+For an app-owned UIKit or AppKit view, call `events.intrinsicSize(view.intrinsicContentSize)`
 from your `ExactNativeInstance` when the control has a natural size. Send both
 dimensions in points. Report changes after updating props and send `.zero` to
 clear the size. For example, a switch can report its natural size when created
 and leave both Contract dimensions automatic. A fixed width or height still
 applies. With one automatic dimension, layout uses the natural aspect ratio.
+
+## App-owned views on macOS
+
+List the custom tag in `app.json` and put its Swift implementation in `modules/apple/`.
+For example, the following settings also select a startup module and one data file.
+Each setting is optional.
+
+```json
+{
+  "app": { "id": "org.example.gallery", "name": "Gallery" },
+  "modules": ["sample-panel"],
+  "launch": ["catalog"],
+  "host": {
+    "macos": {
+      "resources": [{ "from": "data/colors.json", "to": "Resources/Gallery/colors.json" }]
+    }
+  }
+}
+```
+
+Set `let exactModule: ExactModule.Type = GalleryModule.self`. In that subclass of
+`ExactModule`, register an `ExactNativeFactory` for `"sample-panel"` in `views`.
+The factory returns an `ExactNativeInstance` whose `view` is an `NSView`. Use
+`setProps` to update it, `events.message(text)` to call the Contract `message`
+action, and `destroy()` to cancel any ongoing work. A scrolled-out row can retire
+while the window stays open. On macOS the factory normally runs after the first
+scene is acknowledged. Pass `firstFrame: true` to `ExactNativeFactory` for a
+lightweight control that must appear in that scene. If `setProps` throws, the
+host can destroy the instance and recreate it with the latest props.
+
+The example links `modules/catalog/apple/launch/*.swift`. Name the entry type
+by capitalizing the first letter of the module name and appending `Launch`.
+Give each Swift file a distinct name across the app and its modules. For a module
+named `apple`, the files under `modules/apple/apple/launch/` belong to startup only.
+
+```swift
+import Foundation
+
+enum CatalogLaunch: ExactLaunchPart {
+  static func launch() throws -> () -> Void {
+    let url = Bundle.main.url(forResource: "colors", withExtension: "json",
+                              subdirectory: "Gallery")
+    guard url != nil else { throw CocoaError(.fileNoSuchFile) }
+    return {}
+  }
+}
+```
+
+Launch parts run in list order on the main actor before any session opens. Start
+expensive work asynchronously. Return a closure to release resources at termination
+or if a later part fails. Module names must be distinct and match `[a-z][a-z0-9]*`.
+
+Resource sources are regular files or directories relative to the app. Destinations
+are relative to `Contents` and must start with `Resources/`. Choose distinct paths
+outside generated files, `assets`, `webviews` and localization directories. Keep
+links, configuration secrets and signing keys out of resource trees. Run
+`exact check macos` to check declarations and `exact build macos` to compile the
+Swift entry points.
+
+## Package views
 
 In the separate package runtime, native view implementations conform to `ExactNativeView` from the ABI-stable
 Swift 6 runtime boundary in `modules/apple-runtime/`, separating snapshot-only synchronous

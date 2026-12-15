@@ -1353,3 +1353,56 @@ fn containment_inherit_refusal_names_css_wide_keywords() {
         );
     }
 }
+
+#[test]
+fn contract_fmt_resolves_imported_styles_in_both_modes() {
+    let app = super::diagnostics::App::new("format-imported-style");
+    app.write(
+        "styles.contract",
+        "style Card:\n  padding=12\nstyle Private:\n  padding=8\n",
+    );
+    let source = "use { Card as Banner } from \"./styles.contract\"\n\ncomponent App:\n  view:\n    h1 (true ? \"Ready\" : \"Hidden\")  style=[Banner]\n";
+    let run = |file: &std::path::Path, canonical: bool| {
+        let mut command = std::process::Command::new(env!("CARGO_BIN_EXE_contract"));
+        command.args(["fmt", "--stdout"]);
+        if canonical {
+            command.arg("--canonical");
+        }
+        command.arg(file).output().unwrap()
+    };
+    for canonical in [false, true] {
+        let entry = app.write("app.contract", source);
+        let output = run(&entry, canonical);
+        assert!(output.status.success(), "{output:?}");
+        let formatted = String::from_utf8(output.stdout).unwrap();
+        assert!(formatted.contains("style=[Banner]"), "{formatted}");
+        assert_eq!(std::fs::read_to_string(&entry).unwrap(), source);
+        let before = contract::compile_path(&entry).unwrap().encode();
+        app.write("app.contract", &formatted);
+        assert_eq!(contract::compile_path(&entry).unwrap().encode(), before);
+        assert_eq!(run(&entry, canonical).stdout, formatted.as_bytes());
+
+        for (text, name) in [
+            (source.replace("Card as Banner", "Crad as Banner"), "Crad"),
+            (
+                source.replace("style=[Banner]", "style=[Private]"),
+                "Private",
+            ),
+        ] {
+            app.write("app.contract", &text);
+            let output = run(&entry, canonical);
+            assert!(!output.status.success(), "{output:?}");
+            assert!(
+                String::from_utf8_lossy(&output.stderr).contains(name),
+                "{output:?}"
+            );
+        }
+        let standalone = app.write(
+            "standalone.contract",
+            "component App:\n  view:\n    text \"Ready\" style=[Unknown]\n",
+        );
+        let output = run(&standalone, canonical);
+        assert!(!output.status.success(), "{output:?}");
+        assert!(String::from_utf8_lossy(&output.stderr).contains("[syntax-unknown-style]"));
+    }
+}

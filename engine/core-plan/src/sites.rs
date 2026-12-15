@@ -7,6 +7,17 @@ use crate::vocab::{NodeType, PropId};
 use exact_core::layout_seam::LayoutKind;
 use exact_plan::{BindingKind, EventKind, NodesId, Opcode, Plan, StrId};
 
+/// Whole minutes since midnight for a canonical HH:mm control value.
+pub fn clock_minutes(value: &str) -> Option<u16> {
+    let [a @ b'0'..=b'2', b @ b'0'..=b'9', b':', c @ b'0'..=b'5', d @ b'0'..=b'9'] =
+        *value.as_bytes()
+    else {
+        return None;
+    };
+    let hours = (a - b'0') * 10 + (b - b'0');
+    (hours < 24).then(|| u16::from(hours) * 60 + u16::from((c - b'0') * 10 + (d - b'0')))
+}
+
 /// A site's enclosing node: its parent, else the parent of its arm's region.
 pub(super) fn enclosing(p: &Plan, n: NodesId) -> Option<NodesId> {
     enclosing_row(p, &p.node(n))

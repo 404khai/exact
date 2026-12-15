@@ -4,8 +4,10 @@
 //! Node finds them.
 
 use std::{
+    collections::BTreeMap,
     io,
     path::{Path, PathBuf},
+    sync::Arc,
 };
 
 /// The modules every app can name without installing anything.
@@ -144,8 +146,24 @@ pub(crate) fn resolve_within_in(
     bounded: bool,
 ) -> Result<Resolved, Refusal> {
     resolve_reading_in(
-        policy, spec, dir, from, app_root, consulted, bounded, &mut None,
+        ResolveInputs {
+            policy,
+            contract_overlays: None,
+        },
+        spec,
+        dir,
+        from,
+        app_root,
+        consulted,
+        bounded,
+        &mut None,
     )
+}
+
+/// Inputs available only while compiling a session's source graph.
+pub(crate) struct ResolveInputs<'a> {
+    pub(crate) policy: Option<&'a mut crate::workspace_policy::ActivePolicy>,
+    pub(crate) contract_overlays: Option<&'a BTreeMap<PathBuf, Arc<str>>>,
 }
 
 /// A file a `use` leads to that cannot be read: a file of the importer's
@@ -158,7 +176,7 @@ pub(crate) enum Unreadable {
 /// [`resolve_within`], setting `unreadable` to the file `spec` leads to when
 /// that file cannot be read, so a refusal can name it.
 pub(crate) fn resolve_reading_in(
-    mut policy: Option<&mut crate::workspace_policy::ActivePolicy>,
+    inputs: ResolveInputs<'_>,
     spec: &str,
     dir: &Path,
     from: &Origin,
@@ -187,8 +205,24 @@ pub(crate) fn resolve_reading_in(
                 )
             });
     }
+    let ResolveInputs {
+        mut policy,
+        contract_overlays,
+    } = inputs;
     if spec.starts_with("./") || spec.starts_with("../") {
-        return relative(spec, dir, from, app_root, consulted, unreadable);
+        let held = |path: &Path| {
+            if *from != Origin::App
+                || path.extension().and_then(|ext| ext.to_str()) != Some("contract")
+            {
+                return None;
+            }
+            let overlays = contract_overlays.filter(|overlays| !overlays.is_empty())?;
+            crate::cx::missing_file_key(path).filter(|key| {
+                policy.as_ref().is_none_or(|p| key.starts_with(&p.root))
+                    && overlays.contains_key(key)
+            })
+        };
+        return relative(spec, dir, from, app_root, consulted, unreadable, held);
     }
     if spec.starts_with('/') || spec.contains('\\') || spec.is_empty() {
         return Err((
@@ -276,6 +310,7 @@ fn relative(
     app_root: &Path,
     consulted: &mut Vec<PathBuf>,
     unreadable: &mut Option<Unreadable>,
+    held: impl FnOnce(&Path) -> Option<PathBuf>,
 ) -> Result<Resolved, Refusal> {
     let Some(root) = from.root(app_root) else {
         return Err((
@@ -310,10 +345,19 @@ fn relative(
             .filter(|c| !matches!(c, std::path::Component::CurDir))
             .collect(),
     );
-    let key = target.canonicalize().map_err(|e| {
-        *unreadable = Some(Unreadable::Path(folded));
-        ("contract-use-unreadable", format!("`{spec}`: {e}"))
-    })?;
+    let key = target
+        .canonicalize()
+        .or_else(|error| {
+            if error.kind() == io::ErrorKind::NotFound {
+                held(&target).ok_or(error)
+            } else {
+                Err(error)
+            }
+        })
+        .map_err(|e| {
+            *unreadable = Some(Unreadable::Path(folded));
+            ("contract-use-unreadable", format!("`{spec}`: {e}"))
+        })?;
     if !key.starts_with(root) {
         let what = match from {
             Origin::Package { name, .. } => format!("the package `{name}`"),

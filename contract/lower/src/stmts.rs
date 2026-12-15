@@ -15,6 +15,29 @@ use exact_plan::{ActionsId, Opcode};
 use std::collections::BTreeSet;
 
 impl Lowerer<'_> {
+    pub(crate) fn action_body(
+        &mut self,
+        action: ActionsId,
+        body: &[Stmt],
+        scope: &Scope,
+    ) -> Result<(), LowerError> {
+        let first_write = self.sites.as_ref().map_or(0, |sites| sites.writes.len());
+        if let Some(origin) = &mut self.origin {
+            origin.set_action(action);
+        }
+        let mut asm = Asm::new();
+        self.block(action, &mut asm, body, scope, &mut 0)?;
+        let code = self.b.code(asm);
+        if let Some(sites) = &mut self.sites {
+            // The runtime identifies a write by its action and instruction offset.
+            for (pc, _) in &mut sites.writes[first_write..] {
+                *pc |= u64::from(action.0) << 32;
+            }
+        }
+        self.b.set_action_body(action, code);
+        Ok(())
+    }
+
     /// The slot a state's or a mutation's name writes.
     pub(crate) fn slot_named(&self, name: &str) -> exact_plan::SlotsId {
         match self
@@ -30,7 +53,7 @@ impl Lowerer<'_> {
     /// Lower a block of statements in `scope`. Each `let` is evaluated once
     /// where it stands and read from the locals stack by the statements
     /// after it; the block drops its locals before control leaves it.
-    pub(crate) fn block(
+    fn block(
         &mut self,
         action: ActionsId,
         asm: &mut Asm,
@@ -217,7 +240,7 @@ impl Lowerer<'_> {
                 self.emit_command(asm, action, name, flat.len(), *span)?;
             }
             Stmt::Command { name, args, span } if name == "sendGameMessage" => {
-                let [surface, topic, payload] = args.as_slice() else {
+                let [surface, topic, payload, rest @ ..] = args.as_slice() else {
                     return crate::error::err(
                         "lower-game-message",
                         "name a surface, topic and payload",
@@ -228,7 +251,16 @@ impl Lowerer<'_> {
                 expr::compile(self, asm, topic, scope, locals)?;
                 let ty = expr::compile(self, asm, payload, scope, locals)?;
                 asm.number(f64::from(self.ty_id(&ty)?.0));
-                asm.command(self.b.str(name), 4);
+                if let [id] = rest {
+                    if expr::compile(self, asm, id, scope, locals)? != Ty::String {
+                        return crate::error::err(
+                            "lower-game-message",
+                            "sendGameMessage request ID must be a string",
+                            *span,
+                        );
+                    }
+                }
+                asm.command(self.b.str(name), if rest.is_empty() { 4 } else { 5 });
             }
             Stmt::Command { name, args, span } => {
                 // Said beside the rest, not in their place: a design's own
@@ -245,6 +277,9 @@ impl Lowerer<'_> {
                 let iframe = name == "postMessage"
                     && !matches!(args.get(1), Some(Expr::Str(target, _)) if self.canvas_targets.contains(target));
                 let args = expr::command_args(name, args);
+                if name == "scrollIntoView" {
+                    crate::collection::check_reveal(self.reveal_view, &args)?;
+                }
                 for arg in &args {
                     expr::compile_or_none(self, asm, *arg, scope, locals)?;
                 }

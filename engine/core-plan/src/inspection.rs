@@ -160,8 +160,22 @@ pub(super) fn inspect_selected<const DATA: bool, const SELECT: u32>(
             mapped(catalog::qualified(prefix, value), 1);
         }
     });
+    let native_clipboard = matches!(
+        host,
+        AdmissionHost::UIKit | AdmissionHost::AppKit | AdmissionHost::AndroidCanvas
+    );
+    let writer = native_clipboard && links.property_mask & CLIPBOARD_WRITER != 0;
+    let mut clipboard_writer = None;
     for row in &p.modules {
         catalog::module_features(p, row, &mut |prefix, value| {
+            if native_clipboard
+                && prefix == "modules.send"
+                && code::clipboard_module(p, row)
+                && (writer
+                    || !*clipboard_writer.get_or_insert_with(|| clipboard_writer_required(p)))
+            {
+                return;
+            }
             let key = catalog::qualified(prefix, value);
             site(
                 AdmissionSite::ModuleSource(p.sources[row.source.0 as usize].name),
@@ -179,7 +193,6 @@ pub(super) fn inspect_selected<const DATA: bool, const SELECT: u32>(
     // instruction and call while charging every reference to shared bodies.
     let mut opcodes = [0; Opcode::ALL.len()];
     let mut calls = [0; Stdlib::ALL.len()];
-    let mut clipboard_writer = None;
     p.each_code(&mut |body| {
         scan.walk(p.code(body), |i| {
             opcodes[i.op as usize] += 1;
@@ -189,15 +202,24 @@ pub(super) fn inspect_selected<const DATA: bool, const SELECT: u32>(
             if i.op == exact_plan::Opcode::Command {
                 let name = p.str(i.string.unwrap());
                 // Named actions without a native host entry point contribute no host commands.
-                let dormant_copy = name == "copyText"
-                    && matches!(
-                        host,
-                        AdmissionHost::UIKit | AdmissionHost::AppKit | AdmissionHost::AndroidCanvas
-                    )
-                    && p.module_named(name).is_none()
+                let copy = native_clipboard && i.second == 1 && clipboard_command(p, name);
+                let dormant_copy = copy
+                    && !writer
                     && !*clipboard_writer.get_or_insert_with(|| clipboard_writer_required(p));
+                let name = if copy && writer { "copyText" } else { name };
                 if !dormant_copy && (!controls() || name == support::ROOT_FONT_COMMAND) {
-                    mapped(format!("command.{name}"), 1);
+                    // The form naming an element to hear `opened` or `failed` needs a reply
+                    // UIKit does not deliver, so it is counted apart where UIKit admits the
+                    // one-argument form. Elsewhere both forms share one key.
+                    if SELECT & HOST_COMMANDS != 0
+                        && name == "openURL"
+                        && i.second == 2
+                        && native_tables::uikit_scene(host, links.style_column)
+                    {
+                        mapped("command.openURL.reply".into(), 1);
+                    } else {
+                        mapped(format!("command.{name}"), 1);
+                    }
                 }
             }
             if DATA

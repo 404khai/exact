@@ -232,6 +232,7 @@ pub(super) fn plist_options(
     opts.app_fonts = app_fonts;
     opts.with_app_preferences(manifest)
         .with_url_schemes(manifest)
+        .with_open_url_schemes(manifest)
 }
 
 pub(super) fn worlds(

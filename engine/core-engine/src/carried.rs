@@ -497,12 +497,15 @@ pub(super) fn form_control_row(
             ))
         }
         #[cfg(any(not(exact_core_product), exact_date_input))]
-        exact_scene::Kind::Date => {
+        exact_scene::Kind::Date | exact_scene::Kind::Time => {
             let set = properties.carried()?;
             let bound = |id: PropId| {
                 let Value::Str(text) = set.get(id as u16)? else {
                     return None;
                 };
+                if kind == exact_scene::Kind::Time {
+                    return text.with_str(exact_core_plan::clock_minutes).map(f32::from);
+                }
                 text.with_str(exact_stdlib::time::iso_day)
                     .map(|day| day as f32)
             };

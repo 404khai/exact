@@ -39,6 +39,8 @@ pub use edits::{
 };
 pub use workspace_policy::WorkspacePolicy;
 mod excerpt;
+mod formatting;
+pub use formatting::format_source_at;
 #[doc(hidden)]
 pub mod testing;
 pub use excerpt::{cap_diagnostics, excerpt};
@@ -89,6 +91,7 @@ mod rust;
 mod sources;
 mod strings;
 mod surface;
+pub use surface::SURFACE_ARGUMENTS_FILE;
 mod symbols;
 mod termination;
 pub use contract_analyze::SuggestionCheck;
@@ -247,6 +250,15 @@ impl CompileError {
     /// no location is guessed from message text. `severity` is `"error"` for
     /// a refusal and `"warning"` for a warning (LLP 1116 D6).
     pub fn to_json(&self) -> String {
+        self.json_with_edits(None, &crate::edits::fixes_for_compile_error(self))
+            .to_string()
+    }
+
+    pub(crate) fn json_with_edits(
+        &self,
+        hole: Option<&contract_types::HoleInfo>,
+        fixes: &[crate::edits::DiagnosticFix],
+    ) -> serde_json::Value {
         let mut obj = serde_json::json!({
             "id": self.id,
             "severity": if self.is_warning() { "warning" } else { "error" },
@@ -263,20 +275,17 @@ impl CompileError {
                 "note": related.note,
             })).collect::<Vec<_>>(),
         });
-        if self.id == "type-hole" {
-            if let Some(info) = contract_types::HoleInfo::from_message(&self.message) {
-                obj["hole"] = serde_json::json!({
-                    "context": info.context,
-                    "expected": info.expected,
-                    "inScope": info.in_scope.iter().map(|(n, t)| serde_json::json!({
-                        "name": n,
-                        "type": t,
-                    })).collect::<Vec<_>>(),
-                    "candidates": info.candidates,
-                });
+        let from_message;
+        let info = match hole {
+            None if self.id == "type-hole" => {
+                from_message = contract_types::HoleInfo::from_message(&self.message);
+                from_message.as_ref()
             }
+            other => other,
+        };
+        if let Some(info) = info {
+            obj["hole"] = crate::edits::hole_info_json(info);
         }
-        let fixes = crate::edits::fixes_for_compile_error(self);
         if !fixes.is_empty() {
             obj["fixes"] = serde_json::Value::Array(
                 fixes
@@ -285,7 +294,7 @@ impl CompileError {
                     .collect(),
             );
         }
-        obj.to_string()
+        obj
     }
 }
 /// Render all findings in their compiler order.

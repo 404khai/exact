@@ -335,19 +335,43 @@ extension MacImageLoader {
       view.frame.size = CGSize(width: 64, height: 64)
       let layer = view.layer!.sublayers!.first!
       func rendered() -> CGImage { layer.contents as! CGImage }
-      view.applyBoxChrome(cornerRadius: 6, backgroundColor: NSColor.white.cgColor)
+      var paint = ExactScenePaint()
+      paint.background_light = 0xffff_ffff
+      func rounded(_ radius: Float) {
+        paint.top_left_x = radius
+        paint.top_left_y = radius
+        paint.top_right_x = radius
+        paint.top_right_y = radius
+        paint.bottom_left_x = radius
+        paint.bottom_left_y = radius
+        paint.bottom_right_x = radius
+        paint.bottom_right_y = radius
+      }
+      rounded(6)
+      view.applyBoxChrome(paint, dark: false)
       view.layout()
       configure(2)
       precondition(rendered() === view.currentImage)
-      precondition(view.layer!.backgroundColor == NSColor.white.cgColor)
+      precondition(view.layer!.backgroundColor == packedNSColor(0xffff_ffff).cgColor)
       configure(2, tint: .red)
       let red = rendered()
       precondition(red !== view.currentImage)
-      view.applyBoxChrome(
-        cornerRadius: 8, backgroundColor: nil, borderWidth: 1, borderColor: NSColor.red.cgColor)
+      rounded(8)
+      paint.background_light = 0
+      paint.top = 1
+      paint.bottom = 1
+      paint.left = 1
+      paint.right = 1
+      paint.top_light = 0xff00_00ff
+      paint.bottom_light = paint.top_light
+      paint.left_light = paint.top_light
+      paint.right_light = paint.top_light
+      view.applyBoxChrome(paint, dark: false)
       precondition(view.layer!.masksToBounds && view.layer!.borderWidth == 1)
+      precondition(view.layer!.cornerCurve == .circular, "changed circular avatar corners")
       precondition(
-        view.layer!.backgroundColor == nil && view.layer!.borderColor == NSColor.red.cgColor)
+        view.layer!.backgroundColor == nil
+          && view.layer!.borderColor == packedNSColor(0xff00_00ff).cgColor)
       precondition(rendered() === red, "A border change redrew the tinted pixels")
       view.layout()
       configure(2, tint: .red)
@@ -364,7 +388,20 @@ extension MacImageLoader {
       configure(2, tint: .blue)
       let blue = rendered()
       precondition(blue.dataProvider!.data! as Data != red.dataProvider!.data! as Data)
-      view.applyBoxChrome(cornerRadius: 0, backgroundColor: nil)
+      paint.top = 0
+      paint.left = 0
+      paint.right = 0
+      paint.bottom_dark = 0x00ff_00ff
+      view.applyBoxChrome(paint, dark: true)
+      let band = view.layer!.sublayers!.last as! CAShapeLayer
+      precondition(band.fillColor == packedNSColor(paint.bottom_dark).cgColor)
+      precondition(rendered() === blue && view.layer!.borderWidth == 0)
+      view.frame.size.width = 58
+      view.layout()
+      precondition(view.layer!.sublayers!.last!.frame.width == 58)
+      view.frame.size.width = 64
+      view.applyBoxChrome(nil, dark: false)
+      precondition(view.layer!.sublayers?.count == 1 && rendered() === blue)
       precondition(!view.layer!.masksToBounds && view.layer!.borderWidth == 0)
       configure(2, tint: .clear)
       guard (rendered().dataProvider!.data! as Data).allSatisfy({ $0 == 0 }) else {

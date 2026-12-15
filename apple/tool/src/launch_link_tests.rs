@@ -173,7 +173,11 @@ fn declared_ios_url_schemes_open_the_app_after_its_own() {
     let plain = plist("org.exact.hello", false);
     assert_eq!(render(json!({})), plain);
     // open_url.schemes names other apps' schemes to open, never schemes this app answers.
-    assert_eq!(render(json!({"open_url": {"schemes": ["vscode"]}})), plain);
+    // The opener reads them back from LSApplicationQueriesSchemes, as in a stamped host.
+    let opens = render(json!({"open_url": {"schemes": ["vscode"]}}));
+    let queried = "<key>LSApplicationQueriesSchemes</key><array><string>vscode</string></array>\n";
+    assert_eq!(opens.replace(queried, ""), plain);
+    assert!(opens.contains(queried), "{opens}");
     let declared = render(json!({"host": {"ios": {"urlSchemes": [
         "pocketlab-exact", "EXACT3", "exact3-hello", "Pocketlab-Exact", "lab.v2"
     ]}}}));

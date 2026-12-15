@@ -173,13 +173,16 @@ fn pinned_launch_reuses_and_restamps_the_installed_windows_tree() {
             .arg("--airgapped-origin");
         command
     };
-    let launch = |verify| {
+    let target = |verify| {
         let mut command = bootstrap();
         if verify {
             command.arg("--verify");
         }
-        let output = command
-            .args(["--", "target"])
+        command.args(["--", "target"]);
+        command
+    };
+    let launch = |verify| {
+        let output = target(verify)
             .env("EXACT_TOOLCHAIN_WORK_COUNTS", "1")
             .output()
             .unwrap();
@@ -188,36 +191,53 @@ fn pinned_launch_reuses_and_restamps_the_installed_windows_tree() {
         assert_eq!(String::from_utf8(output.stdout).unwrap().trim(), TARGET);
         log
     };
+    let refused = |verify, code: &str| {
+        let output = target(verify).output().unwrap();
+        let log = String::from_utf8(output.stderr).unwrap();
+        assert_eq!(output.status.code(), Some(3), "{log}");
+        assert!(output.stdout.is_empty(), "the child printed its target");
+        assert!(log.starts_with(code), "{log}");
+    };
     let archive = pack.origin.join(format!("{hash}.tar.gz"));
-    let original = fs::read(&archive).unwrap();
+    let mut original = fs::read(&archive).unwrap();
     fs::write(&archive, b"wrong archive").unwrap();
-    let refused = bootstrap().args(["--", "target"]).output().unwrap();
-    assert_eq!(refused.status.code(), Some(3));
-    assert!(refused.stdout.is_empty());
-    assert!(String::from_utf8_lossy(&refused.stderr).starts_with("toolchain.hash-mismatch:"));
+    refused(false, "toolchain.hash-mismatch:");
     assert!(!cache.join(&hash).exists());
-    fs::write(archive, original).unwrap();
+    fs::write(archive, &original).unwrap();
 
     let cold = launch(false);
     assert!(
         cold.contains(&format!("fetched_bytes={}", packed.archive_bytes)),
         "{cold}"
     );
-    let warm = launch(false);
-    assert!(warm.contains("fetched_bytes=0"), "{warm}");
-    assert!(!warm.contains("toolchain-hash installed"), "{warm}");
+    let warm = || {
+        let log = launch(false);
+        assert!(log.contains("fetched_bytes=0"), "{log}");
+        assert!(!log.contains("toolchain-hash installed"), "{log}");
+    };
+    warm();
     let entry = cache.join(&packed.hash);
     let marker = || fs::read(entry.join(".complete.json")).unwrap();
     let before = marker();
     let data = entry.join("data");
     let replacement = temp.path().join("restored");
     fs::copy(&data, &replacement).unwrap();
-    fs::rename(replacement, &data).unwrap();
+    fs::rename(&replacement, &data).unwrap();
     let restored = launch(false);
     assert!(restored.contains("fetched_bytes=0"), "{restored}");
     assert_ne!(before, marker());
     let after = marker();
-    assert!(!launch(false).contains("toolchain-hash installed"));
+
+    // A warm launch can use the marker even when the retained archive is damaged.
+    let kept = entry.with_extension("tar.gz");
+    original[0] ^= 1;
+    fs::write(&kept, &original).unwrap();
+    warm();
+    refused(true, "toolchain.hash-mismatch:");
+    assert_eq!(after, marker());
+
+    original[0] ^= 1;
+    fs::write(&kept, original).unwrap();
     assert!(launch(true).contains("fetched_bytes=0"));
     assert_eq!(after, marker());
 
@@ -228,6 +248,14 @@ fn pinned_launch_reuses_and_restamps_the_installed_windows_tree() {
         stderr.contains("fetched_bytes=0") && stderr.contains("toolchain.usage"),
         "{stderr}"
     );
+
+    // Replace the file with the same length and a different identity.
+    fs::write(&replacement, b"changed").unwrap();
+    fs::rename(replacement, &data).unwrap();
+    for verify in [false, true] {
+        refused(verify, "toolchain.manifest-mismatch:");
+        assert_eq!(after, marker());
+    }
 }
 
 #[test]

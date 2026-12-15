@@ -20,7 +20,7 @@
 //! 4. `SceneButton` and `LinkTextControl` attributed -> plain transitions and button recycling
 //!    drop stale `NSAttributedString` lineHeight/baselineOffset/underline.
 //! 5. Paired W1 negative controls (omitting `resetRecycledLabel`, omitting `attributedText = nil`
-//!    in `PlainTypographyLabel`, omitting `attributedText = nil` in `TypographyLabel.setText`,
+//!    separately for `PlainTypographyLabel` and `TypographyLabel`,
 //!    omitting `clearAttributedForTypography` before `textAlignment`, and omitting
 //!    `clearAttributedWithoutKernScan` before `lineBreakMode`) MUST each fail independently.
 
@@ -381,7 +381,7 @@ struct RecycledLabelMain {
       checkNoStaleAttributes(directPlain, context: "direct PlainTypographyLabel attributed->plain")
     }
 
-    // --- Case 4: Direct attributed -> plain transition on TypographyLabel (tests TypographyLabel.setText) ---
+    // --- Case 4: Direct attributed -> plain transition on TypographyLabel ---
     if shouldRun("direct_typo") {
       let sameModeTypo = TypographyLabel(frame: CGRect(x: 0, y: 0, width: 200, height: 18))
       sameModeTypo.font = font
@@ -537,7 +537,11 @@ fn recycled_and_transitioned_labels_clear_stale_attributed_text_with_w1_seeds() 
     let recycle_src = fs::read_to_string(swift_dir.join("RowRecycle.swift")).unwrap();
     let typo_src = fs::read_to_string(swift_dir.join("Typography.swift")).unwrap();
     let text_style_src = fs::read_to_string(swift_dir.join("TextStyle.swift")).unwrap();
-    let button_src = fs::read_to_string(swift_dir.join("Button.swift")).unwrap();
+    let button_src = format!(
+        "{}\n{}",
+        fs::read_to_string(swift_dir.join("ButtonCaption.swift")).unwrap(),
+        fs::read_to_string(swift_dir.join("Button.swift")).unwrap()
+    );
     let href_src = fs::read_to_string(swift_dir.join("Href.swift")).unwrap();
 
     let tmp = tempfile::tempdir().unwrap();
@@ -588,12 +592,12 @@ fn recycled_and_transitioned_labels_clear_stale_attributed_text_with_w1_seeds() 
         &recycle_seed_bin,
     );
 
-    // W1 seed 2: omitting `if label.attributedText != nil { label.attributedText = nil }` in
-    // PlainTypographyLabel branch of Typography.swift MUST fail direct_plain.
-    let plain_seed_src = typo_src.replacen(
-        "        if label.attributedText != nil { label.attributedText = nil }\n",
-        "",
-        1,
+    // The two labels share a setter. Skip the reset for each class independently.
+    let reset = "      if label.attributedText != nil { label.attributedText = nil }\n";
+    assert_eq!(typo_src.matches(reset).count(), 1);
+    let plain_seed_src = typo_src.replace(
+        reset,
+        "      if typo != nil && label.attributedText != nil { label.attributedText = nil }\n",
     );
     assert_ne!(plain_seed_src, typo_src);
     let plain_seed_path = tmp.path().join("TypographyPlainSeed.swift");
@@ -612,12 +616,9 @@ fn recycled_and_transitioned_labels_clear_stale_attributed_text_with_w1_seeds() 
         &plain_seed_bin,
     );
 
-    // W1 seed 3: omitting `if attributedText != nil { attributedText = nil }` in
-    // TypographyLabel.setText MUST fail direct_typo.
-    let typo_seed_src = typo_src.replacen(
-        "      if attributedText != nil { attributedText = nil }\n",
-        "",
-        1,
+    let typo_seed_src = typo_src.replace(
+        reset,
+        "      if typo == nil && label.attributedText != nil { label.attributedText = nil }\n",
     );
     assert_ne!(typo_seed_src, typo_src);
     let typo_seed_path = tmp.path().join("TypographySetTextSeed.swift");
@@ -707,7 +708,7 @@ fn recycled_and_transitioned_labels_clear_stale_attributed_text_with_w1_seeds() 
     );
 
     let typo_err = run(&typo_seed_bin, &["--only=direct_typo"])
-        .expect_err("W1 TypographyLabel.setText seed skipping attributedText=nil MUST fail")
+        .expect_err("W1 TypographyLabel seed skipping attributedText=nil MUST fail")
         .to_string();
     assert!(
         typo_err.contains("stale NSParagraphStyle lineHeight retained"),

@@ -49,6 +49,7 @@ impl Drawings {
         inputs: &mut BTreeMap<String, Vec<u8>>,
         assets: &mut BTreeMap<String, Vec<u8>>,
         transport: Transport,
+        resolve: &mut crate::ResolveInput<'_>,
     ) -> Result<Self, String> {
         let Some(manifest) = manifest else {
             return Ok(Self::default());
@@ -73,10 +74,7 @@ impl Drawings {
                 .as_str()
                 .ok_or("web_drawers needs a wasm file")?;
             let path = PathBuf::from(path);
-            let file = app
-                .join(&path)
-                .canonicalize()
-                .map_err(|e| format!("Drawer {name}: {e}"))?;
+            let file = resolve(&app.join(&path)).map_err(|e| format!("Drawer {name}: {e}"))?;
             let relative = file
                 .strip_prefix(app)
                 .map_err(|_| "Keep the drawer inside the app")?;

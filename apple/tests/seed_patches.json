@@ -2349,15 +2349,15 @@
       "file": "Typography.swift",
       "seeds": [],
       "infrastructure": true,
-      "find": "    let (next, cached, typo) = (\n      (ObjectIdentifier(cache), text, key, white),\n      label as? TypographyApplied, label as? TypographyLabel\n",
-      "replace": "    let (next, cached, typo) = (\n      (ObjectIdentifier(cache), text, key, collapse ? white : UInt32.max),\n      label as? TypographyApplied, label as? TypographyLabel\n"
+      "find": "    let next = (ObjectIdentifier(cache), text, key, white)\n",
+      "replace": "    let next = (ObjectIdentifier(cache), text, key, collapse ? white : UInt32.max)\n"
     },
     {
       "file": "Typography.swift",
       "seeds": [],
       "infrastructure": true,
-      "find": "    if let prev = cached?.applied, prev == next { return }\n    typo?.wrapHints = prewrap && needsPrewrapHints(text)\n    if !hyphenate && height == nil && spacing == 0 && dec == 0 && dir == .natural\n      && typo?.wrapHints != true\n      && typo?.hadTracking != true && !text.contains(\"\\t\")\n      && isCleanParagraph(text, SceneKernelWhiteSpace(rawValue: white)!)\n    {\n",
-      "replace": "    if let prev = cached?.applied, prev == next { return }\n    typo?.wrapHints = prewrap && needsPrewrapHints(text)\n    if !hyphenate && height == nil && spacing == 0 && dec == 0 && dir == .natural && !dropUL\n      && typo?.wrapHints != true\n      && typo?.hadTracking != true && !text.contains(\"\\t\")\n      && (!collapse || isCleanParagraph(text, SceneKernelWhiteSpace(rawValue: white)!))\n    {\n"
+      "find": "    if !hyphenate && height == nil && spacing == 0 && dec == 0 && dir == .natural\n      && typo?.projectsText != true && !text.contains(\"\\t\")\n      && isCleanParagraph(text, SceneKernelWhiteSpace(rawValue: white)!)\n    {\n",
+      "replace": "    if !hyphenate && height == nil && spacing == 0 && dec == 0 && dir == .natural && !dropUL\n      && typo?.projectsText != true && !text.contains(\"\\t\")\n      && (!collapse || isCleanParagraph(text, SceneKernelWhiteSpace(rawValue: white)!))\n    {\n"
     },
     {
       "file": "Typography.swift",
@@ -2370,8 +2370,8 @@
       "file": "Typography.swift",
       "seeds": [],
       "infrastructure": true,
-      "find": "    let content = NSAttributedString(string: text, attributes: attributes)\n    let final = paragraphText(content, white)\n    if let typo {\n",
-      "replace": "    let content = NSAttributedString(string: text, attributes: attributes)\n    let final = collapse ? paragraphText(content, white) : content\n    if let typo {\n"
+      "find": "    label.attributedText = paragraphText(content, white)\n",
+      "replace": "    label.attributedText = collapse ? paragraphText(content, white) : content\n"
     },
     {
       "file": "Viewport.swift",
@@ -2380,8 +2380,8 @@
         "viewport-never-insets"
       ],
       "infrastructure": false,
-      "find": "        let nestedHorizontal = isNestedHorizontalScroll(scroll)\n        let never = nestedHorizontal || (cover && !hasScrollInsetBar(route))\n        let policy: UIScrollView.ContentInsetAdjustmentBehavior = never ? .never : .automatic\n",
-      "replace": "        let nestedHorizontal = isNestedHorizontalScroll(scroll)\n        let never =\n          nestedHorizontal\n          || (cover && !hasScrollInsetBar(route)\n            && !seeded(\"measure-caltrain-home-automatic-insets\"))\n          || seeded(\"viewport-never-insets\")\n        let policy: UIScrollView.ContentInsetAdjustmentBehavior = never ? .never : .automatic\n"
+      "find": "      let never = cover && !hasScrollInsetBar(route)\n      let policy: UIScrollView.ContentInsetAdjustmentBehavior = never ? .never : .automatic\n",
+      "replace": "      let never =\n        (cover && !hasScrollInsetBar(route) && !seeded(\"measure-caltrain-home-automatic-insets\"))\n        || seeded(\"viewport-never-insets\")\n      let policy: UIScrollView.ContentInsetAdjustmentBehavior = never ? .never : .automatic\n"
     },
     {
       "file": "Viewport.swift",
@@ -2389,8 +2389,8 @@
         "viewport-loses-scroll-origin"
       ],
       "infrastructure": false,
-      "find": "          scroll.contentInsetAdjustmentBehavior = policy\n          if !created && policy == .automatic {\n            // UIKit changes the inset basis while keeping the raw offset.\n",
-      "replace": "          scroll.contentInsetAdjustmentBehavior = policy\n          if !created && policy == .automatic && !seeded(\"viewport-loses-scroll-origin\") {\n            // UIKit changes the inset basis while keeping the raw offset.\n"
+      "find": "      let returning = !created && policy == .automatic\n",
+      "replace": "      let returning = !created && policy == .automatic && !seeded(\"viewport-loses-scroll-origin\")\n"
     },
     {
       "file": "Viewport.swift",
@@ -2398,8 +2398,8 @@
         "scroll-inset-extra-write"
       ],
       "infrastructure": false,
-      "find": "            operationWork[\"scroll-inset-writes\", default: 0] += 1\n          #endif\n",
-      "replace": "            operationWork[\"scroll-inset-writes\", default: 0] += 1\n            if seeded(\"scroll-inset-extra-write\") {\n              scroll.contentInsetAdjustmentBehavior = policy\n              operationWork[\"scroll-inset-writes\", default: 0] += 1\n            }\n          #endif\n"
+      "find": "        operationWork[\"scroll-inset-writes\", default: 0] += 1\n      #endif\n",
+      "replace": "        operationWork[\"scroll-inset-writes\", default: 0] += 1\n        if seeded(\"scroll-inset-extra-write\") {\n          scroll.contentInsetAdjustmentBehavior = policy\n          operationWork[\"scroll-inset-writes\", default: 0] += 1\n        }\n      #endif\n"
     },
     {
       "file": "Viewport.swift",

@@ -1,9 +1,49 @@
-//! Loading the file a `use` or a `members` line resolved to.
+//! Load the entry and the files its `use` and `members` declarations resolve to.
 
-use super::{name_error, File, Kind, Loader, Sources, Unit};
+use super::{name_error, CompileCx, File, Kind, Loader, Refused, Sources, Unit};
 use crate::resolve::Resolved;
 use crate::CompileError;
 use contract_syntax::Span;
+use std::path::Path;
+
+/// Continue past syntax refusals to check what parsed. The returned
+/// program is for checking only. `refused` records the missing parts.
+pub(crate) fn load_partial_in(
+    cx: &mut CompileCx<'_>,
+    path: &Path,
+    src: &str,
+    app_root: &Path,
+    refused: &mut Refused,
+) -> Result<(File, Sources), Vec<CompileError>> {
+    let (file, sources) = load_partial_with_sources(cx, path, src, app_root, refused);
+    file.map(|file| (file, sources))
+}
+
+/// Keep the source revisions behind diagnostics even if loading refused a file.
+pub(crate) fn load_partial_with_sources(
+    cx: &mut CompileCx<'_>,
+    path: &Path,
+    src: &str,
+    app_root: &Path,
+    refused: &mut Refused,
+) -> (Result<File, Vec<CompileError>>, Sources) {
+    #[cfg(test)]
+    super::LOADS.with(|loads| loads.set(loads.get() + 1));
+    let root_key = path.canonicalize().unwrap_or_else(|_| {
+        let parent = crate::entry_parent(path)
+            .ok()
+            .unwrap_or_else(|| app_root.to_path_buf());
+        path.file_name()
+            .map(|name| parent.join(name))
+            .unwrap_or(parent)
+    });
+    let mut loader = Loader::new(cx, app_root, path, path.to_path_buf(), src, &root_key);
+    let authored = loader.load_source(&root_key, src, 0);
+    let loaded = loader.finish(path, authored);
+    loader.observe_paths();
+    *refused = std::mem::take(&mut loader.refused);
+    (loaded, loader.sources)
+}
 
 impl Sources {
     pub(crate) fn entry_name<'a>(&'a self, kind: Kind, name: &'a str) -> &'a str {
