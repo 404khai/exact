@@ -34,7 +34,11 @@ pub fn prebuild(simulator: bool) -> Result<()> {
 pub fn prebuild_ibex_carrier(simulator: bool) -> Result<()> {
     let target = catalogue::target(simulator);
     for piece in ["session", "shown", "images_shown"] {
-        swift_hooks::optional_feature_session_archive(target, "rust-native", piece, false, true)?;
+        SessionArchive {
+            ibex_carrier: true,
+            ..Default::default()
+        }
+        .build(target, "rust-native", piece)?;
     }
     Ok(())
 }
@@ -101,6 +105,8 @@ pub mod prebuilt;
 mod publication;
 pub use publication::build_app_with_launch_audit;
 mod scene_headers;
+mod session_archive;
+use session_archive::SessionArchive;
 pub(crate) mod sharing;
 mod swift_hooks;
 mod swift_link;
@@ -331,9 +337,23 @@ fn build_at(
         .transpose()?;
         Some((compiled, bytes, vector_data))
     };
+    let session_archive = if own.is_some()
+        || origin.is_some()
+        || resident.is_some()
+        || !standalone_drawers.is_empty()
+    {
+        None
+    } else {
+        compiled.as_ref().and_then(|((plan, _), _, _)| {
+            SessionArchive::for_plan(plan, app_dir.join("app.ibc").is_file())
+        })
+    };
     let prepared = match action {
         BuildAction::PrepareAndLink(prebuild)
-            if !reference && standalone_drawers.is_empty() && !own.is_some() =>
+            if !reference
+                && standalone_drawers.is_empty()
+                && !own.is_some()
+                && session_archive.is_none() =>
         {
             Some(prebuild(simulator)?)
         }
@@ -346,10 +366,7 @@ fn build_at(
         || origin.is_some()
         || resident.is_some()
         || !standalone_drawers.is_empty()
-        || app_dir.join("app.ibc").is_file()
-        || compiled
-            .as_ref()
-            .is_some_and(|((plan, _), _, _)| swift_hooks::needs_gesture_bridge(plan))
+        || session_archive.is_some()
     {
         root().join("target/skelios")
     } else if let Some(directory) = prepared {
@@ -455,7 +472,6 @@ fn build_at(
     let mut hrefs = resident.is_some();
     let mut viewport = resident.is_some();
     let mut keyboard_host = false;
-    let mut gestures = false;
     let mut ibex_carrier = false;
     let mut companion = false;
     let navigation_acceptance = simulator
@@ -666,7 +682,7 @@ fn build_at(
         field_input = reloadable
             || field_change
             || crate::selection::field_handles(&plan, exact_plan::EventKind::Input);
-        gestures = swift_hooks::needs_gesture_bridge(&plan);
+        let gestures = swift_hooks::needs_gesture_bridge(&plan);
         own.set_gestures(gestures);
         let layout_pan = exact_core_plan::presentation::hears_pan(&plan);
         let gesture_commits = swift_hooks::plan_uses_gesture_commits(&plan);
@@ -1456,7 +1472,7 @@ fn build_at(
             dialog_access_fixture,
             nav_pop_acceptance,
             native_callback_acceptance,
-            gestures,
+            session_archive,
             ibex_carrier,
             companion,
             input_catalogue,
