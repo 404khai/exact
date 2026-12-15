@@ -1157,6 +1157,7 @@ grow = [
   [18, "Share safe-area style selection between UIKit and AppKit. LLP 1252 D3."],
   [146, "Draw fitted dashes and dots on UIKit paint layers selected by the plan (LLP 1172.023.000)."],
   [1, "Select the native scene catalogue for patterned borders (LLP 1172.023.000)."],
+  [16, "Refresh the UIKit paint cache when only a border pattern changes or disappears (LLP 1172.023.000)."],
 ]
 
 [[piece]]

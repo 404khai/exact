@@ -62,15 +62,24 @@ private func midline(_ p: ExactScenePaint, _ size: CGSize, _ widths: [CGFloat], 
 }
 
 @MainActor
+func borderAppearanceHook(_ host: SessionView, _ p: ExactScenePaint, _ scheme: Int) -> (Int, UInt32)
+{
+  let row: ExactSceneBorderPattern? = host.snapshot?.row(p.node, .borderpattern)
+  let patterns = row?.patterns ?? 0
+  // Keep the four pattern bytes above the appearance in the existing 64-bit cache key.
+  return (Int(patterns) << 32 | scheme, patterns)
+}
+
+@MainActor
 func borderStrokeHook(
-  _: SessionView, _ p: ExactScenePaint, _ size: CGSize,
+  _: SessionView, _ p: ExactScenePaint, _ patterns: UInt32, _ size: CGSize,
   _ widths: [CGFloat], _ radii: Radii
 ) -> BorderStroke? {
-  guard p.patterns != 0 else { return nil }
+  guard patterns != 0 else { return nil }
   let outline = midline(p, size, widths, radii)
   let single = outline == nil && widths.filter { $0 > 0 }.count == 1
   return { i, edge, clip in
-    let style = SceneKernelBorderStyle(rawValue: p.patterns >> (8 * i) & 255)
+    let style = SceneKernelBorderStyle(rawValue: patterns >> (8 * i) & 255)
     guard style == .dashed || style == .dotted else { return }
     let (width, dotted) = (widths[i], style == .dotted)
     let round = dotted && width > 3

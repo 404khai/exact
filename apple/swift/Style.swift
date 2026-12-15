@@ -490,16 +490,16 @@ extension SessionView {
     #else
       let traits = traitCollection
     #endif
-    let scheme = traits.userInterfaceStyle.rawValue
+    let (appearance, patterns) = borderAppearanceHook(self, p, traits.userInterfaceStyle.rawValue)
     let colour: (UInt32, UInt32) -> UIColor = { self.packedColour($0, $1, in: traits) }
     let key = ObjectIdentifier(layer)
-    if let prev = paintCache[key], prev.1 == size, prev.2 == scheme,
+    if let prev = paintCache[key], prev.1 == size, prev.2 == appearance,
       var a = Optional(prev.0), var b = Optional(p),
       memcmp(&a, &b, MemoryLayout<ExactScenePaint>.size) == 0
     {
       return
     }
-    paintCache[key] = (p, size, scheme)
+    paintCache[key] = (p, size, appearance)
     let (w, h) = (size.width, size.height)
     let widths = [p.top, p.right, p.bottom, p.left].map { CGFloat(max(0, $0)) }
     let (t, r, b, l) = (widths[0], widths[1], widths[2], widths[3])
@@ -508,7 +508,7 @@ extension SessionView {
       (p.top_light, p.top_dark), (p.right_light, p.right_dark), (p.bottom_light, p.bottom_dark),
       (p.left_light, p.left_dark),
     ]
-    let stroke = borderStrokeHook(self, p, size, widths, radii)
+    let stroke = borderStrokeHook(self, p, patterns, size, widths, radii)
     #if BOX_PAINT
       let halfShortest = min(w, h) / 2
       let sides = widths.indices.filter { widths[$0] > 0 }
@@ -717,6 +717,13 @@ private func notifyScrollRebalanceImages<T: UIView>(_: T) {}
 typealias BorderStroke = (Int, CAShapeLayer, CAShapeLayer) -> Void
 
 @inline(__always)
+private func borderAppearanceHook<T: UIView>(_: T, _: ExactScenePaint, _ scheme: Int) -> (
+  Int, UInt32
+) {
+  (scheme, 0)
+}
+
+@inline(__always)
 private func borderStrokeHook<T: UIView>(
-  _: T, _: ExactScenePaint, _: CGSize, _: [CGFloat], _: Radii
+  _: T, _: ExactScenePaint, _: UInt32, _: CGSize, _: [CGFloat], _: Radii
 ) -> BorderStroke? { nil }
