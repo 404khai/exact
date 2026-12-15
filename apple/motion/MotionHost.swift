@@ -243,8 +243,9 @@ final class MotionHost: NSObject {
     if maxEnd <= 0 { return }
 
     let bounds = sourceLayer.bounds
-    let liveTransform = sourceLayer.presentation()?.transform ?? sourceLayer.transform
-    let liveOpacity = sourceLayer.presentation()?.opacity ?? sourceLayer.opacity
+    let presented = sourceLayer.presentation()
+    let liveTransform = presented?.transform ?? sourceLayer.transform
+    let liveOpacity = presented?.opacity ?? sourceLayer.opacity
     let exitHasBg = state.exitSpecs.contains { spec in
       spec.stops.contains { $0.background != nil }
     }
@@ -285,12 +286,21 @@ final class MotionHost: NSObject {
       format.opaque = false
       let renderer = UIGraphicsImageRenderer(size: bounds.size, format: format)
       let image = renderer.image { ctx in
-        if let paintLayer {
-          paintLayer.render(in: ctx.cgContext)
+        // Layer rendering omits shadows. Use the displayed subtree only when
+        // its root alpha and fill will not be applied a second time on the ghost.
+        func hasShadow(_ layer: CALayer) -> Bool {
+          layer.shadowOpacity > 0 || layer.sublayers?.contains(where: hasShadow) == true
         }
-        if let view {
-          view.layer.render(in: ctx.cgContext)
+        paintLayer?.render(in: ctx.cgContext)
+        if let view, liveOpacity == 1, savedViewOp == 1, !exitHasBg,
+          presented?.bounds == bounds, hasShadow(view.layer)
+        {
+          let rect = CGRect(origin: .zero, size: bounds.size)
+          if view.drawHierarchy(in: rect, afterScreenUpdates: false) { return }
+          ctx.cgContext.clear(rect)
+          paintLayer?.render(in: ctx.cgContext)
         }
+        view?.layer.render(in: ctx.cgContext)
       }
       ghost.contents = image.cgImage
 

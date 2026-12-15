@@ -1149,6 +1149,7 @@ grow = [
   [1, "Point unsupported editor resize values to a handle-free textarea (LLP 1245.001 D1)."],
   [14, "Expose the navigation padding sources with their measured clearance. LLP 1245.000."],
   [2, "Keep unmatched select values visible and check action ownership when the menu changes (LLP 1258.003)."],
+  [10, "Keep displayed subtree shadows in the exit image and discard partial hierarchy captures."],
 ]
 
 [[piece]]
