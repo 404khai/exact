@@ -27,6 +27,9 @@ mod invalidation;
 pub use feedback::WindowFeedback;
 use invalidation::EnclosingChange;
 mod nodes;
+mod placement;
+pub(crate) use placement::Requests;
+pub use placement::{PIXEL as PLACEMENT_PIXEL, PLACES};
 mod render;
 
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -86,6 +89,9 @@ pub(crate) struct List {
     /// presenter may skip intermediate edits or place the same frame twice.
     #[cfg(exact_host_appkit)]
     anchor_shift: f64,
+    /// Displacement of the reading row since the planner's last turn.
+    displacement: f64,
+    placement: placement::Placement,
     start_armed: bool,
     edge_armed: bool,
     /// A mounted row was rendered again since its height was last measured: the extent
@@ -484,6 +490,7 @@ impl List {
         )
         .map_err(|_| Trap::Malformed { pc: 0 })?;
         let index = SizeIndex::new(options.estimate).map_err(corrupt)?;
+        let placement = placement::Placement::new(&options);
         let mut list = List {
             site,
             options,
@@ -513,6 +520,8 @@ impl List {
             observed_offset: 0.,
             #[cfg(exact_host_appkit)]
             anchor_shift: 0.,
+            displacement: 0.,
+            placement,
             start_armed: true,
             edge_armed: true,
             remeasure: false,
@@ -797,9 +806,12 @@ impl List {
                         let offset = index
                             .restore_anchor(anchor, port, resolve)
                             .map_err(corrupt)?;
-                        #[cfg(exact_host_appkit)]
                         if old_start != new_start && count > 0 {
-                            list.anchor_shift += offset - list.offset;
+                            #[cfg(exact_host_appkit)]
+                            {
+                                list.anchor_shift += offset - list.offset;
+                            }
+                            list.displacement += offset - list.offset;
                         }
                         list.offset = offset;
                     }
@@ -1027,9 +1039,12 @@ impl List {
                         next
                     })
                     .map_err(corrupt)?;
-                #[cfg(exact_host_appkit)]
                 if shifted {
-                    self.anchor_shift += offset - self.offset;
+                    #[cfg(exact_host_appkit)]
+                    {
+                        self.anchor_shift += offset - self.offset;
+                    }
+                    self.displacement += offset - self.offset;
                 }
                 self.offset = offset;
             }

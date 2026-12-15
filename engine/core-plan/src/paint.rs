@@ -1314,6 +1314,7 @@ fn prepare<const BOUND: bool, const DYNAMIC: bool, const ROWS: u32>(
 pub struct Reader<'a> {
     pub(crate) list_generations: Option<&'a alloc::collections::BTreeMap<exact_core::SlotId, u32>>,
     pub(crate) windows: Option<&'a crate::state::Windows>,
+    pub(crate) requests: Option<crate::state::Requests<'a>>,
     pub(crate) core: &'a exact_core::CoreSession,
     pub(crate) paint: Option<&'a PaintRows>,
 }
@@ -1329,6 +1330,10 @@ impl<'a> Reader<'a> {
             return windows.generation(self.core, id);
         }
         self.list_generations?.get(&id).copied()
+    }
+    /// The list's outstanding placement request (LLP 1172.002.001).
+    pub fn list_request(&self, id: exact_core::SlotId) -> Option<crate::PlacementRequest> {
+        self.requests?.get(id)
     }
     pub fn list_total_count(&self, id: exact_core::SlotId) -> Option<u32> {
         self.windows?.total_count(id)

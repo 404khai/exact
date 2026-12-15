@@ -22,8 +22,10 @@ use support::Field;
 
 mod append;
 mod list;
+pub(crate) use list::Requests;
 pub use list::WindowFeedback;
 pub(crate) use list::Windows;
+pub use list::{PLACEMENT_PIXEL, PLACES};
 mod mount;
 mod root_font;
 mod selection;
@@ -229,6 +231,7 @@ impl<const DATA: bool, const SELECT: u32> Session<DATA, SELECT> {
         crate::paint::Reader {
             list_generations: self.list_generations(),
             windows: self.windows(),
+            requests: self.requests(),
             core: &self.core,
             paint: self.styles.as_ref().and_then(|s| s.paint()),
         }

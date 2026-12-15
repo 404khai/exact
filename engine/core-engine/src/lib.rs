@@ -1115,7 +1115,12 @@ where
         let Some(session) = &mut self.session else {
             return Ok(None);
         };
-        if !self.view.status.ready(session.core()) && !dialog_ready {
+        // An answer can retire a list's placement request without changing the core.
+        #[cfg(exact_native)]
+        let placing = session.placements_moved();
+        #[cfg(not(exact_native))]
+        let placing = false;
+        if !self.view.status.ready(session.core()) && !dialog_ready && !placing {
             #[cfg(test)]
             if self.tests.seed == Seed::BlockedWalk {
                 let mut numbers = self.view.numbers.clone();
@@ -1131,7 +1136,10 @@ where
             self.expire_inspector();
         }
         #[cfg(exact_native)]
-        return self.walk_native(true);
+        {
+            let moved = self.place_lists();
+            return self.walk_native(!moved);
+        }
         #[cfg(not(exact_native))]
         {
             let next = self.delta(true)?;

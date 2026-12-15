@@ -233,6 +233,10 @@ impl<const DATA: bool, const SELECT: u32> Session<DATA, SELECT> {
         let Some((slot, pos, target_offset)) = resolved else {
             return Ok(None);
         };
+        // A directed reveal supersedes passive follow and anchors for its turn.
+        if let Some((list, _)) = self.window_mut(slot) {
+            list.placement.reveal();
+        }
         let mounted = |session: &Self| {
             session
                 .list(slot)?
@@ -252,7 +256,7 @@ impl<const DATA: bool, const SELECT: u32> Session<DATA, SELECT> {
         Ok(mounted(self))
     }
 
-    fn window_mut(&mut self, id: SlotId) -> Option<(&mut List, &mut Instances<Value>)> {
+    pub(super) fn window_mut(&mut self, id: SlotId) -> Option<(&mut List, &mut Instances<Value>)> {
         let region = self.state.as_mut()?.region.as_mut()?;
         if let Some(payload) = region.program.downcast_mut::<forest::Payload>() {
             let window = payload.windows.get_mut(id)?;
@@ -613,7 +617,14 @@ impl<const DATA: bool, const SELECT: u32> Session<DATA, SELECT> {
             next.offset = if !SizeIndex::follows_end(&anchor) && offset <= previous_leading {
                 (offset.max(0.0) - leading).min(index.max_offset(height))
             } else {
-                index.restore_anchor(&anchor, height, Some)?
+                let restored = index.restore_anchor(&anchor, height, Some)?;
+                // A measured row above the reading row moved it in the content:
+                // the host keeps the row where the reader saw it.
+                let moved = restored + leading - offset;
+                if SizeIndex::keyed(&anchor) && moved.abs() > 1. / 128. {
+                    next.displacement += moved;
+                }
+                restored
             };
             if report {
                 next.observed_offset = (next.offset + leading).max(0.);

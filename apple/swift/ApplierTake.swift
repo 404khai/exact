@@ -256,6 +256,8 @@ extension SessionView {
       #else
         if !accepted { self.refuse(self.sessionError()) }
       #endif
+      // Placement precedes the turn's reveals, which supersede it (LLP 1172.002.001).
+      if accepted { applyListPlacementsHook(self) }
       #if !CANVAS
         if accepted, !self.applyFieldCommands(session, ack) {
           self.applyAutofocus(autofocus, owner: session)
@@ -453,5 +455,6 @@ private func resumeImageLoadHost<T: UIView>(_: T) {}
 private func beginRefreshPostedTurnHook<T: UIView>(_: T) -> UInt64 { 0 }
 @MainActor @inline(__always)
 private func reconcileRefreshHost<T: UIView>(_: T, _: UInt64) {}
+@inline(__always) private func applyListPlacementsHook<T: UIView>(_: T) {}
 
 @inline(__always) private func drainClipboardWrites<T: UIView>(_: T) {}
