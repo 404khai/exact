@@ -345,6 +345,17 @@ fn list_windows_on_main() {
     );
 }
 
+#[test]
+#[ignore = "returns from a native dialog without the route sheet implementation"]
+fn fullscreen_dialog_on_main() {
+    exercise_list_fixture(
+        false,
+        "Fullscreen",
+        include_str!("fullscreen.contract"),
+        include_str!("FullscreenWindow.swift"),
+    );
+}
+
 fn exercise_list_navigation(worker: bool) {
     exercise_list_fixture(
         worker,

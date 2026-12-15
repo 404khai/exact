@@ -338,6 +338,12 @@ impl<const DATA: bool, const EDITS: bool, const ROUTES: bool, const SELECT: u32>
 where
     Self: DataPath,
 {
+    // A native reveal owns both the list window seek and the post-apply scroll.
+    const HOST_REVEALS: bool = cfg!(all(
+        any(exact_host_appkit, target_os = "ios"),
+        not(exact_core_no_std)
+    )) && SELECT & exact_core_plan::HOST_COMMANDS != 0;
+
     /// Take the release queue of the open layout session when the product closes,
     /// after that of a launch the routes table refused.
     pub fn take_layout_retirement(&mut self) -> Option<LayoutRetirement> {
@@ -647,13 +653,18 @@ where
                 } else {
                     self.go(&canonical, &mut writes)
                 };
+                let turn = self.recorded();
                 self.record(Cause::Open(canonical), verdict, writes);
                 if verdict != Verdict::Accepted {
-                    return Err(Refusal {
-                        reason: Reason::Table,
-                        detail: format!("{verdict:?}"),
-                        fix: verdict.fix(),
-                    });
+                    let refused = self.refusal(turn).and_then(LayoutRefusalKey::named);
+                    return Err(refused.map_or_else(
+                        || Refusal {
+                            reason: Reason::Table,
+                            detail: format!("{verdict:?}"),
+                            fix: verdict.fix(),
+                        },
+                        layout_refusal,
+                    ));
                 }
             }
             return Ok(self.url.clone());
@@ -1078,8 +1089,8 @@ where
     fn take_revision(&mut self) -> Result<Option<Revision>, String> {
         // A timer or a data reply can request a distant row without changing
         // any visible state. Mount it before testing whether a scene is due.
-        #[cfg(all(exact_host_appkit, not(exact_core_no_std)))]
-        if !self.view.status.in_flight() {
+        #[cfg(not(exact_core_no_std))]
+        if Self::HOST_REVEALS && !self.view.status.in_flight() {
             self.collect_host_commands(None);
         }
         #[cfg(all(exact_native, not(exact_core_no_std)))]

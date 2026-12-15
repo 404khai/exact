@@ -406,6 +406,27 @@ extension ExactMacAppDelegate {
     checkEdges(pane.safeAreaInsets.top, allocation.size)
     precondition(editor.superview === pane)
     func labels() -> [String] { paneWindow.toolbar?.items.map(\.label) ?? [] }
+    func sendKey(_ text: String, code: UInt16, to target: NSWindow) {
+      let key = NSEvent.keyEvent(
+        with: .keyDown, location: .zero, modifierFlags: [],
+        timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: target.windowNumber,
+        context: nil, characters: text, charactersIgnoringModifiers: text, isARepeat: false,
+        keyCode: code)!
+      target.sendEvent(key)
+    }
+    func checkKeys(_ expected: String) {
+      until("sheet keys \(expected)") {
+        find("sheet-keys").flatMap { host.snapshot?.text($0) } == expected
+      }
+    }
+    guard let field = (mounted("sheet-draft") as? SceneTextAreaScroll)?.textArea,
+      paneWindow.makeFirstResponder(field)
+    else { fatalError("cannot focus message") }
+    sendKey("j", code: 38, to: paneWindow)
+    until("native message edit") { field.string.contains("j") }
+    precondition(paneWindow.makeFirstResponder(nil))
+    sendKey("j", code: 38, to: paneWindow)
+    checkKeys("Ej")
     checkProjection("save")
     precondition(labels().contains("Save"), "missing sheet action \(labels())")
     func button(_ owner: NSWindow, _ label: String) -> NSButton {
@@ -425,6 +446,56 @@ extension ExactMacAppDelegate {
     precondition(host.performAccessiblePress(find("cancel-send")!))
     until("background confirmation dismissed") { appOpenDialogsCount(host) == 0 }
     precondition(overlay.superview == nil)
+    func checkPresentation(_ ok: Bool, _ line: Int = #line) {
+      if !ok {
+        fatalError(
+          "Presentation failed at \(line), sheet toolbar \(labels()), title \(paneWindow.title), focus \(String(describing: paneWindow.firstResponder))"
+        )
+      }
+    }
+    let opener = mounted("open-proof")!
+    checkPresentation(paneWindow.makeFirstResponder(opener))
+    checkPresentation(host.performAccessiblePress(find("open-proof")!))
+    until("full pane proof") {
+      guard let id = find("proof-top") else { return false }
+      return mounted("proof")?.bounds.size == allocation.size
+        && host.snapshot?.node(id)?.height == Float(pane.safeAreaInsets.top)
+    }
+    let proof = mounted("proof")!
+    checkPresentation(proof.superview === pane && paneWindow.sheetParent === window)
+    checkPresentation(editor.isHidden && !proof.isHidden && !list.isHiddenOrHasHiddenAncestor)
+    checkPresentation(labels() == ["Finish"] && paneWindow.title == "Proof")
+    let proofSize = NSSize(width: 412, height: 301)
+    paneWindow.setContentSize(proofSize)
+    pane.additionalSafeAreaInsets = NSEdgeInsets(top: 23, left: 0, bottom: 0, right: 0)
+    paneWindow.layoutIfNeeded()
+    until("resize while covering compose") {
+      proof.bounds.size == proofSize && host.snapshot?.node(find("proof-top")!)?.height == 23
+    }
+    checkPresentation(host.performAccessiblePress(find("open-page")!))
+    until("push within proof") { mounted("page")?.bounds.size == proofSize }
+    checkPresentation(proof.isHidden && editor.isHidden && mounted("page")?.superview === pane)
+    checkPresentation(labels() == ["Back"] && appToolbarBack(host)?.id == find("proof-back"))
+    checkPresentation(host.performAccessiblePress(find("open-options")!))
+    until("options over proof page") { mounted("options")?.window?.sheetParent === paneWindow }
+    let options = mounted("options")!.window!
+    checkPresentation(
+      options.title == "Options" && options.toolbar?.items.map(\.label) == ["Close"])
+    checkPresentation(!mounted("page")!.isHidden && macInputWindow(host) === options)
+    options.cancelOperation(nil)
+    until("proof page restored") {
+      options.sheetParent == nil && macInputWindow(host) === paneWindow
+    }
+    checkPresentation(host.performNavigationBack())
+    until("proof restored") { find("page") == nil && !proof.isHidden && labels() == ["Finish"] }
+    button(paneWindow, "Finish").performClick(nil)
+    until("editor after proof") { find("proof") == nil && !editor.isHidden && labels() == ["Save"] }
+    checkPresentation(editor.superview === pane && paneWindow.title == "Compose")
+    checkEdges(23, proofSize)
+    checkPresentation(paneWindow.firstResponder === opener)
+    paneWindow.setContentSize(allocation.size)
+    paneWindow.layoutIfNeeded()
+    checkEdges(23, allocation.size)
     let save = button(paneWindow, "Save")
     precondition(host.performAccessiblePress(find("choose")!))
     until("address") { mounted("address") != nil }
@@ -453,6 +524,8 @@ extension ExactMacAppDelegate {
     precondition(labels().contains("Back"))
     let lock = mounted("lock")!
     precondition(paneWindow.makeFirstResponder(lock), "Lock focus refused")
+    sendKey("j", code: 38, to: paneWindow)
+    checkKeys("EjAj")
     func checkCapture(_ content: NSView, dark: Bool? = nil) {
       let url = FileManager.default.temporaryDirectory.appendingPathComponent(
         "\(UUID().uuidString).png")
@@ -495,6 +568,10 @@ extension ExactMacAppDelegate {
     else { fatalError("Missing nested sheet") }
     precondition(macInputWindow(host) === inner && inner.title == "Confirm address")
     precondition(inner.toolbar?.items.map(\.label) == ["Close"])
+    precondition(inner.makeFirstResponder(nil))
+    sendKey("j", code: 38, to: paneWindow)
+    sendKey("j", code: 38, to: inner)
+    checkKeys("EjAjCj")
     checkProjection("close-confirmation")
     inner.setContentSize(NSSize(width: 272, height: 172))
     inner.layoutIfNeeded()
@@ -515,7 +592,7 @@ extension ExactMacAppDelegate {
     _ = button(inner, "Close")
     _ = NSApp.sendAction(oldBack.action!, to: oldBack.target, from: oldBack)
     precondition(macInputWindow(host) === inner)
-    inner.cancelOperation(nil)
+    sendKey("\u{1B}", code: 53, to: inner)
     var captured = false
     host.runProbeScriptAsync("") { _ in
       precondition(inner.sheetParent == nil && macInputWindow(host) === paneWindow)
@@ -532,6 +609,8 @@ extension ExactMacAppDelegate {
     precondition(pane.effectiveAppearance.name == .darkAqua && inner.appearance == nil)
     window.appearance = originalAppearance
     precondition(paneWindow.firstResponder === lock, "Lost focus after nested sheet")
+    sendKey("j", code: 38, to: paneWindow)
+    checkKeys("EjAjCjAj")
     precondition(mounted("address") === address && labels().contains("Accept") && editor.isHidden)
     let visit = host.snapshot!.entries.first { $0.node == addressKey.node }!.visit
 
@@ -562,7 +641,8 @@ extension ExactMacAppDelegate {
     paneWindow.setContentSize(allocation.size)
     paneWindow.layoutIfNeeded()
     until("restore replacement allocation") { address.bounds.size == allocation.size }
-    precondition(host.performAccessiblePress(find("lock")!))
+    precondition(paneWindow.makeFirstResponder(lock))
+    sendKey(" ", code: 49, to: paneWindow)
     until("disabled modal Back") { appToolbarBack(host)?.enabled == false }
     paneWindow.toolbar?.validateVisibleItems()
     guard let item = paneWindow.toolbar?.items.first, item.label == "Back", !item.isEnabled,
@@ -570,6 +650,7 @@ extension ExactMacAppDelegate {
     else { fatalError("disabled modal Back left the address picker") }
     precondition(host.performAccessiblePress(find("lock")!))
     until("enabled modal Back") { appToolbarBack(host)?.enabled == true }
+    checkKeys("EjAjCjAj")
     paneWindow.toolbar?.validateVisibleItems()
     precondition(paneWindow.toolbar?.items.first === item && item.isEnabled)
     let retiredAccept = button(paneWindow, "Accept")
@@ -660,6 +741,45 @@ extension ExactMacAppDelegate {
     precondition(macInputWindow(host) === receipt && receipt.title == "Sent")
     receipt.cancelOperation(nil)
     until("dismiss new sheet") { find("receipt") == nil && macInputWindow(host) === window }
+    let previewLink = mounted("open-preview")!
+    checkPresentation(window.makeFirstResponder(previewLink))
+    checkPresentation(host.performAccessiblePress(find("open-preview")!))
+    until("document preview") { mounted("preview")?.window === window }
+    let preview = mounted("preview")!
+    checkPresentation(host.performAccessiblePress(find("open-tools")!))
+    until("tools presented") { mounted("tools")?.window != nil }
+    guard let tools = mounted("tools"), let sheet = tools.window,
+      sheet.sheetParent === window, macInputWindow(host) === sheet,
+      let content = sheet.contentView as? AppRoutePane
+    else { fatalError("Sheet over a fullscreen route lost its native window") }
+    checkPresentation(!preview.isHiddenOrHasHiddenAncestor && list.isHiddenOrHasHiddenAncestor)
+    checkPresentation(window.toolbar?.items.map(\.label) == ["Finish"])
+    checkPresentation(sheet.toolbar?.items.map(\.label) == ["Close"])
+    sheet.setContentSize(allocation.size)
+    content.additionalSafeAreaInsets = NSEdgeInsets(top: 19, left: 0, bottom: 0, right: 0)
+    sheet.layoutIfNeeded()
+    until("local tools safe area") {
+      tools.bounds.size == allocation.size && host.snapshot?.node(find("tool-top")!)?.height == 19
+    }
+    sheet.cancelOperation(nil)
+    until("back to preview") { sheet.sheetParent == nil && macInputWindow(host) === window }
+    checkPresentation(mounted("preview") === preview && list.isHiddenOrHasHiddenAncestor)
+    button(window, "Finish").performClick(nil)
+    until("back to inbox") { find("preview") == nil && !list.isHiddenOrHasHiddenAncestor }
+    checkPresentation(window.toolbar?.items.map(\.label) == documentItems)
+    checkPresentation(window.firstResponder === previewLink)
+    checkPresentation(host.performAccessiblePress(find("open-preview")!))
+    until("second preview") { mounted("preview")?.window === window }
+    checkPresentation(host.performAccessiblePress(find("ask-finish")!))
+    until("confirm finish") { mounted("confirm-finish")?.window?.sheetParent === window }
+    let dialog = mounted("confirm-finish")!.window!
+    checkPresentation(host.performAccessiblePress(find("confirm-finish")!))
+    until("return after native dialog") {
+      find("preview") == nil && dialog.sheetParent == nil && !host.routeSheets.transitioning
+    }
+    guard window.firstResponder === previewLink else {
+      fatalError("Dialog dismissal lost focus on the preview link")
+    }
     print("Checked list navigation, window cover, toolbar clearance, overlay hits and Back")
   }
 }

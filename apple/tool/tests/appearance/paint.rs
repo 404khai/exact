@@ -184,11 +184,30 @@ fn window_appearance_repaints_inherited_layers_and_respects_a_pinned_scope() -> 
     check_paint_colours(include_str!("window.contract"), "--paint-window", |row| {
         let light = serde_json::json!([255, 255, 255, 255]);
         let dark = serde_json::json!([28, 28, 30, 255]);
-        for (stage, expected) in [&light, &dark, &light].into_iter().enumerate() {
+        let light_edge = serde_json::json!([176, 71, 40, 255]);
+        let dark_edge = serde_json::json!([238, 184, 89, 255]);
+        for (stage, dark_mode) in [
+            ("initial", false),
+            ("window dark", true),
+            ("window light", false),
+            ("route pinned", false),
+            ("route inherited", true),
+            ("Light", false),
+            ("Dark", true),
+            ("System", row["systemDark"].as_bool().unwrap()),
+        ] {
             let fills = &row["fills"][stage];
-            assert_eq!(&fills["Inherited"], expected, "{row}");
-            assert_eq!(fills["Pinned"], light, "{row}");
+            let (fill, edge) = if dark_mode {
+                (&dark, &dark_edge)
+            } else {
+                (&light, &light_edge)
+            };
+            assert_eq!(&fills["first"], fill, "{stage}: {fills}");
+            assert_eq!(&fills["first-border"], edge, "{stage}: {fills}");
+            assert_eq!(&fills["first-shadow"], edge, "{stage}: {fills}");
+            assert_eq!(fills["Pinned"], light, "{stage}: {fills}");
         }
+        assert_eq!(row["inherits"], true, "{row}");
     })
 }
 

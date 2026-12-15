@@ -1031,6 +1031,7 @@ grow = [
   [11, "Select option measurement with the UIKit pop-up in generated and reloadable products."],
   [26, "Bind the name to each AppKit session before its worker starts. LLP 1252 section 8."],
   [102, "Link native playback controls only for UIKit video plans that can show them and preserve the paused playhead when moving between outputs (LLP 1042)."],
+  [45, "Refresh UIKit paint when a route inherits a new scheme and apply selected window scheme commands (LLP 1258.001 D3 and 1258.003 D4)."],
 ]
 
 [[piece]]
@@ -3173,6 +3174,8 @@ grow = [
   [8, "Follow the presenting window appearance and capture the front route sheet. LLP 1252 D3."],
   [8, "Wait for AppKit sheet allocation before the next probe step. LLP 1252 D3."],
   [29, "Hide covered AppKit headers and restore actions when they return to the page. LLP 1252 D3."],
+  [12, "Deliver unhandled keys to the foreground AppKit route sheet. LLP 1252 D3."],
+  [66, "Keep full-screen route groups in the presenting AppKit pane and restore their invoking control. LLP 1252 D3."],
 ]
 
 [[piece]]
