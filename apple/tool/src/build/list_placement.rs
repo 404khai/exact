@@ -8,7 +8,7 @@ pub(super) const HOOKS: &str = "\
 @MainActor @inline(__always) func noteListPlacementsHook(_ view: SessionView, _ revision: Revision) { view.noteListPlacements(revision.presented) }
 @MainActor @inline(__always) func applyListPlacementsHook(_ view: SessionView) { view.applyListPlacements() }
 @MainActor @inline(__always) func beginListGestureHook(_ view: SessionView, _ scroll: UIScrollView) { view.beginListGesture(scroll) }
-@MainActor @inline(__always) func resumeListPlacementsHook(_ view: SessionView, _ scroll: UIScrollView) { DispatchQueue.main.async { [weak view, weak scroll] in if let view, let scroll { view.endListGesture(scroll) }; view?.applyListPlacements() } }
+@MainActor @inline(__always) func resumeListPlacementsHook(_ view: SessionView, _ scroll: UIScrollView) { view.resumeListPlacements(scroll) }
 ";
 
 /// Whether the product links the consumer. Only a captured session answers a
@@ -91,6 +91,33 @@ mod tests {
         let follow = plan("scrollFollowEnd=true");
         assert!(!super::select(&follow, true, true, false, &mut Vec::new()).unwrap());
         assert!(!super::select(&end, true, false, true, &mut Vec::new()).unwrap());
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn seeded_late_gesture_callbacks_cannot_move_a_recycled_list() {
+        let dir = tempfile::tempdir().unwrap();
+        let script = dir.path().join("main.swift");
+        let harness = include_str!("../../tests/list/Placement.swift");
+        let hooks = super::HOOKS
+            .lines()
+            .filter(|line| line.contains("Hook("))
+            .collect::<Vec<_>>()
+            .join("\n");
+        let host =
+            include_str!("../../../list-placement/ListPlacement.swift").replace("import UIKit", "");
+        std::fs::write(&script, format!("{harness}\n{hooks}\n{host}")).unwrap();
+        let output = std::process::Command::new("xcrun")
+            .args(["swift", "-swift-version", "6", "-warnings-as-errors"])
+            .arg(script)
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success(),
+            "{}{}",
+            String::from_utf8_lossy(&output.stdout),
+            String::from_utf8_lossy(&output.stderr)
+        );
     }
 
     #[test]
