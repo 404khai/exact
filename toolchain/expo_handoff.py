@@ -33,7 +33,10 @@ def preview(path, record=None):
 
 
 def submit_command(platform, filename):
-    return ["eas", "submit", "--platform", platform, "--profile", "exact", "--path", filename]
+    command = ["eas", "submit", "--platform", platform, "--profile", "exact"]
+    if platform == "ios":
+        command.append("--no-auto-testflight-setup")
+    return command + ["--path", filename]
 
 
 def receipt(root, approval):
