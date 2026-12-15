@@ -107,12 +107,20 @@ fn uikit_rotation_checks_the_box_of_a_vector_root() {
             assert_eq!(preflight.is_ok(), valid, "{preflight:?}");
             for &(_, name) in expected {
                 let key = format!("host.ios.node.0.style.{name}");
+                let (_, guidance) = format_refusal_guidance(&format!("value.style.{name}"));
+                if name == "transform_origin" {
+                    let hint = guidance.as_deref().expect("missing scale pivot guidance");
+                    assert!(
+                        hint.contains("transform-origin") && hint.contains("wrapper"),
+                        "{hint}"
+                    );
+                }
                 assert!(
                     preflight
                         .as_ref()
                         .unwrap_err()
                         .iter()
-                        .any(|r| r.key.as_ref() == Some(&key)),
+                        .any(|r| r.key.as_ref() == Some(&key) && r.guidance == guidance),
                     "{preflight:?}"
                 );
             }

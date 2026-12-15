@@ -1063,6 +1063,7 @@ grow = [
   [13, "Keep the press opacity curve only while the destination matches the current pose (LLP 1172.012 E1)."],
   [11, "Let a new paint layer join the live press release on the same clock (LLP 1172.012 E1)."],
   [1, "Keep gesture and sibling updates in the same UIKit frame (LLP 1215.003 D4)."],
+  [4, "Explain how to separate a scale pivot from rotation in Apple preflight and admission (LLP 1172.012 E1)."],
 ]
 
 [[piece]]
