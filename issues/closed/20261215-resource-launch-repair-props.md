@@ -1,6 +1,7 @@
 # A reusable resource gets a different repair for every caller
 
-**Status:** Open
+**Status:** Closed
+**Resolution:** The launch warning checks expanded values, then uses the original resource arguments for its location and repair. A repeated component gets one usable suggestion.
 **Systems:** Contract resource warnings
 **Author:** Compiler and motion audit
 **Date:** 2026-12-15

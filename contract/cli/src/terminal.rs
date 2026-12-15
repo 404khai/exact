@@ -93,6 +93,7 @@ fn cell_length(part: &str) -> bool {
 /// The literal lengths in `value` that are not in cells.
 fn non_cells(value: &Expr, out: &mut Vec<String>) {
     match value {
+        Expr::Typed(inner, ..) => non_cells(inner, out),
         Expr::Number(n, _) if *n != 0.0 => out.push(format!("{n}")),
         Expr::Str(text, _) => out.extend(
             text.split_whitespace()
@@ -170,9 +171,23 @@ fn walk(nodes: &[Node], errors: &mut Vec<CompileError>) {
 pub(super) fn check(file: &File) -> Result<(), Vec<CompileError>> {
     contract_lower::check_collection_port(file).map_err(CompileError::from)?;
     let mut errors = Vec::new();
+    // A caller can supply a pixel length where a component reads a prop.
+    // Check its actual view, including only the fills it renders. Definitions
+    // with no caller still need their literal declarations checked.
+    let (expanded, _) = contract_syntax::inline::expand_typed(file);
+    walk(&expanded.root.view, &mut errors);
+    let used: std::collections::HashSet<_> = expanded
+        .instances
+        .iter()
+        .map(|instance| instance.component.as_str())
+        .collect();
     for c in &file.components {
-        walk(&c.view, &mut errors);
+        if !used.contains(c.name.as_str()) {
+            walk(&c.view, &mut errors);
+        }
     }
+    let mut seen = std::collections::HashSet::new();
+    errors.retain(|e| seen.insert((e.span, e.id.clone(), e.message.clone())));
     if errors.is_empty() {
         Ok(())
     } else {

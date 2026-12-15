@@ -58,8 +58,11 @@ pub(crate) fn from_manifest(
     for (word, platforms) in rows {
         plan.add_hatch(&word, platforms);
     }
+    // Manifest launch URLs and tool faces describe the main app. A separate
+    // entry still owns its own modules and shares the app's identity.
+    let main_entry = !sources.watch_entry && plan.surface != "terminal";
     let shortcuts = (manifest.json.get("shortcuts").and_then(|s| s.as_array()))
-        .filter(|s| !s.is_empty())
+        .filter(|s| main_entry && !s.is_empty())
         .cloned();
     let uses = |extension: &str| (plan.modules.iter()).any(|m| plan.str(m.extension) == extension);
     let root = navigation_root(file);
@@ -107,7 +110,7 @@ pub(crate) fn from_manifest(
             plan.set_module_substitute(i, &sub.to_string());
         }
     }
-    if let Some(intents) = manifest.json.get("intents") {
+    if let Some(intents) = manifest.json.get("intents").filter(|_| main_entry) {
         faces(intents, plan).map_err(|(id, m)| refused(id, m))?;
     }
     plan.app_id.clone_from(&manifest.id);

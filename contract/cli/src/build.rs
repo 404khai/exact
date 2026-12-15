@@ -436,16 +436,17 @@ fn build(session: &mut contract::CompileSession, options: &Options) -> ExitCode 
         warnings.clear();
     }
     let (plan, map) = match compiled {
-        Ok(_) if !refused.is_empty() => return report_all(session, &refused, &warnings, json, 1),
+        Ok(_) if !refused.is_empty() => {
+            let errors = contract::cap_diagnostics(refused);
+            return report_all(session, &errors, &warnings, json, 1);
+        }
         Ok(compiled) => compiled,
         Err(mut errors) => {
-            let compile_refused = errors.len() > words;
             let leading: Vec<_> = errors.drain(..words).collect();
             errors.extend(refused);
-            if compile_refused
-                && !errors
-                    .iter()
-                    .any(|e| contract_syntax::migrate::is_retired(&e.id))
+            if !errors
+                .iter()
+                .any(|e| contract_syntax::migrate::is_retired(&e.id))
             {
                 errors = contract::cap_diagnostics(errors);
             }

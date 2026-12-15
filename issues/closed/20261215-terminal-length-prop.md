@@ -1,6 +1,7 @@
 # A component prop bypasses terminal cell lengths
 
-**Status:** Open
+**Status:** Closed
+**Resolution:** Terminal admission checks the expanded view and unused definitions, including typed arguments. Tests cover pixel and cell lengths, unused definitions and discarded content.
 **Systems:** Contract CLI, terminal
 **Author:** Compiler and motion audit
 **Date:** 2026-12-15

@@ -1,6 +1,7 @@
 # Main app shortcuts and intents prevent watch and terminal builds
 
-**Status:** Open
+**Status:** Closed
+**Resolution:** The compiler scopes GUI shortcuts and intent faces to the main entry. Tests exercise both secondary entry points with both manifest sections and retain the main build’s refusals.
 **Systems:** Contract compiler, watch and terminal entries
 **Author:** Compiler and motion audit
 **Date:** 2026-12-15

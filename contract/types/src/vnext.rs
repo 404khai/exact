@@ -43,17 +43,18 @@ pub(crate) fn check_children(file: &File, types: &mut Types, sink: &mut Sink) {
             !contract_syntax::inline::device_fact(r) && exact_plan::host_owned_source(&r.source)
         });
         if let Some(r) = host.filter(|_| !is_route_comp) {
-            let root = &file.components[0].name;
+            let root = crate::tasks::declared_name(&file.components[0]);
+            let child = crate::tasks::declared_name(c);
             sink.push(TypeError::new("type-child-resource", format!(
                     "`{}` is the host's, one answer for the app, so only the root (`{root}`) may declare a resource of it; `{}` is a child. Declare `resource {} = {}(…)` in `{root}` and pass `{}` its value as a prop",
-                    r.source, c.name, r.name, r.source, c.name
+                    r.source, child, r.name, r.source, child
                 ), r.span));
         }
         if let Some(task) = c.tasks.first() {
             sink.push(TypeError::new(
                 "type-child-resource", // The rule and the root lead: a root written
                 // below its helpers reads as the child.
-                crate::tasks::child_owns(&file.components[0].name, c),
+                crate::tasks::child_owns(crate::tasks::declared_name(&file.components[0]), c),
                 task.span,
             ));
         }

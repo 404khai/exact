@@ -1,6 +1,7 @@
 # A child component refusal reveals its generated name
 
-**Status:** Open
+**Status:** Closed
+**Resolution:** Host resource and task errors use the declaration part of each component identity. A conflicting import tests both refusal paths.
 **Systems:** Contract type diagnostics
 **Author:** Compiler and motion audit
 **Date:** 2026-12-15

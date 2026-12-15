@@ -1,6 +1,7 @@
 # The compiler offers an automatic import edit in an installed package
 
-**Status:** Open
+**Status:** Closed
+**Resolution:** The loader and formatter share the same test for an app-owned target. Tests compare the guidance for an installed package and an app file.
 **Systems:** Contract loader, diagnostics
 **Author:** Compiler and motion audit
 **Date:** 2026-12-15

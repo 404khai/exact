@@ -1,6 +1,7 @@
 # Native module diagnostics suggest calls that are out of scope
 
-**Status:** Open
+**Status:** Closed
+**Resolution:** Repair examples resolve the module name through the calling file’s imports. Tests cover source, send and no-answer calls through aliases.
 **Systems:** Contract module diagnostics
 **Author:** Compiler and motion audit
 **Date:** 2026-12-15

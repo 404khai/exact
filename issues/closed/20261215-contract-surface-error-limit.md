@@ -1,6 +1,7 @@
 # A build reports every invalid game argument past the diagnostic limit
 
-**Status:** Open
+**Status:** Closed
+**Resolution:** Surface-only refusals use the ordinary diagnostic cap in both CLI formats, after any leading data diagnostics. Regression tests compare the first reported sites.
 **Systems:** Contract CLI, game surfaces
 **Author:** Compiler and motion audit
 **Date:** 2026-12-15
