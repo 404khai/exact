@@ -2236,7 +2236,7 @@ summary = "Build Web or Mac, stamp iOS, or export mobile packages."
 description = """
 Use --release with play or app-store, --store-input, --expect and a fresh
 --out. --plan checks inputs offline without signing. A blocked plan exits zero.
-Xcode links local Swift modules. Use --profile app-drop for a device IPA."""
+Xcode links Swift modules. Use --profile app-drop for an IPA or APK."""
 handler = "crate::ops::release::build"
 hosts = ["web", "ios", "android", "macos", "windows"]
 host_optional = true
@@ -2245,7 +2245,7 @@ flags = [
   { name = "plan", help = "Show the host and blockers without building or downloading." },
   { name = "unsigned", help = "Emit an unsigned .app and entitlements.plist." },
   { name = "allow-unpinned-host-pack", help = "Allow an iOS --host-pack whose commit differs from core.commit (ABI and digest checks still apply)." },
-  { name = "export-host-pack", help = "Save this macOS release Core archive and manifest in MacHostPack." },
+  { name = "export-host-pack", help = "Save this macOS Core archive and manifest in MacHostPack." },
   { name = "dmg", help = "Package a macOS --release .app bundle into a UDZO .dmg image." },
 ]
 args = [
@@ -2254,7 +2254,7 @@ args = [
   { name = "profile", type = "string", required = false, help = "E7 distribution profile: app-store, play, enterprise, app-drop, or direct." },
   { name = "sdk", type = "string", required = false, help = "iOS SDK family: device (default) or simulator." },
   { name = "out", type = "string", required = false, help = "Output directory for built or stamped artifacts." },
-  { name = "host-pack", type = "string", required = false, help = "Trusted unpacked iOS host pack or matching macOS release MacHostPack directory." },
+  { name = "host-pack", type = "string", required = false, help = "Trusted unpacked iOS host pack or matching macOS MacHostPack directory." },
   { name = "bundle-id", type = "string", required = false, help = "Override CFBundleIdentifier without mutating app.json." },
   { name = "version", type = "string", required = false, help = "Override CFBundleShortVersionString without mutating app.json." },
   { name = "build-number", type = "string", required = false, help = "Override CFBundleVersion without mutating app.json." },

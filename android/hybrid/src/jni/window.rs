@@ -1,8 +1,5 @@
 //! Multi-window `ExactApp`, `NavSnapshot`, `WindowIntent`, auth-fence, and foldable
-//! hinge JNI exports (`LLP 1212.003` D3). Gated on `exact_core_product` so unrouted
-//! products strip them via `--gc-sections`.
-
-#![cfg(exact_core_product)]
+//! hinge JNI exports (`LLP 1212.003` D3).
 
 use super::raw::{exception_pending, new_byte_array, read_byte_array, throw_refusal};
 use super::{

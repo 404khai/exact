@@ -7,13 +7,14 @@ item from **All counts**. The app keeps counts locally and does not save camera 
 
 ## Run the example
 
-Copy this directory outside the checkout and work from the copy. For Apple
-targets use the installed CLI and a matching host pack. The Swift files in
+Copy this directory outside the checkout and work from the copy. Pin a
+toolchain release that includes the example's platform builders. The Swift files in
 each `apple/` directory compile for iOS and macOS.
 
 ```sh
 exact build ios --sdk simulator
-exact build macos --release --host-pack "$MAC_HOST_PACK"
+exact build macos --release
+exact build ios --profile app-drop
 ```
 
 For web, run `bun install --ignore-scripts --frozen-lockfile` and
@@ -32,9 +33,12 @@ once and verify the digest before copying it to the two provider directories.
   for provider in labels camera; do
     cp "$jar" "modules/$provider/android/core-3.5.3.jar"
   done
-  exact build android
+  exact build android --profile app-drop
 )
 ```
+
+The AppDrop builds leave a device IPA and a test-signed APK on disk. Upload
+the file shown by the command when ready to share the preview.
 
 ## Check the providers
 

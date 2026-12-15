@@ -600,15 +600,15 @@ fn build_mobile(
     release: bool,
 ) -> Outcome {
     let ios = platform == ReleasePlatform::Ios;
-    let app_drop = ios
-        && profile == DistributionProfile::AppDrop
-        && SdkTarget::parse(request.string("sdk").unwrap_or("device")).ok()
-            == Some(SdkTarget::Device);
+    let app_drop = profile == DistributionProfile::AppDrop
+        && (!ios
+            || SdkTarget::parse(request.string("sdk").unwrap_or("device")).ok()
+                == Some(SdkTarget::Device));
     if (ios && profile == DistributionProfile::Play)
         || (!ios && profile == DistributionProfile::AppStore)
         || (!release && profile != DistributionProfile::Direct && !app_drop)
     {
-        return usage("Use app-store for an iOS release, play for an Android release, direct for development, or app-drop for iOS devices.");
+        return usage("Use app-store for an iOS release, play for an Android release, direct for development, or app-drop for device IPAs and Android APKs.");
     }
     if ios && release && request.string("sdk").is_some_and(|sdk| sdk != "device") {
         return usage("An iOS release requires --sdk device.");
@@ -659,7 +659,7 @@ fn build_mobile(
         ),
         (ReleasePlatform::Ios, _) => (
             "ipa",
-            "Building an iOS release from source for this profile requires a per-app catalogue link.",
+            "Building an iOS release from source for this profile requires a per-app catalogue link. For an AppDrop preview use exact build ios --profile app-drop without --release.",
         ),
         (_, DistributionProfile::Play) => (
             "aab",
@@ -668,10 +668,16 @@ fn build_mobile(
         _ => ("apk", "The Android APK packager is unavailable."),
     };
     let host = request.host.unwrap();
-    let local_apk = !ios && profile == DistributionProfile::Direct;
+    let local_apk = !ios && (profile == DistributionProfile::Direct || app_drop);
     let mut blockers = Vec::new();
     if !local_apk {
         blockers.push(missing.to_owned());
+    } else if std::env::var_os("EXACT_TOOLCHAIN_ROOT").is_some() {
+        if request.flag("plan") {
+            if let Err(message) = installed_builder(request, exact_toolchain::Use::AndroidBuild) {
+                blockers.push(message);
+            }
+        }
     } else if !android_builder_root()
         .join("android/hybrid/build.sh")
         .is_file()
@@ -737,10 +743,43 @@ fn build_mobile(
     outcome
 }
 
+// A plan only inspects the pin. The actual build resolves it against the
+// origin and cache chosen by the bootstrap, before starting any host tools.
+fn installed_builder(
+    request: &Request,
+    usage: exact_toolchain::Use,
+) -> Result<Option<PathBuf>, String> {
+    let Some(root) = std::env::var_os("EXACT_TOOLCHAIN_ROOT").map(PathBuf::from) else {
+        return Ok(None);
+    };
+    let core = exact_toolchain::manifest(&root).map_err(|e| e.to_string())?;
+    let [name] = exact_toolchain::parts_for(usage) else {
+        return Err("Expected a single native builder part.".into());
+    };
+    let name = *name;
+    if !core.parts.contains_key(name) {
+        if usage == exact_toolchain::Use::AndroidBuild
+            && root.join("android/hybrid/build.sh").is_file()
+        {
+            return Ok(Some(root));
+        }
+        return Err(format!(
+            "This toolchain omits {name}. Select a toolchain release that includes {name}."
+        ));
+    }
+    if request.flag("plan") {
+        return Ok(None);
+    }
+    let mut installed = exact_toolchain::install_core_parts(&root, &core, usage, &request.cwd)
+        .map_err(|e| e.to_string())?;
+    installed
+        .remove(name)
+        .map(|part| Some(part.directory))
+        .ok_or_else(|| format!("No installed {name} for this toolchain."))
+}
+
 fn android_builder_root() -> PathBuf {
-    std::env::var_os("EXACT_TOOLCHAIN_ROOT")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| Path::new(env!("CARGO_MANIFEST_DIR")).join(".."))
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("..")
 }
 
 fn build_android(
@@ -753,7 +792,8 @@ fn build_android(
     if !app.join("app.contract").is_file() {
         return Err("Run exact build android in an app directory with app.contract.".into());
     }
-    let root = android_builder_root();
+    let root = installed_builder(request, exact_toolchain::Use::AndroidBuild)?
+        .unwrap_or_else(android_builder_root);
     let builder = root.join("android/hybrid/build.sh");
     if !builder.is_file() {
         return Err("This toolchain has no Android builder. Use a source toolchain with android/hybrid/build.sh and the Android SDK.".into());
@@ -795,7 +835,7 @@ fn build_android(
     std::fs::rename(&apk, &dest).map_err(|e| format!("{}: {e}", dest.display()))?;
     let mut result = Outcome::new(
         json!({
-            "target": "android", "release": release, "profile": "direct",
+            "target": "android", "release": release, "profile": profile.as_str(),
             "build_mode": mode, "bundle": dest, "signing": "local-test",
             "permits_native_code_ota": profile.permits_native_code_ota(),
             "privacy_manifest": null, "symbol_archive": null,
@@ -922,14 +962,8 @@ fn build_macos(
             .lost("No macOS release was published.")
             .expected("exact build macos --release [--dmg] [--sign-identity <identity> [--notary-profile <profile>]]")])
     };
-    if (dmg
-        || sign_identity.is_some()
-        || notary_profile.is_some()
-        || host_pack.is_some()
-        || export_host_pack)
-        && !release
-    {
-        return malformed("packaging, signing and prebuilt archives require --release on macOS");
+    if (dmg || sign_identity.is_some() || notary_profile.is_some()) && !release {
+        return malformed("packaging and signing require --release on macOS");
     }
     if request.flag("allow-unpinned-host-pack") || (host_pack.is_some() && export_host_pack) {
         return malformed("choose either --export-host-pack or a matching --host-pack for macOS");
@@ -956,7 +990,21 @@ fn build_macos(
         }
     };
     let flavor = if release { "release" } else { "development" };
+    let builder = if export_host_pack && std::env::var_os("EXACT_TOOLCHAIN_ROOT").is_some() {
+        Err("Export a macOS host pack from the source build of this CLI.".into())
+    } else if host_pack.is_some() || export_host_pack {
+        Ok(host_pack)
+    } else {
+        installed_builder(request, exact_toolchain::Use::MacosBuild)
+            .map(|root| root.map(|dir| dir.join("macos")))
+    };
     if plan_only {
+        let blockers = builder.err().into_iter().collect::<Vec<_>>();
+        let state = if blockers.is_empty() {
+            "prepared"
+        } else {
+            "blocked"
+        };
         return Outcome::new(
             json!({
                 "target": "macos",
@@ -968,6 +1016,8 @@ fn build_macos(
                 "permits_native_code_ota": profile.permits_native_code_ota(),
                 "distributable": false,
                 "notarized": false,
+                "state": state,
+                "blockers": blockers,
                 "macos_host_pack": null,
                 "privacy_manifest": null,
                 "symbol_archive": null,
@@ -978,7 +1028,13 @@ fn build_macos(
                 "signed": null,
                 "bundle": null,
             }),
-            format!("build macos ({}, plan): ok", profile.as_str()),
+            format!(
+                "build macos ({}, plan): {state} {}",
+                profile.as_str(),
+                blockers.join(" ")
+            )
+            .trim_end()
+            .to_owned(),
         );
     }
     if !unsigned && !cfg!(target_os = "macos") {
@@ -993,6 +1049,15 @@ fn build_macos(
         version_override: request.string("version").map(str::to_owned),
         build_number_override: request.string("build-number").map(str::to_owned),
         signing_identity: sign_identity.map(str::to_owned),
+    };
+    let host_pack = match builder {
+        Ok(pack) => pack,
+        Err(message) => {
+            return Outcome::refused(vec![Diagnostic::new(
+                ids::BUILD_PRODUCER_UNAVAILABLE,
+                message,
+            )])
+        }
     };
     let artifacts = exact_macos::package::ReleaseOptions {
         dmg,
@@ -1010,8 +1075,13 @@ fn build_macos(
                 return macos_build_refusal(&request.cwd, *failure);
             }
             Err(exact_macos::build::BuildError::Tool(e)) => {
+                let id = if e.starts_with(exact_macos::build::HOST_PACK_ERROR) {
+                    ids::BUILD_PRODUCER_UNAVAILABLE
+                } else {
+                    ids::CLI_INTERNAL
+                };
                 return Outcome::refused(vec![
-                    Diagnostic::new(ids::CLI_INTERNAL, e).lost("The macOS build did not complete.")
+                    Diagnostic::new(id, e).lost("The macOS build did not complete.")
                 ]);
             }
         };

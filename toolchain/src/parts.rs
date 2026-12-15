@@ -14,6 +14,8 @@ pub fn parts_for(usage: Use) -> &'static [&'static str] {
         Use::Browser => &["javascript", "browser"],
         Use::IosDeviceStamp => &["ios-dev-host"],
         Use::IosSimStamp => &["ios-sim-host"],
+        Use::AndroidBuild => &["android-builder"],
+        Use::MacosBuild => &["macos-host"],
     }
 }
 /// Install the parts selected by a command launched from a packed core.

@@ -540,6 +540,56 @@ fn replies(tree: &Tree, parts: &[Packed]) -> Vec<(Vec<u8>, String)> {
 }
 
 #[test]
+fn native_builders_fetch_only_the_selected_pin_once() {
+    for (usage, component, name) in [
+        (
+            Use::AndroidBuild,
+            Component::AndroidBuilder,
+            "android-builder",
+        ),
+        (Use::MacosBuild, Component::MacosHost, "macos-host"),
+    ] {
+        assert_eq!(parts_for(usage), &[name]);
+        if component.validate_pack_target(TARGET).is_err() {
+            continue;
+        }
+        let tree = Tree::new();
+        let pack = tree.pack();
+        let entry = pack.directory.join(component_entry(component, TARGET));
+        std::fs::create_dir_all(entry.parent().unwrap()).unwrap();
+        std::fs::write(entry, "fixture").unwrap();
+        let part = pack_component(&pack, component, BTreeMap::new()).unwrap();
+        let mut core = manifest();
+        let (url, server) = serve_all(replies(&tree, std::slice::from_ref(&part)));
+        let fetch = tree.fetch(&"a".repeat(64), url);
+        let install =
+            |core: &Manifest, usage| install_parts(&fetch, core, usage, &[name], &beside(&fetch));
+        assert_eq!(
+            install(&core, usage).unwrap_err().code,
+            "toolchain.unpinned-part"
+        );
+        core.parts.insert(
+            name.into(),
+            Part {
+                sha256: part.hash,
+                archive_bytes: part.archive_bytes,
+            },
+        );
+        assert_eq!(
+            install(&core, Use::Hostless).unwrap_err().code,
+            "toolchain.unused-part"
+        );
+        assert!(!fetch.cache.exists());
+        assert_eq!(
+            install(&core, usage).unwrap()[name].fetched_bytes,
+            part.archive_bytes
+        );
+        server.join().unwrap();
+        assert_eq!(install(&core, usage).unwrap()[name].fetched_bytes, 0);
+    }
+}
+
+#[test]
 fn only_a_used_part_is_fetched_from_the_real_origin() {
     let tree = Tree::new();
     let (core, parts) = two_parts(&tree);

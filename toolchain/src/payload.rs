@@ -472,6 +472,8 @@ fn verify_walk(
                 }
             }
             Component::Core
+            | Component::AndroidBuilder
+            | Component::MacosHost
             | Component::Javascript
             | Component::WebBake
             | Component::ManagedRust => {

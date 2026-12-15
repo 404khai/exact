@@ -1132,6 +1132,19 @@ pub(crate) fn verify_hybrid_with(
         routes = exact_module_schema::local::protocol_routes(app)?;
     }
     crate::native_views::protocol::validate(&decoded_plan, &routes)?;
+    if !routes.is_empty() {
+        for required in [
+            "Java_exact_android_Native_appCreate",
+            NATIVE_IN_APP_EXPORT,
+            "Java_exact_android_Native_open",
+        ] {
+            if !android_exports.contains(required) {
+                return Err(format!(
+                    "Android protocol routes need {required} in {HYBRID_LIB}"
+                ));
+            }
+        }
+    }
     {
         let plan = &decoded_plan;
         let needs_vectors = exact_core_link::plan_uses_vectors(plan);

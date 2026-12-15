@@ -72,7 +72,7 @@ app_name="${app_name:-Exact}"
 installed=0
 storage="$root/target/android"
 export_kit="${EXACT_ANDROID_EXPORT:-}"
-if [ -f "$root/android/recipe" ]; then
+if [ -d "$root/android/hosts" ]; then
     installed=1
     storage="${XDG_CACHE_HOME:-$HOME/.cache}/exact/android"
     if [ -n "$play_input$export_kit" ] || [ "$use_core" != 1 ]; then
@@ -91,19 +91,36 @@ host_tool() (
 )
 android_recipe() {
     # The version script's contents matter. Its absolute producer path does not.
-    python3 -I - "$stage" "$1" "$profile" "${rustflags% -C link-arg=-Wl,--version-script=*}" "$cargo_feature_flags" <<'PYEOF'
+    python3 -I - "$stage" "$1" "$links" "$profile" "${rustflags% -C link-arg=-Wl,--version-script=*}" "$cargo_feature_flags" <<'PYEOF'
 from hashlib import sha256
 from pathlib import Path
 import sys
 stage = Path(sys.argv[1])
 key = sha256()
-for arg in sys.argv[3:]:
+key.update(b"product" if sys.argv[3] else b"dynamic")
+for arg in sys.argv[4:]:
     key.update(arg.encode() + b"\0")
-for path in (stage / "jni.map", stage / "core-links.rs", Path(sys.argv[2])):
+if sys.argv[3]:
+    key.update(sha256(Path(sys.argv[3]).read_bytes()).digest())
+for path in (stage / "jni.map", Path(sys.argv[2])):
     key.update(sha256(path.read_bytes()).digest())
 print(key.hexdigest())
 PYEOF
 }
+# The pinned part groups libraries by emitter flags. Only a library whose
+# digest completes the recipe for this plan and profile can enter the APK.
+select_android_library() (
+    for dir in "$1"/*; do
+        lib="$dir/libexact_android.so"
+        [ -f "$lib" ] || continue
+        if [ "$(android_recipe "$lib")" = "${dir##*/}" ]; then
+            cp "$lib" "$2" || exit 1
+            [ "$(android_recipe "$2")" = "${dir##*/}" ] && exit 0
+            exit 1
+        fi
+    done
+    return 1
+)
 out_apk="${out_apk:-$storage/$pkg.apk}"
 
 out_dir=$(dirname -- "$out_apk")
@@ -504,12 +521,14 @@ fi
 selection="${has_images}-${has_vectors}-${has_tier2}-${has_fonts}-${has_font_typography}-${has_scene_admission}-${has_colour_roles}"
 link_dir="$root/target/android/core-link-$selection"
 if [ "$installed" = 1 ]; then
-    if [ -n "$world_game" ] || [ "$(cat "$root/android/selection")" != "$link_cfg" ]; then
-        echo "This plan needs a different Android host selection. Request a matching kit." >&2
+    key=$(python3 -I -c 'import hashlib,sys;print(hashlib.sha256(sys.argv[1].encode()).hexdigest())' "$link_cfg")
+    emitter="$root/bin/android/$key/android-link"
+    if [ -n "$world_game" ] || [ ! -x "$emitter" ]; then
+        echo "This toolchain lacks Android selection $selection ($profile). Select a release that includes these features." >&2
         exit 1
     fi
     # shellcheck disable=SC2086
-    "$root/bin/android/android-link" "$stage/assets/app.plan" "$stage/core-links.rs" $link_extra_flags
+    "$emitter" "$stage/assets/app.plan" "$stage/core-links.rs" $link_extra_flags
 else
     # shellcheck disable=SC2086
     (
@@ -517,8 +536,13 @@ else
         host_tool exact-core-link "$stage/assets/app.plan" "$stage/core-links.rs" $link_extra_flags
     )
 fi
+# Published module previews admit each plan above, then read its styles and
+# layout through the dynamic engine. Releases keep the emitted product links.
 links=""
-if [ "$use_core" = "1" ]; then
+if [ "$use_core" = 1 ] && {
+    [ "$profile" != host-dev ] || [ "$has_native_views$has_local_calls" = "00" ] ||
+        { [ -z "$export_kit" ] && [ "$installed" = 0 ]; }
+}; then
     links="$stage/core-links.rs"
     rustflags="--cfg exact_core_product $rustflags"
 fi
@@ -527,9 +551,8 @@ if [ "$profile" = web ] && [ "$installed" = 0 ]; then sysroot=$(rustc --print sy
 # All packages build and copy the same Cargo cdylib.
 android_lock="$root/target/android/android-target.lock"
 if [ "$installed" = 1 ]; then
-    cp "$root/android/libexact_android.so" "$stage/unstripped/libexact_android.so"
-    if [ "$(android_recipe "$stage/unstripped/libexact_android.so")" != "$(cat "$root/android/recipe")" ]; then
-        echo "Android host, profile or app links changed. Request a matching kit." >&2
+    if ! select_android_library "$root/android/hosts/$key" "$stage/unstripped/libexact_android.so"; then
+        echo "No verified Android library for selection $selection ($profile) and these native links. Select a toolchain release with this host." >&2
         exit 1
     fi
 elif [ "$profile" = "web" ] && [ -n "$sysroot" ] && [ -d "$sysroot/lib/rustlib/src/rust/library/std" ]; then

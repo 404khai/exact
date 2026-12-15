@@ -312,7 +312,10 @@ fn ios_check_locates_each_unpresented_control_alongside_engine_refusals() {
         uses("host.ios.unpresented-control.datetime-local"),
         [("app.contract", 4), ("app.contract", 6)]
     );
-    assert!(uses("host.ios.unpresented-control.file").is_empty());
+    assert!(!out
+        .findings
+        .iter()
+        .any(|finding| { finding.actual.as_deref() == Some("host.ios.unpresented-control.file") }));
     assert_eq!(uses("value.style.user_select"), [("app.contract", 7)]);
     assert_eq!(out.result["errors"], 2, "{:?}", out.findings);
 }
@@ -812,11 +815,9 @@ fn build_macos_notarization_requires_an_explicit_direct_release_identity() {
 }
 
 #[test]
-fn mac_host_packs_require_one_pinned_release_operation() {
+fn mac_host_packs_require_one_pinned_operation() {
     for bad in [
         "ios --release --export-host-pack",
-        "macos --export-host-pack",
-        "macos --host-pack Pack",
         "macos --release --host-pack Pack --allow-unpinned-host-pack",
         "macos --release --host-pack Pack --export-host-pack",
     ] {
@@ -824,8 +825,13 @@ fn mac_host_packs_require_one_pinned_release_operation() {
         let (refusal, _) = run(&cmd, &[]);
         assert_eq!(refusal.verdict, Verdict::Usage, "{cmd}");
     }
-    for flags in ["--host-pack Pack", "--export-host-pack"] {
-        let cmd = format!("exact build macos --release --plan {flags}");
+    for flags in [
+        "--host-pack Pack",
+        "--export-host-pack",
+        "--release --host-pack Pack",
+        "--release --export-host-pack",
+    ] {
+        let cmd = format!("exact build macos --plan {flags}");
         let (preview, _) = run(&cmd, &[]);
         assert_eq!(
             preview.verdict,

@@ -420,3 +420,22 @@ fn seeded_elf64_multiple_pt_dynamic_headers_are_refused() {
     assert_eq!(err.code, "toolchain.payload-invalid");
     assert!(err.reason.contains("multiple PT_DYNAMIC"), "{}", err.reason);
 }
+
+#[test]
+fn seeded_native_build_parts_match_the_build_machine() {
+    for (name, entry) in [
+        ("android-builder", "android/hybrid/build.sh"),
+        ("macos-host", "macos/index.json"),
+    ] {
+        let part = Component::from_part_name(name).expect("native builder part");
+        assert_eq!(component_entry(part, MAC), entry);
+        assert!(part.accepts_host_target(MAC, MAC).is_ok());
+        assert!(part.accepts_host_target(MAC, LINUX).is_err());
+        assert!(part
+            .accepts_host_target("aarch64-linux-android", MAC)
+            .is_err());
+        if name == "macos-host" {
+            assert!(part.validate_pack_target(LINUX).is_err());
+        }
+    }
+}
