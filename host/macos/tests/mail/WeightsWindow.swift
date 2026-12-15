@@ -177,6 +177,40 @@ extension ExactMacAppDelegate {
     precondition(lookups == 11, "retained a font after the update")
   }
 
+  @MainActor private func checkInheritedInk(_ text: SceneTextView, _ icon: SceneVectorView) {
+    let row = text.superview!
+    let bar = icon.superview!
+    let original = (row.appearance, bar.appearance)
+    defer { (row.appearance, bar.appearance) = original }
+    let shape = icon.layer!.sublayers!.first!.sublayers!.compactMap { $0 as? CAShapeLayer }.first!
+    var failures: [String] = []
+    for name: NSAppearance.Name in [
+      .aqua, .vibrantLight, .accessibilityHighContrastVibrantLight, .accessibilityHighContrastAqua,
+      .darkAqua, .vibrantDark, .accessibilityHighContrastVibrantDark,
+      .accessibilityHighContrastDarkAqua,
+    ] {
+      let drawing = NSAppearance(named: name)!
+      row.appearance = drawing
+      bar.appearance = drawing
+      text.updateLayer()
+      icon.repaint()
+      let image = text.layer!.contents! as! CGImage
+      let bytes = image.dataProvider!.data! as Data
+      let peak = stride(from: 3, to: bytes.count, by: 4).map { bytes[$0] }.max()!
+      drawing.performAsCurrentDrawingAppearance {
+        let expected = NSColor.labelColor.cgColor
+        if abs(CGFloat(peak) - expected.alpha * 255) > 1 {
+          failures.append("text \(name.rawValue) alpha \(peak) expected \(expected.alpha * 255)")
+        }
+        if shape.strokeColor != expected {
+          failures.append(
+            "vector \(name.rawValue) alpha \(shape.strokeColor!.alpha) expected \(expected.alpha)")
+        }
+      }
+    }
+    if !failures.isEmpty { fatalError(failures.joined(separator: ", ")) }
+  }
+
   @MainActor func exerciseWindow() {
     checkUpdateFonts()
     checkLabelMeasurements()
@@ -343,6 +377,8 @@ extension ExactMacAppDelegate {
       }
       check(false, 2)
     }
+    checkInheritedInk(
+      host.views[find("title-0")!] as! SceneTextView, host.views[find("plus")!] as! SceneVectorView)
     let size = host.bounds.size
     func move(_ scale: CGFloat, _ heavy: Bool) {
       let before = host.snapshot!.header.revision
