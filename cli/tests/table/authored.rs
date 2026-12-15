@@ -215,6 +215,27 @@ fn check_pairs_unsupported_bindings_with_their_own_repairs() {
             &format!("exact check {host}"),
             &[("app.contract", source.as_bytes())],
         );
+        let ios_only = [
+            ("style.control_size", "-exact-control-size", "default size"),
+            (
+                "list.window-policy",
+                "scroll-start",
+                "scroll-start=\"start\"",
+            ),
+            ("prop.wakelock", "wakelock", "awake"),
+        ];
+        for (key, _, _) in ios_only {
+            assert_eq!(
+                report
+                    .findings
+                    .iter()
+                    .any(|d| d.actual.as_deref().is_some_and(|actual| {
+                        actual.strip_prefix("value.").unwrap_or(actual) == key
+                    })),
+                host != "ios",
+                "{host} {key} {report:?}"
+            );
+        }
         for (key, spelling, hint) in [
             if host == "ios" {
                 (
@@ -225,15 +246,11 @@ fn check_pairs_unsupported_bindings_with_their_own_repairs() {
             } else {
                 ("style.field_sizing", "field-sizing", "rows")
             },
-            ("style.control_size", "-exact-control-size", "default size"),
-            ("prop.wakelock", "wakelock", "awake"),
             ("prop.orientationlock", "orientationlock", "orientation"),
-            (
-                "list.window-policy",
-                "scroll-start",
-                "scroll-start=\"start\"",
-            ),
-        ] {
+        ]
+        .into_iter()
+        .chain(ios_only.into_iter().filter(|_| host != "ios"))
+        {
             let diagnostic = report
                 .findings
                 .iter()

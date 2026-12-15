@@ -149,7 +149,9 @@ pub fn plan_uses_material(p: &Plan) -> bool {
             _ => false,
         },
         BindingKind::Style => {
-            b.id == StyleId::GlassTint as u16 && word_binding_active(&b, is_active_glass_tint)
+            b.id == StyleId::ControlSize as u16
+                || b.id == StyleId::GlassTint as u16
+                    && word_binding_active(&b, is_active_glass_tint)
         }
     })
 }
@@ -178,7 +180,7 @@ pub fn plan_uses_window_commands(p: &Plan) -> bool {
 /// Host commands share one ordered drain (LLP 1258.001 D3).
 pub fn plan_uses_host_commands(p: &Plan) -> bool {
     exact_core_plan::any_command(p, |name, argc| {
-        matches!(name, "setScheme" | "focus" | "blur") || window_command(name, argc)
+        matches!(name, "setScheme" | "focus" | "blur" | "selectText") || window_command(name, argc)
     })
 }
 
