@@ -1,0 +1,94 @@
+@main @MainActor
+struct PatternedBorderProbe {
+  static func main() {
+    let host = SessionView()
+    let layer = CALayer()
+    var p = ExactScenePaint()
+    p.node = 1
+    p.top = 1
+    p.top_light = .max
+    p.top_dark = .max
+
+    func setPattern(_ styles: UInt32) {
+      host.snapshot!.patterns[p.node] = ExactSceneBorderPattern(node: p.node, patterns: styles)
+    }
+
+    // Keep the layer and the width and colour while changing only the side style.
+    func render(_ width: Int, _ height: Int, scale: Int = 2) -> [UInt8] {
+      let (w, h) = (width * scale, height * scale)
+      layer.contentsScale = CGFloat(scale)
+      let size = CGSize(width: width, height: height)
+      layer.frame = CGRect(origin: .zero, size: size)
+      host.paint(p, size, on: layer)
+      var pixels = [UInt8](repeating: 0, count: w * h)
+      pixels.withUnsafeMutableBytes { bytes in
+        let ctx = CGContext(
+          data: bytes.baseAddress, width: w, height: h, bitsPerComponent: 8,
+          bytesPerRow: w, space: CGColorSpaceCreateDeviceGray(),
+          bitmapInfo: CGImageAlphaInfo.none.rawValue)!
+        ctx.translateBy(x: 0, y: CGFloat(h))
+        ctx.scaleBy(x: CGFloat(scale), y: -CGFloat(scale))
+        layer.render(in: ctx)
+      }
+      return pixels
+    }
+
+    let solid = render(23, 1)
+    precondition(solid.allSatisfy { $0 == 255 }, "a divider begins solid")
+    setPattern(SceneKernelBorderStyle.dashed.rawValue)
+    // At 23 points five 3-point dashes and four 2-point gaps fit exactly.
+    let dashes = (0..<92).map { UInt8(($0 % 46) % 10 < 6 ? 255 : 0) }
+    precondition(render(23, 1) == dashes, "a dashed divider must begin and end in ink")
+    let stroke = layer.sublayers!.first!
+    precondition(
+      render(23, 1) == dashes && layer.sublayers?.first === stroke, "reuse unchanged ink")
+
+    setPattern(SceneKernelBorderStyle.dotted.rawValue)
+    let dots = (0..<92).map { UInt8(($0 % 46) % 4 < 2 ? 255 : 0) }
+    precondition(render(23, 1) == dots, "thin dots alternate one width of ink and space")
+
+    host.snapshot!.patterns[p.node] = nil
+    precondition(render(23, 1) == solid, "removing only the pattern restores solid ink")
+
+    setPattern(SceneKernelBorderStyle.dashed.rawValue)
+    precondition(render(5, 1).allSatisfy { $0 == 255 }, "a short divider must stay visible")
+
+    p.right = 2
+    p.right_light = .max
+    p.right_dark = .max
+    setPattern(SceneKernelBorderStyle.dashed.rawValue << 8)
+    let mixed = render(32, 22)
+    let edge = (0..<44).map { mixed[$0 * 64 + 62] }
+    precondition(edge.contains(0) && edge.contains(255), "the second byte styles the right edge")
+    precondition(mixed.prefix(60).allSatisfy { $0 == 255 }, "the adjacent side stays solid")
+
+    p.right = 0
+    p.top = 4
+    setPattern(SceneKernelBorderStyle.dotted.rawValue)
+    let thick = render(20, 4)
+    precondition(thick[0] < 8 && thick[4 * 40 + 4] > 247, "wide dots must have round caps")
+
+    // Two half-point strokes sharing a clip can darken the opposite edge at 3×.
+    p.top = 0.5
+    p.right = 0.5
+    p.bottom = 0.5
+    p.left = 0.5
+    p.left_light = .max
+    p.left_dark = .max
+    p.bottom_light = .max
+    p.bottom_dark = .max
+    setPattern(SceneKernelBorderStyle.dashed.rawValue * 0x0101_0101)
+    p.top_left_x = 11
+    p.top_left_y = 11
+    p.top_right_x = 11
+    p.top_right_y = 11
+    p.bottom_right_x = 11
+    p.bottom_right_y = 11
+    p.bottom_left_x = 11
+    p.bottom_left_y = 11
+    let curved = render(117, 49, scale: 3)
+    let inner = curved[(351 + 33)..<(702 - 33)]
+    precondition(curved[0] == 0 && inner.contains(0), "keep the rounded outline and its gaps")
+    precondition((55...73).contains(inner.max()!), "only the top side paints its inner edge")
+  }
+}

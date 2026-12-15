@@ -585,7 +585,7 @@ impl CoreSession {
                     e.border = Default::default();
                 }
                 if seeds.clip_blind {
-                    e.scroll = None;
+                    e.clear_scroll();
                 }
                 (e.bits() != 0 || e.has_extra()).then_some(e)
             });

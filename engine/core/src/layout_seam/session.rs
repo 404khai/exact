@@ -294,6 +294,22 @@ impl SessionInputs {
     }
 }
 impl CoreSession {
+    /// Link the declarations whose paint reads the body, including repeated mounts.
+    pub fn link_body_paint(&mut self, reads: impl Fn(u32, Option<u32>) -> bool + 'static) {
+        let held = self
+            .layout
+            .named
+            .get_or_insert_with(|| named::BODY_READERS.hold());
+        held.paint = Some(Box::new(reads));
+    }
+
+    /// Drop the previous design's lookup after its live mounts have been rebound.
+    pub fn clear_body_paint(&mut self) {
+        if let Some(held) = self.layout.named.as_mut() {
+            held.paint = None;
+        }
+    }
+
     /// Set native button caption sizing for current and future layout drivers (`LLP 1258.003` D1).
     pub fn set_native_button_sizing(&mut self, enabled: bool) {
         self.layout_links.native_button_sizing = enabled;
@@ -721,7 +737,9 @@ impl Turn<'_> {
         space: Constraints,
         site: StyleSite,
     ) -> Result<SlotId, CoreFault> {
-        self.layout_node_before(text, parent, kind, space, site, None)
+        let id = self.layout_node_before(text, parent, kind, space, site, None)?;
+        self.body_paint(id, None)?;
+        Ok(id)
     }
     pub(crate) fn layout_node_before(
         &mut self,
@@ -755,6 +773,34 @@ impl Turn<'_> {
                 s.insert_child(p, id, before)?;
             }
             Ok(id)
+        })
+    }
+    pub(crate) fn body_paint(
+        &mut self,
+        id: SlotId,
+        declaration: Option<u32>,
+    ) -> Result<(), CoreFault> {
+        let layout = &mut self.session.layout;
+        let Some(reads) = layout.named.as_deref().and_then(|held| held.paint.as_ref()) else {
+            return Ok(());
+        };
+        let active = reads(id.slot, declaration);
+        self.set_body_paint(id, active)
+    }
+    /// Update a live mount's subscription in the same turn as a design change.
+    pub fn set_body_paint(&mut self, id: SlotId, active: bool) -> Result<(), CoreFault> {
+        self.stage(|s| {
+            let layout = &mut s.layout;
+            let row = layout.row(id)?;
+            let was = row.reads_body;
+            if was != active {
+                let journal = &mut s.scratch.journal;
+                if !row.style.get().named {
+                    layout.depends(id, was, active, journal)?;
+                }
+                layout.edit(id, journal)?.reads_body = active;
+            }
+            Ok(())
         })
     }
     pub fn selector_state(&mut self, id: SlotId, change: StateChange) -> Result<(), CoreFault> {

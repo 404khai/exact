@@ -149,7 +149,7 @@ fn development_templates_link_the_native_effects_a_stamped_plan_can_use() {
     .unwrap();
     let painted = contract::compile(r#"component App:
   view:
-    column rotate="45deg" background-image="linear-gradient(to top, #000000 0%, #ffffff 100%)" box-shadow="0px 2px 3px #000000":
+    column border-top-style="dashed" rotate="45deg" background-image="linear-gradient(to top, #000000 0%, #ffffff 100%)" box-shadow="0px 2px 3px #000000":
       text "Entry"
 "#).unwrap();
     let files = [
@@ -158,6 +158,7 @@ fn development_templates_link_the_native_effects_a_stamped_plan_can_use() {
         "TextSelectionLayout.swift",
         "NativeGradient.swift",
         "UIKitGradient.swift",
+        "BorderPatterns.swift",
         "BoxShadowHost.swift",
         "TransformHost.swift",
         "TransitionTiming.swift",
@@ -177,6 +178,24 @@ fn development_templates_link_the_native_effects_a_stamped_plan_can_use() {
             .filter(|file| sources.iter().any(|p| p.ends_with(file)))
             .collect::<Vec<_>>()
     };
+    for (edge, expected) in [
+        (r#"border-style="solid""#, false),
+        (r#"border-left-style="inset""#, false),
+        (r#"border-top-style="dashed""#, true),
+        (r#"border-right-style="dotted""#, true),
+        (r#"border-bottom-style=(on ? "dashed" : "none")"#, true),
+    ] {
+        let plan = contract::compile(&format!(
+            "component App:\n  state on = false\n  view:\n    view {edge}\n"
+        ))
+        .unwrap();
+        assert_eq!(crate::selection::native_hints(&plan), expected, "{edge}");
+        assert_eq!(
+            readers(&plan, false, false, false).contains(&"BorderPatterns.swift"),
+            expected,
+            "{edge}"
+        );
+    }
     assert!(readers(&plain, false, false, false).is_empty());
     assert_eq!(
         readers(&selectable, false, false, false),

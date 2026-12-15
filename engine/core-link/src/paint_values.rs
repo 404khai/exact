@@ -82,6 +82,40 @@ pub fn plan_uses_box_shadow(p: &Plan) -> bool {
     uses_layers(p, StyleId::BoxShadow)
 }
 
+/// A reloadable host or an open declaration can switch patterns after the first paint.
+pub fn plan_uses_border_patterns(p: &Plan) -> bool {
+    use super::{Declaration, StyleValue};
+    use exact_kernel_style::BorderStyle;
+    p.bindings.iter().any(|b| {
+        b.kind == exact_plan::BindingKind::Style
+            && matches!(
+                StyleId::from_bit(b.id.into()),
+                Some(
+                    StyleId::BorderStyleTop
+                        | StyleId::BorderStyleRight
+                        | StyleId::BorderStyleBottom
+                        | StyleId::BorderStyleLeft
+                )
+            )
+            && super::super::binding_closed_values(p, &b, |value| {
+                if matches!(value, Value::Option(None)) {
+                    return Some(());
+                }
+                match super::parse(p, &b, &value)? {
+                    Declaration::Clear => Some(()),
+                    Declaration::Set(StyleValue::Keyword(k)) => {
+                        match BorderStyle::from_wire(k.try_into().ok()?)? {
+                            BorderStyle::Dashed | BorderStyle::Dotted => None,
+                            _ => Some(()),
+                        }
+                    }
+                    _ => None,
+                }
+            })
+            .is_none()
+    })
+}
+
 pub fn plan_uses_gradient(p: &Plan) -> bool {
     uses_layers(p, StyleId::BackgroundImage)
 }
@@ -516,10 +550,18 @@ pub(super) fn parse(
     }
     super::set_binding_style(&mut patch, b, v, p).ok()?;
     if let Some((unit, n)) = patch.relative.get(k) {
-        if let (PaintField::Corner(i), exact_kernel_style::style::relative::Unit::Em) = (f, unit) {
-            return (n.is_finite() && n >= 0.).then(|| PaintOp::em(i, n.to_bits()));
+        use exact_kernel_style::style::relative::Unit;
+        let PaintField::Corner(i) = f else {
+            return None;
+        };
+        if !n.is_finite() || n < 0. {
+            return None;
         }
-        return None;
+        return match unit {
+            Unit::Em => Some(PaintOp::em(i, n.to_bits())),
+            Unit::Rem => PaintOp::rem(i, n),
+            _ => None,
+        };
     }
     if !patch.mask.has(k) {
         return None;

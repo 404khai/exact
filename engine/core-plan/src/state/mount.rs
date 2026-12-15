@@ -87,6 +87,11 @@ pub(super) fn boot_admitted<const DATA: bool, const SELECT: u32, const CARRY: bo
     let stateful_flag = needs_session(p, used, links.opcodes);
     if SELECT & crate::MOUNTED_STYLE != 0 {
         session.styles = crate::baked::mount_operands(&session.plan, links, stateful_flag);
+        if let Some(paint) = session.styles.as_ref().and_then(|s| s.paint()) {
+            if let Some(link) = paint.link_body {
+                link(paint, core, &order);
+            }
+        }
     }
     let layout = translate::scene::<SELECT>(
         p,

@@ -936,8 +936,11 @@ fn generate_catalogue(table: &Value, suffix: &str, colours: bool) {
     } else {
         &[]
     };
-    for name in
-        ["TextAlign", "FontStyle", "Direction"].into_iter().chain(paragraph_enums.iter().copied())
+    let patterns = list(&table["tables"]).iter().any(|row| row["name"] == "BorderPattern");
+    for name in ["TextAlign", "FontStyle", "Direction"]
+        .into_iter()
+        .chain(paragraph_enums.iter().copied())
+        .chain(patterns.then_some("BorderStyle"))
     {
         enumeration(
             &mut rust,
