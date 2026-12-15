@@ -48,6 +48,7 @@ pub struct SelectedPlan {
     pub heading: bool,
     pub test_identifiers: bool,
     pub router: bool,
+    pub route_sheets: bool,
     pub menus: bool,
     pub dock: bool,
     pub status_items: bool,
@@ -594,6 +595,14 @@ pub fn select_for_plan(plan: &Plan, config: &MacosAppConfig, release: bool) -> S
         heading,
         test_identifiers,
         router,
+        route_sheets: router
+            && plan.routes.iter().any(|row| {
+                matches!(
+                    row.presentation,
+                    exact_plan::RoutePresentation::Sheet
+                        | exact_plan::RoutePresentation::ModalOnCompact
+                )
+            }),
         menus,
         dock: menus && plan_uses_menu_placement(plan, "dock"),
         status_items: menus && plan_uses_menu_placement(plan, "status"),
@@ -708,6 +717,7 @@ pub(crate) fn dynamic_dev_selection(minimum_os: &str) -> SelectedPlan {
         heading: true,
         test_identifiers: true,
         router: true,
+        route_sheets: true,
         menus: true,
         dock: true,
         status_items: true,

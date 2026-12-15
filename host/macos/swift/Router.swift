@@ -22,6 +22,7 @@ final class AppRouteRoots {
     else { return [] }
     let entries = snapshot.entries
     select(entries)
+    host.routeOwners.retainMounted(snapshot)
     let next = Set(entries.map(\.node).filter { $0 != 0 })
     let changed = nodes.symmetricDifference(next)
     nodes = next
