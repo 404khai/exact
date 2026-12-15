@@ -203,6 +203,7 @@ pub(super) struct VectorPaintData {
     pub current: (u32, u32, u32),
     pub fill: (u32, u32, u32),
     pub stroke: (u32, u32, u32),
+    #[cfg(exact_vectors)]
     pub metrics: [f32; 3],
 }
 
@@ -271,6 +272,7 @@ pub(super) fn resolve_vector_paint(
     let stroke = resolve(stroke.unwrap_or(VectorColor::None))?;
     Ok(VectorPaintData {
         site: site.declaration,
+        #[cfg(exact_vectors)]
         metrics: paint.map_or([0.; 3], |p| p.vector_metrics),
         current,
         fill,

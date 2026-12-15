@@ -492,7 +492,11 @@ component App:
             classified.count(k.clone(), 1, supported);
         }
         for key in ["style.r", "style.stroke_width", "style.stroke_opacity"] {
-            assert!(matches!(lookup(key), Some(Lower::Paint(_))), "{key}");
+            if cfg!(any(not(exact_core_product), exact_vectors)) {
+                assert!(matches!(lookup(key), Some(Lower::Paint(_))), "{key}");
+            } else {
+                assert!(lookup(key).is_none(), "{key}");
+            }
         }
         let mut expected = positive.clone();
         if host != AdmissionHost::AppKit {
@@ -986,6 +990,16 @@ fn catalog_roles_match_scene_role_ordinals() {
         assert!(catalog::ROLES
             .iter()
             .all(|(n, _)| *n != "image" && *n != "img"));
+    }
+}
+
+#[test]
+fn shape_metrics_follow_the_vector_catalogue_in_app_products() {
+    let enabled = cfg!(any(not(exact_core_product), exact_vectors));
+    for name in ["r", "stroke_width", "stroke_opacity"] {
+        assert!(crate::paint_field::field::<false>(name).is_none(), "{name}");
+        assert_eq!(paint::field(name).is_some(), enabled, "{name}");
+        assert_eq!(support::lookup(&format!("style.{name}")).is_some(), enabled);
     }
 }
 

@@ -1,12 +1,22 @@
-//! Build-time vector catalogue. Hosts receive bounded records and never parse SVG.
+//! Build-time vector catalogue. Hosts receive bounded records.
 pub mod lower;
 pub mod record;
+
+/// Android and AppKit can update only the colour rows of a baked drawing.
+pub fn bake(plan: &exact_plan::Plan) -> Result<Vec<u8>, String> {
+    bake_catalogue(plan, false)
+}
+
+/// UIKit also updates retained shape layers from rows naming their target node.
+pub fn bake_uikit(plan: &exact_plan::Plan) -> Result<Vec<u8>, String> {
+    bake_catalogue(plan, true)
+}
 
 /// App-owned catalogue: entry count, then (site, byte count, bytes).
 /// A zero byte count names an earlier site instead. Paint row sites are relative to the root.
 /// Refusals are collected before any bytes are published.
-pub fn bake(plan: &exact_plan::Plan) -> Result<Vec<u8>, String> {
-    let (records, refused) = lower::lower_plan(plan, None);
+fn bake_catalogue(plan: &exact_plan::Plan, bound_shapes: bool) -> Result<Vec<u8>, String> {
+    let (records, refused) = lower::lower_catalogue(plan, None, bound_shapes);
     if !refused.is_empty() {
         return Err(refused
             .iter()
