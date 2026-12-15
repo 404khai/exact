@@ -105,6 +105,9 @@ pub(crate) fn read_options(plan: &mut Plan, manifest: &Json) -> Result<(), Strin
     let opts = &manifest["web_routes"];
     plan.facts.route_options.preserve_query_order = opts["preserve_query_order"] == true;
     plan.facts.route_options.client_shell = opts["client_shell"] == true;
+    if plan.facts.route_options.client_shell && plan.router.is_none() {
+        return Err("web_routes.client_shell requires a router at /".into());
+    }
     plan.facts.route_options.reserve_literals = opts["reserved_literals"] == true;
     if plan.facts.route_options.reserve_literals
         && (!plan.route_params.is_empty()

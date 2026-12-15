@@ -755,12 +755,12 @@ test('a reader grants same-origin workers only with an inventoried app worker', 
   view:
     text content markup="markdown"
 `);
-    function build(worker) {
+    function build(worker, destination = out) {
       writeFileSync(join(app, 'app.json'),JSON.stringify({
         app:{id:'dev.test.worker',name:'Test'}, modules:['app-sources'],
         web_live_markdown:true, web_source_worker:worker,
       }));
-      return Bun.spawnSync([cli,'--static-web','build',app,'--out',out,'--json']);
+      return Bun.spawnSync([cli,'--static-web','build',app,'--out',destination,'--json']);
     }
     for (const name of ['missing.mjs','../work.mjs','index.mjs']) {
       const invalid = build(name);
@@ -773,6 +773,16 @@ test('a reader grants same-origin workers only with an inventoried app worker', 
     const {found} = await staticPublication(out)('/');
     expect(found.policy).toContain("worker-src 'self';");
     const record = JSON.parse(result.stdout);
+    let digest = record.receipt.input.inputs_sha256;
+    for (const [file, source] of [['index.mjs', 'export function implementation(){return {load:()=>"yo"}}'],
+                                  ['work.mjs', 'postMessage("go")']]) {
+      writeFileSync(join(app, 'modules/web', file), source);
+      const rebuilt = build('work.mjs', out + '-' + file);
+      expect(rebuilt.exitCode).toBe(0);
+      const next = JSON.parse(rebuilt.stdout).receipt.input.inputs_sha256;
+      expect(next).not.toBe(digest);
+      digest = next;
+    }
     delete record.result.reader_worker;
     writeFileSync(out+'.json',JSON.stringify(record));
     expect(() => staticPublication(out)).toThrow('Invalid recorded policy');
