@@ -318,6 +318,40 @@ extension ExactMacAppDelegate {
       checkOrder(ranked)
       precondition(host.keyLoopRebuildCount == before + 1)
     }
+    backToInbox(from: "detail")
+    precondition(host.performAccessiblePress(find("compose")!))
+    until("compose sheet") { mounted("editor") != nil }
+    let editor = mounted("editor")!
+    func labels() -> [String] { window.toolbar?.items.map(\.label) ?? [] }
+    precondition(labels().contains("Save"), "missing sheet action \(labels())")
+    precondition(host.performAccessiblePress(find("choose")!))
+    until("address") { mounted("address") != nil }
+    guard editor.isHidden, !labels().contains("Save"), labels().contains("Accept") else {
+      fatalError("covered modal page hidden=\(editor.isHidden), toolbar \(labels())")
+    }
+    let address = mounted("address")!
+    precondition(labels().contains("Back"))
+    precondition(host.performAccessiblePress(find("confirm-link")!))
+    until("nested sheet") { mounted("confirmation") != nil }
+    precondition(labels() == ["Close"], "nested sheet toolbar \(labels())")
+    precondition(host.performNavigationBack())
+    until("restore address") { find("confirmation") == nil }
+    precondition(mounted("address") === address && labels().contains("Accept") && editor.isHidden)
+    precondition(host.performAccessiblePress(find("lock")!))
+    until("disabled modal Back") { appToolbarBack(host)?.enabled == false }
+    window.toolbar?.validateVisibleItems()
+    guard let item = window.toolbar?.items.first, item.label == "Back", !item.isEnabled,
+      appToolbarBack(host)?.id == find("cancel"), !host.performNavigationBack()
+    else { fatalError("disabled modal Back left the address picker") }
+    precondition(host.performAccessiblePress(find("lock")!))
+    until("enabled modal Back") { appToolbarBack(host)?.enabled == true }
+    window.toolbar?.validateVisibleItems()
+    precondition(window.toolbar?.items.first === item && item.isEnabled)
+    precondition(host.performNavigationBack())
+    until("restore sheet") { find("address") == nil && !editor.isHidden }
+    precondition(mounted("editor") === editor && labels().contains("Save"))
+    precondition(host.performNavigationBack())
+    until("close sheet") { find("editor") == nil && !list.isHiddenOrHasHiddenAncestor }
     print("Checked list navigation, window cover, toolbar clearance, overlay hits and Back")
   }
 }

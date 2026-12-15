@@ -265,8 +265,17 @@ focus moves in the meantime.
 
 The control’s identifier invokes native Back. The router still dispatches
 the action. The covered header does not become a content hit target.
-Keep the router’s existing selection for modal routes and for windows
-where several outlets could go back.
+When several outlets could go back, leave target selection to the router.
+
+Derive page visibility and the toolbar together when the route entries
+change. Keep the top page of each split column and each modal stack
+visible. A push inside a modal hides the preceding page of that stack
+and leaves its views mounted. While a modal is open, only the foreground
+modal stack supplies route actions. Follow the scene’s input boundary
+even if the stack underneath has more pages. A push inside that stack
+gets native Back with the same validation as a page in the window.
+At the modal root keep the authored actions and leave dismissal to the
+router. On return, restore the previous page and its toolbar together.
 
 #### Opacity keyframes
 
