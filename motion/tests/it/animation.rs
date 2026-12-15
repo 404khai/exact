@@ -642,6 +642,18 @@ fn a_drag_timeline_spans_the_whole_animation_on_its_axis() {
         .unwrap();
     near(&mut e, 0.0);
     assert!(e.quiescent(), "and keeps no clock busy");
+
+    // Equal ends step at the specified position. A descending drag still runs backwards.
+    let drag = NamedTimeline::Source(SOURCE);
+    e.set_animations(NODE, &row("fade 1s linear both")).unwrap();
+    e.set_animation_timeline(NODE, Some((drag, [200.0, 200.0])));
+    assert_eq!(opacity(&mut e), Some(0.0));
+    at(&mut e, 200.0);
+    assert_eq!(opacity(&mut e), Some(1.0), "at the step");
+    at(&mut e, 150.0);
+    assert_eq!(opacity(&mut e), Some(0.0), "back across the step");
+    e.set_animation_timeline(NODE, Some((drag, [200.0, 0.0])));
+    near(&mut e, 0.25);
 }
 
 // LLP 1057.003 D4: what a name that finds no single source shows, as Chrome

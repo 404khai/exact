@@ -151,8 +151,7 @@ fn is_virtual_list(tag: &str, attrs: &[Attr]) -> bool {
         )
 }
 
-/// Only the keyed overload seeks a virtualized list. A host can resolve
-/// dynamic ids and components that have not been expanded here.
+/// Only the keyed overload seeks a virtualized list. The host resolves dynamic ids.
 pub(super) fn check_reveal(view: &[Node], args: &[Option<&Expr>]) -> Result<(), LowerError> {
     let [Some(Expr::Str(target, span)), _, _, _, _, row, _] = args else {
         return Ok(());
@@ -165,7 +164,7 @@ pub(super) fn check_reveal(view: &[Node], args: &[Option<&Expr>]) -> Result<(), 
     while let Some((nodes, in_row)) = stack.pop() {
         for node in nodes {
             match node {
-                Node::Use { .. } | Node::Children { .. } | Node::Slot { .. } => return Ok(()),
+                Node::Children { .. } | Node::Slot { .. } => return Ok(()),
                 Node::Element { tag, attrs, .. }
                     if is_virtual_list(tag, attrs) && (!needs_row || in_row) =>
                 {
@@ -177,7 +176,9 @@ pub(super) fn check_reveal(view: &[Node], args: &[Option<&Expr>]) -> Result<(), 
                 }
                 _ => {}
             }
-            let nested = in_row || matches!(node, Node::Each { .. });
+            // The closed components left by type checking cannot declare lists.
+            // A slot fill can still supply one, possibly inside the component's loop.
+            let nested = in_row || matches!(node, Node::Each { .. } | Node::Use { .. });
             stack.extend(
                 node.child_lists()
                     .filter(|children| !children.is_empty())
