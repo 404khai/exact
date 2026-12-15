@@ -65,13 +65,14 @@ component App:
             link href="/compose/address" testId="choose":
               text "Choose address"
         if e.name == "address":
-          column navigationKey=`${e.id}` position="absolute" inset=0 testId="address":
+          column navigationKey=`${e.id}` position="absolute" top=0 bottom=0 left=0.3125 width="100%" testId="address":
             header:
               button id="back" press=previous disabled=paused testId="cancel":
                 text "Compose"
               h1 "Address"
               button press=previous testId="accept":
                 text "Accept"
+            column position="absolute" left=0.3125 top=100 width=8 height=8 background-color="red" testId="pixel"
             button press=pause testId="lock":
               text "Toggle Back"
             link href="/compose/address/confirm" testId="confirm-link":

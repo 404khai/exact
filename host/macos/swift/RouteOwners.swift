@@ -26,12 +26,28 @@ struct AppRouteOwners {
     let allocation: Allocation?
   }
 
+  struct Mount {
+    let generation: UInt32
+    weak var pane: AppRoutePane?
+  }
+
+  var mounts: [UInt32: Mount] = [:]
+  var hasMounts: Bool { !mounts.isEmpty }
+
+  func pane(_ id: UInt32, _ generation: UInt32) -> NSView? {
+    guard let mount = mounts[id], mount.generation == generation else { return nil }
+    return mount.pane
+  }
+
   private var admitted: [UInt32: Report] = [:]
   private var pending: [UInt32: Report] = [:]
 
   mutating func retainMounted(_ snapshot: Snapshot) {
     func mounted(_ report: Report) -> Bool {
       snapshot.node(report.id.node)?.generation == report.id.generation
+    }
+    mounts = mounts.filter { id, mount in
+      mount.pane != nil && snapshot.node(id)?.generation == mount.generation
     }
     admitted = admitted.filter { mounted($0.value) }
     pending = pending.filter { mounted($0.value) }
@@ -78,4 +94,8 @@ struct AppRouteOwners {
     if result >= 0 { admitted[report.id.node] = report.allocation == nil ? nil : report }
     return result
   }
+}
+
+final class AppRoutePane: NSView {
+  override var isFlipped: Bool { true }
 }

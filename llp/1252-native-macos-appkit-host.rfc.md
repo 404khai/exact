@@ -292,11 +292,22 @@ the admitted value cancels a pending change. Retry on a worker drain,
 even without a scene. Drop retired generations. The engine checks
 generation again on delivery (LLP 1250.001 D2).
 
-The direct and worker `mail::list_navigation` exercises use two AppKit
-content views. They verify separate window and local readings, duplicate
-reports, clearing, reattachment and a stale clear. This establishes the
-measurement boundary. Native sheet presentation, nested dismissal and
-focus restoration need a live window check.
+While a page is attached, place its root at the sheet content origin.
+Stop accumulating ancestor offsets there when snapping descendants to
+pixels. When attaching or detaching changes the alignment, snap the
+mounted descendants again, even without a new measurement. A move by
+whole pixels carries them together. Keep a weak reference to the pane
+by node and generation. A push shares the pane and hides the previous
+page. A nested sheet has its own pane. Only the matching pane and
+generation can release a live page.
+Detach before ending the sheet if the page survives. Clearing a
+measurement alone leaves the page in place.
+
+The direct and worker `mail::list_navigation` exercises attach the pages
+to offscreen AppKit sheets. Check the native superview and window through
+a push, a nested presentation and both returns. The test drives the
+windows explicitly. Automatic presentation, toolbar ownership and focus
+restoration need a live window check.
 
 #### Opacity keyframes
 

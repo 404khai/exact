@@ -3154,6 +3154,7 @@ grow = [
   [113, "Keep independent owner geometry across worker queue pressure and mount changes. LLP 1252 D3."],
   [22, "Fit Mac system symbols in the destination bitmap and retain the fit mode with the mask (LLP 1252 section 8)."],
   [2, "Keep UIKit pop-up measurement out of both AppKit archive plans."],
+  [79, "Keep mounted modal pages in their AppKit sheet across placement updates. LLP 1252 D3."],
 ]
 
 [[piece]]
