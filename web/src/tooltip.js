@@ -101,6 +101,7 @@
       position(entry);
       /*follow{*/resizeObserver = new ResizeObserver(follow);
       resizeObserver.observe(anchor);
+      resizeObserver.observe(tip, {box:'border-box'});
       if (anchor.parentElement) resizeObserver.observe(anchor.parentElement);/*}else{*//*}follow*/
       observer.observe(root, {subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ['aria-controls','aria-describedby','id','open','popover','role','hidden']});
     }, keyboard ? /*focus*/180 : /*hover*/380);
