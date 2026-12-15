@@ -10,16 +10,9 @@ function touchActionCss(mask) {
   if (m === 0) return 'none';
   if (m === 0x3f) return 'auto';
   if (m === 0x1f) return 'manipulation';
-  const parts = [];
-  const lr = m & 0x03, ud = m & 0x0c;
-  if (lr === 0x03) parts.push('pan-x');
-  else if (lr === 0x01) parts.push('pan-left');
-  else if (lr === 0x02) parts.push('pan-right');
-  if (ud === 0x0c) parts.push('pan-y');
-  else if (ud === 0x04) parts.push('pan-up');
-  else if (ud === 0x08) parts.push('pan-down');
-  if (m & 0x10) parts.push('pinch-zoom');
-  return parts.length ? parts.join(' ') : 'none';
+  const horizontal = ['', 'pan-left', 'pan-right', 'pan-x'][m & 3];
+  const vertical = ['', 'pan-up', 'pan-down', 'pan-y'][(m >> 2) & 3];
+  return [horizontal, vertical, m & 0x10 && 'pinch-zoom'].filter(Boolean).join(' ') || 'none';
 }
 
 function defaultInertAncestor(el) {
@@ -31,16 +24,18 @@ function defaultInertAncestor(el) {
 
 function defaultController(views) {
   const active = new Map();
+  function cancel(key) {
+    const anim = active.get(key);
+    if (!anim) return;
+    try { anim.cancel(); } catch {}
+    active.delete(key);
+  }
   return {
     animate(op) {
       const el = views.get(op.id);
       if (!el || typeof el.animate !== 'function') return;
       const key = `${op.id}:${op.property}`;
-      const prev = active.get(key);
-      if (prev) {
-        try { prev.cancel(); } catch {}
-        active.delete(key);
-      }
+      cancel(key);
       if (!op.values?.length || !(op.duration > 0)) return;
       const frames = op.values.map((v) => {
         if (op.property === 'translate') {
@@ -54,21 +49,10 @@ function defaultController(views) {
       const anim = el.animate(frames, { duration: op.duration, delay: op.delay || 0, fill: 'backwards' });
       active.set(key, anim);
     },
-    retire(id, property) {
-      const key = `${id}:${property}`;
-      const prev = active.get(key);
-      if (prev) {
-        try { prev.cancel(); } catch {}
-        active.delete(key);
-      }
-    },
+    retire(id, property) { cancel(`${id}:${property}`); },
     destroy(id) {
-      for (const [k, a] of active) {
-        if (k.startsWith(`${id}:`)) {
-          try { a.cancel(); } catch {}
-          active.delete(k);
-        }
-      }
+      const prefix = `${id}:`;
+      for (const key of active.keys()) if (key.startsWith(prefix)) cancel(key);
     },
   };
 }
