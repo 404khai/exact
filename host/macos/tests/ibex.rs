@@ -182,6 +182,41 @@ export const countLetters: TypeScriptSources["countLetters"] =
 }
 
 #[test]
+fn seeded_store_package_must_be_the_apps_own_library() {
+    let root = tempfile::tempdir().unwrap();
+    let app = root.path();
+    let plan = contract::compile(
+        "component App:\n  resource read = loadNote() as shape string\n  view:\n    text read\n",
+    )
+    .unwrap();
+    fs::write(app.join("store.rs"), "").unwrap();
+    fs::write(
+        app.join("app.json"),
+        r#"{"host":{"macos":{"store":true}},"rust":{"module":{"package":"journal-data"}}}"#,
+    )
+    .unwrap();
+    let check = || admit_plan(&plan, app, false);
+    assert!(check().unwrap_err()[0].message.contains("Cargo.toml"));
+    let manifest = app.join("Cargo.toml");
+    fs::write(
+        &manifest,
+        "[package]\nname='other'\nversion='1.0.0'\nedition='2021'\n[workspace]\n",
+    )
+    .unwrap();
+    fs::create_dir(app.join("src")).unwrap();
+    fs::write(app.join("src/lib.rs"), "").unwrap();
+    assert!(check().unwrap_err()[0].message.contains("journal-data"));
+    fs::write(
+        &manifest,
+        "[package]\nname='journal-data'\nversion='1.0.0'\nedition='2021'\n[workspace]\n",
+    )
+    .unwrap();
+    check().unwrap();
+    fs::rename(app.join("src/lib.rs"), app.join("src/main.rs")).unwrap();
+    assert!(check().unwrap_err()[0].message.contains("library"));
+}
+
+#[test]
 fn seeded_mixed_store_and_typescript_must_partition_the_plan() {
     let root = tempfile::tempdir().unwrap();
     let app = root.path();

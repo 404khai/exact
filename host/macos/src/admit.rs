@@ -155,6 +155,9 @@ pub fn check_macos_plan(
         crate::reader::documents(plan, app_dir, is_origin)?;
         exact_apple_tool::build::native_views::local::macos(plan, app_dir)?;
         crate::calls::compile(plan, app_dir, &config, is_origin, false)?;
+        if config.store {
+            crate::calls::store_package(app_dir, false)?;
+        }
         Ok(config)
     });
     let config = validation.map_err(|message| {

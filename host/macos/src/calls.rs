@@ -16,6 +16,35 @@ pub fn watch_inputs(dir: &Path) -> BTreeSet<PathBuf> {
     exact_js_ts_build::watch_hoisted_inputs(dir, "app.ts")
 }
 
+fn module_name(dir: &Path) -> Result<Option<String>, String> {
+    let path = dir.join("app.json");
+    if !path.is_file() {
+        return Ok(None);
+    }
+    let json: serde_json::Value =
+        serde_json::from_slice(&fs::read(path).map_err(|e| e.to_string())?)
+            .map_err(|e| e.to_string())?;
+    Ok(json
+        .pointer("/rust/module/package")
+        .and_then(|v| v.as_str())
+        .map(str::to_owned))
+}
+
+pub(super) fn store_package(
+    dir: &Path,
+    use_pack: bool,
+) -> Result<Option<exact_apple_tool::build::mac_store::Package>, String> {
+    let Some(package) = module_name(dir)? else {
+        return Ok(None);
+    };
+    if use_pack {
+        return Err("Build this app locally without a host pack. The pack does not track the store's Cargo dependencies.".into());
+    }
+    Ok(Some(exact_apple_tool::build::mac_store::Package::resolve(
+        dir, &package,
+    )?))
+}
+
 /// Resolve the providers for this plan and compile any TypeScript provider to Ibex bytecode.
 /// Admission and the native build check the same source graph and Contract signatures.
 pub fn compile(
@@ -60,16 +89,8 @@ pub fn compile(
         if sources.is_empty() {
             return Ok(None);
         }
-        if dir.join("app.json").is_file() {
-            let manifest = fs::read(dir.join("app.json")).map_err(|e| e.to_string())?;
-            let manifest: serde_json::Value =
-                serde_json::from_slice(&manifest).map_err(|e| e.to_string())?;
-            if let Some(package) = manifest
-                .pointer("/rust/module/package")
-                .and_then(|v| v.as_str())
-            {
-                return Err(format!("The Mac host cannot link rust.module package {package}. Supply app.ts or select host.macos.store with a store.rs adapter."));
-            }
+        if let Some(package) = module_name(dir)? {
+            return Err(format!("Use host.macos.store with store.rs to call {package} on the Mac, or supply app.ts."));
         }
         return Err(format!(
             "Missing app.ts for {}. Provide an exported function for each app source.",

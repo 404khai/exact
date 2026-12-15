@@ -479,6 +479,7 @@ impl Selected {
             select_control: self.select_control,
             button_metrics: self.button_metrics,
             mac_store: None,
+            mac_store_package: None,
             mac_store_sources: Vec::new(),
         }
     }
@@ -876,6 +877,7 @@ pub struct CoreArchivePlan {
     pub select_control: bool,
     pub button_metrics: bool,
     pub mac_store: Option<PathBuf>,
+    pub mac_store_package: Option<mac_store::Package>,
     /// Names of app calls routed to the native store.
     pub mac_store_sources: Vec<String>,
 }
@@ -1001,6 +1003,15 @@ fn archive_command(
     let mut args = core_archive_recipe(archive_path(&directory)?, plan, generated.as_deref())?;
     let mut cargo = catalogue::device_cargo(&root(), &directory, &mut args)?;
     if let Some(store) = &plan.mac_store {
+        if let Some(package) = &plan.mac_store_package {
+            package.link(
+                out,
+                &plan.target,
+                plan.deployment_target.as_deref(),
+                &mut cargo,
+                &mut args,
+            )?;
+        }
         cargo
             .env("EXACT_MAC_STORE", store)
             .env("EXACT_MAC_STORE_SOURCES", plan.mac_store_sources.join("\n"));
