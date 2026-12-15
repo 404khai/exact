@@ -1012,6 +1012,7 @@ fn emit_chrome_material_and_scope_links(selected: &SelectedPlan, swift: &mut Str
         );
     }
     if selected.nav_chrome && selected.native_hints {
+        swift.push_str(include_str!("../swift/NavigationCover.swift"));
         if selected.scroll && selected.viewport && !selected.origin {
             swift.push_str(
                 r#"private func syncNavigationScroll(_ host: SessionView, _ snapshot: Snapshot, _ revision: Revision, _ th: MacToolbarHost, whole: Bool) {
@@ -1193,7 +1194,9 @@ func isAppToolbarChromeNode(_ snapshot: Snapshot, _ id: UInt32) -> Bool {
         );
     } else {
         swift.push_str(
-            "@inline(__always) func syncAppToolbarChrome(_ host: SessionView, _ snapshot: Snapshot, _ revision: Revision, whole: Bool, changed: Set<UInt32>, removed: [UInt32], reordered: Bool) {}\n\
+            "@inline(__always) func restoreMacCovers(_: SessionView, _: Snapshot, _: Revision, _: inout [UInt32]) {}\n\
+             @inline(__always) func macHeaderCovered(_: Snapshot, _: UInt32) -> Bool { false }\n\
+             @inline(__always) func syncAppToolbarChrome(_ host: SessionView, _ snapshot: Snapshot, _ revision: Revision, whole: Bool, changed: Set<UInt32>, removed: [UInt32], reordered: Bool) {}\n\
              @inline(__always) func appToolbarBack(_ host: SessionView) -> (id: UInt32, enabled: Bool)? { nil }\n\
              @inline(__always) func isAppToolbarChromeNode(_ snapshot: Snapshot, _ id: UInt32) -> Bool { false }\n",
         );

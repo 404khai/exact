@@ -495,6 +495,25 @@ fn origin_startup_declares_main_actor_isolation() {
 }
 
 #[test]
+fn cover_saves_scroll_attachment_before_resize_without_inset_padding() {
+    let applier = include_str!("../swift/ApplierApply.swift");
+    let (_, resize) = applier
+        .split_once("if scroll.contentSize != size {")
+        .unwrap();
+    let (before, _) = resize.split_once("scroll.contentSize = size").unwrap();
+    let guard =
+        "if scrollInsets.cover || usesScrollPadding(self) { positions[id] = .init(scroll) }";
+    let captures = |s: &str| {
+        s.split_whitespace()
+            .collect::<Vec<_>>()
+            .join(" ")
+            .contains(guard)
+    };
+    assert!(captures(before));
+    assert!(!captures(&before.replace("scrollInsets.cover || ", "")));
+}
+
+#[test]
 fn chat_list_recycling_ime_keyboard_and_live_region_guards_hold() {
     let recycle = include_str!("../swift/RowRecycle.swift");
     let field = include_str!("../swift/Field.swift");

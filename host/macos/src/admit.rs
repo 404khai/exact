@@ -150,7 +150,10 @@ pub fn check_macos_plan(
 ) -> Result<(), Vec<MacosAdmissionRefusal>> {
     let validation = MacosAppConfig::load(app_dir).and_then(|config| {
         config.validate_workspace(plan)?;
+        crate::resources::plan(app_dir)?;
+        crate::launch::sources(app_dir, &config.launch)?;
         crate::reader::documents(plan, app_dir, is_origin)?;
+        crate::native_views::sources(plan, app_dir)?;
         crate::calls::compile(plan, app_dir, &config, is_origin, false)?;
         Ok(config)
     });

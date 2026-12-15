@@ -259,6 +259,14 @@ pub fn check_ios_plan(
             guidance: None,
         });
     }
+    if let Some((key, message)) = crate::build::sharing::command_refusal(plan, canvas, is_origin) {
+        refusals.push(IosAdmissionRefusal {
+            nodes: Vec::new(),
+            key: Some(key.into()),
+            message: message.into(),
+            guidance: None,
+        });
+    }
     for r in crate::selection::kind_refusals(plan, canvas || has_world) {
         refusals.push(IosAdmissionRefusal {
             key: Some(r.key),

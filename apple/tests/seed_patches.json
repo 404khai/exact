@@ -2349,15 +2349,15 @@
       "file": "Typography.swift",
       "seeds": [],
       "infrastructure": true,
-      "find": "    let (next, cached, typo) = (\n      (ObjectIdentifier(cache), text, key, white),\n      label as? TypographyApplied, label as? TypographyLabel\n",
-      "replace": "    let (next, cached, typo) = (\n      (ObjectIdentifier(cache), text, key, collapse ? white : UInt32.max),\n      label as? TypographyApplied, label as? TypographyLabel\n"
+      "find": "    let next = (ObjectIdentifier(cache), text, key, white)\n",
+      "replace": "    let next = (ObjectIdentifier(cache), text, key, collapse ? white : UInt32.max)\n"
     },
     {
       "file": "Typography.swift",
       "seeds": [],
       "infrastructure": true,
-      "find": "    if let prev = cached?.applied, prev == next { return }\n    typo?.wrapHints = prewrap && needsPrewrapHints(text)\n    if !hyphenate && height == nil && spacing == 0 && dec == 0 && dir == .natural\n      && typo?.wrapHints != true\n      && typo?.hadTracking != true && !text.contains(\"\\t\")\n      && isCleanParagraph(text, SceneKernelWhiteSpace(rawValue: white)!)\n    {\n",
-      "replace": "    if let prev = cached?.applied, prev == next { return }\n    typo?.wrapHints = prewrap && needsPrewrapHints(text)\n    if !hyphenate && height == nil && spacing == 0 && dec == 0 && dir == .natural && !dropUL\n      && typo?.wrapHints != true\n      && typo?.hadTracking != true && !text.contains(\"\\t\")\n      && (!collapse || isCleanParagraph(text, SceneKernelWhiteSpace(rawValue: white)!))\n    {\n"
+      "find": "    if !hyphenate && height == nil && spacing == 0 && dec == 0 && dir == .natural\n      && typo?.projectsText != true && !text.contains(\"\\t\")\n      && isCleanParagraph(text, SceneKernelWhiteSpace(rawValue: white)!)\n    {\n",
+      "replace": "    if !hyphenate && height == nil && spacing == 0 && dec == 0 && dir == .natural && !dropUL\n      && typo?.projectsText != true && !text.contains(\"\\t\")\n      && (!collapse || isCleanParagraph(text, SceneKernelWhiteSpace(rawValue: white)!))\n    {\n"
     },
     {
       "file": "Typography.swift",
@@ -2370,8 +2370,8 @@
       "file": "Typography.swift",
       "seeds": [],
       "infrastructure": true,
-      "find": "    let content = NSAttributedString(string: text, attributes: attributes)\n    let final = paragraphText(content, white)\n    if let typo {\n",
-      "replace": "    let content = NSAttributedString(string: text, attributes: attributes)\n    let final = collapse ? paragraphText(content, white) : content\n    if let typo {\n"
+      "find": "    label.attributedText = paragraphText(content, white)\n",
+      "replace": "    label.attributedText = collapse ? paragraphText(content, white) : content\n"
     },
     {
       "file": "Viewport.swift",

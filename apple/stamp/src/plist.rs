@@ -187,6 +187,20 @@ impl PlistOptions {
         self
     }
 
+    /// Declare the schemes `open_url.schemes` lets `openURL` open. The UIKit opener reads
+    /// them back from the bundle, so a stamped host needs no build of its own.
+    pub fn with_open_url_schemes(mut self, manifest: &contract::Manifest) -> Self {
+        self.query_schemes = manifest
+            .json
+            .pointer("/open_url/schemes")
+            .and_then(serde_json::Value::as_array)
+            .into_iter()
+            .flatten()
+            .filter_map(|v| v.as_str().map(str::to_owned))
+            .collect();
+        self
+    }
+
     pub fn minimal(bundle_id: impl Into<String>, bundle_name: impl Into<String>) -> Self {
         Self {
             bundle_id: bundle_id.into(),
@@ -639,16 +653,6 @@ pub(crate) fn options_from_manifest(
         .get("gameMode")
         .and_then(|v| v.as_bool())
         .unwrap_or_else(|| category.as_deref().is_some_and(|c| c.contains("games")));
-    let query_schemes = manifest
-        .json
-        .pointer("/open_url/schemes")
-        .and_then(|v| v.as_array())
-        .map(|a| {
-            a.iter()
-                .filter_map(|v| v.as_str().map(str::to_string))
-                .collect()
-        })
-        .unwrap_or_default();
     let ats = ios.get("appTransportSecurity").and_then(|v| v.as_object());
     let local_network_usage = ios
         .get("localNetworking")
@@ -686,7 +690,7 @@ pub(crate) fn options_from_manifest(
         orientations,
         user_interface_style,
         category,
-        query_schemes,
+        query_schemes: Vec::new(),
         url_schemes: vec!["exact3".into()],
         allows_local_networking,
         allows_arbitrary_loads,
@@ -700,7 +704,8 @@ pub(crate) fn options_from_manifest(
         usage_descriptions: BTreeMap::new(),
     }
     .with_app_preferences(manifest)
-    .with_url_schemes(manifest);
+    .with_url_schemes(manifest)
+    .with_open_url_schemes(manifest);
     let entitlements = EntitlementsOptions {
         associated_domains,
         keychain_access_groups: Vec::new(),
