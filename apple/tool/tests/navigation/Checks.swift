@@ -603,6 +603,9 @@ final class NavigationChecks {
           "node": scroll.tag,
           "name": scroll.accessibilityLabel ?? "",
           "policy": scroll.contentInsetAdjustmentBehavior.rawValue,
+          "width": scroll.bounds.width,
+          "contentWidth": scroll.contentSize.width,
+          "verticalOverflow": scroll.contentSize.height > scroll.bounds.height,
         ] as [String: Any]
       },
     ]
