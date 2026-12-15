@@ -192,28 +192,18 @@ extension ExactMacAppDelegate {
       until("idle field editor") { window.fieldEditor(false, for: nil) != nil }
       materials.checkHelp(host, find, open: false)
     }
-    func labelImage(_ row: Int, _ column: Int) -> AnyObject {
-      let child = host.snapshot!.children(find("thread-\(row)")!)[column]
-      let label = host.views[child] as! SceneTextView
-      label.updateLayer()
-      return label.layer!.contents! as AnyObject
-    }
-    if macCoreOffMain {
-      precondition(labelImage(0, 0) === labelImage(1, 0), "duplicate checkbox bitmap")
-      precondition(labelImage(1, 2) === labelImage(11, 2), "duplicate sender bitmap")
-      precondition(labelImage(1, 2) !== labelImage(6, 2), "different weights shared a bitmap")
-      precondition(labelImage(1, 2) !== labelImage(2, 2), "different senders shared a bitmap")
-    }
+    checkMailLabels(host, find, selected: false)
+    let checkHeader = mailHeader(host)
     // Switch before any row edits can warm another image size.
     key("first_tab", "\t", 48, awaitRow: 50_000)
+    checkHeader()
     key("first_tab", "\t", 48, awaitRow: 0)
     for cycle in 0..<24 {
       key("x", "x", 7, expecting: ("checked", "1 selected"))
-      if cycle == 0 && macCoreOffMain {
-        precondition(labelImage(0, 0) !== labelImage(1, 0), "stale checkmark")
-      }
+      if cycle == 0 { checkMailLabels(host, find, selected: true) }
       key("j", "j", 38)
       expect("cursor", "Thread 1")
+      if cycle == 0 { checkHeader() }
       key("x", "x", 7, expecting: ("checked", "2 selected"))
       key("e", "e", 14, expecting: ("done", "2 done"))
       expect("count", "198 loaded")
@@ -231,6 +221,7 @@ extension ExactMacAppDelegate {
       key("tab_rows", "\t", 48, awaitRow: 0)
       key("enter", "\r", 36)
       expect("mode", "conversation")
+      if cycle == 0 { checkHeader() }
       precondition(!text("subject").isEmpty)
       escape()
       for mode in ["palette", "search"] {
@@ -290,6 +281,7 @@ extension ExactMacAppDelegate {
       }
       key("compose", "c", 8)
       expect("mode", "compose")
+      if cycle == 0 { checkHeader() }
       let editor = (host.views[find("body")!] as! SceneTextAreaScroll).textArea
       if cycle == 0 {
         guard let to = host.views[find("to")!] as? NSTokenField,
@@ -596,6 +588,7 @@ extension ExactMacAppDelegate {
     }
     key("tab_rows", "\t", 48, awaitRow: 50_000)
     key("end_rows", "\u{f72b}", 119, awaitRow: 99_999)
+    checkHeader()
     key("home_rows", "\u{f729}", 115, awaitRow: 50_000)
     key("tab_rows", "\t", 48, awaitRow: 0)
 
