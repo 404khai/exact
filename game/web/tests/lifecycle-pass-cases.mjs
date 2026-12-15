@@ -3,6 +3,54 @@ import { check, compile, deferred, gameWorker, pageHost, settled, turns } from '
 
 export const cases = {
   ...recoveryCases,
+  async inputCapacity(s) {
+    const codec = compile(s.wire, { BRIDGE: true }, '({ encode, encodedSize })');
+    const shapes = { left: 'Str', right: 'Str' };
+    for (const limit of ['messages', 'bytes']) {
+      const h = await pageHost(s.host, {
+        flags: { EMBED: true, BRIDGE: true }, embed: s.embed,
+        env: { bridgeWire: {}, decode: () => [{ kind: 5 }] },
+        inputs: { ...codec, messagesIn: shapes },
+      });
+      const receive = data => h.instance().onmessage({ data });
+      const inputs = () => h.messages.filter(m => m.type === 'input');
+      try {
+        receive({ type: 'published', history: 1, bytes: [] });
+        check(await h.game.ready, 'mount ready');
+        const send = (topic, text) => h.game.send(topic, text);
+        const rejected = (topic, text) => send(topic, text).then(() => { throw Error('unexpected acceptance'); }, e => e);
+        const count = limit === 'messages' ? 64 : 16;
+        for (let n = 0; n < count; n++) await send('left', limit === 'messages' ? String(n) : 'x'.repeat(4092));
+        const pending = new Map();
+        let wake, notified = 0;
+        for (const text of ['first', 'last']) for (const topic of Object.keys(shapes)) {
+          const e = await rejected(topic, text);
+          check(e.code === 'GAME_INPUT_FULL' && e.limit === limit, 'typed refusal for ' + limit);
+          check(e.message.includes('wait') && !e.message.includes('shape'), 'capacity guidance');
+          if (!wake) { wake = e.ready; wake.then(() => notified++); }
+          check(e.ready === wake, 'one capacity signal per blocked batch');
+          pending.set(topic, text);
+        }
+        const through = inputs().at(-1).id;
+        receive({ type: 'inputTaken', through: inputs()[0].id - 1 });
+        await turns();
+        check(!notified && inputs().length === count, 'no credit from an old acknowledgement');
+        receive({ type: 'inputTaken', through });
+        await turns();
+        check(notified === 1 && inputs().length === count, 'wake without automatic retries');
+        for (const [topic, text] of pending) await send(topic, text);
+        for (const [i, topic] of Object.keys(shapes).entries()) {
+          const item = inputs()[count + i].kind[0];
+          check(item.topic === topic && new TextDecoder().decode(Uint8Array.from(item.payload).slice(4)) === 'last', 'newest value for ' + topic);
+        }
+        const bad = await rejected('left', 42);
+        check(!bad.ready && bad.message.includes('shape'), 'invalid payload cannot become retryable');
+        const large = await rejected('right', 'x'.repeat(65536));
+        check(!large.ready, 'a message that never fits cannot wait for capacity');
+        check(inputs().length === count + 2, 'only the selected retries reached the worker');
+      } finally { h.game.close(); h.remove(); }
+    }
+  },
   async refusals(s) {
     for (const bridge of [false, true]) for (const mounted of [false, true]) for (const callback of [false, true]) {
       const h = await pageHost(s.host, { flags: { BRIDGE: bridge, EMBED: mounted }, embed: mounted && s.embed, callback, refuse: true });

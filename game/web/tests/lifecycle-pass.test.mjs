@@ -11,7 +11,7 @@ import { cases } from './lifecycle-pass-cases.mjs';
 import { instrument, emitted } from './lifecycle-instrument.mjs';
 
 const owner = new Owner();
-const sources = Object.fromEntries(await Promise.all(['host', 'worker', 'assets', 'refusal', 'embed', 'store', 'sound-worker', 'pages'].map(async name => [name, await readFile(`game/web/${name}.mjs`, 'utf8')])));
+const sources = Object.fromEntries(await Promise.all(['host', 'worker', 'wire', 'assets', 'refusal', 'embed', 'store', 'sound-worker', 'pages'].map(async name => [name, await readFile(`game/web/${name}.mjs`, 'utf8')])));
 function stored(s) {
   const seams = new Function('assert', 'DEVICE_PAGE', 'deviceSeams', s.pages.slice(s.pages.indexOf('export function pageSeams')).replace('export ', '') + '\nreturn pageSeams;')(assert, DEVICE_PAGE, deviceSeams);
   const host = embed => { const pair = { './host.mjs': s.host, './worker.mjs': s.worker }; seams(pair, { keys: {}, startText: '{}', store: { save: 'whole-save', settings: 'settings' }, embed }); return pair['./host.mjs']; };
