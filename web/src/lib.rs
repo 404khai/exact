@@ -515,7 +515,9 @@ fn prepare_inner(
         }
     }
     for path in &graph.consulted {
-        let name = provenance::input(&app, path)?;
+        let Some(name) = provenance::consulted_input(&app, path)? else {
+            continue;
+        };
         if !compiled_text.contains_key(path.as_path()) {
             editable_inputs.remove(name);
         }
@@ -677,8 +679,7 @@ fn prepare_inner(
         options.fragment.is_some() || snapshot.is_some(),
     )?;
     modules::Modules::init(manifest, &mut plan, map, &app, census, &mut assets)?;
-    plan.facts.app_module = app_module;
-    app_data::esm::attach_asset(&plan, &mut assets);
+    app_module.attach(&mut plan, &mut assets);
     motion::Motion::init(&app, &mut plan, census, &mut assets, &mut external_inputs)
         .map_err(|why| refusal(INPUT, why, motion::WASM_FIX))?;
     media::Media::init(&mut plan, census);

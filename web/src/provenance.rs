@@ -328,6 +328,19 @@ pub(crate) fn input<'a>(app: &Path, path: &'a Path) -> Result<&'a Path, Box<Diag
     })
 }
 
+/// Required inputs come from the source list. A consulted package design may be absent.
+pub(crate) fn consulted_input<'a>(
+    app: &Path,
+    path: &'a Path,
+) -> Result<Option<&'a Path>, Box<Diagnostic>> {
+    let name = input(app, path)?;
+    if name.extension().is_some_and(|ext| ext == "forma") && matches!(path.try_exists(), Ok(false))
+    {
+        return Ok(None);
+    }
+    Ok(Some(name))
+}
+
 pub(crate) fn read_input(path: &Path, name: &str) -> Result<Vec<u8>, Box<Diagnostic>> {
     std::fs::read(path).map_err(|e| {
         crate::diagnostic::refusal(
