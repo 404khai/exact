@@ -1320,6 +1320,14 @@ undoes the final removal. On a separate archive and undo, twelve
 surviving views must shift by one row and keep their identity. Only
 the one whose selection changes should request a repaint.
 
+Keep the mailbox header controls in place while the selection changes.
+Reserve room for both mailbox names, five digits in a thread number,
+three digits in each count and the longest mode name. Use tabular
+digits for the numbers. Once the natural image has loaded, check the
+native frames through mailbox switches, selection, opening a thread,
+composition, archive and undo. The frames must fit the minimum window
+width and the labels must fit their frames to within a pixel of rounding.
+
 External links can share the list worker. AppKit resolves them from the
 displayed frame without borrowing Core. The mail test substitutes a
 window-local opener and checks mail and web destinations by accessibility,
