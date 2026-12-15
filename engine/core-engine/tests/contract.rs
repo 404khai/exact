@@ -1124,6 +1124,83 @@ fn numeric_grid_lines_move_a_tile_across_both_axes() {
 }
 
 #[test]
+fn only_a_native_popup_sizes_a_flex_start_select_to_its_widest_option() {
+    let plan = contract::compile(
+        r#"component App:
+  state short = false
+  action shorten:
+    short = true
+  view:
+    column:
+      select align-self="flex-start" value="c" aria-label="Mood":
+        option "Calm" value="c"
+        option "Bright" value="b"
+        option (short ? "Fun" : "Playful") value="p"
+      select align-self="flex-start" width=60 aria-label="Fixed":
+        option "Playful" value="p"
+      button press=shorten:
+        text "Shorten"
+"#,
+    )
+    .unwrap();
+    let mut engine = exact_core_engine::CoreEngine::new(&plan, 1, host(VIEWPORT)).unwrap();
+    engine.set_native_button_sizing(true);
+    engine.open("/").unwrap();
+    let mut scene = Snapshot::default();
+    let ack = received(&mut engine, &mut scene);
+    assert_eq!(engine.acknowledge(ack), Verdict::Accepted);
+    let root = scene.item(scene.tables().roots[0]).unwrap();
+    let (select, fixed, node) = (root.children[0], root.children[1], root.children[2]);
+    assert_eq!(scene.item(fixed).unwrap().node.width, 60.);
+    let face = scene.item(select).unwrap().node;
+    // The Android host also opts into native button sizing, but paints its own select.
+    if !cfg!(exact_select_control) {
+        assert_eq!((face.width, face.height), (46., 36.));
+        return;
+    }
+    // The host measures 8 pt per character. The menu adds 40 pt for its insets and indicator.
+    assert_eq!((face.width, face.height), (7. * 8. + 40., 36.));
+    assert_eq!(engine.post(Event::Press { node }), Verdict::Queued);
+    assert_eq!(engine.run(), Verdict::Accepted);
+    received(&mut engine, &mut scene);
+    assert_eq!(scene.item(select).unwrap().node.width, 6. * 8. + 40.);
+}
+
+#[cfg(exact_select_control)]
+#[test]
+fn popup_titles_use_option_labels_then_values_and_unmatched_current_values() {
+    let plan = contract::compile(
+        r#"component App:
+  state changed = false
+  state title = ""
+  action change:
+    changed = true
+  view:
+    column:
+      select align-self="flex-start" value=(changed ? "Unmatched" : "long-identifier") aria-label="Mood":
+        option "Calm" value="long-identifier"
+        option title value="Bright"
+      button press=change:
+        text "Change"
+"#,
+    )
+    .unwrap();
+    let mut engine = exact_core_engine::CoreEngine::new(&plan, 1, host(VIEWPORT)).unwrap();
+    engine.set_native_button_sizing(true);
+    engine.open("/").unwrap();
+    let mut scene = Snapshot::default();
+    let ack = received(&mut engine, &mut scene);
+    assert_eq!(engine.acknowledge(ack), Verdict::Accepted);
+    let root = scene.item(scene.tables().roots[0]).unwrap();
+    let (select, node) = (root.children[0], root.children[1]);
+    assert_eq!(scene.item(select).unwrap().node.width, 6. * 8. + 40.);
+    assert_eq!(engine.post(Event::Press { node }), Verdict::Queued);
+    assert_eq!(engine.run(), Verdict::Accepted);
+    received(&mut engine, &mut scene);
+    assert_eq!(scene.item(select).unwrap().node.width, 9. * 8. + 40.);
+}
+
+#[test]
 fn native_button_sizing_follows_the_label_from_open() {
     let plan = contract::compile(
         r#"component App:
@@ -1197,5 +1274,69 @@ fn plain_overflow_clips_descendants_at_the_padding_edge_without_scrolling() {
         let expected = clips.then_some((8., 2., 108., 72.));
         assert_eq!(clip, expected, "{overflow}");
         assert_eq!(scene.scroll_clip(child), expected, "{overflow}");
+    }
+}
+
+#[test]
+fn text_box_trim_follows_the_paragraph_and_inherits_only_the_edge() {
+    use exact_engine_api::{Metrics, StyledPlatform};
+    use exact_schema::{TextBoxEdge, TextBoxTrim};
+    struct Measure;
+    impl StyledPlatform for Measure {
+        fn measure(&self, r: &exact_scene::text::Measurement<'_>) -> Metrics {
+            let p = r.paragraph;
+            let h = match (p.text_box_trim, p.text_box_edge) {
+                (TextBoxTrim::TrimBoth, TextBoxEdge::CapAlphabetic) => 12.,
+                (TextBoxTrim::TrimBoth, TextBoxEdge::Ex) => 10.,
+                (TextBoxTrim::None, _) => 24.,
+                _ => 16.,
+            };
+            Metrics::new(44., h, h - 2.)
+        }
+    }
+    let plan = contract::compile(
+        r#"component App:
+  state small = false
+  action swap:
+    small = !small
+  view:
+    column text-box-edge=(small ? "ex text" : "cap alphabetic"):
+      text "Badge" text-box-trim="trim-both" testId="badge"
+      text "Plain" testId="plain"
+      button "Swap" testId="swap" press=swap
+"#,
+    )
+    .unwrap();
+    let mut input = host(VIEWPORT);
+    input.column = exact_core_plan::StyleColumn::Ios;
+    input.platform = Box::new(Measure);
+    let mut engine = exact_core_engine::CoreEngine::new(&plan, 1, input).unwrap();
+    engine.open("/").unwrap();
+    let mut scene = Snapshot::default();
+    for h in [12., 10., 12.] {
+        let ack = received(&mut engine, &mut scene);
+        assert_eq!(engine.acknowledge(ack), Verdict::Accepted);
+        for (name, expected) in [("badge", h), ("plain", 24.)] {
+            let id = find(&mut engine, name).unwrap();
+            assert_eq!(scene.item(id).unwrap().node.height, expected, "{name}");
+            #[cfg(exact_typography)]
+            {
+                let row = scene.row::<exact_scene::TextStyle>(id).unwrap().0;
+                let trim = if name == "badge" {
+                    TextBoxTrim::TrimBoth
+                } else {
+                    TextBoxTrim::None
+                };
+                let edge = if h == 10. {
+                    TextBoxEdge::Ex
+                } else {
+                    TextBoxEdge::CapAlphabetic
+                };
+                assert_eq!((row.trim, row.edge), (trim as u32, edge as u32));
+            }
+        }
+        let node = find(&mut engine, "swap").unwrap();
+        assert_eq!(engine.post(Event::Press { node }), Verdict::Queued);
+        assert_eq!(engine.run(), Verdict::Accepted);
     }
 }

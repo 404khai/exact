@@ -54,14 +54,21 @@ const FORBIDDEN_GLOBALS: &[&str] = &[
 pub(crate) struct AppModule {
     /// Emitted asset path (e.g. `"assets/app.<hash12>.mjs"`) when an ESM carrier is active.
     pub(crate) asset_path: String,
-    /// Declared app-source names backed by `app.ts`.
+    /// Local names backed by app.ts or a typed package operation.
     pub(crate) exports: BTreeSet<String>,
     assets: BTreeMap<String, Vec<u8>>,
 }
 
 impl AppModule {
+    pub(crate) fn attach(mut self, plan: &mut Plan, assets: &mut BTreeMap<String, Vec<u8>>) {
+        self.exports
+            .extend(plan.facts.modules.data_operations(plan));
+        assets.append(&mut self.assets);
+        plan.facts.app_module = self;
+    }
+
     pub(crate) fn enabled(&self) -> bool {
-        !self.asset_path.is_empty()
+        !self.asset_path.is_empty() || !self.exports.is_empty()
     }
 
     pub(crate) fn has_source(&self, name: &str) -> bool {
@@ -74,7 +81,7 @@ pub(crate) fn resource(plan: &Plan, row: &ResourcesRow) -> bool {
     plan.facts.app_module.enabled() && plan.facts.app_module.has_source(plan.str(row.source))
 }
 
-/// True when `plan` has any ESM-backed `app.ts` resources.
+/// True when this plan needs the ESM dispatcher.
 pub(crate) fn enabled(plan: &Plan) -> bool {
     plan.facts.app_module.enabled()
 }
@@ -838,9 +845,9 @@ pub(crate) fn source_arguments(
         .sources
         .iter()
         .find(|s| plan.str(s.name) == source_name)
-        .ok_or("app.ts source declaration")?;
+        .ok_or("missing source declaration")?;
     if args.len() != source_row.params.len as usize {
-        return Err(format!("app.ts source {source_name} argument count"));
+        return Err(format!("source {source_name} argument count"));
     }
     Ok(source_row
         .params
@@ -883,9 +890,11 @@ pub(crate) fn resource_row(plan: &Plan, row: &ResourcesRow) -> Result<String, St
     let encoded_args = arguments(plan, row)?;
     let gates = crate::resource::sources::gates(plan, row)?;
     let decode = crate::resource::decode(plan, row.ty, "v", Some(plan.str(row.name)))?;
+    // Package calls have effects, so wait for commit even when already loaded.
     // A page can close this gate. Calls sharing its module also need to
     // wait for release so a loaded export cannot jump ahead of page zero.
-    let deferred = if page_calls(plan)
+    let deferred = if crate::modules::resource(plan, row)
+        || page_calls(plan)
         || !plan.resource_pages.is_empty()
             && crate::active::walk(plan, crate::active::resource_inputs(plan, row).collect())
                 .iter()
@@ -903,12 +912,36 @@ pub(crate) fn resource_row(plan: &Plan, row: &ResourcesRow) -> Result<String, St
     ))
 }
 
-/// Emit the lazy ESM loader & dispatcher for `app.ts` resources (`0 B` when unused).
+/// Emit the lazy ESM dispatcher for app exports and typed package operations.
 pub(crate) fn runtime(plan: &Plan) -> String {
     if !enabled(plan) {
         return String::new();
     }
-    let url = quote(&format!("/{}", plan.facts.app_module.asset_path));
+    let module = &plan.facts.app_module;
+    let mut load = format!("import({})", quote(&format!("/{}", module.asset_path)));
+    let mut providers = Vec::new();
+    for name in &module.exports {
+        if let Some(row) = plan.module_named(name) {
+            let extension = quote(plan.str(row.extension));
+            let operation = quote(plan.str(row.declared));
+            providers.push(format!(
+                "[{}]:(...a)=>h.call({extension},{operation},a).then(answer)",
+                quote(name)
+            ));
+        }
+    }
+    let has_provider = !providers.is_empty();
+    if has_provider {
+        let operations = providers.join(",");
+        // Native adapters can report a refusal as an error record.
+        let answer =
+            "function answer(v){if(typeof v?.error==='string')throw Error(v.error);return v}";
+        load = if module.asset_path.is_empty() {
+            format!("$modReady.then(h=>{{{answer}return {{{operations}}}}})")
+        } else {
+            format!("Promise.all([$modReady,{load}]).then(([h,m])=>{{{answer}return {{...m,{operations}}}}})")
+        };
+    }
     let release = if page_calls(plan) {
         concat!(
             "const byIndex=new Map(jobs.map(job=>[job[0],job]));",
@@ -929,7 +962,7 @@ pub(crate) fn runtime(plan: &Plan) -> String {
             "const i of only===undefined?resources.keys():[only]",
         )
     };
-    let (ready, before_import, before_call) = if plan.resource_pages.is_empty() {
+    let (ready, before_import, before_call) = if plan.resource_pages.is_empty() && !has_provider {
         ("", "", "")
     } else {
         (
@@ -947,7 +980,7 @@ pub(crate) fn runtime(plan: &Plan) -> String {
     format!(
         "function $appMessage(e){{try{{return String(e?.message??e)}}catch{{return 'module failure'}}}}\
          let $appMod=null,$appModP=null,$appSeq=0,$appPending=[];\
-         function $appLoad(){{return $appMod?Promise.resolve($appMod):($appModP??=import({url}).then(m=>($appMod=m)).catch(e=>{{$appModP=null;throw e;}}));}}\
+         function $appLoad(){{return $appMod?Promise.resolve($appMod):($appModP??={load}.then(m=>($appMod=m)).catch(e=>{{$appModP=null;throw e;}}));}}\
          function appEsmSync(clear=true{selection}){{\
            if(clear)$appPending=[];\
            let esmChanged=false;\
@@ -1101,9 +1134,4 @@ pub(crate) fn admit_resources(plan: &exact_plan::Plan, names: &[String]) -> Resu
         crate::resource::sources::resource(&wrapped, &member)?;
     }
     Ok(())
-}
-
-/// Build-time helper: collect emitted ESM asset into the publication's `assets` map.
-pub(crate) fn attach_asset(plan: &Plan, assets: &mut BTreeMap<String, Vec<u8>>) {
-    assets.extend(plan.facts.app_module.assets.clone());
 }

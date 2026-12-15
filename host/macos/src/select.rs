@@ -29,6 +29,7 @@ pub struct SelectedPlan {
     pub viewport: bool,
     pub opening_cover: bool,
     pub window_page: bool,
+    pub window_name: bool,
     pub keep_running: bool,
     pub accessory: bool,
     pub image_edges: bool,
@@ -48,6 +49,7 @@ pub struct SelectedPlan {
     pub heading: bool,
     pub test_identifiers: bool,
     pub router: bool,
+    pub route_sheets: bool,
     pub menus: bool,
     pub dock: bool,
     pub status_items: bool,
@@ -76,6 +78,7 @@ pub struct SelectedPlan {
     pub box_shadow: bool,
     pub gradient: bool,
     pub text_selection: bool,
+    pub inline_paragraphs: bool,
     pub transform: bool,
     pub fades: bool,
     pub transitions: bool,
@@ -213,7 +216,8 @@ fn plan_uses_segments(plan: &Plan, group: &str, item: &str, state: PropId) -> bo
 fn plan_uses_window_links(plan: &Plan) -> bool {
     plan.nodes.iter().any(|node| {
         let mut internal = false;
-        let mut opens_window = false;
+        let mut target = None;
+        let mut settings = false;
         for binding in node.bindings.iter().map(|id| plan.binding(id)) {
             if binding.kind != exact_plan::BindingKind::Prop {
                 continue;
@@ -222,12 +226,19 @@ fn plan_uses_window_links(plan: &Plan) -> bool {
                 internal = selection::literal_string(plan, binding.expr)
                     .is_none_or(|url| url.starts_with('/') && !url.starts_with("//"));
             } else if binding.id == PropId::Target as u16 {
-                opens_window = selection::literal_string(plan, binding.expr).is_none_or(|target| {
-                    target.eq_ignore_ascii_case("_blank") || target.starts_with("_exact_")
-                });
+                target = Some(
+                    selection::literal_string(plan, binding.expr).is_none_or(|value| {
+                        value.eq_ignore_ascii_case("_blank")
+                            || value.starts_with("_exact_")
+                            || exact_core_plan::native_tables::appkit_window_name(value)
+                    }),
+                );
+            } else if binding.id == PropId::AccessibilityKeyShortcuts as u16 {
+                settings = selection::literal_string(plan, binding.expr)
+                    .is_none_or(exact_core_plan::native_tables::appkit_settings_shortcut);
             }
         }
-        internal && opens_window
+        internal && target.unwrap_or(settings)
     })
 }
 
@@ -471,6 +482,8 @@ pub fn select_for_plan(plan: &Plan, config: &MacosAppConfig, release: bool) -> S
         worker_haptics: false,
         clipboard_writer: exact_core_plan::clipboard_writer_required(plan),
         bar_menus: false,
+        date_picker: false,
+        select_control: false,
         mac_store: config.store.then(|| "store.rs".into()),
         mac_store_sources: if config.store && config.store_sources.is_empty() {
             exact_core_plan::app_sources(plan)
@@ -563,6 +576,14 @@ pub fn select_for_plan(plan: &Plan, config: &MacosAppConfig, release: bool) -> S
             }),
         keep_running: config.window.keep_running,
         accessory: config.accessory,
+        window_name: plan.resources.iter().any(|row| {
+            plan.str(row.source) == exact_plan::page::SOURCE
+                && plan
+                    .type_(row.ty)
+                    .fields
+                    .iter()
+                    .any(|id| plan.str(plan.field(id).name) == "name")
+        }),
         window_page: plan
             .resources
             .iter()
@@ -593,6 +614,14 @@ pub fn select_for_plan(plan: &Plan, config: &MacosAppConfig, release: bool) -> S
         heading,
         test_identifiers,
         router,
+        route_sheets: router
+            && plan.routes.iter().any(|row| {
+                matches!(
+                    row.presentation,
+                    exact_plan::RoutePresentation::Sheet
+                        | exact_plan::RoutePresentation::ModalOnCompact
+                )
+            }),
         menus,
         dock: menus && plan_uses_menu_placement(plan, "dock"),
         status_items: menus && plan_uses_menu_placement(plan, "status"),
@@ -621,6 +650,7 @@ pub fn select_for_plan(plan: &Plan, config: &MacosAppConfig, release: bool) -> S
         box_shadow,
         gradient: exact_core_link::plan_uses_gradient(plan),
         text_selection: exact_core_plan::uses_text_selection(plan),
+        inline_paragraphs: selection::inline_paragraphs(plan),
         transform,
         fades,
         transitions,
@@ -667,6 +697,8 @@ pub(crate) fn dynamic_dev_selection(minimum_os: &str) -> SelectedPlan {
             worker_haptics: false,
             clipboard_writer: false,
             bar_menus: false,
+            date_picker: false,
+            select_control: false,
             mac_store: None,
             mac_store_sources: Vec::new(),
         },
@@ -687,6 +719,7 @@ pub(crate) fn dynamic_dev_selection(minimum_os: &str) -> SelectedPlan {
         viewport: true,
         opening_cover: false,
         window_page: true,
+        window_name: true,
         keep_running: true,
         accessory: true,
         image_edges: true,
@@ -706,6 +739,7 @@ pub(crate) fn dynamic_dev_selection(minimum_os: &str) -> SelectedPlan {
         heading: true,
         test_identifiers: true,
         router: true,
+        route_sheets: true,
         menus: true,
         dock: true,
         status_items: true,
@@ -734,6 +768,7 @@ pub(crate) fn dynamic_dev_selection(minimum_os: &str) -> SelectedPlan {
         box_shadow: true,
         gradient: true,
         text_selection: true,
+        inline_paragraphs: true,
         transform: true,
         fades: true,
         transitions: true,

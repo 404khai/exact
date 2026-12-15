@@ -664,6 +664,7 @@ final class SceneImageView: SceneIdentifiedView {
   private var requestedPointSize: CGFloat = 0
   private struct SymbolDrawing: Equatable {
     let size: CGSize
+    let fit: UInt32
     let pointSize: CGFloat
     let scale: CGFloat
     let appearance: NSAppearance
@@ -746,13 +747,23 @@ final class SceneImageView: SceneIdentifiedView {
     imageLayer.contents = nil
   }
 
-  func resetForRecycle(newId: UInt32) {
+  func resetForRecycle(newId: UInt32, bundledSource: @autoclosure () -> String? = nil) {
     imageEdges = 0
     nodeId = newId
-    clearImage()
-    source = ""
-    kind = 0
-    fit = 0
+    // A finished bundled raster is immutable. The new row still owns
+    // a fresh size report, even if both nodes had the same generation.
+    if kind == 1, !loadingRaster, currentImage != nil, renderedTint == nil,
+      let next = bundledSource(), source.utf8.elementsEqual(next.utf8)
+    {
+      incarnation &+= 1
+      rasterTarget = nil
+      needsMeasurement = true
+    } else {
+      clearImage()
+      source = ""
+      kind = 0
+      fit = 0
+    }
     tintColor = nil
     symbolPaintConfiguration = nil
     symbolAppearance = nil
@@ -891,7 +902,8 @@ final class SceneImageView: SceneIdentifiedView {
     let placed = superview != nil && bounds.width > 1 && bounds.height > 1
     let size = placed || hintSize.width <= 1 || hintSize.height <= 1 ? bounds.size : hintSize
     let next = SymbolDrawing(
-      size: size, pointSize: pointSize, scale: displayScale, appearance: drawing, tint: tint,
+      size: size, fit: fit, pointSize: pointSize, scale: displayScale, appearance: drawing,
+      tint: tint,
       paint: symbolPaintConfiguration)
     if symbolDrawing == next && currentImage != nil && natural != .zero {
       displayImage(natural)
@@ -901,7 +913,8 @@ final class SceneImageView: SceneIdentifiedView {
       // Opaque template ink preserves the entire mask. Recolor it without
       // keeping another bitmap or asking AppKit to draw the symbol again.
       if let previous = symbolDrawing, previous.paint == nil, next.paint == nil,
-        previous.size == size, previous.pointSize == pointSize, previous.scale == displayScale,
+        previous.size == size, previous.fit == fit, previous.pointSize == pointSize,
+        previous.scale == displayScale,
         previous.tint?.cgColor.alpha == 1, let tint, let image = currentImage, natural != .zero
       {
         let result = tintedRasterImage(image, tint: tint.cgColor)
@@ -945,6 +958,25 @@ final class SceneImageView: SceneIdentifiedView {
     }
   }
 
+  // The symbol bitmap already fills the layer. Fit the glyph inside it before
+  // rasterizing, so a crop only allocates pixels for the visible box.
+  private func symbolRect(_ natural: CGSize, in box: CGRect) -> CGRect {
+    guard natural.width > 0, natural.height > 0 else { return box }
+    let x = box.width / natural.width
+    let y = box.height / natural.height
+    let factor: CGFloat
+    switch fit {
+    case 2: factor = min(x, y)
+    case 3: factor = max(x, y)
+    case 4: factor = 1
+    case 5: factor = min(1, x, y)
+    default: return box
+    }
+    let width = natural.width * factor
+    let height = natural.height * factor
+    return CGRect(x: box.midX - width / 2, y: box.midY - height / 2, width: width, height: height)
+  }
+
   // AppKit can choose a single-resolution bitmap when drawing without a context.
   private func symbolBitmap(_ image: NSImage, size: CGSize, tint: NSColor?) -> CGImage? {
     guard let width = Int(exactly: ceil(size.width * displayScale)),
@@ -959,7 +991,7 @@ final class SceneImageView: SceneIdentifiedView {
     defer { NSGraphicsContext.restoreGraphicsState() }
     NSGraphicsContext.current = NSGraphicsContext(cgContext: context, flipped: false)
     let rect = NSRect(origin: .zero, size: size)
-    image.draw(in: rect)
+    image.draw(in: symbolRect(image.size, in: rect))
     if let tint {
       context.setBlendMode(.sourceIn)
       context.setFillColor(tint.cgColor)

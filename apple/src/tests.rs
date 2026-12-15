@@ -855,3 +855,28 @@ component App:
     registry.select_requests();
     registry.check_session_bytes(&plan.encode()).unwrap();
 }
+
+/// The system hands an app URLs only in schemes it registers, cold (the first open) and warm.
+/// Each opens its location: a triple slash, an authority read as the first segment, any case.
+#[test]
+fn a_url_in_a_registered_scheme_opens_its_location_cold_and_warm() {
+    let source = include_str!("../../apps/web-fixture/routes/app.contract");
+    let plan = contract::compile(source).unwrap().encode();
+    let mut s =
+        Session::boot_inputs::<true, false>(&plan, 5, 390., 700., 17., Box::new(Measured)).unwrap();
+    for (url, location) in [
+        ("lab:///items/1", "/items/1"),
+        ("lab://items/b?q=second", "/items/b?q=second"),
+        ("LAB:///about", "/about"),
+        ("exact3://items/2", "/items/2"),
+        ("exact3-routes://people/ada", "/people/ada"),
+    ] {
+        assert!(s.open(url), "{url}: {}", s.error);
+        assert_eq!(s.engine().unwrap().url(), location, "{url}");
+    }
+    // A web URL is not one the system hands an app by scheme; it stays as it is and is refused.
+    let web = "https://routes.example/items/3";
+    assert_eq!(strip_app_scheme(web), web);
+    assert!(!s.open(web));
+    assert_eq!(s.engine().unwrap().url(), "/people/ada");
+}

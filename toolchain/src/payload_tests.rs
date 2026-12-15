@@ -10,6 +10,27 @@ use std::os::unix::fs::symlink;
 use std::{collections::BTreeMap, fs};
 
 #[test]
+fn seeded_archive_limit_covers_tar_and_gzip_bytes() {
+    let tar = [0; 1024];
+    let limit = tar.len() as u64;
+    let packed = crate::compress_archive(&tar, limit).unwrap();
+    assert!(packed.len() < tar.len());
+    assert_eq!(
+        crate::compress_archive(&tar, limit - 1).unwrap_err().code,
+        "toolchain.archive-size"
+    );
+
+    // For tiny inputs the gzip framing alone can put the output over the limit.
+    let tiny = b"x";
+    let size = crate::gzip(tiny).unwrap().len() as u64;
+    assert!(crate::compress_archive(tiny, size).is_ok());
+    assert_eq!(
+        crate::compress_archive(tiny, size - 1).unwrap_err().code,
+        "toolchain.archive-size"
+    );
+}
+
+#[test]
 fn seeded_windows_pack_requires_verified_exe_entries() {
     let tmp = tempfile::tempdir().unwrap();
     let stage = tmp.path().join("stage");

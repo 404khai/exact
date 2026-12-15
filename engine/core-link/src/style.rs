@@ -353,6 +353,8 @@ fn set(
                 | K::OverflowWrap
                 | K::Hyphens
                 | K::TextWrapStyle
+                | K::TextBoxTrim
+                | K::TextBoxEdge
         )
     {
         return None;
@@ -519,6 +521,8 @@ fn set(
         K::OverflowWrap => StyleValue::Keyword(patch.overflow_wrap as u16),
         K::Hyphens => StyleValue::Keyword(patch.hyphens as u16),
         K::TextWrapStyle => StyleValue::Keyword(patch.text_wrap_style as u16),
+        K::TextBoxTrim => StyleValue::Keyword(patch.text_box_trim as u16),
+        K::TextBoxEdge => StyleValue::Keyword(patch.text_box_edge as u16),
         K::FontStyle => StyleValue::Keyword(patch.font_style as u16),
         K::FontFamily => StyleValue::Keyword(patch.font_family),
         K::FontVariantNumeric => StyleValue::Keyword(patch.font_variant_numeric.into()),
@@ -551,13 +555,11 @@ fn set(
                 StyleValue::CappedFont(u16::from(i), cap.to_bits())
             }
             Some(_) => return None,
-            None => {
-                let units = f64::from(patch.font_size) * 64.;
-                if units != f64::from(units as i32) || units < 0. {
-                    return None;
-                }
-                StyleValue::Length(units as i32)
-            }
+            None => exact_core::style_ir::literal::value_in(
+                exact_core::style_ir::StylePropId::FONT_SIZE,
+                exact_core::style_ir::literal::Literal::Number(f64::from(patch.font_size)),
+                None,
+            )?,
         },
         K::FontWeight if (1..=1000).contains(&patch.font_weight) => {
             StyleValue::Keyword(patch.font_weight)

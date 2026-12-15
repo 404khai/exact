@@ -357,7 +357,7 @@ fn box_interior(geometry: &Geometry, _kind: LayoutKind) -> Option<LayoutInterior
     #[cfg(exact_native)]
     if matches!(
         _kind,
-        LayoutKind::Text | LayoutKind::Field | LayoutKind::TextArea
+        LayoutKind::Text | LayoutKind::AbsentText | LayoutKind::Field | LayoutKind::TextArea
     ) {
         let p = geometry.padding;
         let b = geometry.border;

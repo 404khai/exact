@@ -115,7 +115,7 @@ struct Context<'a> {
     split: bool,
     split_root: Option<String>,
     outlet: ColdOutlet<'a>,
-    ids: Vec<String>,
+    ids: props::MountedIds,
 }
 
 #[derive(Clone, Copy)]
@@ -369,6 +369,18 @@ pub(crate) fn project_plan<'p>(
         page.covered = true;
     }
     let row_markup = census.row_markup.clone();
+    fn collect_ids(node: SsrNode<'_>, names: &mut Vec<String>) {
+        if let Some(id) = node.props.str(PropId::Id) {
+            names.push(id.into());
+        }
+        for child in node.child_nodes() {
+            collect_ids(child, names);
+        }
+    }
+    let mut ids = props::MountedIds::default();
+    for root in runner.roots() {
+        collect_ids(runner.view_node(root).unwrap(), &mut ids.names);
+    }
     let mut context = Context {
         row_markup: row_markup.as_deref(),
         plan,
@@ -382,23 +394,7 @@ pub(crate) fn project_plan<'p>(
             .then(|| crate::routes::split::cold_root(plan, runner))
             .flatten(),
         outlet: ColdOutlet::Absent,
-        ids: runner
-            .roots()
-            .iter()
-            .flat_map(|id| {
-                fn ids(node: SsrNode<'_>, out: &mut Vec<String>) {
-                    if let Some(id) = node.props.str(PropId::Id) {
-                        out.push(id.into());
-                    }
-                    for child in node.child_nodes() {
-                        ids(child, out);
-                    }
-                }
-                let mut out = Vec::new();
-                ids(runner.view_node(*id).unwrap(), &mut out);
-                out
-            })
-            .collect(),
+        ids,
     };
     for (index, root) in runner.roots().iter().enumerate() {
         let node = runner.view_node(*root).expect("A snapshot root exists");

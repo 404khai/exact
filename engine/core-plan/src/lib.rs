@@ -24,8 +24,9 @@ pub use code::{
 };
 mod code;
 pub use code::{
-    binding_closed_values, binding_literal_value, closed_string_words, closed_values, closed_words,
-    display_toggles, literal_numbers, optional_displays,
+    active_press_cue, binding_closed_values, binding_literal_value, closed_string_words,
+    closed_values, closed_words, display_toggles, has_press_action, literal_numbers,
+    optional_displays,
 };
 mod computed;
 pub mod paint;
@@ -225,8 +226,16 @@ impl Links {
         SELECT & self.property_mask & PAGINATED != 0 && self.data.is_some_and(|link| link.paginated)
     }
 
+    fn admission_host(self) -> AdmissionHost {
+        #[cfg(not(exact_native))]
+        if let Some(native) = self.native {
+            return native.host;
+        }
+        AdmissionHost::CURRENT
+    }
+
     fn lookup<const SELECT: u32>(self) -> impl Fn(&str) -> Option<Lower> {
-        self.target_lookup::<SELECT>(AdmissionHost::CURRENT)
+        self.target_lookup::<SELECT>(self.admission_host())
     }
 
     fn target_lookup<const SELECT: u32>(
@@ -238,7 +247,7 @@ impl Links {
         move |key| {
             support::lookup_for(key, uikit, host)
                 .filter(|rule| {
-                    (host == AdmissionHost::UIKit || !matches!(rule, Lower::Paint(id) if matches!(exact_schema::StyleId::from_bit(u32::from(*id)), Some(exact_schema::StyleId::PressHaptic | exact_schema::StyleId::Filter))))
+                    (host == AdmissionHost::UIKit || !matches!(rule, Lower::Paint(id) if *id == crate::vocab::StyleId::Filter as u16))
                         && (appkit || uikit || !matches!(rule, Lower::Style(p) if p.scroll_spacing()))
                         && (appkit || !matches!(rule, Lower::Paint(id) if *id == crate::vocab::StyleId::CaretColor as u16))
                 })
@@ -249,6 +258,7 @@ impl Links {
                         .then_some(Lower::Metadata)
                 })
                 .or_else(|| ((uikit || appkit) && matches!(key, "handlers.event.pan" | "handlers.event.pancancel")).then_some(Lower::Metadata))
+                .or_else(|| (uikit && key == "handlers.event.error").then_some(Lower::Metadata))
                 .or_else(|| {
                     (appkit && matches!(key,
                         "handlers.event.pointerdown" | "handlers.event.pointermove" | "handlers.event.pointerup"))
@@ -342,7 +352,7 @@ impl Links {
         p: &Plan,
         site: impl FnMut(AdmissionSite, &str),
     ) -> Result<Admission, String> {
-        self.admit_on(AdmissionHost::CURRENT, p, site)
+        self.admit_on(self.admission_host(), p, site)
     }
 
     /// Admission as a product with this source selection inspects it.
@@ -357,7 +367,7 @@ impl Links {
         inspect_selected::<DATA, SELECT>(
             p,
             self.lookup::<SELECT>(),
-            AdmissionHost::CURRENT,
+            self.admission_host(),
             &mut code::Scan::default(),
             self,
             |_, _| {},

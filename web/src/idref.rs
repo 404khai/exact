@@ -230,7 +230,7 @@ pub(crate) struct Declarations {
 
 fn declarations<'a>(plan: &'a Plan) -> &'a Declarations {
     plan.facts.id_declarations.get_or_init(|| {
-        let proof = Plan::new(plan);
+        let proof = plan.unselected();
         let mut declarations = Declarations::default();
         for site in 0..plan.nodes.len() {
             let Some(id) = id_binding(plan, site) else {
@@ -361,7 +361,7 @@ fn native_dialog_command(
 }
 
 fn text_constant(plan: &Plan, site: usize, code: Code) -> Option<String> {
-    let proof = Plan::new(plan);
+    let proof = plan.unselected();
     match crate::expr::id_text(&proof, code, &id_scope(&proof, site))? {
         IdText::Constant(text) => Some(text),
         IdText::Edges { .. } => None,

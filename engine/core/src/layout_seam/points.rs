@@ -43,6 +43,8 @@ pub struct TextRunSpan<'a> {
 /// Owned styled run stored on a multi-run Tier-1 measured leaf (LLP 1186.005 D1).
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct OwnedTextRun {
+    /// Resolved wire code, before the paragraph chooses where to wrap.
+    pub whitespace: u8,
     pub text: alloc::string::String,
     pub size: f32,
     pub weight: u16,
@@ -119,11 +121,19 @@ impl PlatformText {
         min_content: bool,
     ) -> Result<(Measurement, Option<[f32; 3]>), CoreFault> {
         let size = font.size;
+        let typography = font.typography.copied().unwrap_or_default();
+        #[cfg(exact_host_appkit)]
+        let (typography, displayed) =
+            runs::mac_measure_text(font.runs.unwrap_or_default(), typography);
         let run_spans: alloc::vec::Vec<TextRunSpan<'_>> = match font.runs {
             Some(runs) if !runs.is_empty() => runs
                 .iter()
-                .map(|r| TextRunSpan {
+                .enumerate()
+                .map(|(_index, r)| TextRunSpan {
+                    #[cfg(not(exact_host_appkit))]
                     text: r.text.as_str(),
+                    #[cfg(exact_host_appkit)]
+                    text: displayed.get(_index).unwrap_or(&r.text).as_str(),
                     size: r.size,
                     weight: r.weight,
                     face: r.face,
@@ -147,7 +157,7 @@ impl PlatformText {
             text_overflow: size.text_overflow(),
             leading: size.leading(),
             face: size.face,
-            typography: font.typography.copied().unwrap_or_default(),
+            typography,
             width: offer,
             min_content,
         });

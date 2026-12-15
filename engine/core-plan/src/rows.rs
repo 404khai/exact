@@ -17,7 +17,7 @@ impl crate::Links {
         {
             return false;
         }
-        // Controls cannot supply missing alternatives or a transform presenter.
+        // Controls cannot supply missing alternatives, motion or haptic feedback.
         if matches!(
             key,
             "regions.style-binding.computed"
@@ -25,6 +25,7 @@ impl crate::Links {
                 | "style.rotate"
                 | "style.rotate_axis"
                 | "value.style.layout_transition"
+                | "value.style.press_haptic"
                 | "value.style.rotate"
                 | "value.style.rotate_axis"
                 | "value.style.transform_origin"

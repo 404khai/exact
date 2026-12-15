@@ -16,7 +16,7 @@ use alloc::{
 pub mod reply_authority;
 
 use core::num::NonZeroU64;
-pub use exact_location::Refusal;
+pub use exact_location::{location_of, Refusal};
 pub use exact_model::{
     CapabilityInfo, Class, InstanceKey, Kind, Life, Owner, OwnerId, OwnerKind, Recovery, Source,
     Ticket, Verdict,

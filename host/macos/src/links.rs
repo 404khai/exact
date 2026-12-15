@@ -249,6 +249,10 @@ func createAppSession(_ b: UnsafePointer<UInt8>?, _ n: Int, _ id: UInt64, _ w: F
         };
         if selected.worker_engine {
             header.push_str(exact_apple_tool::build::WORKER_ENGINE_C_HEADER);
+            if selected.route_sheets {
+                header.push_str("int32_t exact_worker_update_owner(void *, ExactContentOwnerId, const ExactOwnerSample *);\n");
+                swift.push_str("let exact_session_update_owner = exact_worker_update_owner\n");
+            }
             if selected.viewport {
                 header.push_str("int32_t exact_worker_resize_with_insets(void *, float, float, float, ExactSafeAreaInsets);\n");
                 header.push_str("bool exact_worker_viewport_cover(void *);\n");
@@ -825,14 +829,30 @@ func macWhitespaceWraps(_ raw: UInt32) -> Bool {
 "#,
         );
     }
+    swift.push_str(
+        "func snapshotDocumentTitle(_ host: SessionView, _ snapshot: Snapshot) -> String {\n",
+    );
+    if selected.nav_chrome && selected.multi_window {
+        swift.push_str(
+            r#"  if !host.isPrimaryWindow,
+    let app = NSApp.delegate as? ExactMacAppDelegate,
+    let registry = app.windowRegistryStorage as? MacWindowRegistry,
+    registry.windowName(host.sessionId) == "settings" {
+    for entry in snapshot.entries.reversed()
+      where entry.node != 0 && host.routeRoots.toolbarRoutes.contains(entry.node) {
+      let heading = stringBytes {
+        exact_snapshot_side_text(snapshot.raw, SceneTable.chrome.rawValue, UInt64(entry.node), $0)
+      }
+      if !heading.isEmpty { return heading }
+    }
+  }
+"#,
+        );
+    }
     if selected.scene_admission {
-        swift.push_str(
-            "func snapshotDocumentTitle(_ snapshot: Snapshot) -> String { stringBytes { exact_snapshot_title(snapshot.raw, $0) } }\n",
-        );
+        swift.push_str("  return stringBytes { exact_snapshot_title(snapshot.raw, $0) }\n}\n");
     } else {
-        swift.push_str(
-            "@inline(__always) func snapshotDocumentTitle(_ snapshot: Snapshot) -> String { \"\" }\n",
-        );
+        swift.push_str("  return \"\"\n}\n");
     }
     if selected.test_identifiers {
         swift.push_str(
@@ -994,7 +1014,7 @@ func deliverAppFieldFocus(_ host: SessionView, _ id: UInt32, _ focused: Bool) {
 }
 @MainActor func configureMacFieldView(
   _ view: NSView, _ id: UInt32, _ node: ExactSceneNode, _ snapshot: Snapshot, _ host: SessionView,
-  _ disabled: Bool, _ inert: Bool, _ testId: String?
+  _ disabled: Bool, _ inert: Bool, _ testId: String?, _ fonts: inout MacUpdateFonts
 ) -> Bool {
   let hasPolicy = (node.flags & SceneFlag.fieldPolicy) != 0
   let permitsEdit =
@@ -1006,14 +1026,10 @@ func deliverAppFieldFocus(_ host: SessionView, _ id: UInt32, _ focused: Bool) {
     field.isEnabled = !disabled && !inert
     field.isEditable = permitsEdit
     if disabled && field.alphaValue == 1 { field.alphaValue = 0.45 }
-    let fontSize = CGFloat(snapshot.font(id) ?? Float(NSFont.systemFontSize))
     let ts: ExactSceneTextStyle? = snapshot.row(id, .textstyle)
-    let font = resolveMacFont(size: fontSize, weight: ts?.weight ?? 0, slant: 0, numeric: 0)
+    let font = fonts.textFont(host, snapshot, id, ts, ts.map(snapshotTextStyleExtra))
     if field.font != font { field.font = font }
-    if let input = field as? SceneTextField {
-      let alignRaw = ts?.alignment ?? 0
-      input.applyAlignmentSafely(alignRaw == 0 ? .natural : textAlignment(alignRaw - 1))
-    }
+    field.applyMacAlignment(macTextAlignment(ts))
     let dark = field.superview != nil ? macViewIsDark(field) : host.isDarkAppearance
     applyMacFieldBox(field, node, snapshot, dark)
     if let ink: ExactSceneTextColour = snapshot.row(id, .textcolour) {
@@ -1069,9 +1085,8 @@ func deliverAppFieldFocus(_ host: SessionView, _ id: UInt32, _ focused: Bool) {
     area.isSelectable = !disabled && !inert
     area.changeOnly = changeOnly
     if disabled && areaScroll.alphaValue == 1 { areaScroll.alphaValue = 0.45 }
-    let fontSize = CGFloat(snapshot.font(id) ?? Float(NSFont.systemFontSize))
     let ts: ExactSceneTextStyle? = snapshot.row(id, .textstyle)
-    let font = resolveMacFont(size: fontSize, weight: ts?.weight ?? 0, slant: 0, numeric: 0)
+    let font = fonts.textFont(host, snapshot, id, ts, ts.map(snapshotTextStyleExtra))
     let dark = areaScroll.superview != nil ? macViewIsDark(areaScroll) : host.isDarkAppearance
     let ink: ExactSceneTextColour? = snapshot.row(id, .textcolour)
     let color = ink.map { packedNSColor(dark ? $0.dark : $0.light) } ?? .labelColor
@@ -1093,6 +1108,8 @@ func deliverAppFieldFocus(_ host: SessionView, _ id: UInt32, _ focused: Bool) {
         swift.push_str(
             r#"    applyMacFieldBox(areaScroll, node, snapshot, dark)
     if macFieldSettled(host, node) { area.applyControlledValue(snapshot.text(id)) }
+    let alignment = macTextAlignment(ts)
+    if area.alignment != alignment { area.alignment = alignment }
     let hints = snapshotFieldHints(snapshot, id)
     areaScroll.writingSettings = MacWritingSettings(hints)
     if let hints {
@@ -1120,7 +1137,7 @@ func deliverAppFieldFocus(_ host: SessionView, _ id: UInt32, _ focused: Bool) {
 @inline(__always) func deliverAppFieldFocus(_ host: SessionView, _ id: UInt32, _ focused: Bool) {}
 @inline(__always) func configureMacFieldView(
   _ view: NSView, _ id: UInt32, _ node: ExactSceneNode, _ snapshot: Snapshot, _ host: SessionView,
-  _ disabled: Bool, _ inert: Bool, _ testId: String?
+  _ disabled: Bool, _ inert: Bool, _ testId: String?, _ fonts: inout MacUpdateFonts
 ) -> Bool { false }
 "#,
         );
@@ -1241,8 +1258,18 @@ func macClippedRowImage(_ view: NSView) -> Bool {{
   guard let image = view as? SceneImageView else {{ return false }}
   return image.imageEdges == 0 && image.layer?.masksToBounds == true
 }}
-func resetRecycledMacImage(_ view: NSView, newId: UInt32) {{
-  (view as? SceneImageView)?.resetForRecycle(newId: newId)
+private func macImagePath(_ snapshot: Snapshot, _ id: UInt32) -> String {{
+  stringBytes {{
+    exact_snapshot_side_text(snapshot.raw, SceneTable.imagesource.rawValue, UInt64(id), $0)
+  }}
+}}
+func resetRecycledMacImage(_ view: NSView, newId: UInt32, in snapshot: Snapshot?) {{
+  func bundledSource() -> String? {{
+    guard let snapshot, let row: ExactSceneImageSource = snapshot.row(newId, .imagesource),
+      row.kind == 1 else {{ return nil }}
+    return macImagePath(snapshot, newId)
+  }}
+  (view as? SceneImageView)?.resetForRecycle(newId: newId, bundledSource: bundledSource())
 }}
 func postMacImageSizes(
   _ session: UnsafeMutableRawPointer, _ rows: UnsafeBufferPointer<ExactSceneNaturalImageSize>,
@@ -1259,9 +1286,7 @@ func configureMacImageView(
 ) -> Bool {{
   guard let imgView = view as? SceneImageView else {{ return false }}
   let row: ExactSceneImageSource? = snapshot.row(id, .imagesource)
-  let source = row == nil ? "" : stringBytes {{
-    exact_snapshot_side_text(snapshot.raw, SceneTable.imagesource.rawValue, UInt64(id), $0)
-  }}
+  let source = row == nil ? "" : macImagePath(snapshot, id)
   let style: ExactSceneImageStyle? = snapshot.row(id, .imagestyle)
   // New rows request images before attachment. Use the same display as recycled rows.
   let drawing = macViewAppearance(imgView.superview == nil ? host : imgView)
@@ -1312,7 +1337,7 @@ func configureMacImageView(
 @inline(__always) func macPictureReady(_ view: NSView) -> Bool { true }
 @inline(__always) func macClippedRowImage(_ view: NSView) -> Bool { false }
 @inline(__always) func macImagesPending(_ host: SessionView) -> Bool { false }
-@inline(__always) func resetRecycledMacImage(_ view: NSView, newId: UInt32) {}
+@inline(__always) func resetRecycledMacImage(_ view: NSView, newId: UInt32, in snapshot: Snapshot?) {}
 @inline(__always) func configureMacImageView(
   _ view: NSView, _ id: UInt32, _ node: ExactSceneNode, _ snapshot: Snapshot, _ host: SessionView,
   _ testId: String?

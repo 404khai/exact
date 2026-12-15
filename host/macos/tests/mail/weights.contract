@@ -25,7 +25,37 @@ component App:
       row width=(heavy ? 357 : 2200) flex-wrap="wrap" gap=5 testId="bar":
         for name in titles key=name:
           text name font-size=13 font-weight=(heavy ? 650 : 425) flex-shrink=0
+      row height=24:
+        text font-size=13 white-space="nowrap" testId="summary" flex-shrink=0:
+          text "Subject" color="#ff0000" font-weight=700
+          text (heavy ? "  Notes" : "  Draft") white-space="pre" color="#0000ff"
+        text font-size=13 white-space="nowrap" testId="normal" flex-shrink=0:
+          text "  One   "
+          text "  two   "
+        text font-size=13 white-space="nowrap" testId="single" flex-shrink=0:
+          text "  Solo" white-space="pre"
+        text font-size=13 white-space="nowrap" width=110 height=20 text-overflow="ellipsis" testId="short":
+          text "A " color="#ff0000"
+          text "Long preview for a clipped subject" color=(heavy ? "#00ff00" : "#0000ff")
+      row height=36:
+        text font-size=24 width=130 height=36 white-space="nowrap" text-overflow="ellipsis" testId="tall":
+          text "A " color="#ff0000" font-size=13
+          text "Meeting tomorrow morning" color="#0000ff" font-size=(heavy ? 19 : 24)
+        text font-size=10 width=130 height=36 white-space="nowrap" text-overflow="ellipsis" testId="compact":
+          text "A " color="#ff0000" font-size=13
+          text "Meeting tomorrow morning" color="#0000ff" font-size=(heavy ? 19 : 24)
+        text font-size=24 width=130 height=36 white-space="nowrap" text-overflow="ellipsis" testId="distant":
+          text "A " color="#ff0000" font-size=13
+          text "Meeting tomorrow morning" color="#0000ff" font-size=(heavy ? 19 : 24)
+          text " Later" font-size=60
+        text width=130 height=36 white-space="nowrap" text-overflow="ellipsis" testId="break":
+          text "A " color="#ff0000" font-size=13
+          text "Meeting tomorrow morning\n" white-space="pre" color="#0000ff" font-size=(heavy ? 19 : 24)
+          text "Later" font-size=60
       list virtualized=true width="100%" height=200 testId="rows":
         for i in rows key=i:
           row height=40:
             text "Conversations" font-size=22 font-weight=(heavy ? 501 : 502) font-style="italic" testId=`title-${i}`
+            text font-size=13 color="#222222" white-space="nowrap" testId=`inline-${i}`:
+              text "A " color="#ff0000"
+              text "Blue" color="light-dark(#0000ff, #00ff00)"

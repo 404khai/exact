@@ -2,7 +2,7 @@
 //! Emits zero bytes and zero files when a plan reaches no native modules, views, or events.
 use crate::{plan::Plan, resource::quote};
 use exact_pkg_clipboard::PACKAGE_ID as CLIPBOARD;
-use exact_plan::{NodesRow, ResourcesRow};
+use exact_plan::{NodesRow, Opcode, ResourcesRow, StrId};
 use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
@@ -251,6 +251,26 @@ impl Modules {
         self.ops.contains_key(source)
     }
 
+    /// Only typed reads and sends use the ESM carrier. Bare commands stay on
+    /// the command path and do not pull data or mutation code into the page.
+    pub(crate) fn data_operations(&self, plan: &Plan) -> BTreeSet<String> {
+        if self.ops.is_empty() {
+            return BTreeSet::new();
+        }
+        let sends = exact_plan::bytecode::instructions(&plan.code)
+            .filter_map(Result::ok)
+            .filter(|i| i.op == Opcode::Send)
+            .map(|i| StrId(i.args[1] as u32));
+        plan.resources
+            .iter()
+            .map(|r| r.source)
+            .chain(sends)
+            .map(|id| plan.str(id))
+            .filter(|name| self.has_operation(name))
+            .map(str::to_owned)
+            .collect()
+    }
+
     pub(crate) fn has_command(&self, name: &str) -> bool {
         self.has_operation(name) || (name == "copyText" && self.clipboard.is_some())
     }
@@ -281,26 +301,11 @@ impl Modules {
             return Ok(None);
         };
         let row = &plan.modules[index];
-        let params = plan.sources[row.source.0 as usize].params;
-        if params.len as usize != args.len() {
-            return Err(format!(
-                "module operation {name} needs {} arguments",
-                params.len
-            ));
-        }
-        let values = params
-            .iter()
-            .zip(args)
-            .map(|(id, value)| {
-                let ty = plan.source_params[id.0 as usize].ty;
-                crate::app_data::esm::encode_arg(plan, ty, value, 0)
-            })
-            .collect::<Result<Vec<_>, _>>()?;
+        let values = crate::app_data::esm::source_arguments(plan, name, args)?;
         Ok(Some(format!(
-            "{},{},[{}]",
+            "{},{},[{values}]",
             quote(plan.str(row.extension)),
             quote(plan.str(row.declared)),
-            values.join(",")
         )))
     }
 }
@@ -387,7 +392,6 @@ pub(crate) fn runtime(plan: &Plan, census: &crate::census::Census) -> String {
     format!(
         "let $modHost=null;const $modReady=import({host_url}).then(m=>{{$modHost=m.modules({{}},{{{bound}}},{views},{{}},{{configs:{configs},grants:{grants}}});$modHost(r);return $modHost;}});\
         function moduleCommand([ext,op,args]){{$modReady.then(h=>h?.command(ext,op,args),()=>{{}});}}\
-        function moduleSend(idx,ext,op,args){{const m=mutations[idx];m.pending=true;m.failure=null;$modReady.then(h=>h.call(ext,op,args)).then(v=>{{if(hidden)return;turn(()=>{{m.pending=false;if(v&&typeof v==='object'&&typeof v.error==='string'){{m.failure=['error',v.error,''];}}else{{m.value=v;m.failure=null;}}}});}},e=>{{if(hidden)return;turn(()=>{{m.pending=false;m.failure=['error',String(e?.message??e),''];}});}});}}\
         {view_helpers}\
         addEventListener('pagehide',e=>{{if(!e.persisted)$modHost?.destroy();}});"
     )

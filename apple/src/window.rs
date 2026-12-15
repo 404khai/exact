@@ -318,37 +318,10 @@ pub unsafe fn build_core_styled_in_app(
     Ok((engine, initial))
 }
 
-/// # Safety
-/// The caller owns a live app handle for this call. Clone before handing off to a worker.
 #[cfg(exact_core_product)]
-pub unsafe fn retain_app(
-    raw: *mut c_void,
-) -> Option<alloc::sync::Arc<exact_core_engine::ExactApp>> {
-    raw.cast::<AppHandle>().as_ref().map(|h| h.app.clone())
-}
-
-/// Construct and register one window on its engine's owning thread.
+mod launch;
 #[cfg(exact_core_product)]
-pub fn styled_window(
-    app: alloc::sync::Arc<exact_core_engine::ExactApp>,
-    id: u64,
-    primary: bool,
-    rooted: bool,
-    viewport: Viewport,
-    platform: Box<dyn exact_engine_api::StyledPlatform>,
-    wake: impl Fn() + Send + Sync + 'static,
-) -> Result<crate::CoreEngine, String> {
-    let mut engine = crate::exact_engine_selected::engine_styled_in_app(
-        app.clone(),
-        id,
-        platform,
-        viewport,
-        crate::exact_engine_selected::COLUMN,
-    )?;
-    engine.set_rooted(rooted);
-    engine.attach_app(app, primary, wake);
-    Ok(engine)
-}
+pub use launch::*;
 
 /// # Safety
 /// `raw` is a live exclusive `Session` pointer; `bytes` is readable for `len`.
@@ -605,11 +578,6 @@ pub unsafe extern "C" fn exact_session_restore_nav(
     }
 }
 
-#[cfg(exact_core_product)]
-struct AppHandle {
-    app: alloc::sync::Arc<exact_core_engine::ExactApp>,
-}
-
 #[cfg(not(exact_core_product))]
 struct AppHandle {
     plan_bytes: Vec<u8>,
@@ -629,7 +597,12 @@ pub unsafe extern "C" fn exact_app_create(bytes: *const u8, len: usize) -> *mut 
             return ptr::null_mut();
         };
         let app = exact_core_engine::ExactApp::new(plan);
-        Box::into_raw(Box::new(AppHandle { app })).cast()
+        Box::into_raw(Box::new(AppHandle {
+            app,
+            #[cfg(exact_host_appkit)]
+            window_name: None,
+        }))
+        .cast()
     }
     #[cfg(not(exact_core_product))]
     {
@@ -641,7 +614,7 @@ pub unsafe extern "C" fn exact_app_create(bytes: *const u8, len: usize) -> *mut 
 }
 
 /// # Safety
-/// `raw` was returned by `exact_app_create` and is destroyed at most once.
+/// `raw` is an owned app handle and is destroyed at most once.
 #[no_mangle]
 pub unsafe extern "C" fn exact_app_destroy(raw: *mut c_void) {
     if !raw.is_null() {

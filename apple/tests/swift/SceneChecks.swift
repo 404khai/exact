@@ -91,18 +91,32 @@ func sceneChecks(_ host: SessionView, _ expected: Snapshot) -> [String] {
     }
     if !expected.inert(id) {
       var frame = node.frame
+      var offset = CGPoint.zero
       var at = expected.parent(id)
       var entry = expected.entries.first { $0.node == id }
       while entry == nil && at >= 0, let parent = expected.node(at) {
         frame.origin.x += CGFloat(parent.x)
         frame.origin.y += CGFloat(parent.y)
         if let scroll = host.views[UInt32(at)] as? UIScrollView {
-          frame.origin.x -= scroll.contentOffset.x
-          frame.origin.y -= scroll.contentOffset.y
+          offset.x += scroll.contentOffset.x
+          offset.y += scroll.contentOffset.y
         }
         entry = expected.entries.first { $0.node == UInt32(at) }
         at = expected.parent(at)
       }
+      // Compute window edges from the full ancestor chain, independently of
+      // the incremental placement cache. UIKit scroll offsets remain continuous.
+      let scale = host.traitCollection.displayScale
+      func edge(_ p: CGFloat) -> CGFloat {
+        floor((p * 64).rounded() * scale / 64 + 0.5) / scale
+      }
+      let origin = CGPoint(x: edge(frame.minX), y: edge(frame.minY))
+      if node.kind != SceneKind.text.rawValue {
+        frame.size = CGSize(
+          width: edge(frame.maxX) - origin.x, height: edge(frame.maxY) - origin.y)
+      }
+      if view is UILabel { frame.size.height = ceil(frame.height * scale) / scale }
+      frame.origin = CGPoint(x: origin.x - offset.x, y: origin.y - offset.y)
       if let entry = entry, let nav = host.navigation[entry.outlet] {
         let bar = nav.navigationBar.convert(nav.navigationBar.bounds, to: host)
         frame.origin.x += bar.minX
@@ -110,10 +124,10 @@ func sceneChecks(_ host: SessionView, _ expected: Snapshot) -> [String] {
       }
       let actual = view.convert(view.bounds, to: host)
       if abs(actual.minX - frame.minX) > 0.01 || abs(actual.minY - frame.minY) > 0.01
-        || actual.size != frame.size
+        || abs(actual.width - frame.width) > 0.00001 || abs(actual.height - frame.height) > 0.00001
       {
         failures.append(
-          "frame: node \(id) window frame differs from scene and the native bar boundary")
+          "frame: node \(id) window frame \(actual) differs from expected \(frame)")
       }
     }
     if let label = view as? UILabel {

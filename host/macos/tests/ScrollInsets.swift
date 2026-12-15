@@ -392,6 +392,255 @@ class RecordingScrollView: NSScrollView {
   precondition(!strip.wheelState.latchedToSelf)
 }
 
+@MainActor func checkPrimaryListPadding(_ root: NSView, _ bar: CGFloat) {
+  let host = SessionView()
+  let list = SceneScrollView(nodeId: 8, frame: root.bounds)
+  host.views[8] = list
+  list.host = host
+  host.rowCount = 60
+  host.snapshot?.childIds[8] = [111]
+  root.addSubview(list)
+  defer { list.removeFromSuperview() }
+  func padding(_ gap: CGFloat, credit: CGFloat? = nil, height: CGFloat = 2800, left: CGFloat = 0) {
+    let paid = credit ?? bar
+    let top = paid + gap
+    host.snapshot?.frames[111] = NSMakeRect(0, top, 320, 40)
+    list.updateExtent(CGSize(width: root.bounds.width, height: height))
+    list.setNavigationInsets(
+      primary: true, creditLimit: NSEdgeInsets(top: paid, left: 0, bottom: 0, right: 0),
+      padding: NSEdgeInsets(top: top, left: left, bottom: 0, right: 0))
+    root.layoutSubtreeIfNeeded()
+  }
+  padding(24)
+  precondition(list.scrollerInsets.top == bar && list.contentInsets.top == 0)
+  list.contentView.scrollToPosition(CGPoint(x: 0, y: 12))
+  padding(44)
+  precondition(list.mainAxis().offset == 12, "primary list moved inside top padding")
+  padding(24)
+  list.snapAxis = 2
+  NotificationCenter.default.post(name: NSScrollView.willStartLiveScrollNotification, object: list)
+  padding(4)
+  padding(24)
+  NotificationCenter.default.post(name: NSScrollView.didEndLiveScrollNotification, object: list)
+  precondition(list.mainAxis().offset == 12, "a temporary row exposure moved the gap")
+  list.snapAxis = 0
+  list.contentView.scrollToPosition(CGPoint(x: 0, y: 32))
+  list.isLiveScrolling = true
+  padding(44)
+  precondition(list.mainAxis().offset == 32, "navigation interrupted the gesture")
+  list.finishScrollSettle()
+  precondition(list.mainAxis().offset == 52, "toolbar clearance hid the reading row")
+  list.isLiveScrolling = true
+  padding(64)
+  padding(44)
+  list.finishScrollSettle()
+  precondition(list.mainAxis().offset == 52, "reversed padding left a pending movement")
+  list.isLiveScrolling = true
+  padding(64)
+  list.contentView.scrollToPosition(CGPoint(x: 0, y: 12))
+  list.finishScrollSettle()
+  precondition(list.mainAxis().offset == 12, "release pulled the reader out of the gap")
+
+  // Keep the clip under the finger while the toolbar credit changes.
+  padding(24)
+  list.isLiveScrolling = true
+  padding(104, credit: 16)
+  list.contentView.scroll(to: CGPoint(x: 0, y: 12))
+  precondition(list.visibleDocumentTop == bar + 12)
+  list.finishScrollSettle()
+  precondition(list.contentView.bounds.minY == 12, "release used the old toolbar credit")
+  padding(24)
+  list.contentView.scrollToPosition(CGPoint(x: 0, y: 12))
+
+  // Trading toolbar credit can move the first visible row without
+  // changing the first child's document coordinate.
+  list.contentView.scrollToPosition(CGPoint(x: 0, y: 120))
+  list.snapAxis = 2
+  NotificationCenter.default.post(name: NSScrollView.willStartLiveScrollNotification, object: list)
+  padding(bar + 8, credit: 16)
+  padding(bar + 28, credit: 16)
+  padding(24)
+  NotificationCenter.default.post(name: NSScrollView.didEndLiveScrollNotification, object: list)
+  precondition(list.mainAxis().offset == 120, "credit change lost the original gap")
+  list.snapAxis = 0
+  list.contentView.scrollToPosition(CGPoint(x: 0, y: 12))
+
+  list.contentView.scrollToPosition(CGPoint(x: 0, y: 120))
+  list.isLiveScrolling = true
+  host.snapshot?.generation += 1
+  padding(44, credit: 16)
+  list.finishScrollSettle()
+  precondition(list.mainAxis().offset == 120, "replacement inherited toolbar clearance")
+  padding(24)
+  list.contentView.scrollToPosition(CGPoint(x: 0, y: 32))
+  host.anchorShift -= 20
+  padding(bar + 8, credit: 16)
+  precondition(list.mainAxis().offset == 12 + bar - 16, "credit change lost keyed movement")
+  host.anchorShift += 20
+  padding(24)
+  list.contentView.scrollToPosition(CGPoint(x: 0, y: 12))
+
+  // Let AppKit pay part of the toolbar and the document pay the rest.
+  for paid in [CGFloat(16), bar, 16] {
+    padding(24, credit: paid)
+    precondition(list.contentView.contentInsets.top == bar - paid)
+    precondition(list.mainAxis().offset == 12, "toolbar credit moved the gap")
+  }
+  for extra: CGFloat in [12, 0] {
+    root.additionalSafeAreaInsets = NSEdgeInsets(top: extra, left: 0, bottom: 0, right: 0)
+    root.layoutSubtreeIfNeeded()
+    precondition(list.contentView.contentInsets.top == bar + extra - 16)
+    precondition(list.mainAxis().offset == 12, "safe area moved the gap")
+  }
+  for offset: CGFloat in [12, 32, 120] {
+    list.contentView.scrollToPosition(CGPoint(x: 0, y: offset))
+    for paid in [bar, 16] {
+      list.isLiveScrolling = true
+      padding(24, credit: paid)
+      list.finishScrollSettle()
+      precondition(list.mainAxis().offset == offset, "release counted AppKit's movement twice")
+    }
+  }
+  list.contentView.scrollToPosition(CGPoint(x: 0, y: 32))
+  let anchor = list.flippedDoc.convert(CGPoint(x: 0, y: 80), to: nil)
+  padding(44, credit: 16)
+  precondition(list.flippedDoc.convert(CGPoint(x: 0, y: 100), to: nil) == anchor)
+  list.isLiveScrolling = true
+  padding(64, credit: 16)
+  host.snapshot?.generation += 1
+  padding(84, credit: 16)
+  list.finishScrollSettle()
+  precondition(list.mainAxis().offset == 52, "replacement inherited deferred padding")
+  list.contentView.scrollToPosition(CGPoint(x: 0, y: 140))
+  list.isLiveScrolling = true
+  padding(24, credit: 16)
+  let end = list.mainAxis().maximum
+  list.contentView.scrollToPosition(CGPoint(x: 0, y: end))
+  list.finishScrollSettle()
+  precondition(list.mainAxis().offset == end, "release detached the end of the list")
+
+  list.contentView.scrollToPosition(CGPoint(x: 0, y: 140))
+  list.snapAxis = 2
+  NotificationCenter.default.post(name: NSScrollView.willStartLiveScrollNotification, object: list)
+  host.anchorShift += 20
+  padding(4, credit: 16)
+  NotificationCenter.default.post(name: NSScrollView.didEndLiveScrollNotification, object: list)
+  precondition(list.mainAxis().offset == 140, "opposite padding and row shifts triggered a snap")
+  padding(4, credit: 16)
+  precondition(list.mainAxis().offset == 140, "canceled movement survived release")
+  list.snapAxis = 0
+
+  // Classify the reader before either change can move it into the gap.
+  padding(24)
+  list.contentView.scrollToPosition(CGPoint(x: 0, y: 32))
+  for change: CGFloat in [20, 60] {
+    host.anchorShift -= change
+    padding(24 + change)
+    precondition(list.mainAxis().offset == 32, "row shift changed the padding decision")
+    host.anchorShift += change
+    padding(24)
+    precondition(list.mainAxis().offset == 32, "restoring the row moved the reader")
+  }
+  padding(44)
+  list.snapAxis = 2
+  for position in [CGFloat(32), list.contentView.scrollRange.height] {
+    list.contentView.scrollToPosition(CGPoint(x: 0, y: position))
+    NotificationCenter.default.post(
+      name: NSScrollView.willStartLiveScrollNotification, object: list)
+    host.anchorShift += position == 32 ? 20 : -20
+    padding(position == 32 ? 24 : 44)
+    NotificationCenter.default.post(name: NSScrollView.didEndLiveScrollNotification, object: list)
+    precondition(list.mainAxis().offset == position, "row shift moved the gap or detached the end")
+  }
+  var gap: CGFloat = 44
+  var height: CGFloat = 2800
+  for shift: Double in [0, 20, -20] {
+    let pinned = list.mainAxis().maximum
+    list.contentView.scrollToPosition(CGPoint(x: 0, y: pinned))
+    list.snapAxis = 2
+    NotificationCenter.default.post(
+      name: NSScrollView.willStartLiveScrollNotification, object: list)
+    gap += 20
+    height += 20
+    host.anchorShift += shift
+    padding(gap, height: height)
+    precondition(list.mainAxis().offset == pinned)
+    NotificationCenter.default.post(name: NSScrollView.didEndLiveScrollNotification, object: list)
+    precondition(list.mainAxis().offset == pinned + 20, "release missed the new end after \(shift)")
+    list.snapAxis = 0
+    list.contentView.scrollToPosition(CGPoint(x: 0, y: 140))
+    list.finishScrollSettle()
+    precondition(list.mainAxis().offset == 140, "settlement replayed the pinned end")
+  }
+  let endBeforeEdit = list.mainAxis().maximum
+  list.contentView.scrollToPosition(CGPoint(x: 0, y: endBeforeEdit))
+  NotificationCenter.default.post(name: NSScrollView.willStartLiveScrollNotification, object: list)
+  host.anchorShift += 20
+  padding(gap + 20, height: height + 20)
+  list.contentView.scrollToPosition(CGPoint(x: 0, y: endBeforeEdit - 60))
+  NotificationCenter.default.post(name: NSScrollView.didEndLiveScrollNotification, object: list)
+  precondition(list.mainAxis().offset == endBeforeEdit - 60, "edit overrode a reversal")
+
+  // A toolbar change can arrive after the extent grows, even when the
+  // first child's document coordinate stays fixed.
+  enum Clearance { case unchanged, changed, restored }
+  for clearance in [Clearance.unchanged, .changed, .restored] {
+    padding(24, height: height)
+    let oldEnd = list.mainAxis().maximum
+    list.contentView.scrollToPosition(CGPoint(x: 0, y: oldEnd))
+    NotificationCenter.default.post(
+      name: NSScrollView.willStartLiveScrollNotification, object: list)
+    host.anchorShift += 20
+    height += 100
+    let paid: CGFloat = clearance == .unchanged ? bar : 16
+    padding(24 + bar - paid, credit: paid, height: height)
+    if clearance == .restored { padding(24, height: height) }
+    NotificationCenter.default.post(name: NSScrollView.didEndLiveScrollNotification, object: list)
+    let expected = clearance == .changed ? list.mainAxis().maximum : oldEnd + 20
+    precondition(
+      list.mainAxis().offset == expected, "wrong end after keyed growth with clearance \(clearance)"
+    )
+  }
+
+  // Horizontal padding must leave vertical placement to the list.
+  for position in [12.0, 120.0, Double.infinity] {
+    let y = min(position, list.mainAxis().maximum)
+    list.contentView.scrollToPosition(CGPoint(x: 0, y: y))
+    host.anchorShift += 20
+    height += 100
+    padding(24, height: height, left: 16)
+    precondition(
+      list.mainAxis().offset == y + 20, "horizontal inset changed vertical placement at \(y)")
+    padding(24, height: height)
+  }
+
+  // AppKit can extend the range without changing the document height.
+  enum EndChange { case inset, padding, reverse, append, replacement }
+  for change in [EndChange.inset, .padding, .reverse, .append, .replacement] {
+    padding(24, height: height)
+    let oldEnd = list.mainAxis().maximum
+    list.contentView.scrollToPosition(CGPoint(x: 0, y: oldEnd))
+    NotificationCenter.default.post(
+      name: NSScrollView.willStartLiveScrollNotification, object: list)
+    if change == .append { host.rowCount += 1 }
+    if change == .replacement { host.snapshot?.generation += 1 }
+    padding(change == .padding ? 24 : 24 + bar - 16, credit: 16, height: height)
+    precondition(list.mainAxis().maximum == oldEnd + bar - 16)
+    precondition(list.mainAxis().offset == oldEnd, "inset moved a live clip")
+    if change == .reverse {
+      list.contentView.scrollToPosition(CGPoint(x: 0, y: oldEnd - 40))
+    }
+    NotificationCenter.default.post(name: NSScrollView.didEndLiveScrollNotification, object: list)
+    let expected: Double
+    switch change {
+    case .inset, .padding: expected = list.mainAxis().maximum
+    case .reverse: expected = oldEnd - 40
+    case .append, .replacement: expected = oldEnd
+    }
+    precondition(list.mainAxis().offset == expected, "wrong end after inset change with \(change)")
+  }
+}
+
 @MainActor func checkMeasuredListEnd() {
   let host = SessionView()
   let list = SceneScrollView(nodeId: 8, frame: NSMakeRect(0, 0, 320, 200))
@@ -532,6 +781,7 @@ MainActor.assumeIsolated {
   root.layoutSubtreeIfNeeded()
   let bar = root.safeAreaInsets.top
   precondition(bar > title && scroll.contentView.bounds.minY == -bar)
+  checkPrimaryListPadding(root, bar)
   scroll.updateExtent(CGSize(width: 600, height: 1200))
   scroll.setNavigationInsets(primary: true, creditLimit: NSEdgeInsets())
   precondition(scroll.contentView.bounds.minY == -bar)

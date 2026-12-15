@@ -542,6 +542,7 @@ fn route_publication_walk() {
                 .expect_err("the publisher accepted rebuilding routing metadata per route");
             println!("router reconstruction seed refused: {refusal}");
             if operation == "boot" {
+                assert!(seed.copied_route_rows >= count * count, "{seed:?}");
                 let refusal = route_copy_law(count, seed.copied_route_rows)
                     .expect_err("the publisher accepted copying the program per route");
                 println!("program copy seed refused: {refusal}");

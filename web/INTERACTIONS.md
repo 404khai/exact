@@ -33,3 +33,32 @@ Use `aria-controls="hint"` when the hint repeats the button's accessible name. U
 With these settings, any key dismisses a pending or open hint and continues to its usual handler. Escape closes the active dialog, and shortcuts can still activate their buttons. A below-first hint flips above when space runs out. The inset reserves space on all four sides, in CSS pixels. A long hint wraps to its available width and fits within the available height.
 
 Set `web_tooltips.focus_delay_ms` and `hover_delay_ms` to choose each delay in milliseconds. With `follow_on_resize: true`, a focused or hovered hint follows its target while the viewport or target resizes. Set `pointer_center_max_width: 160` to center pointer hints on controls up to 160 CSS pixels wide. Wider controls use the pointer’s entry position.
+
+## Preview another app
+
+A fixed preview needs only its URL, sandbox and title.
+
+```contract
+iframe src="https://preview.example.org/" sandbox="allow-scripts" title="Phone preview" width=320 height=480
+```
+
+For a bound URL or a frame with `allow-same-origin`, declare the preview server in `app.json`, for example `"web_previews": {"origin": "http://localhost:4911"}`. For multiple servers, use `"web_previews": {"origins": ["http://localhost:4911", "http://localhost:4912"]}`. Publish again to change the list.
+
+Serve the editor on a different port. Use HTTPS in deployment. An HTTP preview that retains its origin also needs an HTTP editor.
+
+```contract
+iframe src=previewUrl sandbox="allow-scripts allow-same-origin" title="Phone preview" load=loaded message=ready
+```
+
+The preview document replies through the port the editor sends on load. Compare the sender with the configured editor origin and parent window.
+
+```js
+window.addEventListener("message", event => {
+  if (event.origin === editorOrigin && event.source === parent &&
+      event.data === "exact-preview-connect" && event.ports[0]) {
+    event.ports[0].postMessage("ready");
+  }
+});
+```
+
+The Contract `ready` action receives the string from that frame. Navigating to a new URL or removing a frame retires its previous document.

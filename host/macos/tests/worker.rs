@@ -809,6 +809,7 @@ fn routed_lists_post_navigation_and_read_only_the_shown_viewport() {
             "back",
             "native",
             "resize_with_insets",
+            "update_owner",
             "scroll_clearance",
             "viewport_cover",
         ] {
@@ -820,7 +821,17 @@ fn routed_lists_post_navigation_and_read_only_the_shown_viewport() {
                 "{entry}"
             );
         }
+        assert!(swift.contains("final class AppRoutePane"));
+        let pushes = contract::compile(
+            &include_str!("mail/navigation.contract")
+                .replace(" modal:", ":")
+                .replace(" modal\n", "\n"),
+        )
+        .unwrap();
+        let (header, swift) = emit_links(&select_for_plan(&pushes, &config, true));
+        assert!(!header.contains("exact_worker_update_owner"));
         assert!(!swift.contains("exact_worker_update_owner"));
+        assert!(!swift.contains("AppRoutePane"));
     }
 }
 

@@ -47,10 +47,20 @@ pub(super) type Interim = exact_core_engine::CoreEngine<
 #[cfg(any(not(exact_core_product), exact_apple_world))]
 pub(super) type Interim = exact_core_engine::CoreEngine;
 
-/// The column this host's sessions show. The host says none to the current engine, which
-/// then reads the `web` column; each core session is given the same one as its own input,
-/// so the two engines lay a plan out alike here and no session reads a process's switch.
+/// Keep per-app and stamped products on the same style metrics.
 pub(super) const COLUMN: Column = Column::Web;
+
+fn product(
+    plan: impl exact_core_plan::IntoPlan,
+    id: u64,
+    mut host: HostInputs,
+) -> Result<Interim, String> {
+    let links = LINKS.in_column(host.column);
+    if cfg!(target_os = "ios") {
+        host.column = Column::Ios;
+    }
+    Interim::product(plan, id, host, links)
+}
 
 /// The platform's plain measurer answering the core's styled request as the current
 /// engine's plain constructors have it answered: the runs' text at the first run's size.
@@ -112,7 +122,7 @@ pub(super) fn engine(
         all(feature = "tier2-text", exact_tier2_text)
     ))]
     let has_plan = plan.clone();
-    let mut engine = Interim::product(plan, id, host, LINKS)?;
+    let mut engine = product(plan, id, host)?;
     prepare_apple(&mut engine);
     #[cfg(all(exact_core_product, not(exact_apple_world)))]
     maybe_enable_row_pairs(&mut engine, &has_plan);
@@ -135,7 +145,7 @@ pub(super) fn engine_in_app(
         platform: Box::new(Plain(measure)),
         column,
     };
-    let mut engine = Interim::product(app.plan().clone(), id, host, LINKS)?;
+    let mut engine = product(app.plan().clone(), id, host)?;
     prepare_apple(&mut engine);
     #[cfg(not(exact_apple_world))]
     maybe_enable_row_pairs(&mut engine, app.plan());
@@ -161,7 +171,7 @@ pub(super) fn engine_styled_in_app(
         platform,
         column,
     };
-    let mut engine = Interim::product(app.plan().clone(), id, host, LINKS)?;
+    let mut engine = product(app.plan().clone(), id, host)?;
     prepare_apple(&mut engine);
     #[cfg(not(exact_apple_world))]
     maybe_enable_row_pairs(&mut engine, app.plan());
@@ -193,7 +203,7 @@ pub(super) fn engine_styled(
         all(feature = "tier2-text", exact_tier2_text)
     ))]
     let has_plan = plan.clone();
-    let mut engine = Interim::product(plan, id, host, LINKS)?;
+    let mut engine = product(plan, id, host)?;
     prepare_apple(&mut engine);
     #[cfg(all(exact_core_product, not(exact_apple_world)))]
     maybe_enable_row_pairs(&mut engine, &has_plan);

@@ -2,6 +2,8 @@
 //! reference page (P15), and every verb's passing envelope against the
 //! schema generated from its row.
 
+#[path = "table/authored.rs"]
+mod authored;
 mod support;
 
 use exact_cli::table::{BUDGET, OPERATIONS};
@@ -298,15 +300,15 @@ fn ios_check_locates_each_unpresented_control_alongside_engine_refusals() {
     let app = br#"component App:
   view:
     column:
-      input type="date" aria-label="Start"
+      input type="time" aria-label="Start"
       input type="file" aria-label="Attachment"
-      input type="date" aria-label="End"
+      input type="time" aria-label="End"
       button "Notes" user-select="text"
 "#;
     let (out, _) = run("exact check ios", &[("app.contract", app)]);
     let uses = |key| finding_sites(&out, key);
     assert_eq!(
-        uses("host.ios.unpresented-control.date"),
+        uses("host.ios.unpresented-control.time"),
         [("app.contract", 4), ("app.contract", 6)]
     );
     assert_eq!(

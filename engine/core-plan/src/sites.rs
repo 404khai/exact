@@ -148,6 +148,7 @@ pub(super) fn foreground_text(plan: &Plan, id: NodesId) -> bool {
         .map(|b| plan.binding(b))
         .any(|b| match b.kind {
             BindingKind::Prop => b.id == PropId::Href as u16,
+            BindingKind::Style if crate::plain_text_style(plan, &node, &b) == Some(true) => false,
             BindingKind::Style if b.written => !matches!(
                 S::from_bit(b.id.into()),
                 Some(
@@ -161,6 +162,15 @@ pub(super) fn foreground_text(plan: &Plan, id: NodesId) -> bool {
                         | S::LineHeight
                         | S::LetterSpacing
                         | S::Opacity
+                        | S::Rotate
+                        | S::RotateAxis
+                        | S::Scale
+                        | S::Translate
+                        | S::TranslatePercent
+                        | S::TranslateZ
+                        | S::TransformOrigin
+                        | S::Transition
+                        | S::LayoutTransition
                         | S::Width
                         | S::Height
                         | S::MaxWidth

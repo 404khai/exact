@@ -546,10 +546,12 @@ component App:
             assert!(matches!(lookup("style.rotate_axis"), Some(Lower::Metadata)));
         }
         if host != AdmissionHost::UIKit {
-            for key in ["style.press_haptic", "style.filter"] {
-                assert!(expected.remove(key), "{key}");
-                assert!(lookup(key).is_none(), "{key}");
-            }
+            assert!(matches!(
+                lookup("style.press_haptic"),
+                Some(Lower::Metadata)
+            ));
+            assert!(expected.remove("style.filter"));
+            assert!(lookup("style.filter").is_none());
         }
         if host != AdmissionHost::AppKit {
             assert!(expected.remove("style.caret_color"));
@@ -569,6 +571,42 @@ component App:
             host == AdmissionHost::UIKit
         );
     }
+}
+
+#[test]
+fn only_uikit_images_admit_the_error_handler() {
+    let source = r#"component App:
+  state result = ""
+  action failed(message: string):
+    result = message
+  view:
+    column:
+      image "https://example.com/photo.png" error=failed
+      text result
+"#;
+    let image = contract::compile(source).unwrap();
+    let inspect = |host, plan: &Plan| DYNAMIC.admit_on(host, plan, |_, _| {}).unwrap();
+    let accepted = inspect(AdmissionHost::UIKit, &image);
+    assert_eq!(accepted.used.get("handlers.event.error"), Some(&1));
+    assert!(!accepted.missing.contains_key("handlers.event.error"));
+    assert!(!accepted.missing.contains_key("handlers.error-target"));
+    for host in [
+        AdmissionHost::Portable,
+        AdmissionHost::AppKit,
+        AdmissionHost::AndroidCanvas,
+    ] {
+        assert_eq!(
+            inspect(host, &image).missing.get("handlers.event.error"),
+            Some(&1)
+        );
+    }
+    let iframe = contract::compile(&source.replace("image \"", "iframe src=\"")).unwrap();
+    assert_eq!(
+        inspect(AdmissionHost::UIKit, &iframe)
+            .missing
+            .get("handlers.error-target"),
+        Some(&1)
+    );
 }
 
 #[test]

@@ -1,7 +1,8 @@
 import UIKit
 
 extension SessionView {
-  func textInputFocus(_ input: TextInputView, _ kind: SceneNativeEvent) {
+  func textInputFocus(_ input: TextInputView, focused: Bool) {
+    let kind: SceneNativeEvent = focused ? .focus : .blur
     let id = UInt32(clamping: input.tag)
     guard views[id] === input, let snapshot, let node = snapshot.node(id),
       !snapshot.fieldInert(id), node.flags & SceneFlag.disabled == 0

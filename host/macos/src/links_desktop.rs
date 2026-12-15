@@ -19,6 +19,19 @@ pub(crate) fn emit_desktop_links(selected: &SelectedPlan, header: &mut String, s
     emit_video_and_world_links(selected, swift);
     emit_form_control_links(selected, swift);
     emit_box_shadow_links(selected, swift);
+    if selected.inline_paragraphs || selected.origin {
+        swift.push_str(include_str!("../swift/InlineRuns.swift"));
+    } else {
+        swift.push_str(r#"
+struct MacInlineRuns: Hashable {
+  static let enabled = false
+  var joined: String? { nil }
+  init() {}
+  init(_ host: SessionView, _ snapshot: Snapshot, _ id: UInt32, _ fonts: inout MacUpdateFonts) {}
+  func attributed(_ style: NSParagraphStyle, _ fallback: Any, _ dark: Bool) -> NSAttributedString? { nil }
+}
+"#);
+    }
     if selected.text_selection && selected.native_hints {
         swift.push_str(include_str!("../swift/SelectableParagraph.swift"));
     } else {
@@ -709,16 +722,41 @@ func findAppWindowByTarget(_ app: UnsafeMutableRawPointer?, _ targetId: String) 
 }
 "#,
         );
-        let intent = if selected.worker_engine {
-            header.push_str("void *exact_worker_create_mac_window(void *, uint64_t, bool, bool, float, float, float, void *, ExactWorkerCtxCreate, ExactWorkerCtxDrop, ExactWorkerStyledMeasure);\n");
-            header.push_str("uint32_t exact_worker_take_window_intent(void *, const uint8_t **, size_t *, const uint8_t **, size_t *, bool *, uint64_t *);\n");
+        if !selected.worker_engine {
             swift.push_str(
-                r#"func createAppSessionInApp(
-  _ host: SessionView, _ app: UnsafeMutableRawPointer, _ id: UInt64,
+                r#"private final class MacWindowWakeBox {
+  weak var view: SessionView?
+  init(_ view: SessionView) { self.view = view }
+}
+"#,
+            );
+        }
+        swift.push_str(
+            r#"func createAppSessionInApp(
+  _ host: SessionView, _ owner: UnsafeMutableRawPointer, _ id: UInt64,
   _ primary: Bool, _ rooted: Bool, _ w: Float, _ h: Float, _ font: Float, _ url: String
 ) -> UnsafeMutableRawPointer? {
 "#,
+        );
+        if selected.window_name {
+            header.push_str("void *exact_app_for_window(void *, const uint8_t *, size_t);\n");
+            swift.push_str(
+                r#"  guard let delegate = NSApp.delegate as? ExactMacAppDelegate,
+    let registry = delegate.windowRegistryStorage as? MacWindowRegistry else { return nil }
+  let launch = primary ? nil : Array(registry.windowName(id).utf8).withUnsafeBufferPointer {
+    exact_app_for_window(owner, $0.baseAddress, $0.count)
+  }
+  guard primary || launch != nil else { return nil }
+  defer { if let launch { exact_app_destroy(launch) } }
+  let app = launch ?? owner
+"#,
             );
+        } else {
+            swift.push_str("  let app = owner\n");
+        }
+        let intent = if selected.worker_engine {
+            header.push_str("void *exact_worker_create_mac_window(void *, uint64_t, bool, bool, float, float, float, void *, ExactWorkerCtxCreate, ExactWorkerCtxDrop, ExactWorkerStyledMeasure);\n");
+            header.push_str("uint32_t exact_worker_take_window_intent(void *, const uint8_t **, size_t *, const uint8_t **, size_t *, bool *, uint64_t *);\n");
             if selected.worker_needs_faces() {
                 let custom = if selected.custom_fonts {
                     "MacCustomFontRegistry().resolve"
@@ -737,15 +775,7 @@ func findAppWindowByTarget(_ app: UnsafeMutableRawPointer?, _ targetId: String) 
             "exact_worker_take_window_intent"
         } else {
             swift.push_str(
-                r#"private final class MacWindowWakeBox {
-  weak var view: SessionView?
-  init(_ view: SessionView) { self.view = view }
-}
-func createAppSessionInApp(
-  _ host: SessionView, _ app: UnsafeMutableRawPointer, _ id: UInt64,
-  _ primary: Bool, _ rooted: Bool, _ w: Float, _ h: Float, _ font: Float, _ url: String
-) -> UnsafeMutableRawPointer? {
-  let wakeBox = Unmanaged.passRetained(MacWindowWakeBox(host)).toOpaque()
+                r#"  let wakeBox = Unmanaged.passRetained(MacWindowWakeBox(host)).toOpaque()
   let wakeFn: @convention(c) (UnsafeMutableRawPointer?) -> Void = { ctx in
     guard let ctx else { return }
     let box = Unmanaged<MacWindowWakeBox>.fromOpaque(ctx).takeUnretainedValue()

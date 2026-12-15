@@ -1,5 +1,8 @@
 routes nav:
-  home "/"
+  home "/":
+    compose "/compose" modal:
+      address "/compose/address":
+        confirm "/compose/address/confirm" modal
   detail "/detail"
   map "/map"
 component App:
@@ -49,6 +52,37 @@ component App:
                     text `Message ${i}`
             link href="/map" testId="open-map":
               text "Map"
+            link href="/compose" testId="compose":
+              text "Compose"
+        if e.name == "compose":
+          column navigationKey=`${e.id}` position="absolute" inset=0 testId="editor":
+            header:
+              h1 "Compose"
+              button press=previous testId="save":
+                text "Save"
+            column testId="local-top" position="absolute" top=0 left=0 width=4 height="var(--exact-safe-area-inset-top, 0px)" pointer-events="none"
+            column testId="window-top" position="absolute" top=0 left=5 width=4 height="env(safe-area-inset-top)" pointer-events="none"
+            link href="/compose/address" testId="choose":
+              text "Choose address"
+        if e.name == "address":
+          column navigationKey=`${e.id}` position="absolute" top=0 bottom=0 left=0.3125 width="100%" testId="address":
+            header:
+              button id="back" press=previous disabled=paused testId="cancel":
+                text "Compose"
+              h1 "Address"
+              button press=previous testId="accept":
+                text "Accept"
+            column position="absolute" left=0.3125 top=100 width=8 height=8 background-color="red" testId="pixel"
+            button press=pause testId="lock":
+              text "Toggle Back"
+            link href="/compose/address/confirm" testId="confirm-link":
+              text "Confirm address"
+        if e.name == "confirm":
+          column navigationKey=`${e.id}` position="absolute" inset=0 testId="confirmation":
+            header:
+              h1 "Confirm address"
+              button press=previous testId="close-confirmation":
+                text "Close"
         if e.name == "map":
           column navigationKey=`${e.id}` position="absolute" inset=0 -exact-safe-area-ignore="container":
             button aria-label="Map" appearance="none" press=tap("M") testId="map" position="absolute" inset=0 -exact-safe-area-ignore="container keyboard"

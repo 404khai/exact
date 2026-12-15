@@ -2,6 +2,28 @@
 use exact_plan::BindingKind;
 use exact_plan::Plan;
 
+/// The builder and mounted link resolve the same Settings command (LLP 1253.001).
+pub fn appkit_settings_shortcut(keys: &str) -> bool {
+    keys.split_whitespace().any(|token| {
+        let Some((modifier, key)) = token.split_once('+') else {
+            return false;
+        };
+        (key == "," || key.eq_ignore_ascii_case("comma"))
+            && ["meta", "cmd", "command"]
+                .iter()
+                .any(|m| modifier.eq_ignore_ascii_case(m))
+    })
+}
+
+/// The host labels unnamed windows separately from authored names.
+pub fn appkit_window_name(target: &str) -> bool {
+    !target.is_empty()
+        && !target.starts_with('_')
+        && !target
+            .strip_prefix("window-")
+            .is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
+}
+
 /// Single source of truth for UIKit popover presentation semantics (`P11`), shared
 /// between `engine/core-engine` (`Dialogs::entry`/`publish`) and `apple/tool` (`admit_ios_plan`).
 #[inline]
@@ -127,6 +149,8 @@ fn binding_for(b: &exact_plan::BindingsRow, reader: impl FnOnce(u16) -> u8) -> u
 #[derive(Clone, Copy)]
 pub struct NativeTables {
     mask: u8,
+    #[cfg(not(exact_native))]
+    pub(crate) host: crate::AdmissionHost,
     #[cfg(exact_native)]
     check: Option<fn(&Plan, &mut crate::Admission)>,
     #[cfg(exact_native)]
@@ -148,9 +172,18 @@ pub struct NativeTables {
 }
 
 impl NativeTables {
+    /// The test runner can admit a native scene without installing a presenter.
+    #[cfg(not(exact_native))]
+    pub const UIKIT_TEST: Self = Self {
+        host: crate::AdmissionHost::UIKit,
+        ..Self::select::<{ u8::MAX }>()
+    };
+
     pub const fn select<const MASK: u8>() -> Self {
         Self {
             mask: MASK,
+            #[cfg(not(exact_native))]
+            host: crate::AdmissionHost::CURRENT,
             #[cfg(exact_native)]
             presentation: if MASK & PRESENTATION != 0 {
                 Some(crate::presentation::resolve)

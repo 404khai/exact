@@ -98,6 +98,7 @@ pub(crate) fn lookup_for(key: &str, uikit: bool, host: crate::AdmissionHost) -> 
         {
             None
         }
+        "style.press_haptic" if host != crate::AdmissionHost::UIKit => Some(Metadata),
         _ => lookup(key),
     }
 }

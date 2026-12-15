@@ -85,3 +85,35 @@
     #endif
   }
 }
+
+@MainActor private func checkAvatarReuse(_ host: SessionView, _ scroll: () -> Void) {
+  guard host.rowRecycleAllowed else {
+    scroll()
+    return
+  }
+  let avatars = host.testIds.compactMap { key, name -> SceneImageView? in
+    guard name.hasPrefix("avatar-"), let view = host.views[key] as? SceneImageView,
+      view.currentImage != nil
+    else { return nil }
+    return view
+  }
+  let previous = avatars.map { $0.incarnation }
+  var writes = 0
+  let observers = avatars.map { view in
+    view.layer!.sublayers!.first!.observe(\.contents) { _, _ in writes += 1 }
+  }
+  withExtendedLifetime(observers) { scroll() }
+  let reused = zip(avatars, previous).filter {
+    $0.incarnation != $1 && host.views[$0.nodeId] === $0
+  }
+  guard !reused.isEmpty && writes == 0 else {
+    fatalError("\(writes) bitmap writes for \(reused.count) reused avatars of \(avatars.count)")
+  }
+}
+
+@MainActor private func ownedTrackingAreas(_ view: NSView) -> Int {
+  let own = view.trackingAreas.filter {
+    $0.owner is SessionView || $0.owner is SceneBoxView || $0.owner is SceneTextView
+  }.count
+  return own + view.subviews.reduce(0) { $0 + ownedTrackingAreas($1) }
+}

@@ -1,4 +1,4 @@
-type PageState = { visibilityState: string, persisted: bool, restores: number, hasFocus: bool }
+type PageState = { name: string, visibilityState: string, persisted: bool, restores: number, hasFocus: bool }
 
 routes nav:
   home "/"
@@ -43,6 +43,7 @@ component App:
   view:
     main navigationKey=`${top(nav).id}` width="100%" height="100%":
       text `${page.visibilityState} ${page.persisted ? "kept" : "live"} ${page.restores} ${page.hasFocus ? "key" : "idle"}` testId="page"
+      text `Window ${page.name}.` testId="window-name"
       if top(nav).name == "home":
         column:
           list id="messages" virtualized=true listStyle="none" width=320 height=200 estimated-item-height=40 testId="rows":
@@ -60,6 +61,10 @@ component App:
             text "Show inbox"
           button press=chain testId="chain":
             text "Hide and show"
+          link href="/note" target="compose" testId="compose":
+            text "Compose"
+          link href="/away" target="compose" testId="compose-away":
+            text "Move compose"
           button press=signOut testId="sign-out":
             text "Sign out"
       if top(nav).name == "note":

@@ -230,6 +230,7 @@ const PROCESS: [Column; 6] = [
 #[test]
 fn two_engines_alive_at_once_lay_out_at_their_own_columns() {
     the_metric_table_and_a_host_that_reads_the_switch();
+    product_metrics_leave_the_hosts_typography_intact();
     let mut failures = Vec::new();
     for case in CASES {
         let plan = Rc::new(plan(case));
@@ -333,4 +334,40 @@ fn the_metric_table_and_a_host_that_reads_the_switch() {
         read_by_a_host.push(reading.sample());
     }
     assert!(read_by_a_host.contains(&ios) && read_by_a_host.contains(&mac));
+}
+
+// A product can select a common style column while using the platform's named fonts.
+fn product_metrics_leave_the_hosts_typography_intact() {
+    struct Body;
+    impl StyledPlatform for Body {
+        fn measure(&self, r: &exact_scene::text::Measurement<'_>) -> Metrics {
+            let style = &r.runs[0].style;
+            assert_eq!(style.font_size, 17.);
+            assert_eq!(style.line_height, Some(22.));
+            Metrics::new(40., 22., 16.)
+        }
+    }
+    let plan = plan(&Case {
+        name: "a named iOS font inside a product inset",
+        sample: r#"text "Body" font-size="-exact-body" opacity=0.5 testId="sample""#,
+        implied: Some((StyleId::MarginLeft, METRIC)),
+        theme: "",
+    });
+    assert_ne!(inset(Column::Ios), inset(Column::Mac));
+    for column in [Column::Web, Column::Mac] {
+        let host = HostInputs {
+            viewport: viewport(17.),
+            platform: Box::new(Body),
+            column: Column::Ios,
+        };
+        let mut engine =
+            CoreEngine::product(&plan, 1, host, exact_core_link::DYNAMIC.in_column(column))
+                .unwrap();
+        engine.open("/").unwrap();
+        let mut shown = Shown {
+            engine,
+            scene: Snapshot::default(),
+        };
+        assert_eq!(shown.sample(), inset(column));
+    }
 }

@@ -1,5 +1,5 @@
 use crate::Result;
-use exact_apple_stamp::classify::has_heading;
+use exact_apple_stamp::classify::{container_nodes, has_heading};
 use exact_engine_origin::{notebook_write_stamps, ClockEntries, CollectionLinks};
 use exact_plan::collection::{Admission, CollectionPlan};
 use exact_schema::{NodeType, PropId};
@@ -557,17 +557,8 @@ fn selects_style(
     })
 }
 
-fn container_nodes(plan: &exact_plan::Plan) -> impl Iterator<Item = exact_plan::NodesId> + '_ {
-    plan.nodes
-        .iter()
-        .filter_map(|node| node.parent)
-        .chain(plan.regions.iter().filter_map(|region| region.parent))
-        .chain(plan.component_uses.iter().filter_map(|u| u.parent))
-        .chain(plan.component_slots.iter().filter_map(|sl| sl.parent))
-}
-
 /// A text container needs the styled measurer even when its runs use the default font.
-pub(crate) fn inline_paragraphs(plan: &exact_plan::Plan) -> bool {
+pub fn inline_paragraphs(plan: &exact_plan::Plan) -> bool {
     container_nodes(plan).any(|parent| plan.node(parent).node_type == NodeType::Text as u8)
 }
 
@@ -627,6 +618,15 @@ fn native_kind(
 /// Whether this UIKit product links `Select.swift`.
 pub(crate) fn select_control(plan: &exact_plan::Plan, canvas: bool, all_controls: bool) -> bool {
     !canvas && (all_controls || exact_core_link::plan_uses_select(plan))
+}
+
+pub(crate) fn slider(plan: &exact_plan::Plan, canvas: bool, all_controls: bool) -> bool {
+    !canvas && (all_controls || native(plan, "Range"))
+}
+
+/// Whether this UIKit product links `Switch.swift`.
+pub(crate) fn switch_control(plan: &exact_plan::Plan, canvas: bool, all_controls: bool) -> bool {
+    !canvas && (all_controls || native(plan, "Switch"))
 }
 
 /// Select Swift sources with the complete catalogue. The base catalogue omits Image.
@@ -822,7 +822,8 @@ pub(crate) fn style_refusals_for_product(
             styles
                 .filter_map(move |b| {
                     let id = b.id as u32;
-                    let conflicts = id == StyleId::Hyphens as u32
+                    let conflicts = (id == StyleId::Hyphens as u32
+                        || id == StyleId::TextBoxTrim as u32)
                         && !promoted.is_empty()
                         && (parents.contains(&(i as u32))
                             || ancestor_nodes(plan, n.parent, n.arm)
@@ -1028,10 +1029,14 @@ fn names_role(plan: &exact_plan::Plan, code: exact_plan::Code, roles: &[String])
     false
 }
 
-/// The worker's line breaker does not apply the label's hyphenation factor.
+/// The worker does not use the label's hyphenation or trim its line boxes.
 pub fn requires_label_breaks(plan: &exact_plan::Plan) -> bool {
     plan.bindings.iter().any(|b| {
-        b.kind == exact_plan::BindingKind::Style && b.id == exact_schema::StyleId::Hyphens as u16
+        b.kind == exact_plan::BindingKind::Style
+            && matches!(
+                exact_schema::StyleId::from_bit(b.id.into()),
+                Some(exact_schema::StyleId::Hyphens | exact_schema::StyleId::TextBoxTrim)
+            )
     })
 }
 
@@ -1110,28 +1115,18 @@ pub fn snap(plan: &exact_plan::Plan) -> bool {
 }
 pub(crate) fn press_haptics(plan: &exact_plan::Plan) -> bool {
     plan.nodes.iter().any(|node| {
-        let binds = |id| plan.binding(id);
-        node.bindings.iter().map(binds).any(|b| {
-            b.kind == exact_plan::BindingKind::Style
-                && b.id == exact_schema::StyleId::PressHaptic as u16
-                && literal_string(plan, b.expr) != Some("none")
-        }) && (matches!(
-            NodeType::from_wire(node.node_type),
-            Some(NodeType::TextInput | NodeType::Pressable)
-        ) || (node.node_type == NodeType::Control as u8
-            && matches!(
-                control_kind(plan, &node),
-                Some(exact_schema::ControlKind::Button | exact_schema::ControlKind::Select)
-            ))
-            || node
-                .handlers
-                .iter()
-                .any(|id| plan.handler(id).event == exact_plan::EventKind::Press)
-            || node
-                .bindings
-                .iter()
-                .map(binds)
-                .any(|b| b.kind == exact_plan::BindingKind::Prop && b.id == PropId::Href as u16))
+        node.bindings
+            .iter()
+            .any(|id| exact_core_plan::active_press_cue(plan, &plan.binding(id)))
+            && (matches!(
+                NodeType::from_wire(node.node_type),
+                Some(NodeType::TextInput | NodeType::Pressable)
+            ) || (node.node_type == NodeType::Control as u8
+                && matches!(
+                    control_kind(plan, &node),
+                    Some(exact_schema::ControlKind::Button | exact_schema::ControlKind::Select)
+                ))
+                || exact_core_plan::has_press_action(plan, &node))
     })
 }
 pub fn visual_effects(plan: &exact_plan::Plan) -> bool {

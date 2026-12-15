@@ -206,6 +206,38 @@ fn keyed_info_attaches_only_to_its_live_detail_and_back_commits_once() {
 }
 
 #[test]
+fn keyed_modal_without_an_inspector_is_an_ordinary_sheet() {
+    use exact_plan::RoutePresentation::{FullScreen, Push, Sheet};
+
+    let source = SOURCE.replace("navigationInspector=true", "");
+    for src in [
+        source.clone(),
+        source.replace("          for l in [\"one\"] key=l:\n", ""),
+    ] {
+        let plan = compile(&src);
+        assert_eq!(plan.routes[2].presentation, Sheet);
+        assert!(plan.route_inspectors.is_empty());
+        assert_eq!(plan.routes[1].presentation, Push);
+    }
+    for (src, expected) in [
+        (
+            source.replace(
+                "navigationKey=`${e.id}` navigationPresentation",
+                "navigationKey=\"info\" navigationPresentation",
+            ),
+            Push,
+        ),
+        (source.replace("navigationPresentation=\"modal\"", ""), Push),
+        (
+            source.replace("info \"/info\"", "info \"/info\" fullscreen"),
+            FullScreen,
+        ),
+    ] {
+        assert_eq!(compile(&src).routes[2].presentation, expected);
+    }
+}
+
+#[test]
 fn keyed_info_requires_a_keyed_sheet_and_unique_valid_routes() {
     for src in [
         SOURCE.replace("navigationPresentation=\"modal\"", ""),
@@ -218,8 +250,6 @@ fn keyed_info_requires_a_keyed_sheet_and_unique_valid_routes() {
     ] {
         assert!(contract::compile(&src).is_err(), "{src}");
     }
-    let plain = compile(&SOURCE.replace("navigationInspector=true", ""));
-    assert!(plain.route_inspectors.is_empty());
     let mut plan = compile(SOURCE);
     plan.route_inspectors.push(plan.route_inspectors[0].clone());
     assert!(Plan::decode(&plan.encode()).is_err());

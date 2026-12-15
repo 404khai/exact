@@ -349,7 +349,7 @@ macro_rules! entry {
     };
 }
 
-fn location<'a>(url: *const u8, len: usize) -> Result<&'a str, String> {
+fn location<'a>(url: *const u8, len: usize) -> Result<std::borrow::Cow<'a, str>, String> {
     let url = read(url, len)?;
     Ok(exact_apple_session::strip_app_scheme(url))
 }
@@ -358,7 +358,7 @@ entry!(exact_origin_view_open(s, url: *const u8, len: usize) -> bool {
     s.call(|engine| {
         let url = location(url, len)?;
         engine
-            .open(url)
+            .open(&url)
             .map_err(|e| format!("unknown location {url}: {e:?}; open exact3:///"))
     })
     .is_some()
@@ -366,7 +366,7 @@ entry!(exact_origin_view_open(s, url: *const u8, len: usize) -> bool {
 
 entry!(exact_origin_view_open_wall(s, url: *const u8, len: usize) -> bool {
     s.call(|engine| {
-        super::clock::open_wall(engine, location(url, len)?, || (std::time::SystemTime::now(), 0.))
+        super::clock::open_wall(engine, &location(url, len)?, || (std::time::SystemTime::now(), 0.))
     })
     .is_some()
 });
@@ -380,7 +380,7 @@ entry!(exact_origin_view_open_clocked(s, url: *const u8, len: usize) -> bool {
         let wall = std::time::SystemTime::now;
         let opened = super::clock::open_clocked(
             engine,
-            location(url, len)?,
+            &location(url, len)?,
             sampler,
             wall,
             #[cfg(test)]
@@ -399,7 +399,7 @@ entry!(exact_origin_view_open_monotonic(s, url: *const u8, len: usize) -> bool {
         let (zero, sampler) = sampled?;
         let opened = super::clock::open_monotonic(
             engine,
-            location(url, len)?,
+            &location(url, len)?,
             sampler,
             #[cfg(test)]
             seed,

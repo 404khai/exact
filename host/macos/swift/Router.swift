@@ -6,6 +6,11 @@ import Foundation
 final class AppRouteRoots {
   private var nodes = Set<UInt32>()
 
+  private(set) var visible = Set<UInt32>()
+  private(set) var toolbarRoutes = Set<UInt32>()
+  private(set) var showBack = false
+  private(set) var backRoute: UInt32?
+
   func contains(_ node: UInt32) -> Bool { nodes.contains(node) }
 
   @MainActor func update(
@@ -15,7 +20,10 @@ final class AppRouteRoots {
       revision.header.whole != 0 || !revision.entries.isEmpty
         || revision.removals.contains(where: { $0.table == SceneTable.entry.rawValue })
     else { return [] }
-    let next = Set(snapshot.entries.map(\.node).filter { $0 != 0 })
+    let entries = snapshot.entries
+    select(entries)
+    host.routeOwners.retainMounted(snapshot)
+    let next = Set(entries.map(\.node).filter { $0 != 0 })
     let changed = nodes.symmetricDifference(next)
     nodes = next
     for id in changed where !next.contains(id) {
@@ -23,55 +31,59 @@ final class AppRouteRoots {
     }
     return changed
   }
-}
 
-/// Route-stack & tab-entry presentation for macOS (`ExactSceneEntry` stacks, `outlet` visibility,
-/// and Back / `⌘[` navigation; `LLP 1252` Slice 1c).
-extension SessionView {
-  func activeEntryNodes(in snapshot: Snapshot) -> Set<UInt32>? {
-    let entries = snapshot.entries
-    guard !entries.isEmpty else { return nil }
-    let tabbed = entries.contains { entryPresentedStack($0) != 0 }
-    var active = Set<UInt32>()
-    // Group by `(outlet, column)` so adaptive split routes keep BOTH `column=0` (primary list)
-    // and `column=1` (detail/empty placeholder) visible simultaneously (`Wave 6f P0-1`).
+  // Recompute only on entry changes. A split shows one page per column,
+  // but the window has a single toolbar for its foreground stack.
+  private func select(_ entries: [ExactSceneEntry]) {
     struct SlotKey: Hashable {
       let outlet: UInt32
       let column: UInt32
     }
-    var bySlot: [SlotKey: [ExactSceneEntry]] = [:]
-    for e in entries where e.modal_group == 0 {
-      if tabbed && entryPresentedStack(e) == 0 { continue }
-      bySlot[SlotKey(outlet: e.outlet, column: e.column), default: []].append(e)
+    struct Stack {
+      let top: UInt32
+      let pushed: Bool
     }
-    for (_, group) in bySlot {
-      if let top = group.last, top.node != 0 {
-        active.insert(top.node)
+    let tabbed = entries.contains { entryPresentedStack($0) != 0 }
+    var columns: [SlotKey: UInt32] = [:]
+    var stacks: [UInt32: Stack] = [:]
+    var modals: [UInt32: Stack] = [:]
+    for e in entries where !tabbed || entryPresentedStack(e) != 0 {
+      if e.modal_group == 0 {
+        columns[SlotKey(outlet: e.outlet, column: e.column)] = e.node
+        stacks[e.outlet] = Stack(top: e.node, pushed: stacks[e.outlet] != nil)
+      } else {
+        modals[e.modal_group] = Stack(top: e.node, pushed: modals[e.modal_group] != nil)
       }
     }
-    // Also expose modal entry roots on top of the active stack.
-    for e in entries where e.modal_group != 0 && e.node != 0 {
-      if !tabbed || entryPresentedStack(e) != 0 {
-        active.insert(e.node)
-      }
-    }
-    return active
-  }
+    visible = Set(columns.values)
+    visible.formUnion(modals.values.map(\.top))
+    visible.remove(0)
 
+    // The snapshot orders rows within each stack. Its input boundary
+    // follows the greatest modal group even when a lower stack is deeper.
+    if let group = modals.keys.max(), let modal = modals[group] {
+      stacks = [group: modal]
+    }
+    toolbarRoutes = Set(stacks.values.map(\.top))
+    let pushed = stacks.values.filter(\.pushed)
+    showBack = !pushed.isEmpty
+    backRoute = pushed.count == 1 ? pushed.first?.top : nil
+  }
+}
+
+extension SessionView {
   /// Sync hidden state of non-top entry subtrees so route pushes/tabs mount only the active screen
   /// while preserving offscreen tab state cleanly without detaching views (`Exact2 Trap 23`).
   func syncEntryVisibility(in snapshot: Snapshot) {
     let entries = snapshot.entries
     guard !entries.isEmpty else { return }
-    let active = activeEntryNodes(in: snapshot) ?? []
-    let tabbed = entries.contains { entryPresentedStack($0) != 0 }
+    let active = routeRoots.visible
     // Compute per-column horizontal offsets when an outlet has multiple active split columns
     // (`column=0` at x=0, `column=1` at x=col0.width, `column=2` at x=col0.width+col1.width)
     // because `splits.rs` sets each pane to `left: 0` with its column width (`Wave 6f P0-1`).
     var colOffsets: [UInt32: CGFloat] = [:]
     var activeByOutlet: [UInt32: [ExactSceneEntry]] = [:]
     for e in entries where e.modal_group == 0 && e.node != 0 && active.contains(e.node) {
-      if tabbed && entryPresentedStack(e) == 0 { continue }
       activeByOutlet[e.outlet, default: []].append(e)
     }
     for (_, group) in activeByOutlet where group.count > 1 {

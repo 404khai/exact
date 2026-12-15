@@ -1,4 +1,6 @@
 use std::fmt::Write;
+#[path = "control_hooks.rs"]
+mod control_hooks;
 #[path = "row_raster.rs"]
 mod row_raster;
 pub(super) use row_raster::{attach_optional_bridges, worker_engine_enabled};
@@ -266,12 +268,15 @@ pub(super) struct SwiftHooks {
     pub drag_links: bool,
     pub local_drops: bool,
     pub images: bool,
-    pub image_load: bool,
+    pub image_events: super::images::ImageEvents,
     pub image_edges: bool,
     pub symbol_paint: bool,
     pub video: bool,
     pub native_views: bool,
     pub select_control: bool,
+    pub slider: bool,
+    pub switch_control: bool,
+    pub date_picker: bool,
     pub material: bool,
     pub box_shadow: bool,
     pub transform: bool,
@@ -1012,16 +1017,12 @@ impl SwiftHooks {
                  @MainActor @inline(__always) func applyTextAreaGate(_ view: SessionView, _ child: UIView, enabled: Bool, node: ExactSceneNode) { if let area = child as? SceneTextArea { area.textInputApplyEnabled(enabled, editable: node.flags & SceneFlag.editable != 0, readonly: node.flags & SceneFlag.fieldReadonly != 0) } }\n",
             );
         }
-        if self.select_control {
-            let deliver = if self.captured_shown || self.canvas_field_events {
-                "guard let shown = snapshot.shown(target) else { return }; var t = shown.target; var queued = false; let ok = Array(value.utf8).withUnsafeBufferPointer { exact_session_text(session, &t, shown.authority.raw, $0.baseAddress, $0.count, &queued) }; if !ok { refuse(sessionError()) }; if queued { runPosted(shown: true) }"
-            } else {
-                "var t = target; let ok = Array(value.utf8).withUnsafeBufferPointer { exact_session_text(session, &t, $0.baseAddress, $0.count) }; if !ok { refuse(sessionError()) }; runPosted()"
-            };
-            let _ = writeln!(
-                out,
-                "@MainActor @inline(__always) func selectViewType(_ view: SessionView) -> UIView.Type? {{ SceneSelect.self }}\n                 @MainActor @inline(__always) func makeSelectViewHook(_ view: SessionView, _ type: UIView.Type) -> UIView? {{ guard type == SceneSelect.self else {{ return nil }}; let s = SceneSelect(type: .system); s.host = view; return s }}\n                 @MainActor @inline(__always) func selectFaceHook(_ view: SessionView, _ id: UInt32) {{ view.syncSelectFace(id) }}\n                 @MainActor @inline(__always) func resetRecycledSelectHook(_ view: SessionView, _ child: UIView) {{ view.resetRecycledSelect(child) }}\n                 extension SessionView {{ func deliverSelectValue(_ id: UInt32, _ value: String) {{ guard let session, let snapshot, let n = snapshot.node(id), !snapshot.inert(n.node), n.flags & SceneFlag.disabled == 0 else {{ return }}; let target = ExactSceneTarget(revision: snapshot.header.revision, node: n.node, generation: n.generation); {deliver} }} }}"
-            );
+        if self.slider {
+            out.push_str(super::swift_link::SLIDER_HOOKS);
+        }
+        self.emit_control_hooks(out);
+        if self.switch_control {
+            out.push_str(&super::swift_link::switch_hooks(self.colour_scopes));
         }
         if self.video {
             out.push_str(
@@ -1029,7 +1030,7 @@ impl SwiftHooks {
                  @MainActor @inline(__always) func videoFace(_ view: SessionView, _ id: UInt32) { view.syncVideoFace(id) }\n\
                  @MainActor @inline(__always) func clipVideoCornersHook(_ view: SessionView, _ id: UInt32, _ layer: CALayer?) { view.clipVideoCorners(id, layer) }\n\
                  @MainActor @inline(__always) func isVideoViewHook(_ view: SessionView, _ child: UIView) -> Bool { child is SceneVideoView }\n\
-                 @MainActor @inline(__always) func retireVideo(_ view: SessionView, _ child: UIView) { view.retireVideoView(child) }\n\
+                 @MainActor @inline(__always) func retireVideo(_ view: SessionView, _ child: UIView, keepingDisplay: Bool) { view.retireVideoView(child, keepingDisplay: keepingDisplay) }\n\
                  @MainActor @inline(__always) func disposeVideoViews(_ view: SessionView) { view.disposeAllVideoViews() }\n\
                  @MainActor @inline(__always) func resetRecycledVideo(_ view: SessionView, _ child: UIView) { view.resetRecycledVideoView(child) }\n",
             );
@@ -1121,9 +1122,7 @@ impl SwiftHooks {
         if self.image_edges {
             out.push_str(super::images::IMAGE_EDGES);
         }
-        if self.image_load {
-            out.push_str(super::images::IMAGE_LOAD_HOOKS);
-        }
+        self.image_events.emit(out);
         if self.worker_engine {
             out.push_str(row_raster::WORKER_ENGINE_HOOKS);
         }

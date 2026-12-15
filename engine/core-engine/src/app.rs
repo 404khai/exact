@@ -550,6 +550,16 @@ where
         self.sync_window_target();
     }
 
+    /// Bind the launch name before the root can read its page or start tasks.
+    #[cfg(exact_host_appkit)]
+    pub fn set_window_name(&mut self, name: String) {
+        debug_assert!(self.session.is_none());
+        self.host
+            .facts
+            .get_or_insert_with(Default::default)
+            .window_name = Some(name);
+    }
+
     /// Attach this session window to an instance-owned [`ExactApp`] handle (`LLP 1212.000` D1).
     pub fn attach_app(
         &mut self,

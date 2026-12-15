@@ -25,6 +25,14 @@ extension SessionView {
     #endif
   }
 
+  func reportImageFailure(id: UInt32, generation: UInt32, kind: UInt32, source: String) {
+    guard let applied = snapshot, let mounted = applied.node(id), mounted.generation == generation,
+      currentImageSource(applied, id) == source,
+      let row: ExactSceneImageSource = applied.row(id, .imagesource), row.kind == kind
+    else { return }
+    notifyImageFailedHook(self, id, generation, kind, source, nil)
+  }
+
   func reportNaturalImageSize(
     id: UInt32, generation: UInt32, kind: UInt32, source: String, size: CGSize?
   ) {
@@ -156,6 +164,12 @@ extension SessionView {
       label: snapshot.name(id), loader: imageLoader, initialSize: initialSize, lazy: lazy
     ) { [weak self, weak view] size in
       guard let self = self, let view = view, self.views[id] === view else { return }
+      // Clearing a source can reset intrinsic size. A nonempty source
+      // that failed to decode has no size to publish.
+      if size == nil && !source.isEmpty {
+        notifyImageFailedHook(self, id, n.generation, view.loadedKind, source, view)
+        return
+      }
       #if CANVAS
         guard let applied = self.snapshot, let mounted = applied.node(id),
           mounted.generation == n.generation, self.imageSource(applied, id) == source
@@ -237,6 +251,10 @@ private func syncImageLoadSourceHook<T: UIView>(
 ) {}
 @MainActor @inline(__always)
 private func notifyImageLoadedHook<T: UIView>(
+  _: T, _: UInt32, _: UInt32, _: UInt32, _: String, _: UIView?
+) {}
+@MainActor @inline(__always)
+private func notifyImageFailedHook<T: UIView>(
   _: T, _: UInt32, _: UInt32, _: UInt32, _: String, _: UIView?
 ) {}
 @MainActor @inline(__always)

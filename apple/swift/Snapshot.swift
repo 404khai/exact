@@ -139,6 +139,19 @@ final class Snapshot {
   #else
     @inline(__always) private func updateSnapAreas(_ revision: Revision) {}
   #endif
+  func updateGrid(_ revision: Revision, _ scale: CGFloat, _ geometry: inout [UInt32]) {
+    var count = 0
+    let changed = geometry.withUnsafeBufferPointer {
+      exact_snapshot_grid_update(raw, revision.raw, scale, $0.baseAddress, $0.count, &count)
+    }
+    if count > 0 { geometry.append(contentsOf: UnsafeBufferPointer(start: changed, count: count)) }
+  }
+  func pixelRect(_ box: CGRect, in parent: Int64) -> CGRect {
+    let r = exact_snapshot_pixel_rect(
+      raw, parent,
+      ExactPixelRect(x: box.origin.x, y: box.origin.y, width: box.width, height: box.height))
+    return CGRect(x: r.x, y: r.y, width: r.width, height: r.height)
+  }
   func apply(_ revision: Revision) throws {
     guard exact_snapshot_apply(raw, revision.raw) else {
       throw NSError(domain: stringBytes { exact_snapshot_error(raw, $0) }, code: 1)

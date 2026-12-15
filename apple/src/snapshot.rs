@@ -9,6 +9,7 @@ use std::collections::BTreeSet;
 #[derive(Default)]
 pub struct Held {
     pub(crate) scene: Snapshot,
+    grid: exact_scene::PixelGrid,
     roots: Vec<u32>,
     order: UnsafeCell<Vec<u32>>,
     order_ready: Cell<bool>,
@@ -19,6 +20,65 @@ pub struct Held {
     name: String,
     error: String,
 }
+#[repr(C)]
+pub struct ExactPixelRect {
+    x: f64,
+    y: f64,
+    width: f64,
+    height: f64,
+}
+
+/// # Safety
+/// The consumer is live and exclusive, and just accepted this revision. The
+/// input contains len nodes, count is writable, and the output is borrowed
+/// until the next grid update or release of the consumer.
+#[no_mangle]
+pub unsafe extern "C" fn exact_snapshot_grid_update(
+    raw: *mut c_void,
+    revision: *const c_void,
+    scale: f64,
+    dirty: *const u32,
+    len: usize,
+    count: *mut usize,
+) -> *const u32 {
+    let h = &mut *raw.cast::<Held>();
+    let r = &*revision.cast::<Revision>();
+    let ids = if len == 0 {
+        &[]
+    } else {
+        core::slice::from_raw_parts(dirty, len)
+    };
+    let removed = r
+        .removals
+        .iter()
+        .filter(|row| row.table == Table::Node as u32)
+        .map(|row| row.key as u32);
+    let updated = h
+        .grid
+        .update(&h.scene, r.header.whole != 0, scale, ids, removed);
+    *count = updated.len();
+    updated.as_ptr()
+}
+
+/// # Safety
+/// The consumer is live. A negative parent denotes the display origin.
+#[no_mangle]
+pub unsafe extern "C" fn exact_snapshot_pixel_rect(
+    raw: *const c_void,
+    parent: i64,
+    r: ExactPixelRect,
+) -> ExactPixelRect {
+    let grid = &(*raw.cast::<Held>()).grid;
+    let [x, y, width, height] =
+        grid.frame(u32::try_from(parent).ok(), [r.x, r.y, r.width, r.height]);
+    ExactPixelRect {
+        x,
+        y,
+        width,
+        height,
+    }
+}
+
 impl Held {
     fn update_modals(&mut self, r: &Revision) {
         if r.header.whole != 0 {

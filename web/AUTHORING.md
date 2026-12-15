@@ -194,27 +194,4 @@ The [element and style reference](ELEMENTS-AND-STYLES.md) lists the HTML and CSS
 
 ## Preview another app
 
-A fixed preview needs only its URL, sandbox and title.
-
-```contract
-iframe src="https://preview.example.org/" sandbox="allow-scripts" title="Phone preview" width=320 height=480
-```
-
-For a bound URL or readiness messages, set `web_previews.origin` in `app.json` to the preview server's exact origin, for example `"http://localhost:4911"`. Serve the editor on a different port. Use HTTPS in deployment. An HTTP preview that retains its origin also needs an HTTP editor.
-
-```contract
-iframe src=previewUrl sandbox="allow-scripts allow-same-origin" title="Phone preview" load=loaded message=ready
-```
-
-The preview document replies through the port the editor sends on load. Compare the sender with the configured editor origin and parent window.
-
-```js
-window.addEventListener("message", event => {
-  if (event.origin === editorOrigin && event.source === parent &&
-      event.data === "exact-preview-connect" && event.ports[0]) {
-    event.ports[0].postMessage("ready");
-  }
-});
-```
-
-The Contract `ready` action receives the string from that frame. Navigating to a new URL or removing a frame retires its previous document.
+See [Preview another app](INTERACTIONS.md#preview-another-app) for fixed and interactive iframe examples and the readiness callback.

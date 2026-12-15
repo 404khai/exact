@@ -92,7 +92,9 @@ impl StylePropId {
     pub const SCROLL_PADDING: [Self; 4] = [Self(76), Self(77), Self(78), Self(79)];
     pub const SCROLL_MARGIN: [Self; 4] = [Self(80), Self(81), Self(82), Self(83)];
     pub const JUSTIFY_ITEMS: Self = Self(84);
-    const LAST: Self = Self::JUSTIFY_ITEMS;
+    pub const TEXT_BOX_TRIM: Self = Self(85);
+    pub const TEXT_BOX_EDGE: Self = Self(86);
+    const LAST: Self = Self::TEXT_BOX_EDGE;
     pub fn font_math(self) -> bool {
         matches!(self, Self::FONT_SIZE | Self::LINE_HEIGHT)
     }
@@ -172,6 +174,12 @@ impl StylePropId {
         if let LengthRamp(id) = v {
             return self.font_relative_length() && named::valid_length(id);
         }
+        if let (Self::FONT_SIZE, Points(bits))
+        | (Self::FONT_SIZE | Self::SHRINK | Self::FLEX_GROW, Factor(bits)) = (self, v)
+        {
+            let number = f32::from_bits(bits);
+            return number.is_finite() && number >= 0.;
+        }
         if let Em(bits) | Points(bits) = v {
             let n = f32::from_bits(bits);
             let signed = self.margin_side().is_some()
@@ -181,10 +189,6 @@ impl StylePropId {
                     Self::TOP | Self::RIGHT | Self::BOTTOM | Self::LEFT | Self::LETTER_SPACING
                 );
             return self.font_relative_length() && n.is_finite() && (n >= 0. || signed);
-        }
-        if let (Self::FONT_SIZE | Self::SHRINK | Self::FLEX_GROW, Factor(bits)) = (self, v) {
-            let factor = f32::from_bits(bits);
-            return factor.is_finite() && factor >= 0.;
         }
         if let Inset(inset) = v {
             return inset.edge < 4
@@ -244,7 +248,8 @@ impl StylePropId {
                 matches!(v, Keyword(0..=2))
             }
             Self::TEXT_WRAP_STYLE => matches!(v, Keyword(0..=1)),
-            Self::TEXT_TRANSFORM => matches!(v, Keyword(0..=3)),
+            Self::TEXT_TRANSFORM | Self::TEXT_BOX_TRIM => matches!(v, Keyword(0..=3)),
+            Self::TEXT_BOX_EDGE => matches!(v, Keyword(0..=6)),
             Self::ASPECT_RATIO => match v {
                 Auto => true,
                 Ratio([w, h]) | AutoRatio([w, h]) => {
@@ -1446,6 +1451,8 @@ impl ComputedStyle {
                 | P::OVERFLOW_WRAP
                 | P::HYPHENS
                 | P::TEXT_WRAP_STYLE
+                | P::TEXT_BOX_TRIM
+                | P::TEXT_BOX_EDGE
                 | P::TEXT_TRANSFORM,
                 v,
             ) => self.set_extension(p, v)?,

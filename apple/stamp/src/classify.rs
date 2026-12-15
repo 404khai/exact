@@ -827,6 +827,38 @@ pub fn has_heading(plan: &Plan, node: &exact_plan::NodesRow) -> bool {
     })
 }
 
+pub fn container_nodes(plan: &Plan) -> impl Iterator<Item = NodesId> + '_ {
+    plan.nodes
+        .iter()
+        .filter_map(|node| node.parent)
+        .chain(plan.regions.iter().filter_map(|region| region.parent))
+        .chain(plan.component_uses.iter().filter_map(|u| u.parent))
+        .chain(plan.component_slots.iter().filter_map(|sl| sl.parent))
+}
+
+// Trimming depends on the first and last baseline of one native label.
+// Inline runs and controls have a different owner for those baselines.
+fn trim_label(plan: &Plan, site: NodesId) -> bool {
+    use exact_schema::NodeType;
+    let node = plan.node(site);
+    node.node_type == NodeType::Text as u8
+        && !exact_core_plan::selectable_text::<{ u32::MAX }>(plan, site)
+        && !container_nodes(plan).any(|parent| parent == site)
+        && !ancestor_nodes(plan, node.parent, node.arm)
+            .into_iter()
+            .any(|id| {
+                let parent = plan.node(id);
+                let kind = parent.node_type;
+                parent
+                    .bindings
+                    .iter()
+                    .any(|b| exact_core_plan::selection_binding(plan, &plan.binding(b)))
+                    || kind == NodeType::Control as u8
+                    || kind == NodeType::Text as u8
+                    || kind == NodeType::TextInput as u8
+            })
+}
+
 /// The vector record draws the contents of an SVG. Its root view still
 /// owns rotation, the scale pivot and layout transitions.
 pub fn uikit_style_nodes(
@@ -876,6 +908,9 @@ pub fn uikit_node_style(
             || presentation::scale_origin(plan, &node, binding)
             || exact_scene::uikit_style(id).is_some_and(|r| r.1)
             || native_row_default(plan, &node, binding, glyph_conflict)
+            || (id == exact_schema::StyleId::TextBoxTrim as u32
+                && !glyph_conflict
+                && trim_label(plan, site))
             || exact_core_plan::plain_text_style(plan, &node, binding) == Some(true)
             || exact_core_plan::selectable_group(plan, site, binding)
             || (exact_core_plan::selection_binding(plan, binding)

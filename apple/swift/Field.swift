@@ -111,7 +111,7 @@ extension SessionView {
   ) {}
   @inline(__always) func clearTextInputChange<T>(_ id: T) {}
   @inline(__always) func textInputChangeDraftPending<T>(_ id: T) -> Bool { false }
-  @inline(__always) func textInputFocus<K>(_ input: TextInputView, _ kind: K) {}
+  @inline(__always) func textInputFocus<T>(_ input: T, focused: Bool) {}
   @inline(__always) func clearTextInputHeldKeys<T>(_ id: T) {}
   @inline(__always) func clearTextInputPrivateCapture<T>(_ id: T) {}
   @inline(__always) func recordTextInputSink<T>(_ target: T) {}
@@ -135,9 +135,7 @@ extension SessionView: UITextFieldDelegate {
           window.editing = nil
         }
       #endif
-      #if CANVAS_FIELD_EVENTS || CAPTURED_SHOWN
-        textInputFocus(field, SceneNativeEvent.blur)
-      #endif
+      textInputFocus(field, focused: false)
     }
   #endif
   func installField(_ field: UITextField) {
@@ -186,8 +184,14 @@ extension SessionView: UITextFieldDelegate {
         settleFields()
         return
       }
+      guard let snapshot, snapshot.acceptsTarget(id, generation: owner.target.generation) else {
+        return
+      }
+      // Only the displayed revision changes. Keep the draft's authority and capture.
+      var shown = owner
+      shown.target.revision = snapshot.header.revision
       dirtyFields[id] = value
-      deliverText(owner, value, capture: draft.capture)
+      deliverText(shown, value, capture: draft.capture)
     }
     func recordTextInputChangeDraft(
       _ id: UInt32, _ input: TextInputView, _ target: ExactSceneTarget, _ flags: UInt32
@@ -306,9 +310,7 @@ extension SessionView: UITextFieldDelegate {
     #if FIELD_KEYS
       (input.window as? KeyWindow)?.editing = input
     #endif
-    #if CANVAS_FIELD_EVENTS || CAPTURED_SHOWN
-      textInputFocus(input, SceneNativeEvent.focus)
-    #endif
+    textInputFocus(input, focused: true)
   }
   func textInputDidEnd(_ input: TextInputView) {
     let id = UInt32(clamping: input.tag)
@@ -317,9 +319,7 @@ extension SessionView: UITextFieldDelegate {
     #if FIELD_KEYS
       if let window = input.window as? KeyWindow, window.editing === input { window.editing = nil }
     #endif
-    #if CANVAS_FIELD_EVENTS || CAPTURED_SHOWN
-      textInputFocus(input, SceneNativeEvent.blur)
-    #endif
+    textInputFocus(input, focused: false)
   }
   func textInputDidChangeSelection(_ input: TextInputView) {
     let id = UInt32(clamping: input.tag)
