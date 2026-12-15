@@ -269,6 +269,41 @@ final class SceneTextField: NSTextField, NSTextFieldDelegate, MacBorderSurface {
     preconditionFailure("create SceneTextField programmatically")
   }
 
+  override func becomeFirstResponder() -> Bool {
+    let accepted = super.becomeFirstResponder()
+    if accepted { host?.deliverFieldFocus(nodeId: nodeId, focused: true) }
+    return accepted
+  }
+
+  func controlTextDidBeginEditing(_ obj: Notification) {
+    host?.deliverFieldFocus(nodeId: nodeId, focused: true)
+  }
+
+  func controlTextDidChange(_ obj: Notification) { lineChanged() }
+  func controlTextDidEndEditing(_ obj: Notification) { lineEnded() }
+
+  func control(_ control: NSControl, textView: NSTextView, doCommandBy sel: Selector) -> Bool {
+    host?.prepareFieldTraversal(sel, editor: textView)
+    if sel == #selector(NSResponder.insertNewline(_:)) {
+      if textView.hasMarkedText() { return false }
+      host?.deliverFieldSubmit(nodeId: nodeId)
+      return true
+    }
+    return false
+  }
+}
+
+@MainActor protocol MacSingleLine: MacTextDraft where Self: NSTextField {
+  var nodeId: UInt32 { get }
+  var host: SessionView? { get }
+  var writingValue: Bool { get set }
+  var leavingFocus: Bool { get set }
+  var pendingValue: String? { get set }
+}
+
+extension MacSingleLine {
+  var draftText: String { activeEditor?.string ?? stringValue }
+
   var activeEditor: NSTextView? {
     leavingFocus ? nil : (currentEditor() as? NSTextView)
   }
@@ -301,17 +336,7 @@ final class SceneTextField: NSTextField, NSTextFieldDelegate, MacBorderSurface {
     }
   }
 
-  override func becomeFirstResponder() -> Bool {
-    let accepted = super.becomeFirstResponder()
-    if accepted { host?.deliverFieldFocus(nodeId: nodeId, focused: true) }
-    return accepted
-  }
-
-  func controlTextDidBeginEditing(_ obj: Notification) {
-    host?.deliverFieldFocus(nodeId: nodeId, focused: true)
-  }
-
-  func controlTextDidChange(_ obj: Notification) {
+  func lineChanged() {
     guard !writingValue else { return }
     if isComposing { return }
     // User committed or typed live text; drop any older deferred controlled value from composition.
@@ -325,7 +350,7 @@ final class SceneTextField: NSTextField, NSTextFieldDelegate, MacBorderSurface {
     }
   }
 
-  func controlTextDidEndEditing(_ obj: Notification) {
+  func lineEnded() {
     if let editor = currentEditor() as? NSTextView, editor.hasMarkedText() {
       writingValue = true
       editor.finishMacComposition()
@@ -342,16 +367,6 @@ final class SceneTextField: NSTextField, NSTextFieldDelegate, MacBorderSurface {
       host?.deliverFieldText(nodeId: nodeId, value: finalText)
     }
     host?.noteFieldBlur(nodeId)
-  }
-
-  func control(_ control: NSControl, textView: NSTextView, doCommandBy sel: Selector) -> Bool {
-    host?.prepareFieldTraversal(sel, editor: textView)
-    if sel == #selector(NSResponder.insertNewline(_:)) {
-      if textView.hasMarkedText() { return false }
-      host?.deliverFieldSubmit(nodeId: nodeId)
-      return true
-    }
-    return false
   }
 }
 
@@ -889,7 +904,7 @@ final class SceneSecureTextField: NSSecureTextField, NSTextFieldDelegate, MacBor
   func commitDraft(to host: SessionView, id: UInt32) -> Bool
 }
 
-@MainActor private protocol MacTextDraft: MacDraftEditor {
+@MainActor protocol MacTextDraft: MacDraftEditor {
   var lastAuthoredValue: String { get set }
   var draftText: String { get }
 }
@@ -906,16 +921,14 @@ extension MacTextDraft {
   }
 }
 
-extension SceneTextField: MacTextDraft {
-  fileprivate var draftText: String { activeEditor?.string ?? stringValue }
-}
+extension SceneTextField: MacSingleLine {}
 
 extension SceneSecureTextField: MacTextDraft {
-  fileprivate var draftText: String { currentEditor()?.string ?? stringValue }
+  var draftText: String { currentEditor()?.string ?? stringValue }
 }
 
 extension SceneTextAreaView: MacTextDraft {
-  fileprivate var draftText: String { editSource }
+  var draftText: String { editSource }
 }
 
 extension SessionView {
@@ -939,8 +952,8 @@ extension SessionView {
   @discardableResult
   func deliverFieldText(nodeId: UInt32, value: String) -> Bool {
     flushPendingFocusOut()
-    guard let session, let snapshot, let node = snapshot.node(nodeId), !snapshot.inert(nodeId),
-      node.flags & SceneFlag.disabled == 0
+    guard let session, let snapshot, let node = snapshot.node(nodeId),
+      acceptsMacEditor(node, snapshot)
     else { return false }
     let target = ExactSceneTarget(
       revision: snapshot.header.revision, node: nodeId, generation: node.generation)
@@ -952,7 +965,8 @@ extension SessionView {
   // AppKit can still own a draft when a command, submit or workspace close arrives.
   func commitActiveFieldDraft(for target: UInt32? = nil) -> Bool {
     guard !macWorkspaceComposing(self) else { return false }
-    guard let id = activeFocusedMacNodeId(), target == nil || target == id, let view = views[id],
+    guard let id = activeFocusedMacNodeId(), target == nil || target == id,
+      let view = appSearchField(self, id) ?? views[id],
       let editor = ((view as? SceneTextAreaScroll)?.textArea ?? view) as? MacDraftEditor,
       editor.changeOnly
     else { return true }
@@ -965,7 +979,7 @@ extension SessionView {
     guard let generation = snapshot?.node(nodeId)?.generation,
       commitActiveFieldDraft(for: nodeId),
       let session, let snapshot, let node = snapshot.node(nodeId), node.generation == generation,
-      !snapshot.inert(nodeId), node.flags & SceneFlag.disabled == 0
+      acceptsMacEditor(node, snapshot)
     else { return }
     let target = ExactSceneTarget(
       revision: snapshot.header.revision, node: nodeId, generation: node.generation)
@@ -984,16 +998,16 @@ extension SessionView {
   }
 }
 
-func prepareAppFieldPress(_ host: SessionView, _ valid: () -> Bool) -> Bool {
+@MainActor func prepareAppFieldPress(_ host: SessionView, _ valid: () -> Bool) -> Bool {
   guard macInputWindow(host)?.firstResponder is NSTextView else { return true }
   if finishAppFieldComposition(host), !valid() { return false }
   return host.commitActiveFieldDraft() && valid()
 }
 
-func finishAppFieldComposition(_ host: SessionView) -> Bool {
+@MainActor func finishAppFieldComposition(_ host: SessionView) -> Bool {
   guard let editor = macInputWindow(host)?.firstResponder as? NSTextView,
     editor.hasMarkedText(), let id = host.activeFocusedMacNodeId(),
-    let view = host.views[id], macFieldNodeId(view) == id
+    let view = appSearchField(host, id) ?? host.views[id], macFieldNodeId(view) == id
   else { return false }
   editor.finishMacComposition()
   return true

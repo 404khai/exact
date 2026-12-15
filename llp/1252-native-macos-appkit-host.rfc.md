@@ -29,6 +29,7 @@
 | `1252/navigation-scroll` | A named primary scroll view keeps its first row and indicator clear of window chrome once. Its resting position reports zero (D3). | `cargo test -p exact-macos --test navigation_insets appkit_navigation_scroll_keeps_native_range_and_indicator_clearance` | holds |
 | `1252/sheet-scroll-clearance` | A nested sheet keeps the same visible row and clears its indicator once as its top inset grows from zero. Both session owners preserve the scene revision (D3). | `cargo test -p exact-macos --test appkit_hardware mail::list_navigation_on_ -- --ignored --test-threads=1` | holds |
 | `1252/sheet-pointer` | D3 keeps primary pointer events and pan in the receiving AppKit pane and invalidates a covered row before release. | `cargo test -p exact-macos --test appkit_hardware mail::list_navigation_on_ -- --ignored --test-threads=1` | holds |
+| `1252/header-search` | D3 keeps a visible sidebar’s native search field as the detail toolbar changes. | `cargo test -p exact-macos --test appkit_hardware mail::header_search_on_ -- --ignored --test-threads=1` | holds |
 | `1252/header-back` | D3 displays each header once, restores inline actions and preserves Back validation and reading position. | `cargo test -p exact-macos --test appkit_hardware mail::list_navigation_on_ -- --ignored --test-threads=1` | holds |
 | `1252/fullscreen-dialog` | D3 restores focus after a native dialog releases its presenting window in a build without route sheets. | `cargo test -p exact-macos --test appkit_hardware mail::fullscreen_dialog_on_main -- --ignored --exact` | holds |
 | `1252/appkit-safe-area` | A cover window reports the content view’s safe area when the toolbar changes at fixed size (D3). | `cargo test -p exact-macos --test appkit_hardware appkit_reports_title_and_toolbar_bands_at_fixed_size` | holds |
@@ -305,6 +306,12 @@ subtree to keep it out of hit testing. Consult the previous scene when
 restoring visibility. A transform removal restores ordinary placement.
 A literal pivot cannot share the translation channel with another transform
 or a gesture.
+
+#### Search in a native header
+
+When a header has a search field, use the field’s own scene identity and generation for the toolbar editor (LLP 1263.002 D1). A field alone warrants a toolbar. A split window can retain the search from the leading column while Back and other actions follow the detail. Keep the item in place across button changes so AppKit keeps its field editor. In a sheet use only the sheet’s own search. Keep results where the app declared them.
+
+The scene accepts the field through its own header cover. Keep that exception local to the installed item. A disabled field, inert ancestor, blocking modal or detached editor cannot use it. Reuse the single-line field’s composition and draft handling. A covered input has no second editor in the document.
 
 #### Back in a native header
 
