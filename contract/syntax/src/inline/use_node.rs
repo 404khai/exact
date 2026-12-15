@@ -745,7 +745,6 @@ fn prepare_use<'a>(
             };
             ctx.extra_actions.push((
                 Action {
-                    snapshot: a.snapshot,
                     name: names[&a.name].clone(),
                     params: captures
                         .iter()

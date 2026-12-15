@@ -1203,7 +1203,6 @@ fn desugar_control_binds(c: &mut Component) -> Result<(), SyntaxError> {
             continue;
         }
         c.actions.push(crate::Action {
-            snapshot: false,
             name: action_name,
             params: vec![crate::Param {
                 name: "v".into(),

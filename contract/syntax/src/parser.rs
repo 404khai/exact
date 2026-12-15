@@ -989,13 +989,8 @@ impl Parser<'_> {
                 ),
             );
         }
-        let snapshot = self.at_ident("snapshot");
-        if snapshot {
-            self.next();
-        }
         let (requires, body) = self.action_body(span)?;
         Ok(Action {
-            snapshot,
             name,
             params,
             requires,

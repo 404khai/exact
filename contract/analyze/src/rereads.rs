@@ -580,7 +580,7 @@ fn check_component_rereads(
     let candidates: Vec<_> = c
         .actions
         .iter()
-        .filter(|a| !a.snapshot && later_read(&a.body, &mut BTreeSet::new(), &derives))
+        .filter(|a| later_read(&a.body, &mut BTreeSet::new(), &derives))
         .collect();
     if candidates.is_empty() {
         return;

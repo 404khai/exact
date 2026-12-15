@@ -708,8 +708,6 @@ pub struct Param {
 /// `action name(params)` with optional erased `requires` clauses and a body of statements.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Action {
-    /// Reads in this turn intentionally use pre-action values, including after a write.
-    pub snapshot: bool,
     /// Name.
     pub name: String,
     /// Parameters.

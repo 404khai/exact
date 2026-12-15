@@ -766,8 +766,6 @@ names: local, const, variable
 An action reads the state it started with, and its writes commit together, so `doubled = count * 2`
 after `count = count + 1` uses the old `count`. `let next = count + 1` binds a local, read after
 its declaration, in its block, never reassigned, and not a name already in scope.
-Use `action advance snapshot:` if every read after a write in this action, including calls,
-should use the value from the start of the turn. Other actions still check those reads.
 
 ```contract
 component App

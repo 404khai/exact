@@ -171,7 +171,6 @@ pub(super) fn lift(
             Some(Expr::Call(f, held, _)) if !held.is_empty() => {
                 let wrapper = lifted(&format!("@then:{}", m.name), n);
                 thens.push(Action {
-                    snapshot: false,
                     name: wrapper.clone(),
                     params: Vec::new(),
                     requires: Vec::new(),
