@@ -128,6 +128,7 @@ fn command_roots(plan: &Plan) -> Vec<Code> {
                     .filter_map(|m| m.then.map(|a| plan.action(a).body)),
             )
             .chain(plan.timers.iter().map(|t| plan.action(t.action).body))
+            .chain(plan.facts.replies.actions().map(|id| plan.action(id).body))
             .collect()
     }
 }

@@ -246,6 +246,17 @@ pub(crate) fn control_paint(
                 css.text
             ));
         } else {
+            // Only the wrapper paints the authored focus ring.
+            if selector == ":focus-visible"
+                && b.id == StyleId::OutlineStyle as u16
+                && !matches!(value.as_str(), Some("none" | "hidden"))
+                && plan
+                    .facts
+                    .worlds
+                    .admits(plan, &plan.node(exact_plan::NodesId(site as u32)))
+            {
+                rule.push_str(&format!(r#"[data-exact-control="{site}"]>canvas[data-exact-world]:focus-visible{{outline:none}}"#));
+            }
             rule.push_str(&state_paint(plan, site, b.id, "", selector, &css.text));
         }
         Ok(None)
@@ -265,6 +276,18 @@ pub(crate) fn control_paint(
         for id in node.bindings.iter() {
             let mut b = plan.binding(id);
             if b.kind == exact_plan::BindingKind::Style {
+                if b.id == StyleId::Appearance as u16
+                    && super::props::literal(plan, site, exact_kernel_style::PropId::Type)
+                        .as_deref()
+                        == Some("number")
+                    && crate::expr::constant(plan, b.expr, &Default::default())
+                        .is_some_and(|v| matches!(v.as_str(), Some("textfield" | "none")))
+                {
+                    let rule = census.control_paint.entry(site).or_default();
+                    for part in ["inner", "outer"] {
+                        rule.push_str(&format!("input[data-exact-control=\"{site}\"][type=number]::-webkit-{part}-spin-button{{-webkit-appearance:none;margin:0}}"));
+                    }
+                }
                 if let Some((selector, property)) = StyleId::from_bit(b.id.into()).and_then(part) {
                     if crate::bindings::styles::live_choice(plan, &b) {
                         // The live template selects a rule for each mounted instance.
