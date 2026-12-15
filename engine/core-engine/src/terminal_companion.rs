@@ -230,6 +230,9 @@ where
                     crate::state::PendingHostCommand::Blur => {
                         out.push(("blur".into(), Vec::new()));
                     }
+                    crate::state::PendingHostCommand::OpenUrl(url) => {
+                        out.push(("openURL".into(), alloc::vec![exact_plan::Value::str(&url)]));
+                    }
                     crate::state::PendingHostCommand::SetScheme(scheme) => {
                         let name = match scheme {
                             1 => "light",

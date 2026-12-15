@@ -8,12 +8,15 @@ pub mod admit;
 mod admit_tests;
 pub mod build;
 pub mod calls;
+mod launch;
 pub mod links;
 mod links_desktop;
 mod links_optional;
+mod native_views;
 pub mod package;
 pub mod plist;
 mod reader;
+mod resources;
 pub mod select;
 mod workspace;
 pub use workspace::WorkspaceConfig;
@@ -95,6 +98,9 @@ pub struct MacosAppConfig {
     /// In a mixed app only these calls run in the native store.
     #[serde(default)]
     pub store_sources: Vec<String>,
+    /// Ordered app-owned modules to start before opening a session.
+    #[serde(default)]
+    pub launch: Vec<String>,
     #[serde(default)]
     pub workspace: Option<WorkspaceConfig>,
     /// Suppress heuristic OTP AutoFill popup stalls on macOS fields unless an app opts out.
@@ -207,6 +213,10 @@ impl MacosAppConfig {
         {
             config.start_url = start.to_owned();
         }
+        if let Some(names) = value.get("launch") {
+            config.launch = serde_json::from_value(names.clone())
+                .map_err(|e| format!("invalid launch: {e}"))?;
+        }
         if let Some(macos) = value.pointer("/host/macos") {
             if let Some(min_os) = macos
                 .get("minimumOS")
@@ -302,6 +312,7 @@ impl MacosAppConfig {
             accessory: false,
             store: false,
             store_sources: Vec::new(),
+            launch: Vec::new(),
             workspace: None,
             worker_engine: default_worker_engine(),
             explicit_otp_autofill: true,
@@ -338,6 +349,7 @@ impl MacosAppConfig {
                 self.bundle_id
             ));
         }
+        launch::validate(&self.launch)?;
         let mut seen = std::collections::BTreeSet::new();
         for name in &self.store_sources {
             if !self.store

@@ -161,7 +161,21 @@ fn d7_keeps_a_package_icon_only_when_read() {
 #[test]
 fn a_package_svg_is_read_from_the_packages_assets() {
     let dir = reading("pkgicon-assets", APP, "reading.star", STAR);
-    let plan = build(&dir);
+    let entry = dir.join("app.contract");
+    let icon = dir
+        .join("node_modules/@acme/reading/assets/star.svg")
+        .canonicalize()
+        .unwrap();
+    let mut session = contract::CompileSession::new();
+    let mut build = || {
+        let (result, paths) = session.observe_source_paths(|session| session.compile_path(&entry));
+        assert!(
+            paths.contains(&icon),
+            "missing package SVG lookup: {paths:?}"
+        );
+        result
+    };
+    let plan = build().unwrap();
     assert!(
         !plan.strings.iter().any(|s| s.contains(APP_STAR)),
         "the app's same-named file is not the package's: {:?}",
@@ -169,8 +183,8 @@ fn a_package_svg_is_read_from_the_packages_assets() {
     );
     // With no file in the package, the app's is still not read: refused,
     // naming the package's file.
-    std::fs::remove_file(dir.join("node_modules/@acme/reading/assets/star.svg")).unwrap();
-    let e = refused(&dir);
+    std::fs::remove_file(&icon).unwrap();
+    let e = build().unwrap_err();
     assert_eq!(e.id, "forma-icon-svg", "{e}");
     assert!(
         e.message
@@ -178,6 +192,8 @@ fn a_package_svg_is_read_from_the_packages_assets() {
         "{e}"
     );
     assert!(format!("{e}").contains("reading.forma:7:"), "{e}");
+    std::fs::write(&icon, shape(PACKAGE_STAR)).unwrap();
+    assert_eq!(build().unwrap().encode(), plan.encode());
     let _ = std::fs::remove_dir_all(&dir);
 }
 

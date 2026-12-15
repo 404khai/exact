@@ -3,6 +3,7 @@ import UIKit
 extension SessionView {
   // Concrete overloads are linked only for the commands the plan uses.
   @inline(__always) private func applyWindowScheme<T>(_ argument: T) {}
+  @inline(__always) private func openURLCommand<T>(_ batch: T) {}
   @inline(__always) private func revealElement<T>(_ batch: T) {}
 
   @discardableResult
@@ -36,8 +37,10 @@ extension SessionView {
         applyEditorCommand(kind, argument)
       case 16...47, 56, Float.leastNormalMagnitude.bitPattern...:
         revealElement(commands[start...index])
-      case 48...52, 54, 55:
+      case 48...52, 54, 55, 57, 58:
         continue
+      case 59:
+        openURLCommand(commands[start...index])
       default:
         sharing.apply(self, kind, argument)
       }

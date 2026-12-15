@@ -91,6 +91,8 @@ pub struct SelectedPlan {
     pub focus_ring_override: bool,
     pub video: bool,
     pub webview: bool,
+    pub native_views: bool,
+    pub launch: Vec<String>,
     pub worlds: bool,
     pub origin: bool,
     pub workspace: bool,
@@ -352,6 +354,7 @@ pub fn select_for_plan(plan: &Plan, config: &MacosAppConfig, release: bool) -> S
                     && b.id == exact_schema::StyleId::Scale as u16
                     && !matches!(exact_core_plan::literal_value(plan, &b), Some(exact_plan::Value::Number(n)) if n as f32 == 1.0))
         });
+    let native_views = exact_core_link::plan_uses_native_views(plan);
     let webview = crate::reader::selected(plan);
     let video = exact_core_link::plan_uses_video(plan);
     let viewport = selection::viewport(plan);
@@ -423,6 +426,7 @@ pub fn select_for_plan(plan: &Plan, config: &MacosAppConfig, release: bool) -> S
         || fades
         || transform
         || webview
+        || native_views
         || video
         || viewport
         || hover
@@ -663,6 +667,8 @@ pub fn select_for_plan(plan: &Plan, config: &MacosAppConfig, release: bool) -> S
         focus_ring_override,
         video,
         webview,
+        native_views,
+        launch: config.launch.clone(),
         worlds: false,
         origin: false,
         workspace: config.workspace.is_some(),
@@ -781,6 +787,8 @@ pub(crate) fn dynamic_dev_selection(minimum_os: &str) -> SelectedPlan {
         focus_ring_override: true,
         video: true,
         webview: false,
+        native_views: false,
+        launch: Vec::new(),
         worlds: false,
         origin: false,
         workspace: true,

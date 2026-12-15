@@ -778,10 +778,9 @@ fn compile_file_lowered_with_holes<'a>(
         stop: cx.retention.as_ref().map(|r| r.stop),
         keep_design_scan: cx.retention.is_some(),
         offered_design_scan: cx.retention.as_mut().and_then(|r| r.offered_scan.take()),
+        observe_icon_paths: cx.observed_paths.is_some(),
     };
-    let mut capture_slot = cx
-        .retention
-        .is_some()
+    let mut capture_slot = (cx.retention.is_some() || cx.observed_paths.is_some())
         .then(contract_lower::LowerCapture::default);
     let result = match analysis {
         Ok(analysis) => {
@@ -876,6 +875,9 @@ fn compile_file_lowered_with_holes<'a>(
     };
     if let Some(warned) = warned {
         warned.extend(lower_warnings.into_iter().map(CompileError::warning));
+    }
+    if let (Some(paths), Some(cap)) = (&mut cx.observed_paths, &mut capture_slot) {
+        paths.append(&mut cap.icon_paths);
     }
     if let Some(ret) = cx.retention.as_mut() {
         if let Some(cap) = capture_slot {
