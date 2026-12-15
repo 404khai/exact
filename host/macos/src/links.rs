@@ -249,6 +249,10 @@ func createAppSession(_ b: UnsafePointer<UInt8>?, _ n: Int, _ id: UInt64, _ w: F
         };
         if selected.worker_engine {
             header.push_str(exact_apple_tool::build::WORKER_ENGINE_C_HEADER);
+            if selected.route_sheets {
+                header.push_str("int32_t exact_worker_update_owner(void *, ExactContentOwnerId, const ExactOwnerSample *);\n");
+                swift.push_str("let exact_session_update_owner = exact_worker_update_owner\n");
+            }
             if selected.viewport {
                 header.push_str("int32_t exact_worker_resize_with_insets(void *, float, float, float, ExactSafeAreaInsets);\n");
                 header.push_str("bool exact_worker_viewport_cover(void *);\n");

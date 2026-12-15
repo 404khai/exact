@@ -60,6 +60,8 @@ component App:
               h1 "Compose"
               button press=previous testId="save":
                 text "Save"
+            column testId="local-top" position="absolute" top=0 left=0 width=4 height="var(--exact-safe-area-inset-top, 0px)" pointer-events="none"
+            column testId="window-top" position="absolute" top=0 left=5 width=4 height="env(safe-area-inset-top)" pointer-events="none"
             link href="/compose/address" testId="choose":
               text "Choose address"
         if e.name == "address":

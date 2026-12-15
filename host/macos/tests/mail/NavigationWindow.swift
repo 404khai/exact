@@ -322,6 +322,55 @@ extension ExactMacAppDelegate {
     precondition(host.performAccessiblePress(find("compose")!))
     until("compose sheet") { mounted("editor") != nil }
     let editor = mounted("editor")!
+    let owner = ExactContentOwnerId(
+      node: find("editor")!, generation: host.snapshot!.node(find("editor")!)!.generation)
+    let allocation = NSRect(x: 0, y: 0, width: 438, height: 312)
+    let paneWindow = NSWindow(
+      contentRect: allocation, styleMask: [.titled], backing: .buffered, defer: true)
+    paneWindow.isReleasedWhenClosed = false
+    let pane = NSView(frame: allocation)
+    paneWindow.contentView = pane
+    let parentInsets = host.additionalSafeAreaInsets
+    func checkEdges(_ top: CGFloat, _ size: CGSize) {
+      until("local top \(top) in \(size)") {
+        guard let local = host.snapshot?.node(find("local-top")!),
+          let global = host.snapshot?.node(find("window-top")!)
+        else { return false }
+        return CGFloat(local.height) == top && CGFloat(global.height) == host.safeAreaInsets.top
+          && editor.bounds.size == size
+      }
+    }
+    func report(_ content: NSView?) {
+      host.routeOwners.update(host, owner, content: content, cover: true)
+      host.take()
+    }
+    for (local, parent) in [(CGFloat(22), CGFloat(0)), (22, 84), (0, 84), (35, 0)] {
+      pane.additionalSafeAreaInsets = NSEdgeInsets(top: local, left: 0, bottom: 0, right: 0)
+      paneWindow.layoutIfNeeded()
+      var value = parentInsets
+      value.top += parent
+      host.additionalSafeAreaInsets = value
+      window.layoutIfNeeded()
+      precondition(pane.safeAreaInsets.top == local)
+      report(pane)
+      checkEdges(local, allocation.size)
+      let revision = host.snapshot!.header.revision
+      precondition(host.routeOwners.update(host, owner, content: pane, cover: true) == 0)
+      host.take()
+      precondition(host.snapshot!.header.revision == revision)
+    }
+    report(nil)
+    checkEdges(host.safeAreaInsets.top, host.bounds.size)
+    report(pane)
+    checkEdges(pane.safeAreaInsets.top, allocation.size)
+    var stale = owner
+    stale.generation &+= 1
+    precondition(host.routeOwners.update(host, stale, content: nil, cover: true) == 0)
+    host.take()
+    checkEdges(pane.safeAreaInsets.top, allocation.size)
+    report(nil)
+    checkEdges(host.safeAreaInsets.top, host.bounds.size)
+    paneWindow.close()
     func labels() -> [String] { window.toolbar?.items.map(\.label) ?? [] }
     precondition(labels().contains("Save"), "missing sheet action \(labels())")
     precondition(host.performAccessiblePress(find("choose")!))
