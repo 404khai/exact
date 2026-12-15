@@ -1117,23 +1117,23 @@ fn inspect_rows<const DATA: bool, const SELECT: u32>(
             && is_leaf(i)
             && matches!(name, Some("Text" | "Image" | "View" | "Pressable"));
         for id in n.bindings.iter() {
+            use vocab::StyleId;
             let b = p.binding(id);
+            let is_style =
+                |property: StyleId| b.kind == BindingKind::Style && b.id == property as u16;
             let location = AdmissionSite::NodeBinding(exact_plan::NodesId(i as u32), id);
             let mut refuse = |at, key: String| {
                 site(at, &key);
                 mapped(key, 1);
             };
             #[cfg(any(not(exact_core_product), exact_button_metrics))]
-            if b.kind == BindingKind::Style
-                && b.id == exact_schema::StyleId::ControlSize as u16
+            if is_style(StyleId::ControlSize)
                 && native_tables::uikit_scene(host, links.style_column)
                 && !sites::button_sizing(p, &n, &b)
             {
                 refuse(location, "value.style.control_size".into());
             }
-            if b.kind == BindingKind::Style
-                && (b.id == exact_schema::StyleId::FieldSizing as u16
-                    || b.id == exact_schema::StyleId::Resize as u16)
+            if (is_style(StyleId::FieldSizing) || is_style(StyleId::Resize))
                 && bindings[id.0 as usize].rule.is_some()
                 && !sites::editor_sizing(p, &n, &b)
             {
@@ -1144,10 +1144,7 @@ fn inspect_rows<const DATA: bool, const SELECT: u32>(
             {
                 refuse(location, "value.style.press_haptic".into());
             }
-            if name != Some("View")
-                && b.kind == BindingKind::Style
-                && b.id == exact_schema::StyleId::BackgroundImage as u16
-            {
+            if name != Some("View") && is_style(StyleId::BackgroundImage) {
                 refuse(location, "value.style.background_image".into());
             }
             #[cfg(not(exact_core_no_std))]
@@ -1185,26 +1182,17 @@ fn inspect_rows<const DATA: bool, const SELECT: u32>(
                 refuse(location, format!("value.{}", bindings[id.0 as usize].name));
             }
             #[cfg(not(exact_core_no_std))]
-            if b.kind == BindingKind::Style && b.id == exact_schema::StyleId::TransformOrigin as u16
-            {
-                if !apple
+            if is_style(StyleId::TransformOrigin)
+                && (!apple
                     || !styles
                         .and_then(|unit| unit.paint?.scale_origin)
-                        .is_some_and(|check| check(p, &n, &b))
-                {
-                    refuse(location, "value.style.transform_origin".into());
-                }
+                        .is_some_and(|check| check(p, &n, &b)))
+            {
+                refuse(location, "value.style.transform_origin".into());
             }
             // A container declaration needs inherited invalidation on all its symbol descendants.
             if name != Some("Image")
-                && b.kind == BindingKind::Style
-                && matches!(
-                    crate::vocab::StyleId::from_bit(b.id.into()),
-                    Some(
-                        crate::vocab::StyleId::SymbolRendering
-                            | crate::vocab::StyleId::SymbolPalette
-                    )
-                )
+                && (is_style(StyleId::SymbolRendering) || is_style(StyleId::SymbolPalette))
             {
                 refuse(location, format!("value.{}", bindings[id.0 as usize].name));
             }
@@ -1225,8 +1213,7 @@ fn inspect_rows<const DATA: bool, const SELECT: u32>(
             }
             if SELECT & BOUND_STYLE != 0
                 && bindings[id.0 as usize].computed
-                && b.kind == BindingKind::Style
-                && b.id == crate::vocab::StyleId::OverflowX as u16
+                && is_style(StyleId::OverflowX)
             {
                 // A scroll view can be a cell even when no list binds its own axis.
                 // Native frames omit the end padding the list adds at mount.
@@ -1273,8 +1260,8 @@ fn inspect_rows<const DATA: bool, const SELECT: u32>(
                 ..
             } = bindings[id.0 as usize];
             if SELECT & BOUND_STYLE != 0 && computed && b.kind == BindingKind::Style {
-                let grid = b.id == crate::vocab::StyleId::GridTemplateColumns as u16;
-                let display = b.id == crate::vocab::StyleId::Display as u16;
+                let grid = b.id == StyleId::GridTemplateColumns as u16;
+                let display = b.id == StyleId::Display as u16;
                 // The block reader checks its own narrower set of root guards and theme names.
                 if display
                     && block_choice.is_none()
@@ -1320,7 +1307,7 @@ fn inspect_rows<const DATA: bool, const SELECT: u32>(
                 && computed
                 && b.kind == BindingKind::Style
                 && styles.is_some_and(|unit| {
-                    crate::vocab::StyleId::from_bit(u32::from(b.id))
+                    StyleId::from_bit(u32::from(b.id))
                         .and_then(|sid| paint::field(sid.name()))
                         .is_some_and(|f| {
                             if let paint::PaintField::Border(side) = f {

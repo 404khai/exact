@@ -1784,6 +1784,7 @@ grow = [
   [100, "Publish file filter and multiplicity, validate selections and build typed Picked arrays for native controls (LLP 1258.001 D1)."],
   [-12, "Report each refused node style and its source together, including a photo ancestor (LLP 1172.012 E1)."],
   [2, "Carry the SVG metric index alongside the paired rotation operands (LLP 1172.012 E1, LLP 1177.019)."],
+  [-13, "Share the style binding check across node refusals (LLP 1172.012 E1)."],
   [4, "Move row operands directly into shared storage and cache sizes only for reusable subtrees (LLP 1190 C7)."],
   [144, "Bind one theme table per dynamic admission or mount, with nested colour and construction-count checks (LLP 1190)."],
   [198, "Keep stable keyed layout leaves and refresh numeric fields with their current readers (LLP 1190 C9.2)."],
