@@ -560,3 +560,22 @@ fn gesture_dsl_registers_and_runs_detent_sheet() {
         .register_gesture_dsl(11, "detents(translate, 300, 100)")
         .is_err());
 }
+
+#[test]
+fn translate_springs_settle_at_the_resolved_distance() {
+    let frames = |[x, y, px, py]: [f64; 4]| {
+        let mut m = Motion::new();
+        assert!(m.transitions(7, "translate -exact-spring(300, 20, 1)"));
+        m.engine.set_translate_box(7, Some((200., 40.)));
+        m.observe(7, [x, y, px, py, 1., 0., 1.], None, 0.).unwrap();
+        m.observe(7, [0., 0., 0., 0., 1., 0., 1.], None, 0.01)
+            .unwrap();
+        let frames = lowered(&mut m, 0.01);
+        assert_eq!(&frames[7..11], &[x, y, px, py]);
+        (frames[5], frames[6])
+    };
+    let points = frames([20., 0., 0., 0.]);
+    assert_eq!(frames([0., 0., 10., 0.]), points);
+    assert_eq!(frames([10., 0., 5., 0.]), points);
+    assert_eq!(frames([0., 0., 0., 50.]), points);
+}

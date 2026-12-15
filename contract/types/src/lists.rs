@@ -96,7 +96,8 @@ fn infer_length(
             } else {
                 ""
             };
-            return err(
+            return crate::err_for_type(
+                other,
                 "type-argument",
                 format!(
                     "{} expects `string | list`, given `{other}`{hint}",
@@ -164,7 +165,8 @@ fn infer_flat(args: &[Expr], span: Span, scope: &Scope, shapes: &Shapes) -> Resu
             ),
             list.span(),
         ),
-        other => err(
+        other => crate::err_for_type(
+            &other,
             "type-argument",
             format!("the value before `.flat` expects a list of lists, given `{other}`"),
             list.span(),
@@ -187,7 +189,8 @@ fn infer_range(args: &[Expr], span: Span, scope: &Scope, shapes: &Shapes) -> Res
     };
     let t = infer(n, scope, shapes)?;
     if t != Ty::Number {
-        return err(
+        return crate::err_for_type(
+            &t,
             "type-argument",
             format!("argument 1 of `range` expects `number`, given `{t}`"),
             n.span(),
@@ -283,7 +286,8 @@ fn infer_built(
         _ => infer(&args[0], scope, shapes)?,
     };
     let argument = |i: usize, want: &str, given: &Ty| {
-        err(
+        crate::err_for_type(
+            given,
             "type-argument",
             format!(
                 "{} expects `{want}`, given `{given}`",
@@ -298,12 +302,14 @@ fn infer_built(
             match (&first, &second) {
                 (Ty::Unknown, _) | (_, Ty::Unknown) => Ok(Ty::Unknown),
                 (Ty::List(_) | Ty::BoundedList(_, _), Ty::List(_) | Ty::BoundedList(_, _)) => {
-                    first.concatenated(&second).ok_or_else(|| TypeError {
-                        id: "type-argument",
-                        message: format!(
+                    first.concatenated(&second).ok_or_else(|| {
+                        TypeError::new(
+                            "type-argument",
+                            format!(
                         "`concat` joins two lists of one item type, given `{first}` and `{second}`"
                     ),
-                        span: args[1].span(),
+                            args[1].span(),
+                        )
                     })
                 }
                 (Ty::String, _) => err(
@@ -362,7 +368,7 @@ fn infer_built(
                         Ok(found)
                     }
                     Some(Ty::Id(..)) if **item == second => Ok(found),
-                    Some(other) => err(
+                    Some(other) => crate::err_for_type(&other,
                         "type-argument",
                         format!(
                             "`{name}` finds a string, number or bool in a list, given `{other}`: test a field, `xs.filter(x => x.id == id).length > 0`"
@@ -424,7 +430,8 @@ pub(crate) fn infer_call(
         Ty::List(item) | Ty::BoundedList(item, _) => (**item).clone(),
         Ty::Unknown => Ty::Unknown,
         other => {
-            return err(
+            return crate::err_for_type(
+                other,
                 "type-argument",
                 format!(
                     "{} expects a list, given `{other}`",

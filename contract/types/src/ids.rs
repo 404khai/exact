@@ -256,13 +256,9 @@ pub(crate) fn mismatch_hint(want: &Ty, have: &Ty) -> String {
 /// Refuse ordering or arithmetic on `Id<T>` with an explicit fix.
 pub(crate) fn refuse_op(what: &str, ta: &Ty, tb: &Ty, span: Span) -> Option<TypeError> {
     if matches!(ta, Ty::Id(..)) || matches!(tb, Ty::Id(..)) {
-        Some(TypeError {
-            id: "type-id-op",
-            message: format!(
+        Some(TypeError::new("type-id-op", format!(
                 "{what} is not allowed on opaque `Id<T>` (given `{ta}` and `{tb}`): `Id<T>` admits only `==`, `!=`, keying, `path(...)`, and explicit `formatId(...)`"
-            ),
-            span,
-        })
+            ), span))
     } else {
         None
     }

@@ -62,7 +62,7 @@ pub fn materialize(
 }
 
 fn error(errors: &mut Vec<TypeError>, id: &'static str, message: String, span: Span) {
-    errors.push(TypeError { id, message, span });
+    errors.push(TypeError::new(id, message, span));
 }
 
 fn build(

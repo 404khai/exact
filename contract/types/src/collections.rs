@@ -97,14 +97,14 @@ pub fn collection_count_error<'a>(
         false => "type-collection-count",
     };
     Some((
-        TypeError {
+        TypeError::new(
             id,
-            message: format!(
+            format!(
                 "the first collection is `{}` at {}; keep it and remove `{}`",
                 first.name, first.span, second.name
             ),
-            span: second.span,
-        },
+            second.span,
+        ),
         first.span,
     ))
 }
@@ -128,14 +128,10 @@ pub(super) fn unheld_fields(file: &File, shapes: &Shapes) -> Vec<TypeError> {
                 if flat(ty) || matches!(ty, Ty::Option(inner) if flat(inner)) {
                     continue;
                 }
-                refused.push(TypeError {
-                    id: "lower-collection-shape",
-                    message: format!(
+                refused.push(TypeError::new("lower-collection-shape", format!(
                         "field `{}` of shape `{}` is `{ty}`, which served collection `{}` (at {}) cannot hold: a served row holds a string, number or bool, or an option of one, in each field; an enum, an id, a nested record or a list is later work",
                         field.name, shape.name, decl.name, decl.span
-                    ),
-                    span: field.span,
-                });
+                    ), field.span));
                 continue;
             }
             if matches!(
@@ -144,14 +140,10 @@ pub(super) fn unheld_fields(file: &File, shapes: &Shapes) -> Vec<TypeError> {
             ) {
                 continue;
             }
-            refused.push(TypeError {
-                id: "type-collection-field",
-                message: format!(
+            refused.push(TypeError::new("type-collection-field", format!(
                     "field `{}` of shape `{}` is `{ty}`, which collection `{}` (at {}) cannot hold: an origin's row holds a string, number or bool in each field, so make `{}` one of these",
                     field.name, shape.name, decl.name, decl.span, field.name
-                ),
-                span: field.span,
-            });
+                ), field.span));
         }
     }
     refused
@@ -305,13 +297,9 @@ fn result_name_error<T>(name: &str, span: Span) -> Result<T, TypeError> {
 }
 
 pub(super) fn window_error(name: &str, span: Span) -> TypeError {
-    TypeError {
-        id: "type-collection-window",
-        message: format!(
+    TypeError::new("type-collection-window", format!(
             "read `{name}` in one windowed list: put `for row in {name}` directly under `list virtualized=true` with literal `height` and `estimated-item-height`, and omit `key=`"
-        ),
-        span,
-    }
+        ), span)
 }
 
 impl Collections {

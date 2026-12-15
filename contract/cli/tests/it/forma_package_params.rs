@@ -894,3 +894,34 @@ fn a_short_name_writes_a_library_params_line_in_full() {
 fn icon_path<'a>(plan: &'a exact_plan::Plan, row: &exact_plan::IconsRow) -> &'a str {
     exact_plan_kernel_helpers::bridge::icon_of(plan, row).map_or("", |icon| icon.path)
 }
+
+#[test]
+fn quoted_export_names_survive_parameter_resolution() {
+    let dir = app("quoted-export", "forma t\n\ntheme\n  ink = #111111\n");
+    let entry = "qu\"oted.contract";
+    package(
+        &dir,
+        "reading",
+        &CARD.replace("reading.gap", "8px"),
+        "forma reading\n\ntheme\n  reading.gap = 8px\n",
+    );
+    let root = dir.join("node_modules/@acme/reading");
+    std::fs::rename(root.join("index.contract"), root.join(entry)).unwrap();
+    let manifest =
+        json!({"name":"@acme/reading","version":"1.0.0","exports":{".":format!("./{entry}")}});
+    std::fs::write(root.join("package.json"), manifest.to_string()).unwrap();
+    std::fs::write(
+        dir.join("app.contract"),
+        "use Card from \"@acme/reading\"\ncomponent App\n  view\n    Card()\n",
+    )
+    .unwrap();
+    let (mut server, expected) = (
+        Serve::start(&dir, &[]),
+        format!("@acme/reading/{entry}#Card.inset"),
+    );
+    let (reply, _) = server.ask(json!({"method":"resolve","token":"Card.inset"}));
+    drop(server);
+    std::fs::remove_dir_all(&dir).unwrap();
+    assert_eq!(reply["ok"]["token"], expected, "{reply}");
+    assert_eq!(reply["ok"]["tuples"][0]["name"]["light"], expected);
+}

@@ -154,6 +154,7 @@ impl Engine {
             still: false,
             held: Default::default(),
             layout: Default::default(),
+            translate_boxes: Default::default(),
             dark: Default::default(),
             node_dark: Default::default(),
             timelines: Default::default(),
