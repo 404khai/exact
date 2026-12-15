@@ -434,8 +434,9 @@ func bindLinkDestination(_: SessionView, _: UIView) {}
   view.refreshes += 1
   view.applyReportedInsets(within: owner)
 }
-@MainActor func usesScrollPadding(_ view: SessionView) -> Bool { true }
+@MainActor func usesScrollPadding(_ view: SessionView) -> Bool { view.reportsPadding }
 @MainActor func scrollPaddingHook(_ view: SessionView, _ revision: UInt64, _ node: UInt32) -> ExactScrollClearance? {
+  view.paddingQueries += 1
   guard revision == 9 && (node == 11 || node == 12) else { return nil }
   return ExactScrollClearance(padding: view.used ?? view.padding, credit: view.padding)
 }
@@ -450,6 +451,8 @@ final class SessionView: UIView {
   var observed: CGRect?
   var scrollInsets = ViewportScrollInsets()
   var reportsTerms = true
+  var reportsPadding = true
+  var paddingQueries = 0
   var terms = ExactScrollTerms()
   var padding = ExactSafeAreaInsets()
   var used: ExactSafeAreaInsets?
@@ -1339,6 +1342,7 @@ struct FoldHostProbeMain {
     check(view.scrollInsets.applied.isEmpty && view.scrollInsets.routes.isEmpty,
       "outgoing list left a contribution on a reusable id")
     movingScrollGroup()
+    movingUnreportedGroup()
     headerSearchOrigin()
     movingTitle()
     FoldHost.detach(from: view)

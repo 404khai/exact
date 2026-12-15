@@ -264,6 +264,12 @@ final class NavigationChecks {
       return
     }
     ticks = 0
+    #if VIEWPORT && NAV_CHROME && SCROLL
+      if argument("--scroll-inset-work") == "move" {
+        moveInsetGroup(h)
+        return
+      }
+    #endif
     if argument("--scroll-inset-work") != nil {
       insetWork(h)
       return
@@ -616,6 +622,57 @@ final class NavigationChecks {
     #endif
     return row
   }
+  #if VIEWPORT && NAV_CHROME && SCROLL
+    private var groupViews = Set<ObjectIdentifier>()
+    private func moveInsetGroup(_ host: SessionView) {
+      guard
+        let group = host.views.values.first(where: { $0.accessibilityLabel == "Window scroll" })
+          as? UIScrollView, let pane = host.navigation.values.first?.topViewController?.view
+      else {
+        check(false, "missing scroll group or navigation pane")
+        finish()
+        return
+      }
+      let strips = host.views.values.compactMap { $0 as? UIScrollView }.filter {
+        $0 !== group && $0.isDescendant(of: group)
+      }
+      check(strips.count == 2, "expected two nested strips")
+      let members = [group] + strips
+      let mounted = Set(members.map(ObjectIdentifier.init))
+      if stage == 0 { groupViews = mounted }
+      check(mounted == groupViews, "replaced the group or a nested strip")
+      geometry.append(insetWorkReading(host))
+      switch stage {
+      case 0:
+        press("Fit")
+      case 1:
+        check(group.contentInsetAdjustmentBehavior == .never, "document still adjusts")
+        // Adopt the existing group under a bar. Add moves its frame in the
+        // document, so the next scene mounts the parent alone back there.
+        pane.addSubview(group)
+        for view in members {
+          if let parent = view.superview {
+            host.locateScrollInset(UInt32(view.tag), under: parent)
+          }
+        }
+        host.applyScrollInsets(cover: true, barChanges: [])
+        check(
+          strips.allSatisfy { $0.contentInsetAdjustmentBehavior == .automatic },
+          "bar did not take over adjustment")
+        geometry.append(insetWorkReading(host))
+        press("Add")
+      default:
+        check(!group.isDescendant(of: pane), "scene did not return the group to the document")
+        check(
+          strips.allSatisfy { $0.contentInsetAdjustmentBehavior == .never },
+          "return to the document left a nested strip under the bar")
+        finish()
+        return
+      }
+      stage += 1
+      DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { self.next() }
+    }
+  #endif
   private func insetWork(_ host: SessionView) {
     guard let window = host.window else {
       check(false, "inset work needs a window")

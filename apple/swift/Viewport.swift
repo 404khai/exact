@@ -132,7 +132,8 @@ import UIKit
     }
     func locateScrollInset(_ id: UInt32, under parent: UIView) {
       guard let scroll = views[id] as? UIScrollView, !(scroll is UITextView) else { return }
-      locateScrollInset(id, scroll, scrollRoute(parent))
+      let route = scrollRoute(parent, detached: scrollInsets.routes[id] ?? nil)
+      locateScrollInset(id, scroll, route)
     }
     private func locateScrollInset(_ id: UInt32, _ scroll: UIScrollView, _ route: UInt32?) {
       if let previous = scrollInsets.routes[id], previous != route {
@@ -153,12 +154,19 @@ import UIKit
         // establishes a move into the document.
         return ancestor === self ? nil : detached
       }
+      private func reconcileScrollRoute(_ id: UInt32, _ scroll: UIScrollView, _ registered: UInt32?)
+        -> UInt32?
+      {
+        let route = scrollRoute(scroll.superview, detached: registered)
+        if route != registered { locateScrollInset(id, scroll, route) }
+        return route
+      }
       private func hasScrollInsetBar(_ route: UInt32?) -> Bool {
         if let route, let bar = chrome(route) { return bar.bar != 2 }
         return false
       }
     #else
-      private func scrollRoute(_ parent: UIView) -> UInt32? { nil }
+      private func scrollRoute(_ parent: UIView?, detached: UInt32? = nil) -> UInt32? { nil }
       private func hasScrollInsetBar(_ route: UInt32?) -> Bool { false }
     #endif
     // Apply the change in our contribution, retaining the scroll view's own
@@ -173,8 +181,7 @@ import UIKit
         // A pane can move a mounted group without remounting its scroll views.
         if let owner, !scroll.isDescendant(of: owner) { continue }
         #if NAV_CHROME
-          let route = scrollRoute(scroll.superview, detached: registered)
-          if route != registered { locateScrollInset(id, scroll, route) }
+          let route = reconcileScrollRoute(id, scroll, registered)
           let updatePolicy =
             route != registered || scrollInsets.mounted[id] == false || policies.contains(id)
         #else
@@ -280,7 +287,8 @@ import UIKit
       if owner == nil { scrollInsets.mounted.removeAll(keepingCapacity: true) }
     }
     func applyScrollInsets(
-      cover: Bool, barChanges: [UInt32], positions: [UInt32: ViewportScrollInsets.Position] = [:]
+      cover: Bool, barChanges: [UInt32], positions: [UInt32: ViewportScrollInsets.Position] = [:],
+      checkRoutes: Bool = false
     ) {
       // A cover viewport owns safe-area placement even on hosts that also
       // report scroll terms. Avoid applying UIKit's automatic inset twice.
@@ -305,6 +313,15 @@ import UIKit
         applyReportedInsets(positions, policies: affected)
         return
       }
+      #if NAV_CHROME
+        // A moved ancestor can leave a list outside the mount and bar sets.
+        if checkRoutes {
+          for (id, registered) in scrollInsets.routes {
+            guard let scroll = views[id] as? UIScrollView, !(scroll is UITextView) else { continue }
+            if reconcileScrollRoute(id, scroll, registered) != registered { affected.insert(id) }
+          }
+        }
+      #endif
       for id in affected {
         guard let scroll = views[id] as? UIScrollView, !(scroll is UITextView),
           let route = scrollInsets.routes[id]
