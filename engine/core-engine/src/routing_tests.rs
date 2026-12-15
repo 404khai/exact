@@ -701,7 +701,7 @@ component App:
     );
 }
 
-#[cfg(all(exact_native, not(exact_host_appkit)))]
+#[cfg(exact_native)]
 #[test]
 fn header_search_uses_its_own_field_through_native_coverage() {
     use exact_scene::{Chrome, ChromeItem, Kind, Observed, Phase, Target};
@@ -848,7 +848,7 @@ component App:
     }
 }
 
-#[cfg(all(exact_native, not(exact_host_appkit)))]
+#[cfg(exact_native)]
 #[test]
 fn detail_search_resolves_only_its_own_result_and_accepts_its_container() {
     use exact_engine_api::{ContentOwnerId, OwnerSample, SafeAreaInsets};
@@ -949,7 +949,7 @@ component App:
     }
 }
 
-#[cfg(all(exact_native, not(exact_host_appkit)))]
+#[cfg(exact_native)]
 #[test]
 fn detail_search_tracks_authored_visibility_without_a_route_change() {
     use exact_engine_api::{ContentOwnerId, OwnerSample};
