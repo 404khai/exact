@@ -118,6 +118,8 @@ fn stamp(_path: &Path, meta: fs::Metadata, _follow: bool) -> Stamp {
         use std::os::unix::fs::MetadataExt;
         (meta.dev(), meta.ino())
     };
+    #[cfg(not(any(unix, windows)))]
+    let id = (0, 0);
     // A directory listing on Windows has no file index. Keep size and time
     // when a sharing restriction prevents opening the file for attributes.
     #[cfg(windows)]
