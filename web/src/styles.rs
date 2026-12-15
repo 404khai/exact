@@ -603,6 +603,7 @@ const fn printed() -> usize {
 pub(crate) const fn css_name(id: StyleId) -> &'static str {
     match id {
         StyleId::PressHaptic => return "--exact-press-haptic",
+        StyleId::FontSmoothing => return "-webkit-font-smoothing",
         StyleId::TintColor => return "color",
         StyleId::Rotate => return "rotate",
         StyleId::LineClamp => return "-webkit-line-clamp",
