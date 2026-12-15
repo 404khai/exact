@@ -50,6 +50,45 @@ fn a_paint_only_change_changes_only_its_table() {
 }
 
 #[test]
+fn a_pattern_change_updates_only_the_painted_side() {
+    let mut app = source(
+        r##"component Borders:
+  state alternate = false
+  action change:
+    alternate = !alternate
+  view:
+    button aria-label="Change line" appearance="none" testId="change" press=change:
+      view testId="sample" width=232 height=20 border-color="#112233" border-width=1 border-top-style=(alternate ? "solid" : "dashed") border-right-style="dotted" border-bottom-style="dashed" border-left-style="hidden"
+"##,
+    );
+    let key = app.find("sample");
+    let row = |app: &Harness| app.snapshot().row::<Paint>(key).unwrap().0;
+    let first = row(&app);
+    assert_eq!(
+        [first.top, first.right, first.bottom, first.left],
+        [1., 1., 1., 0.]
+    );
+    press(&mut app, "change");
+    let second = row(&app);
+    let dash = KernelBorderStyle::Dashed as u8;
+    let dot = KernelBorderStyle::Dotted as u8;
+    assert_eq!(first.patterns.to_le_bytes(), [dash, dot, dash, 0]);
+    assert_eq!(second.patterns.to_le_bytes(), [0, dot, dash, 0]);
+    assert_eq!(
+        second,
+        Paint {
+            patterns: second.patterns,
+            ..first
+        }
+    );
+    let change = app.last_revision.as_ref().unwrap();
+    assert_eq!(change.header.tables, 1 << Table::Paint as u32);
+    assert_eq!(change.paints, [second]);
+    press(&mut app, "change");
+    assert_eq!(row(&app), first);
+}
+
+#[test]
 fn seeded_paint_row_dropped_on_a_change_is_refused() {
     let (s, mut r, t) = paint_change();
     let mut normal = s.clone();
@@ -135,6 +174,7 @@ fn seeded_unused_paint_row_grows_hello_and_is_refused() {
         0.,
         0.,
         0.,
+        0,
     ));
     assert_eq!(check(&revision), Err("hello snapshot grows"));
 }
@@ -152,7 +192,7 @@ fn generated_boundary_exposes_sparse_arrays() {
     );
     assert!(C_HEADER.contains("int64_t rank;"));
     assert!(SWIFT.contains("var stacking: UnsafeBufferPointer<ExactScenePaintOrder>"));
-    assert_eq!(std::mem::size_of::<Paint>(), 92);
+    assert_eq!(std::mem::size_of::<Paint>(), 96);
     assert_eq!(std::mem::size_of::<PaintOrder>(), 24);
     assert_eq!(std::mem::size_of::<TextColour>(), 12);
 }

@@ -502,6 +502,7 @@ grow = [
   [7, "Generate typography edge and trim cases from the kernel enums (LLP 1172.001 E11)."],
   [62, "Keep only the active projected header eligible for document titles and test competing covers. LLP 1172.023.000 R8."],
   [115, "Resolve physical edges once per display with incremental parent fractions (LLP 1172.001 E12)."],
+  [1, "Generate the kernel border style enum alongside the scene records for patterned sides (LLP 1172.023.000)."],
 ]
 
 [[piece]]
@@ -1724,6 +1725,7 @@ grow = [
   [80, "Route AppKit keys across live handlers until a committed action stops propagation (LLP 1190 C10)."],
   [61, "Keep symbols out of dynamic steps and check jump resolution, numeric operands and read failures (LLP 1190)."],
   [17, "Remove shape metrics from paint inputs, companion rows and admission in products without vectors (LLP 1177.019)."],
+  [9, "Publish each drawn side’s dash or dot style in its paint row (LLP 1172.023.000)."],
 ]
 
 [[piece]]

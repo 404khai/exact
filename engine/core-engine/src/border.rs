@@ -6,6 +6,7 @@
 use crate::no_std_prelude::*;
 use exact_core::style_ir::{BorderPaint, ComputedStyle};
 use exact_core_plan::paint::PaintInputs;
+use exact_scene::KernelBorderStyle;
 
 #[derive(Clone, Copy)]
 struct Color(u32);
@@ -126,12 +127,19 @@ pub(super) fn paint<const BORDERS: bool>(
         return Ok(None);
     }
     let mut colours = [[0; 2]; 4];
+    let mut patterns = [0; 4];
     #[cfg(not(any(target_os = "ios", exact_no_scene_colours)))]
     let mut inset = 0;
     for (i, out) in colours.iter_mut().enumerate() {
         if widths[i] == 0. {
             roles[i + 1] = 0;
             continue;
+        }
+        if matches!(
+            KernelBorderStyle::of(style.border_style[i].into()),
+            Some(KernelBorderStyle::Dotted | KernelBorderStyle::Dashed)
+        ) {
+            patterns[i] = style.border_style[i];
         }
         if roles[i + 1] != 0 {
             #[cfg(not(any(target_os = "ios", exact_no_scene_colours)))]
@@ -191,9 +199,10 @@ pub(super) fn paint<const BORDERS: bool>(
     let [t, r, b, l] = widths;
     let [[tl, td], [rl, rd], [bl, bd], [ll, ld]] = colours;
     let [[tlx, tly], [trx, try_], [brx, bry], [blx, bly]] = corners;
+    let patterns = u32::from_le_bytes(patterns);
     Ok(Some(exact_scene::Paint::new(
         node, light, dark, t, tl, td, r, rl, rd, b, bl, bd, l, ll, ld, tlx, tly, trx, try_, brx,
-        bry, blx, bly,
+        bry, blx, bly, patterns,
     )))
 }
 
