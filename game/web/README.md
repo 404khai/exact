@@ -131,6 +131,7 @@ embed tests read the same limits from `runtimeCeilings`.
 | OffscreenCanvas 2D text bridge, staged and custom compute exports and checks that unused code costs zero bytes | 31 | 256 | 7 |
 | Page pixel ratio and render scale controls | | 19 | 2 |
 | Named messages, cancellation and live scale on the embed handle | | 12 | |
+| Typed input refusals and one capacity signal when reservations are released (LLP 1183.011 B9) | | 7 + 14 | |
 | Requeuing unprocessed session events on a recoverable refusal | 10 | | 1 |
 | Generating and validating the shared native page and bridge schema (LLP 1183.011 B8) | 30 + 37 | | 6 |
 | Unlocked wheel input and the shared source filter | 13 | 4 | 5 |

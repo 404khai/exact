@@ -5,7 +5,7 @@ use exact_plan::{TypeKind, TypesId};
 use serde_json::Value;
 
 pub(crate) fn send(plan: &Plan, args: &[String]) -> Result<String, String> {
-    let [surface, topic, value, ty] = args else {
+    let [surface, topic, value, ty, rest @ ..] = args else {
         return Err("sendGameMessage needs a surface, topic and typed payload".into());
     };
     let literal = |text: &str| {
@@ -25,8 +25,13 @@ pub(crate) fn send(plan: &Plan, args: &[String]) -> Result<String, String> {
     let ty = TypesId(ty.parse().map_err(|_| "invalid game message type")?);
     let payload = project(plan, ty, wire, "v", 0)
         .map_err(|why| format!("game message {name}.{topic_name}: {why}"))?;
+    let request = match rest {
+        [] => String::new(),
+        [id] => format!(",{id}"),
+        _ => return Err("sendGameMessage accepts at most one request ID".into()),
+    };
     Ok(format!(
-        "browserCommands.push([gameSend,{surface},[{topic},(v=>{payload})({value})]]);"
+        "browserCommands.push([gameSend,{surface},[{topic},(v=>{payload})({value}){request}]]);"
     ))
 }
 

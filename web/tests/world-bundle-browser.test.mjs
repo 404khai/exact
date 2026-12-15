@@ -78,9 +78,11 @@ component App:
   action post:
     postMessage("add", "world")
     sendGameMessage("world", "edit", Edit(file="table", patch=Patch(value=revision)))
-    sendGameMessage("world", "zoom", 0.5)
+    sendGameMessage("world", "zoom", 0.5, revision.toString())
   action message(value: string):
     event = value
+    if value == "{\\"type\\":\\"inputReady\\"}":
+      sendGameMessage("world", "zoom", 0.25, "retry")
   action problem(value: string):
     errorText = value
   view:
@@ -114,8 +116,9 @@ component App:
         ['sendGameMessage("world", "zoom", "large")','does not match game shape'],
         ['sendGameMessage("world", "edit", Patch(value=3))','different fields'],
         ['sendGameMessage("world", event, 7)','literal nonempty topic'],
+        ['sendGameMessage("world", "zoom", 0.5, 17)','request ID must be a string'],
       ]){
-        writeFileSync(contract,original.replace('sendGameMessage("world", "zoom", 0.5)',call));
+        writeFileSync(contract,original.replace('sendGameMessage("world", "zoom", 0.5, revision.toString())',call));
         const refused=Bun.spawnSync([webPublisher(process.env.EXACT_WEB_PUBLISHER),'--static-web','build',tmp,'--out',join(tmp,'refused'),'--json']);
         expect(refused.exitCode).not.toBe(0);
         expect(refused.stdout.toString()).toContain(reason);
@@ -234,14 +237,29 @@ component App:
     expect(await evaluate("[id('error').textContent.includes('safe integer'),JSON.parse(id('event').textContent).topic]")).toEqual([true,'next']);
     await evaluate("mounts[1].options.onMessage('invalid',[Infinity])");
     expect(await evaluate("id('error').textContent")).toContain('finite number');
-    await evaluate("wrapper.addEventListener('error',event=>window.refusedTopic=event.error?.topic,{once:true});mounts[1].reject(Object.assign(Error('zoom refused'),{code:'game.input-capacity',topic:'zoom'}))");
+    const blocked = `const w=mounts[1]; w.reject(Object.assign(Error('wait for capacity'),{
+      code:'game.input-capacity',topic:'zoom',limit:'messages',ready:new Promise(resolve=>w.release=resolve)
+    }))`;
+    await evaluate('(()=>{'+blocked+'})()');
+    await wait('correlated refusal', "id('event').textContent.includes('inputBlocked')");
+    expect(await evaluate("JSON.parse(id('event').textContent)")).toEqual({type:'inputBlocked',topic:'zoom',requestId:'3',limit:'messages'});
+    expect(await evaluate("mounts[1].posts.length")).toBe(3);
+    await evaluate("mounts[1].release()");
+    await wait('Contract explicitly retries', 'mounts[1].posts.length===4');
+    expect(await evaluate("mounts[1].posts[3]")).toEqual(['zoom',0.25]);
+    await evaluate("wrapper.addEventListener('error',event=>window.refusedTopic=event.error?.topic,{once:true});mounts[1].reject(Object.assign(Error('zoom refused'),{code:'game.invalid-input',topic:'zoom'}))");
     await wait('send refusal', "id('error').textContent.includes('zoom refused')");
-    expect(await evaluate("[id('failure-code').textContent,window.refusedTopic]")).toEqual(['game.input-capacity','zoom']);
+    expect(await evaluate("JSON.parse(id('event').textContent)")).toEqual({type:'inputRefused',topic:'zoom',requestId:'retry'});
+    expect(await evaluate("[id('failure-code').textContent,window.refusedTopic]")).toEqual(['game.invalid-input','zoom']);
     const liveError=await evaluate("id('error').textContent");
+    await evaluate("id('post').click()");
+    await evaluate('(()=>{'+blocked+'})()');
+    await wait('second blocked request', "id('event').textContent.includes('inputBlocked')");
     await evaluate("id('post').click()");
     await evaluate("hide(true);id('shrink').click();id('toggle').click();hide(false);id('toggle').click()");
     await wait('third mount','mounts.length===3');
-    await evaluate("mounts[1].reject(Error('old rejection'))");
+    await evaluate("mounts[1].release();mounts[1].reject(Error('old rejection'))");
+    expect(await evaluate("JSON.parse(id('event').textContent).type")).toBe('inputBlocked');
     expect(await evaluate("id('error').textContent")).toBe(liveError);
     expect(await evaluate('[mounts[1].scales,mounts[2].options.renderScale]')).toEqual([[0.5,0.25,0.0625],0.03125]);
     await evaluate("mounts[2].fail(Error('device unavailable'))");
