@@ -429,3 +429,75 @@ fn release_is_read_only_until_approval_and_a_fresh_destination() {
         assert!(!dir.path().join("result").exists());
     }
 }
+
+#[test]
+fn release_stages_an_approved_export_without_signing_or_uploading() {
+    let dir = TempDir::new().unwrap();
+    let app = dir.path().join("app");
+    let export = dir.path().join("export");
+    fs::create_dir(&app).unwrap();
+    fs::create_dir(&export).unwrap();
+    make_app(&app);
+    let blob = b"approved package";
+    let mut files = serde_json::Map::new();
+    for name in ["app.ipa", "symbols.zip"] {
+        fs::write(export.join(name), blob).unwrap();
+        files.insert(
+            name.into(),
+            serde_json::json!({"bytes":blob.len(),"sha256":sha256_hex(blob)}),
+        );
+    }
+    let receipt = serde_json::to_vec(&serde_json::json!({
+        "platform":"ios", "product":"ios-archive", "schema":1, "rehearsal":false,
+        "id":"com.exact.hello", "version":"1.0", "build":"2", "team":"ABCDEFGHIJ",
+        "certificate":"a".repeat(64), "files":files,
+    }))
+    .unwrap();
+    fs::write(export.join("receipt.json"), &receipt).unwrap();
+    let destination = serde_json::json!({
+        "appId":"com.exact.hello","ascAppId":"123456","appleTeamId":"ABCDEFGHIJ",
+        "projectId":"11111111-1111-4111-8111-111111111111","slug":"hello",
+        "profileUUID":"22222222-2222-4222-8222-222222222222","certificateSHA256":"a".repeat(64),
+    });
+    fs::write(dir.path().join("destination.json"), destination.to_string()).unwrap();
+    let run = |flags: &str| -> serde_json::Value {
+        let output = Command::new(exact_bin())
+            .current_dir(&app)
+            .args([
+                "release",
+                "ios",
+                "--json",
+                "--expect",
+                &sha256_hex(&receipt),
+            ])
+            .args(flags.split_whitespace())
+            .output()
+            .unwrap();
+        serde_json::from_slice(&output.stdout).unwrap()
+    };
+    let flags = "--eas ../destination.json --from-export ../export";
+    for bad in [
+        "--from-export ../export",
+        "--eas ../destination.json",
+        &format!("{flags} --store-input ../export"),
+        &format!("{flags} --build-number 3"),
+    ] {
+        let refused = run(&format!("{bad} --out ../submit"));
+        assert_ne!(refused["verdict"], "pass", "{refused}");
+    }
+    let check = run(flags);
+    assert_eq!(check["result"]["state"], "inspection", "{check}");
+    assert_eq!(check["result"]["store"]["ready"], true);
+    assert!(!dir.path().join("submit").exists());
+    let stage = format!("{flags} --out ../submit");
+    let result = run(&stage);
+    assert_eq!(result["result"]["state"], "handoff", "{result}");
+    assert_eq!(result["result"]["signed"], false);
+    assert_eq!(result["artifacts"].as_array().unwrap().len(), 4);
+    assert_eq!(
+        result["result"]["store"]["argv"][6],
+        "--no-auto-testflight-setup"
+    );
+    assert_eq!(fs::read(dir.path().join("submit/app.ipa")).unwrap(), blob);
+    assert_ne!(run(&stage)["verdict"], "pass");
+}

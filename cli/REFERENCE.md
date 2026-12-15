@@ -56,7 +56,7 @@ Verbs:
   fmt              Format a Contract source file without changing literal spelling.
   check            Check Contract files and host admission or emit editor grammars.
   setup            Check host prerequisites.
-  release          Inspect mobile signing or export a locally approved package.
+  release          Inspect, sign or stage a mobile release.
   build            Build Web or Mac, stamp iOS, or export mobile packages.
   push             Check or stage one mobile update locally.
   symbolicate      Resolve a release fault record offline against a sidecar symbol archive.
@@ -4317,20 +4317,21 @@ Its result, when it passes:
 ## `release`
 
 ```text
-exact release: Inspect mobile signing or export a locally approved package.
+exact release: Inspect, sign or stage a mobile release.
 
-Usage: exact release <host> [--store-input <string>] [--expect <string>] [--out <string>] [--version <string>] [--build-number <string>]
+Usage: exact release <host> [--store-input <string>] [--eas <string>] [--from-export <string>] [--expect <string>] [--out <string>] [--version <string>] [--build-number <string>]
 
-Show publisher prerequisites and remedies without exporting.
-Add --store-input and --expect to inspect approved bytes. Only a fresh
---out requests signing and export. Nothing is submitted to a service.
+Offline. Omit --out to inspect. Choose --store-input to sign
+or --from-export with --eas to reuse an export.
 
 Hosts: ios, android; it needs one.
 Target: none.
 Arguments:
-  --store-input <string>  optional. Worker directory for Play or the App Store.
-  --expect <string>  optional. Independently approved SHA-256 of input.json.
-  --out <string>  optional. Sign and export into this new directory.
+  --store-input <string>  optional. Worker directory.
+  --eas <string>  optional. EAS Submit destination JSON.
+  --from-export <string>  optional. Signed export directory.
+  --expect <string>  optional. Approved SHA-256 of input.json or receipt.json.
+  --out <string>  optional. New output directory.
   --version <string>  optional. Require this version.
   --build-number <string>  optional. Require this build number.
 Global flags: --json, --strict, --help.
@@ -4388,7 +4389,8 @@ Its result, when it passes:
     "state": {
       "enum": [
         "inspection",
-        "exported"
+        "exported",
+        "handoff"
       ]
     },
     "store": {
