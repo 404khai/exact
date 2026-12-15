@@ -394,6 +394,47 @@ fn derived_row_estimate_sets_the_extent_of_unmeasured_rows() {
     }
 }
 
+#[cfg(exact_host_appkit)]
+#[test]
+fn preparing_padded_rows_keeps_the_last_report_until_the_host_moves() {
+    let source = VIRTUAL_LIST
+        .replace("  view", r#"  state inset = 24
+  state calls = 0
+  state position = ""
+  action moved(x: number, y: number, e: ScrollEvent)
+    calls = calls + 1
+    position = `${y}:${e.firstVisibleKey ?? "-"}:${e.firstVisibleOffset}`
+    if y == 147
+      inset = 48
+    if y == 211
+      inset = 24
+  view"#)
+        .replace("list id=", r#"list scroll=moved box-sizing="border-box" padding-top=inset padding-bottom=(72 - inset) id="#);
+    let (mut engine, list) = boot_report(&source);
+    for (offset, expected) in [
+        ("147/3072", Some("147:r3:3")),
+        ("171/3072", Some("171:r3:3")),
+        ("171/3072", None),
+        ("211/3072", Some("211:r4:3")),
+        ("187/3072", Some("187:r4:3")),
+        ("187/3072", None),
+    ] {
+        engine.prepare_list_viewports().unwrap();
+        assert_eq!(
+            report(&mut engine, list, offset, exact_scene::Phase::Changed),
+            Verdict::Accepted
+        );
+        let writes = engine.turns(0).pop().unwrap().writes;
+        match expected {
+            Some(value) => assert!(
+                writes.iter().any(|w| w.value.contains(value)),
+                "{offset} {writes:?}"
+            ),
+            None => assert!(writes.is_empty(), "{offset} {writes:?}"),
+        }
+    }
+}
+
 #[test]
 fn scroll_actions_follow_movement_and_keep_bound_arguments() {
     let src = VIRTUAL_LIST
