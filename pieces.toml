@@ -3397,6 +3397,7 @@ grow = [
   [60, "Deliver URL commands in both AppKit drains and share the external link policy (LLP 1258.001 D3)."],
   [57, "Align the growing TextKit document and placeholder with the measured line height and insets (LLP 1245.001 D2)."],
   [23, "Refresh the measured sheet scroll clearance without a scene. LLP 1252 D3."],
+  [16, "Allow a focused multiline editor to paste plain text with Shift-Command-V (LLP 1253.001 D1)."],
 ]
 
 [[piece]]
