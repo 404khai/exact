@@ -260,6 +260,10 @@ pub(super) fn populate_all_sides_for_node(
         sides
             .keyboard_hints
             .insert(key, (KeyboardHints { node, ..KeyboardHints::default() }, String::new()));
+        sides.border_patterns.insert(
+            key,
+            (BorderPattern::new(node, KernelBorderStyle::Dashed as u32), String::new()),
+        );
         sides
             .scroll_placements
             .insert(key, (ScrollPlacement::new(node, 1, 0, 1, 1, -35.), String::new()));

@@ -1,5 +1,5 @@
 {
-  "version": 64,
+  "version": 62,
   "paint_styles": [
     "BackgroundColor",
     "BorderWidthTop",
@@ -1811,10 +1811,6 @@
         [
           "bottom_left_y",
           "f32"
-        ],
-        [
-          "patterns",
-          "u32"
         ]
       ]
     },
@@ -4237,6 +4233,28 @@
       }
     },
     {
+      "name": "BorderPattern",
+      "rows": "border_patterns",
+      "feature": "native",
+      "presented": true,
+      "key": [
+        "node"
+      ],
+      "fields": [
+        [
+          "node",
+          "u32"
+        ],
+        [
+          "patterns",
+          "u32"
+        ]
+      ],
+      "rules": {
+        "patterns": "Top, right, bottom and left occupy successive bytes starting at the low byte. Each holds the kernel dotted or dashed tag, or zero for any other or zero-width side."
+      }
+    },
+    {
       "name": "ColourRoles",
       "rows": "colour_roles",
       "sparse_extension": true,
@@ -4934,8 +4952,8 @@
       ]
     }
   ],
-  "core_version": 63,
-  "typography_version": 107,
+  "core_version": 61,
+  "typography_version": 106,
   "uikit_decoration": {
     "none": [],
     "underline": [
@@ -5574,8 +5592,8 @@
       }
     ]
   },
-  "vector_version": 206,
-  "typography_vector_version": 207,
+  "vector_version": 202,
+  "typography_vector_version": 203,
   "native_vector_version": 208,
   "admission_vector_version": 209,
   "vector_kinds": [

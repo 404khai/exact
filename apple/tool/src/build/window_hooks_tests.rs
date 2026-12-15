@@ -189,6 +189,7 @@ fn development_templates_link_the_native_effects_a_stamped_plan_can_use() {
             "component App:\n  state on = false\n  view:\n    view {edge}\n"
         ))
         .unwrap();
+        assert_eq!(crate::selection::native_hints(&plan), expected, "{edge}");
         assert_eq!(
             readers(&plan, false, false, false).contains(&"BorderPatterns.swift"),
             expected,
