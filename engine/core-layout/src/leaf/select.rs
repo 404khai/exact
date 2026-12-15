@@ -61,7 +61,7 @@ impl CoreLeaf {
         let Some((widest, _)) = self.reservation_bounds(&self.measurer.borrow(), font)? else {
             return Ok(default);
         };
-        // SceneSelect reserves two 12 pt insets, a 12 pt indicator and a 4 pt gap.
+        // UIKit can add title insets for some scripts even with zero configured insets.
         let m = Measurement {
             width: default.max(widest.saturating_add(40 * 64)),
             ..Measurement::default()
