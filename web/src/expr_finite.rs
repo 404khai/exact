@@ -107,14 +107,16 @@ fn numeric_css(
     map: &mut impl FnMut(&Value) -> Checked<String>,
 ) -> Checked<String> {
     use exact_kernel_style::StyleId::*;
-    let prop = if id == Translate {
-        "translate"
-    } else {
-        crate::projection::styles::css_name(id)
-    };
+    let prop = crate::projection::styles::css_name(id);
     let checked = |js: &str, signed: bool| checked_number(js, prop, signed);
     let mut css = format!("'{prop}:'");
-    if matches!(id, Translate | GridTemplateColumns | GridTemplateRows) {
+    let comparison = length
+        && value.template.as_ref().is_some_and(|t| {
+            ["min(", "max(", "clamp("]
+                .iter()
+                .any(|prefix| t.shape.starts_with(prefix))
+        });
+    if comparison || matches!(id, Translate | GridTemplateColumns | GridTemplateRows) {
         let error = || format!("{prop} needs numeric slots in a fixed template");
         let template = value.template.as_ref().ok_or_else(error)?;
         let signed = id == Translate;
@@ -137,7 +139,21 @@ fn numeric_css(
             }
         };
         if !accepted {
-            return Err(error());
+            // The style parser checks named tracks and comparisons. Only
+            // finite pixel counts may replace the probe in the same grammar.
+            if signed
+                || template.slots.is_empty()
+                || !shape
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || b" #,%.[]()+-".contains(&b))
+                || !shape
+                    .split('#')
+                    .skip(1)
+                    .all(|suffix| suffix.starts_with("px"))
+            {
+                return Err(error());
+            }
+            map(&Value::str(&shape.replace('#', "100")))?;
         }
         let mut parts = shape.split('#');
         css.push_str(&format!(
@@ -153,9 +169,21 @@ fn numeric_css(
         }
         Ok(format!("({css}+';')"))
     } else {
-        let signed = matches!(id, Left | Right | Top | Bottom | Scale);
+        let signed = matches!(id, Left | Right | Top | Bottom | Scale | Order | Rotate)
+            || crate::bindings::styles::margin(id);
         let (number, unit) = match value.template.as_deref() {
             Some(template) if length => {
+                if let Some(n) = template
+                    .shape
+                    .strip_prefix("calc(")
+                    .and_then(|s| s.strip_suffix("% / #)"))
+                    .and_then(|s| s.parse::<u32>().ok())
+                {
+                    map(&Value::str("1%"))?;
+                    let divisor = checked(&template.slots[0], false);
+                    let percent = checked(&format!("{n}/({divisor})"), false);
+                    return Ok(format!("({css}+{percent}+'%;')"));
+                }
                 let unit = match template.shape.as_str() {
                     "#%" => {
                         // A percent alternative on the document root selects its viewport basis.
@@ -171,7 +199,8 @@ fn numeric_css(
                 };
                 (template.slots[0].as_str(), unit)
             }
-            _ if matches!(id, FlexGrow | FlexShrink | Scale) => (value.js.as_str(), ""),
+            _ if matches!(id, FlexGrow | FlexShrink | Scale | Order) => (value.js.as_str(), ""),
+            _ if id == Rotate => (value.js.as_str(), "deg"),
             _ => (value.js.as_str(), "px"),
         };
         Ok(format!("({css}+{}+'{unit};')", checked(number, signed)))
@@ -182,7 +211,6 @@ fn numeric_css(
 #[derive(Default)]
 pub(crate) struct DeriveFacts {
     pub(crate) const_derives: Vec<bool>,
-    pub(crate) derive_traps: Vec<bool>,
 }
 
 impl DeriveFacts {
@@ -193,24 +221,7 @@ impl DeriveFacts {
         for i in 0..n {
             is_const_derive(plan, i, &mut const_derives, &mut visiting);
         }
-        let mut derive_traps = vec![false; n];
-        for i in 0..n {
-            let d = &plan.derives[i];
-            let mut traps = crate::derive::read_may_refuse(plan, i as u32);
-            if !traps && !capture_thunk(plan, d) && crate::resource::guarded(plan, None) {
-                let t = plan.type_(d.ty);
-                let ty = t
-                    .elem
-                    .filter(|_| t.kind == TypeKind::Option)
-                    .unwrap_or(d.ty);
-                traps |= plan.type_(ty).kind == TypeKind::Number;
-            }
-            derive_traps[i] = traps;
-        }
-        Self {
-            const_derives,
-            derive_traps,
-        }
+        Self { const_derives }
     }
 }
 
@@ -373,10 +384,9 @@ pub(super) fn finite_lower(
         } else if let Some(id) = cx.scope.numeric_style {
             *cx.traps = true;
             numeric_css(id, value, dimension, map)
-        } else if cx.scope.swatch {
+        } else if let Some(id) = cx.scope.swatch {
             *cx.traps = true;
-            let name =
-                crate::projection::styles::css_name(exact_kernel_style::StyleId::BackgroundColor);
+            let name = crate::projection::styles::css_name(id);
             Ok(format!(
                 "((v)=>{{if(typeof v!=='string'||!/^#[0-9a-fA-F]{{6}}$/.test(v))throw Error('Expected #RRGGBB');return '{name}:'+v+';'}})({})",
                 value.js
@@ -464,14 +474,13 @@ pub(super) fn lazy_derive_entry(
         return Ok(None);
     }
     let js = crate::derive::call(plan, id, scope)?;
-    if facts
-        .derive_traps
-        .get(id as usize)
-        .copied()
-        .unwrap_or(false)
-    {
-        *traps = true;
-    }
+    let t = plan.type_(d.ty);
+    let payload = t
+        .elem
+        .filter(|_| t.kind == TypeKind::Option)
+        .unwrap_or(d.ty);
+    *traps |= crate::derive::read_may_refuse(plan, id)
+        || (plan.type_(payload).kind == TypeKind::Number && crate::resource::guarded(plan, None));
     Ok(Some(Entry {
         condition_key: scope.string_choices.then(|| js.clone()),
         option,

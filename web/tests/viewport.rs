@@ -66,6 +66,10 @@ fn viewport_unprovided_fields_and_embedded_mounts_are_refused() {
             "accessibilityTextSize",
             "prefersColorScheme",
             "prefersReducedMotion",
+            "prefersReducedTransparency",
+            "displayMode",
+            "keyboardHeight",
+            "safeAreaBottom",
         ]
         .contains(f)
             && !TOPOLOGY_FIELDS.iter().any(|(field, ..)| field == *f)

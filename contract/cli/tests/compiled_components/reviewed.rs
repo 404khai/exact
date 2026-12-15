@@ -1138,3 +1138,30 @@ component Badge
     assert!(matches!(&inline, super::Outcome::Accepted(_)));
     super::compare("caller-supplied list marker", (shared, inline), &[]).unwrap();
 }
+
+#[test]
+fn a_body_using_a_child_outside_its_retained_context_falls_back_to_inline() {
+    let src = r#"component App:
+  view:
+    column:
+      BoxBadge(value="First")
+      BoxBadge(value="Second")
+      column popover="manual":
+        Badge(value="tip")
+        Badge(value="help")
+component BoxBadge:
+  props:
+    value: string
+  view:
+    button:
+      Badge(value=value)
+component Badge:
+  props:
+    value: string
+  view:
+    text value
+"#;
+    let inline = contract::compile_inline(src).unwrap();
+    let framed = contract::compile_at_tier(src, contract::ComponentTier::Frames).unwrap();
+    assert_eq!(inline.encode(), framed.encode());
+}

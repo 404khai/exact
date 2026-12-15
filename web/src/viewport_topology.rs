@@ -11,16 +11,24 @@ pub(super) enum Field {
     PixelRatio,
     ColorScheme,
     ReducedMotion,
+    ReducedTransparency,
+    DisplayMode,
+    KeyboardHeight,
+    SafeAreaBottom,
     Posture,
     Horizontal,
     Vertical,
 }
 
 impl Field {
-    const ALL: [Self; 6] = [
+    const ALL: [Self; 10] = [
         Self::PixelRatio,
         Self::ColorScheme,
         Self::ReducedMotion,
+        Self::ReducedTransparency,
+        Self::DisplayMode,
+        Self::KeyboardHeight,
+        Self::SafeAreaBottom,
         Self::Posture,
         Self::Horizontal,
         Self::Vertical,
@@ -35,6 +43,10 @@ impl Field {
             Self::PixelRatio => "devicePixelRatio",
             Self::ColorScheme => "prefersColorScheme",
             Self::ReducedMotion => "prefersReducedMotion",
+            Self::ReducedTransparency => "prefersReducedTransparency",
+            Self::DisplayMode => "displayMode",
+            Self::KeyboardHeight => "keyboardHeight",
+            Self::SafeAreaBottom => "safeAreaBottom",
             Self::Posture => "devicePosture",
             Self::Horizontal => "horizontalViewportSegments",
             Self::Vertical => "verticalViewportSegments",
@@ -46,6 +58,10 @@ impl Field {
             Self::PixelRatio => "platformPixelRatio",
             Self::ColorScheme => "platformColorScheme",
             Self::ReducedMotion => "platformReducedMotion",
+            Self::ReducedTransparency => "platformReducedTransparency",
+            Self::DisplayMode => "platformDisplayMode",
+            Self::KeyboardHeight => "platformKeyboardHeight",
+            Self::SafeAreaBottom => "platformSafeAreaBottom",
             Self::Posture => "platformDevicePosture",
             Self::Horizontal => "platformHorizontalViewportSegments",
             Self::Vertical => "platformVerticalViewportSegments",
@@ -55,15 +71,23 @@ impl Field {
     pub(super) fn read(self) -> String {
         let watcher = self.watcher();
         match self {
-            Self::ReducedMotion => format!("{watcher}.matches"),
+            Self::ReducedTransparency | Self::ReducedMotion => format!("{watcher}.matches"),
             Self::ColorScheme => format!("({watcher}.matches?'dark':'light')"),
             _ => format!("{watcher}.read()"),
         }
     }
 
+    fn window(self) -> bool {
+        matches!(
+            self,
+            Self::DisplayMode | Self::KeyboardHeight | Self::SafeAreaBottom
+        )
+    }
+
     fn media_query(self) -> Option<&'static str> {
         match self {
             Self::ReducedMotion => Some("(prefers-reduced-motion: reduce)"),
+            Self::ReducedTransparency => Some("(prefers-reduced-transparency: reduce)"),
             Self::ColorScheme => Some("(prefers-color-scheme: dark)"),
             _ => None,
         }
@@ -71,9 +95,9 @@ impl Field {
 
     fn axis(self) -> Option<&'static str> {
         match self {
-            Self::PixelRatio | Self::ColorScheme | Self::ReducedMotion | Self::Posture => None,
             Self::Horizontal => Some("horizontal"),
             Self::Vertical => Some("vertical"),
+            _ => None,
         }
     }
 
@@ -81,7 +105,13 @@ impl Field {
         match self {
             Self::PixelRatio => format!("(Number.isFinite({input})&&{input}>0)"),
             Self::ColorScheme => format!("({input}==='light'||{input}==='dark')"),
-            Self::ReducedMotion => format!("typeof {input}==='boolean'"),
+            Self::ReducedTransparency | Self::ReducedMotion => {
+                format!("typeof {input}==='boolean'")
+            }
+            Self::KeyboardHeight | Self::SafeAreaBottom => {
+                format!("(Number.isInteger({input})&&{input}>=0)")
+            }
+            Self::DisplayMode => format!("typeof {input}==='string'"),
             Self::Posture => format!("({input}==='continuous'||{input}==='folded')"),
             Self::Horizontal | Self::Vertical => {
                 format!("Number.isInteger({input})&&{input}>=1&&{input}<=4294967295")
@@ -108,6 +138,9 @@ impl Watches {
 
     pub(super) fn install(&self, script: &mut String, changed: &str) {
         use std::fmt::Write;
+        if self.0.iter().any(|f| f.window()) {
+            script.push_str(include_str!("viewport-window.js"));
+        }
         if self.0.iter().any(|f| matches!(f, Field::PixelRatio)) {
             script.push_str(include_str!("viewport-resolution.js"));
         }
@@ -127,6 +160,13 @@ impl Watches {
                 .unwrap();
             } else if let Some(query) = field.media_query() {
                 write!(script, "const {watcher}=matchMedia('{query}');{watcher}.addEventListener('change',{changed});").unwrap();
+            } else if field.window() {
+                write!(
+                    script,
+                    "const {watcher}=watchWindowFact('{}',{changed});",
+                    field.name()
+                )
+                .unwrap();
             } else if matches!(field, Field::PixelRatio) {
                 write!(
                     script,
@@ -195,8 +235,8 @@ pub(crate) fn paint_guard(
             "an embedded mount does not measure itself yet; publish a standalone document".into(),
         );
     }
-    let all = Reads::of(plan);
-    let reads = painted.unwrap_or(&all);
+    let all = plan.viewport_reads();
+    let reads = painted.unwrap_or(all);
     let topology = Watches::new(reads);
     let baked = Viewport::default();
     let pointer = pointer_difference(reads, baked);
@@ -236,7 +276,9 @@ pub(crate) fn paint_guard(
         let input = format!("v[{}]", inputs.len());
         inputs.push(field.read());
         write!(valid, "&&{}", field.valid(&input)).unwrap();
-        if let Some(comparisons) = reads.comparisons_for(field.name()) {
+        if matches!(field, Field::SafeAreaBottom) {
+            differences.push(format!("{input}!==0"));
+        } else if let Some(comparisons) = reads.comparisons_for(field.name()) {
             for comparison in comparisons {
                 differences.push(format!(
                     "({})!=={}",

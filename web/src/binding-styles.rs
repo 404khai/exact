@@ -13,12 +13,20 @@ use std::collections::BTreeMap;
 pub(crate) fn live_choice(plan: &Plan, b: &BindingsRow) -> bool {
     b.kind == exact_plan::BindingKind::Style
         && match StyleId::from_bit(b.id.into()) {
+            Some(StyleId::PressColor | StyleId::PressBackgroundColor | StyleId::PressCursor) => {
+                crate::expr::constant(plan, b.expr, &Scope::default()).is_none()
+            }
             Some(StyleId::Filter) => crate::active::depends(plan, b.expr),
             Some(
                 StyleId::BoxShadow | StyleId::Animation | StyleId::ClipPath | StyleId::PressHaptic,
             ) => crate::active::reads_state(plan, b.expr),
             _ => false,
         }
+}
+
+pub(crate) fn margin(id: StyleId) -> bool {
+    use StyleId::*;
+    matches!(id, MarginTop | MarginRight | MarginBottom | MarginLeft)
 }
 
 pub(crate) fn numeric(b: &BindingsRow) -> Option<StyleId> {
@@ -38,6 +46,15 @@ pub(crate) fn numeric(b: &BindingsRow) -> Option<StyleId> {
             | FlexBasis
             | FlexGrow
             | FlexShrink
+            | Order
+            | Rotate
+            | FontSize
+            | ColumnGap
+            | RowGap
+            | BorderRadiusTopLeft
+            | BorderRadiusTopRight
+            | BorderRadiusBottomLeft
+            | BorderRadiusBottomRight
             | Scale
             | Translate
             | GridTemplateColumns
@@ -103,10 +120,38 @@ impl Site<'_> {
         } = parts;
         let site = format!("binding:{}", id.0);
         let style = StyleId::from_bit(b.id.into()).expect("validated style");
-        if crate::mode::pin(b)
-            || style == StyleId::RotateAxis
-            || crate::projection::styles::part(style).is_some()
-        {
+        if crate::mode::pin(b) || style == StyleId::RotateAxis {
+            return Ok(());
+        }
+        if let Some((selector, property)) = crate::projection::styles::part(style) {
+            if live_choice(plan, b) {
+                let paint = BindingsRow {
+                    id: property as u16,
+                    ..*b
+                };
+                let attr = format!("data-exact-press-{}", b.id);
+                let mut choices = scope.clone();
+                choices.optional_style = true;
+                let (value, _) = crate::expr::finite(plan, b.expr, &choices, &mut |value| {
+                    if matches!(value, exact_plan::Value::Option(None)) {
+                        return Ok("null".into());
+                    }
+                    let (css, _) = mode::leaf(plan, &paint, value, tuples, census)?;
+                    census.paired_paint |= css.paired;
+                    let key = crate::chunk_api::digest(css.text.as_bytes());
+                    let choice = format!(r#"[{attr}="{key}"]"#);
+                    let rule = crate::projection::styles::state_paint(
+                        plan, node_site, paint.id, &choice, selector, &css.text,
+                    );
+                    let rules = census.control_paint.entry(node_site).or_default();
+                    if !rules.contains(&rule) {
+                        rules.push_str(&rule);
+                    }
+                    Ok(quote(&key))
+                })?;
+                let value = crate::bindings::value(plan, b.expr, scope, id, value, census)?;
+                attrs.push(format!("'{attr}':{value}"));
+            }
             return Ok(());
         }
         if !crate::projection::nodes::keep_style(tag, b.id, b.written) {
@@ -134,7 +179,9 @@ impl Site<'_> {
                 let first = values.next().expect("a style has a tuple")?;
                 for other in values {
                     if other? != first {
-                        return Err(format!("SVG pattern {name} needs the same tile length in each theme mode or an explicit state binding"));
+                        return Err(format!(
+                            "SVG pattern {name} needs the same tile length in each theme mode or an explicit state binding"
+                        ));
                     }
                 }
                 Ok(quote(&first))
@@ -207,7 +254,10 @@ impl Site<'_> {
         color_scope.string_choices = length || style == StyleId::BackgroundColor;
         color_scope.optional_style = true;
         color_scope.root_background = root_background && style == StyleId::BackgroundColor;
-        color_scope.swatch = !document_root && style == StyleId::BackgroundColor;
+        let icon_tint =
+            matches!(tag, "svg" | "img") && style == StyleId::TextColor && !demand.resets;
+        color_scope.swatch =
+            (!document_root && (style == StyleId::BackgroundColor || icon_tint)).then_some(style);
         let stops = if length {
             plan.facts
                 .length_stops
@@ -217,6 +267,17 @@ impl Site<'_> {
         } else {
             None
         };
+        // Direct slot writers still need finite stops. Computed insets use
+        // the same number and unit checks as computed dimensions.
+        use StyleId::{PaddingBottom, PaddingLeft, PaddingRight, PaddingTop};
+        if margin(style)
+            || matches!(
+                style,
+                PaddingTop | PaddingRight | PaddingBottom | PaddingLeft
+            )
+        {
+            color_scope.numeric_style = Some(style);
+        }
         if plan.facts.motion.enabled()
             && matches!(
                 style,
@@ -236,12 +297,15 @@ impl Site<'_> {
             if matches!(value, exact_plan::Value::Option(None)) {
                 return Ok(quote(""));
             }
+            if style == StyleId::LetterSpacing && value.as_str() == Some("normal") {
+                return Ok(quote("letter-spacing:normal;"));
+            }
             if style == StyleId::Translate && !plan.facts.motion.enabled() {
-                let pixels = value
+                let planar = value
                     .as_str()
-                    .is_some_and(|s| s.split_ascii_whitespace().count() <= 2 && !s.contains('%'));
-                if !pixels {
-                    return Err("translate needs one or two pixel lengths".into());
+                    .is_some_and(|s| s.split_ascii_whitespace().count() <= 2);
+                if !planar {
+                    return Err("translate needs one or two lengths or percentages".into());
                 }
             }
             let (css, themed) = crate::mode::leaf(plan, b, value, tuples, census)?;

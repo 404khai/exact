@@ -174,6 +174,12 @@ would need to follow a changing or percentage bottom inset.
 
 Release includes baked Markdown row data only in documents that can mount the reader, and development ships the plan's reader data once in each document.
 
+Reader documents block workers by default. An app that declares `app-sources`
+can set `web_source_worker` to a module name such as `sqlite.mjs`. The
+publisher checks that `modules/web` supplies the named file. The recorded
+policy allows workers from the same origin. This grant covers the origin,
+so only use it with trusted app code and assets.
+
 ## Element references
 
 The publisher resolves ARIA and native button ID references against the plan.

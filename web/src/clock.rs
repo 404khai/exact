@@ -19,9 +19,7 @@ pub(crate) fn requirement(plan: &Plan, snapshot: bool) -> Option<&'static str> {
         return Some("a timer in a build-time snapshot");
     }
     plan.timers.iter().find_map(|t| {
-        if t.change {
-            Some("a change task")
-        } else if t.wait != 0 {
+        if t.wait != 0 {
             Some("a timer with a wait policy")
         } else if t.tolerance_ms != 0 {
             Some("a timer with wake tolerance")
@@ -111,7 +109,7 @@ pub(crate) fn wire(
             },
             if t.frame {
                 "frame:true,epoch:0,"
-            } else if t.once {
+            } else if t.once || t.change {
                 ""
             } else {
                 "repeat:true,"
@@ -151,7 +149,7 @@ pub(crate) fn wire(
         )
         .replace(HOOKS[3], retire(frames))
         .replace(HOOKS[1], &format!("const timing={timing};"));
-    let mut helper = if plan.timers.iter().any(|t| !t.once && !t.frame) {
+    let mut helper = if plan.timers.iter().any(|t| !t.once && !t.change && !t.frame) {
         interval(include_str!("clock.js"))?
     } else {
         include_str!("clock.js").into()

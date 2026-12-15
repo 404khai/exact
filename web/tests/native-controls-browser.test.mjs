@@ -177,6 +177,31 @@ test('press feedback is delivered on the primary down before the action', async 
     expect(await state()).toEqual([[5,12,12],'2']);
   });
 });
+test('time uses local dates and updates an inline age at its next minute',async()=>{
+  await page('time',async(e,send)=>{
+    await e(`globalThis.epochNow=59980;Date.now=()=>epochNow;
+      globalThis.times=[...document.querySelectorAll('time')];
+      document.dispatchEvent(new Event('visibilitychange'))`);
+    expect(await e('times[0].dateTime')).toBe('1970-01-01T00:00:00.000Z');
+    expect(await e('times[0].textContent')).toBe(await e("new Intl.DateTimeFormat(undefined,{dateStyle:'medium'}).format(0)"));
+    expect(await e('times[1].style.minInlineSize')).toBe('');
+    expect(await e('times[1].textContent')).toBe(await e("new Intl.RelativeTimeFormat(undefined,{numeric:'auto'}).format(0,'second')"));
+    await e(`new Promise(resolve=>{
+      const observer=new MutationObserver(()=>{observer.disconnect();resolve()});
+      observer.observe(times[1],{subtree:true,characterData:true,childList:true});
+      epochNow=60000;
+    })`);
+    expect(await e('times[1].textContent')).toBe(await e("new Intl.RelativeTimeFormat(undefined,{style:'short'}).format(-1,'minute')"));
+    expect(await e('times.slice(2).map(t=>t.textContent)')).toEqual(['00:00','01:00']);
+    await pointer(e,send,'button');
+    expect(await e('times.map(t=>Date.parse(t.dateTime))')).toEqual([120000,120000,120000,120000]);
+    expect(await e('times[2].textContent')).toBe('01:00');
+    expect(await e('times[0].textContent')).not.toContain('No date');
+    await pointer(e,send,'button');
+    expect(await e('times[0].textContent')).toBe('No date');
+    expect(await e('times[0].dateTime')).toBe('');
+  });
+});
 
 test('calendar inputs preserve wall times, labels and accepted model changes', () => page('calendar', async (e,send) => {
   for (const [type,name] of [['date','Day'],['time','Meal']]) {
@@ -198,7 +223,7 @@ test('calendar inputs preserve wall times, labels and accepted model changes', (
   expect(await e("meal.value!=='00:00' && document.querySelector('[data-testid=report]').textContent.includes(' '+meal.value+' ')")).toBe(true);
 }));
 
-for (const other of ['menu','text']) {
+for (const other of ['menu','text','local']) {
   test('calendar inputs share a page with a '+other+' control', () => page('calendar-'+other, async (e,send) => {
     await e("const meal=document.querySelector('input[type=time]');meal.focus()");
     await key(send,'ArrowUp','ArrowUp',38);
@@ -206,5 +231,10 @@ for (const other of ['menu','text']) {
     await e("document.querySelector('button').click()");
     expect(await e("meal.value")).toBe('00:00');
     if(other==='menu')expect(await e("document.querySelector('select').value")).toBe('00:00');
+    if(other==='local'){
+      await e(`const start=document.querySelector('input[type=datetime-local]');
+        start.value='2025-01-01T23:15';start.dispatchEvent(new Event('input',{bubbles:true}));`);
+      expect(await e("document.querySelector('[data-testid=report]').textContent")).toEndWith('2025-01-01T23:15');
+    }
   }));
 }

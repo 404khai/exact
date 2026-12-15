@@ -364,11 +364,17 @@ pub(crate) fn scroll_session(
             let source = include_str!("route-recorded-paths.js");
             format!("const pathFields=['focus','focusVisit','focusFrame','scroll'],privateKey={pattern};{source}")
         });
+    let shell_travel = plan.facts.route_options.client_shell
+        && plan.route_guards.is_empty()
+        && plan
+            .handlers
+            .iter()
+            .any(|h| h.event == exact_plan::EventKind::Navigate);
     let source = [
         paths.as_deref().unwrap_or_default(),
         &crate::routes::session_template()?,
-        r#"function routeCapture(/*startup{*/event/*}else{*//*}startup*/){/*startup{*/if(adoption&&event){if(!event.destination.sameDocument&&event.downloadRequest===null)adoption=event.signal;return;}/*}else{*//*}startup*/if(!published||traversing||publishing/*native-pop{*/||pending/*}else{*//*}native-pop*/||routeAddress()!==routeTop()[2])return;
-const node=document.activeElement,focus=routePath(node);"#,
+        r#"function routeCapture(/*startup{*/event/*}else{*//*shell-travel{*/event/*}else{*//*}shell-travel*//*}startup*/){/*startup{*/if(adoption&&event){if(!event.destination.sameDocument&&event.downloadRequest===null)adoption=event.signal;return;}/*}else{*//*}startup*/if(!published||traversing||publishing/*native-pop{*/||pending/*}else{*//*}native-pop*/||routeAddress()!==routeTop()[2])return;
+const node=/*shell-travel{*/routeOpener(document.activeElement,event)/*}else{*/document.activeElement/*}shell-travel*/,focus=routePath(node);"#,
         &capture,
         r#"}
 function routeHeading(node=r,within=false){if(/*split-top{*/node.matches('[data-route-top=false]')||/*}else{*//*}split-top*/node.inert||node.hidden)return;within||=!!node.getAttribute('data-route-frame');if(within&&(/^h[1-6]$/i.test(node.tagName)||node.getAttribute('role')==='heading'))return routeVisible(node)?node:null;for(const child of node.children){const heading=routeHeading(child,within);if(heading)return heading;}}
@@ -377,16 +383,20 @@ function routeRestore(record=/*private-rows{*/entryPaths/*}else{*/current/*}priv
         if retained { "routeScrollConfirm(false,routeTop());" } else { "" },
         "}\n",
         &runtime,
-        include_str!("route-focus.js"),
+        &select_template(include_str!("route-focus.js"), "scroll-task", task),
         include_str!("route-commit.js"),
         "  ",
         if retained { "/*native-pop{*/if(!target)/*}else{*//*}native-pop*/routeScrollConfirm(tabChanged,top);" } else { "" },
+        // A query edit within the same visit keeps the current reading position.
+        if shell_travel { "if(prev?.[0]!==top[0]||prev?.[5]!==top[5])" } else { "" },
         &select_template(commit, "tabs", crate::routes::expanded(plan)),
         include_str!("route-receipt.js"),
     ]
     .concat();
     let source = select_template(&source, "private-rows", paths.is_some());
+    let source = select_template(&source, "shell-travel", shell_travel);
     let source = select_template(&source, "route-scroll", !kinds.is_empty());
+    let source = select_template(&source, "stack-hash", plan.facts.route_options.stack_hash);
     let source = select_template(&source, "split-decl", columns);
     let source = select_template(&source, "split-scroll-reader", split && !kinds.is_empty());
     let source = select_template(&source, "split-placement", carry);
@@ -424,8 +434,8 @@ pub(crate) fn client(plan: &Plan) -> bool {
 pub(crate) fn scalar_session(plan: &Plan) -> bool {
     plan.router.is_some()
         && !crate::routes::expanded(plan)
-        && !plan.handlers.is_empty()
         && plan.mutations.is_empty()
         && !crate::admission::clock::enabled(plan)
-        && !crate::resource::slots(plan).is_empty()
+        && ((!plan.handlers.is_empty() && !crate::resource::slots(plan).is_empty())
+            || (!plan.resources.is_empty() && !plan.facts.replies.sites.is_empty()))
 }

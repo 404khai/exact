@@ -1,9 +1,6 @@
-//! The web's disposition of every expression operation and standard function
-//! the plan names: how the page's script prints it, or why it is refused. Two
-//! exhaustive matches over the generated `Opcode` and `Stdlib`, so a row the
-//! plan's table adds does not compile here until it has a disposition
-//! (LLP 1177.010 W1). The check over this table is `expr_tests.rs`, against
-//! the runner and the browser's recorded results (`web/tests/expr-chrome.json`).
+//! Web projection for plan operations and standard functions (LLP 1177.010 W1).
+//! Exhaustive matches require a disposition for each new Opcode and Stdlib row.
+//! expr_tests.rs checks these against the runner and web/tests/expr-chrome.json.
 
 use crate::plan::Plan;
 use crate::projection::props::idref::IdText;
@@ -24,7 +21,9 @@ pub(crate) use finite_eval::DeriveFacts;
 mod printer;
 #[path = "expr_script.rs"]
 mod scripts;
-pub(crate) use analysis::{capture_thunk, constant, id_text, indexed, navigation_hints};
+pub(crate) use analysis::{
+    capture_thunk, constant, constant_guards, id_text, indexed, navigation_hints,
+};
 use analysis::{hint_values, reused, Navigation};
 pub(crate) use calls::{can_refuse as call_can_refuse, check as call_check, CallCheck};
 use printer::{call, literal, merge_entries, optional_result};
@@ -40,9 +39,7 @@ pub(crate) mod dataset;
 /// What the web does with one operation or function.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Disposition {
-    /// Printed in the page's script in this form; `$name` is a helper emitted
-    /// only into a page that reaches it. A call whose arguments are constant
-    /// is folded at build by the runner's own function instead.
+    /// Emit reached helpers only. Fold constant calls with the runner at build time.
     Lowered(&'static str),
     /// Lowered, and compared by another fixture, which the reason names.
     Elsewhere(&'static str),
@@ -146,10 +143,12 @@ pub(crate) const fn function(f: Stdlib) -> Disposition {
         | F::Fragment | F::Back | F::Select => Elsewhere("a route function, lowered by routes::call where the page carries a router; compared by the routes check"),
         F::Depth | F::Params => Refused(ROUTER),
         F::FormatTime => Lowered("$time({0},{1},{2})"),
-        F::FormatDate | F::FormatNumber | F::FormatDecimal | F::FormatDay | F::CalendarDiff => Refused(INTL),
+        F::FormatDate => Elsewhere("the web date helper for the default format locale"),
+        F::FormatNumber | F::FormatDecimal | F::FormatDay | F::CalendarDiff => Refused(INTL),
         F::T => Refused("the plan's localized strings are not carried to the page"),
         F::PerformanceNow => Elsewhere("the elapsed time sampled once for an admitted timer action"),
-        F::Frame | F::Measure | F::RangeFrame | F::ElementFromPoint | F::ElementsFromPoint | F::QuerySelectorAll => Refused(GEOMETRY),
+        F::Frame | F::Measure | F::RangeFrame | F::ElementFromPoint | F::ElementsFromPoint => Refused(GEOMETRY),
+        F::QuerySelectorAll => Elsewhere("a mounted data selector scoped to the action root"),
         F::SharedFiles => Refused("a received share's files, which the web host does not receive"),
     }
 }
@@ -175,7 +174,7 @@ pub(crate) struct Scope {
     pub(crate) page: bool,
     pub(crate) timer_clock: bool,
     pub(crate) root_background: bool,
-    pub(crate) swatch: bool,
+    pub(crate) swatch: Option<exact_kernel_style::StyleId>,
     pub(crate) svg_length: Option<exact_kernel_style::StyleId>,
     pub(crate) numeric_style: Option<exact_kernel_style::StyleId>,
     pub(crate) flat: bool,
@@ -234,36 +233,6 @@ impl Scope {
     pub fn in_region(mut self, region: u32) -> Self {
         self.frames.last_mut().expect("a region adds a frame").3 = Some(region);
         self
-    }
-    pub fn at_arm(plan: &Plan, arm: exact_plan::ArmsId) -> Self {
-        let mut arms = vec![];
-        let mut enclosing = Some(arm);
-        while let Some(arm) = enclosing {
-            let id = plan.arm(arm).region;
-            arms.push((arm, id));
-            enclosing = crate::projection::enclosing_region_arm(plan, &plan.region(id));
-        }
-        let mut scope = Self::default();
-        for (arm, id) in arms.into_iter().rev() {
-            let region = plan.region(id);
-            // Only the first match arm can bind a failure record, as in resource::nested.
-            let (value, index, failure) = match region.kind {
-                exact_plan::RegionKind::Each => {
-                    let v = scope.next(scope.uses_route_frames(plan));
-                    let x = indexed(plan).then(|| format!("x{}", v.trim_start_matches('v')));
-                    (Some(v), x, false)
-                }
-                exact_plan::RegionKind::Match if region.arms.iter().next() == Some(arm) => {
-                    let v = scope.next(scope.uses_route_frames(plan));
-                    let failure =
-                        lower(plan, region.subject, &scope).is_ok_and(|v| v.ends_with(".failure"));
-                    (Some(v), None, failure)
-                }
-                _ => (None, None, false),
-            };
-            scope.frames.push((value, index, failure, Some(id.0)));
-        }
-        scope
     }
     pub(crate) fn owner(&self, plan: &Plan, owner: Option<exact_plan::ArmsId>) -> Checked<Self> {
         let frames = plan
@@ -522,14 +491,7 @@ fn lower_checked(
     if scope.page {
         printer::page_budget(&ops, &mut statements);
     }
-    let defer_writes = ordered
-        && action
-        && guarded(plan, None)
-        && ops.iter().any(|i| {
-            i.op == Opcode::StoreSlot
-                && crate::active::numeric(plan, plan.slots[i.args[0] as usize].ty)
-        })
-        && ops.iter().any(|i| printer::can_refuse(plan, i));
+    let defer_writes = action && analysis::defer_writes(plan, &ops, ordered, transactional);
     let materialize = |name: String, value: &mut Entry, out: &mut String| {
         out.push_str(&format!("var {name}={};", value.js));
         value.js = name;
@@ -711,6 +673,7 @@ fn lower_checked(
                 }
                 Opcode::LoadLocal => {
                     let mut value = locals.get(id as usize).ok_or("resource local")?.clone();
+                    value.binding = None; // Only the declaring scope owns the initializer.
                     if scope.root_background && !value.option {
                         if let Some(slot) = value.slot.take() {
                             value.value = crate::option_color::payload(plan, slot)?.map(Value::str);
@@ -967,7 +930,11 @@ fn lower_checked(
                         _ => plan.type_(TypesId(id)).fields.len as usize,
                     };
                     let values = stack.split_off(stack.len().checked_sub(n).ok_or("list items")?);
-                    if i.op == Opcode::Record && n > 1 && scope.authored_data.live() {
+                    if i.op == Opcode::Record
+                        && n > 1
+                        && scope.authored_data.live()
+                        && ops.get(at + 1).is_some_and(|i| i.op == Opcode::Field)
+                    {
                         let field = dataset::project_record(values, ops.get(at + 1))?;
                         projected_record = true;
                         return Ok(Some(field));
@@ -1197,6 +1164,15 @@ fn lower_checked(
                         printed
                     })
                 }
+                Opcode::Call if id == Stdlib::RangeFrame as u32 => {
+                    let end = pop(&mut stack)?.js;
+                    let start = pop(&mut stack)?.js;
+                    let target = pop(&mut stack)?.js;
+                    Some(entry(
+                        format!("rangeFrame({target},{start},{end},typeof k==='undefined'?null:k)"),
+                        false,
+                    ))
+                }
                 Opcode::Call if id == Stdlib::Frame as u32 || id == Stdlib::Measure as u32 => {
                     let target = pop(&mut stack)?;
                     let measure = id == Stdlib::Measure as u32;
@@ -1298,7 +1274,7 @@ fn lower_checked(
                     None
                 }
                 Opcode::StoreSlot if plan.router.is_some_and(|r| r.0 == id) => {
-                    let value = pop(&mut stack)?;
+                    let mut value = pop(&mut stack)?;
                     if let Some(nav) = navigation.as_mut() {
                         nav.forwards = Some(
                             nav.forwards.is_none()
@@ -1308,7 +1284,12 @@ fn lower_checked(
                                 && joins.is_empty(),
                         );
                     }
-                    statements.push_str(&format!("nav={};", value.js));
+                    if defer_writes {
+                        materialize(format!("$s{}", i.pc), &mut value, &mut statements);
+                        statements.push_str(&format!("$stores.push(()=>nav={});", value.js));
+                    } else {
+                        statements.push_str(&format!("nav={};", value.js));
+                    }
                     None
                 }
                 Opcode::StoreSlot => {
@@ -1389,8 +1370,11 @@ fn lower_checked(
                     Some(entry("undefined".into(), true))
                 }
                 op => {
-                    let js = page_read(op, id).ok_or_else(unlowered)?;
-                    if plan.pagination(exact_plan::ResourcesId(id)).is_none() {
+                    let js = page_read(plan, op, id).ok_or_else(unlowered)?;
+                    let row = exact_plan::ResourcesId(id);
+                    if plan.pagination(row).is_none()
+                        && !(op == Opcode::CurrentResource && printer::has_current(plan, row))
+                    {
                         return Err("current requires a paginated resource on the web".into());
                     }
                     Some(if op == Opcode::FailureMoreResource {

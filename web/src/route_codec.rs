@@ -83,11 +83,58 @@ pub(crate) struct RouteSpec {
 pub(crate) struct CodecSpec {
     pub routes: Vec<RouteSpec>,
     pub shared_queries: Vec<String>,
+    pub numbered_queries: Vec<String>,
+    pub preserve_query_order: bool,
+    pub reserve_literals: bool,
     pub identity_queries: Vec<String>,
     pub redirects: Vec<StaticRedirect>,
     pub guards: Vec<SyncGuard>,
     pub has_splits: bool,
     pub has_open_window: bool,
+}
+
+#[derive(Clone, Default)]
+pub(crate) struct Options {
+    pub(crate) client_shell: bool,
+    preserve_query_order: bool,
+    pub(crate) reserve_literals: bool,
+    pub(crate) stack_hash: bool,
+    numbered_queries: Vec<String>,
+}
+
+pub(crate) fn read_options(plan: &mut Plan, manifest: &Json) -> Result<(), String> {
+    let opts = &manifest["web_routes"];
+    plan.facts.route_options.preserve_query_order = opts["preserve_query_order"] == true;
+    plan.facts.route_options.client_shell = opts["client_shell"] == true;
+    if plan.facts.route_options.client_shell && plan.router.is_none() {
+        return Err("web_routes.client_shell requires a router at /".into());
+    }
+    plan.facts.route_options.reserve_literals = opts["reserved_literals"] == true;
+    if plan.facts.route_options.reserve_literals
+        && (!plan.route_params.is_empty()
+            || !plan.redirects.is_empty()
+            || plan
+                .routes
+                .iter()
+                .any(|r| r.tab || plan.route_static_pages(r).is_some()))
+    {
+        return Err("web_routes.reserved_literals requires plain routes without typed parameters, tabs, redirects or static pages".into());
+    }
+    if let Some(names) = opts["numbered_queries"].as_array() {
+        for name in names {
+            let base = name.as_str().unwrap_or_default();
+            if !plan.query_params.iter().any(|q| plan.str(q.name) == base)
+                || plan.route_params.iter().any(|p| plan.str(p.name) == base)
+            {
+                return Err(format!("Unknown or scoped numbered query {name}"));
+            }
+            plan.facts
+                .route_options
+                .numbered_queries
+                .push(base.to_owned());
+        }
+    }
+    Ok(())
 }
 
 impl CodecSpec {
@@ -215,6 +262,9 @@ impl CodecSpec {
         Self {
             routes,
             shared_queries,
+            preserve_query_order: plan.facts.route_options.preserve_query_order,
+            reserve_literals: plan.facts.route_options.reserve_literals,
+            numbered_queries: plan.facts.route_options.numbered_queries.clone(),
             identity_queries,
             redirects,
             guards,
@@ -716,9 +766,24 @@ fn emit(spec: &CodecSpec, opening: bool) -> String {
         "row.parts"
     };
     if has_path_params {
-        js.push_str(&format!(
-            "const routePathname=(row,params)=>'/'+{parts_expr}.map(p=>params&&p.startsWith(':')?urlEncode(params[p.slice(1)]):p).join('/');"
-        ));
+        let path = format!(
+            "'/'+{parts_expr}.map(p=>params&&p.startsWith(':')?urlEncode(params[p.slice(1)]):p).join('/')"
+        );
+        if spec.reserve_literals {
+            js.push_str(concat!(
+                "const reservedPaths=new Map(routeRows.filter(r=>!r.notfound&&!r.parts.some(p=>p.startsWith(':')))",
+                ".map(r=>['/'+r.parts.join('/'),r]));",
+                "const routePathname=(row,params)=>{const path=",
+            ));
+            js.push_str(&path);
+            js.push_str(concat!(
+                ",owner=reservedPaths.get(path);",
+                "if(owner&&owner!==row)urlRefuse('UnknownRoute',row.name,'choose a path value that does not name a reserved literal');",
+                "return path;};",
+            ));
+        } else {
+            js.push_str(&format!("const routePathname=(row,params)=>{path};"));
+        }
         js.push_str("function routeParams(row,read){const params=Object.fromEntries(paramNames.map(n=>[n,'']));row.parts.forEach((p,i)=>{if(p.startsWith(':')){const name=p.slice(1);params[name]=read(name,i);}});return params;}");
     } else {
         js.push_str(&format!(
@@ -738,6 +803,16 @@ fn emit(spec: &CodecSpec, opening: bool) -> String {
         ));
     }
 
+    let (key_check, name_check) = if spec.numbered_queries.is_empty() {
+        ("", "")
+    } else {
+        js.push_str("const numberedQueries=");
+        js.push_str(&crate::sanitize::escape_inline_script(
+            &json!(spec.numbered_queries).to_string(),
+        ));
+        js.push_str(";function numberedQuery(key){const m=/^(.+)-[1-9][0-9]*$/.exec(key);return !!m&&numberedQueries.includes(m[1]);}");
+        ("&&!numberedQuery(key)", "&&!numberedQuery(name)")
+    };
     js.push_str("function routeURL(raw,external=false){");
     if opening {
         js.push_str("const hash=raw.indexOf('#');if(hash>=0)raw=raw.slice(0,hash);");
@@ -755,7 +830,7 @@ fn emit(spec: &CodecSpec, opening: bool) -> String {
     js.push_str("try{key=urlDecode(name);}catch(error){if(external)continue;keyError=error;}");
     if has_queries {
         js.push_str(
-            "if(external&&(!key||!key.startsWith('_')&&!queryNames.includes(key)))continue;",
+            &format!("if(external&&(!key||!key.startsWith('_')&&!queryNames.includes(key){key_check}))continue;"),
         );
     } else {
         js.push_str("if(external&&(!key||!key.startsWith('_')))continue;");
@@ -820,7 +895,11 @@ fn emit(spec: &CodecSpec, opening: bool) -> String {
         js.push_str("const params={};");
     }
 
-    js.push_str("const ordered=[...values].sort(([a],[b])=>a<b?-1:a>b?1:0);");
+    js.push_str(if spec.preserve_query_order {
+        "const ordered=[...values];"
+    } else {
+        "const ordered=[...values].sort(([a],[b])=>a<b?-1:a>b?1:0);"
+    });
     if has_scoped_queries {
         let is_path = if has_path_params {
             "row.parts.includes(':'+name)"
@@ -828,7 +907,7 @@ fn emit(spec: &CodecSpec, opening: bool) -> String {
             "false"
         };
         js.push_str(&format!(
-            "const allowed=row.queries||queryNames,kept=[];for(const [name,value]of ordered){{if({is_path}){{kept.push([name,value]);continue;}}if(!allowed.includes(name)){{if(external)continue;urlRefuse('UnknownParameter',name,'use a parameter declared on this destination');}}kept.push([name,value]);}}"
+            "const allowed=row.queries||queryNames,kept=[];for(const [name,value]of ordered){{if({is_path}){{kept.push([name,value]);continue;}}if(!allowed.includes(name){name_check}){{if(external)continue;urlRefuse('UnknownParameter',name,'use a parameter declared on this destination');}}kept.push([name,value]);}}"
         ));
     } else {
         let query_ok = if has_queries {
@@ -842,7 +921,7 @@ fn emit(spec: &CodecSpec, opening: bool) -> String {
             ""
         };
         js.push_str(&format!(
-            "for(const [name]of ordered)if({query_ok}{path_ok})urlRefuse('UnknownParameter',name,'use a parameter declared on this destination');"
+            "for(const [name]of ordered)if({query_ok}{path_ok}{name_check})urlRefuse('UnknownParameter',name,'use a parameter declared on this destination');"
         ));
     }
 

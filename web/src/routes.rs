@@ -228,8 +228,24 @@ fn navigation_helpers(
         include_str!("route-links.js").into(),
         &[
             ("/*startup*/", if startup { "adoption||" } else { "" }),
-            ("/*hash1*/", if fragments { "+url.hash" } else { "" }),
-            ("/*hash2*/", if fragments { "+url.hash" } else { "" }),
+            (
+                "/*hash1*/).url",
+                if plan.facts.route_options.stack_hash {
+                    "+url.hash).url+url.hash"
+                } else if fragments {
+                    "+url.hash).url"
+                } else {
+                    ").url"
+                },
+            ),
+            (
+                "/*hash2*/",
+                if fragments || plan.facts.route_options.stack_hash {
+                    "+url.hash"
+                } else {
+                    ""
+                },
+            ),
             (
                 "/*fragment*/\n",
                 if fragments {
@@ -281,6 +297,19 @@ fn navigation_helpers(
     }
     if deferred {
         js.push_str("routeCapture();");
+    }
+    // Interception commits a new entry before the handler runs. Let an
+    // authored return to an ancestor pop its original entry and restore focus.
+    if !deferred
+        && authored
+        && plan.facts.route_options.client_shell
+        && plan.route_guards.is_empty()
+    {
+        js.push_str(concat!(
+            "if(event.cancelable&&anchor&&owner&&r.contains(anchor)&&",
+            "nav.stack.slice(0,-1).some(e=>e[2]===destination)){",
+            "event.preventDefault();queueMicrotask(()=>routeInput(destination,owner));return;}"
+        ));
     }
     js.push_str("  event.intercept({focusReset:'manual',");
     js.push_str(mode);
@@ -432,6 +461,19 @@ pub(crate) fn literal_documents(
 }
 
 pub(crate) fn documents(plan: &Plan, exact_paths: bool) -> DocumentResult {
+    let shell = plan.facts.route_options.client_shell;
+    if shell
+        && (exact_paths
+            || !stateful(plan)
+            || !plan.routes.iter().any(|r| plan.str(r.pattern) == "/")
+            || plan
+                .routes
+                .iter()
+                .any(|r| r.render != exact_plan::RenderPolicy::Client))
+    {
+        return Err(refusal(STATIC, "Cannot publish a single client shell",
+            "Use a stateful router at /, client-rendered routes and a pattern-capable host, or remove web_routes.client_shell").into());
+    }
     let mut documents = vec![];
     let mut rows = vec![];
     let mut shells = BTreeSet::new();
@@ -447,6 +489,14 @@ pub(crate) fn documents(plan: &Plan, exact_paths: bool) -> DocumentResult {
                 "needs page enumeration",
                 "Use a pure compile-time `pages=` expression or one shell document per route pattern",
             ));
+        }
+        if shell {
+            if r.notfound {
+                rows.push(json!({"notfound":true,"document":"index.html","status":404}));
+            } else {
+                rows.push(json!({"pattern":pattern,"document":"index.html"}));
+            }
+            continue;
         }
         if r.notfound {
             if r.render != exact_plan::RenderPolicy::Build && !joined(plan) {
@@ -527,6 +577,10 @@ pub(crate) fn documents(plan: &Plan, exact_paths: bool) -> DocumentResult {
             }
             rows.push(row);
         }
+    }
+    if shell {
+        documents.push(("/".into(), "index.html".into()));
+        shells.insert("index.html".into());
     }
     Ok((documents, serde_json::to_vec(&rows).unwrap(), shells))
 }
@@ -827,7 +881,7 @@ pub(crate) fn script(plan: &Plan, page: &mut Page, census: &mut Census) -> Resul
             page.shape_data.clear();
             return Ok(());
         }
-        if !split::selected(&selected) && split::has_route_modal(&selected) {
+        if split::has_route_modal(&selected) {
             let end = "})();</script>";
             if let Some(body) = script.strip_suffix(end) {
                 script = format!("{body}{}{end}", split::MODAL_ESCAPE_JS);
@@ -926,6 +980,11 @@ pub(crate) fn script(plan: &Plan, page: &mut Page, census: &mut Census) -> Resul
     page.activation = crate::expr::script(plan, js, false, prelude_encodes(plan), census)?;
     Ok(())
 }
+// Match exact_location::search_param_url, including form encoding and first match.
+fn query_param(entry: &str, name: &str) -> String {
+    format!("((u,k)=>new URLSearchParams(u.split('#',1)[0].replace(/^[^?]*/,'')).get(k)??'')({entry}[2],{name})")
+}
+
 pub(crate) fn call(
     plan: &Plan,
     f: exact_plan::Stdlib,
@@ -956,7 +1015,7 @@ pub(crate) fn call(
         SearchParam => {
             let name = pop(stack)?;
             let entry = pop(stack)?;
-            format!("((u,k)=>{{const q=u.indexOf('?');if(q<0)return'';for(const p of u.slice(q+1).split('&')){{const i=p.indexOf('=');try{{if(decodeURIComponent(i<0?p:p.slice(0,i))===k)return i<0?'':decodeURIComponent(p.slice(i+1));}}catch{{}}}}return'';}})({entry}[2],{name})")
+            query_param(&entry, &name)
         }
         Push | Replace | Go | Open | Reset => {
             let url = pop(stack)?;
@@ -1062,7 +1121,7 @@ pub(crate) fn activated(plan: &Plan, development: bool) -> bool {
 }
 
 pub(crate) fn repeat_page_gates(plan: &Plan) -> bool {
-    !plan.resource_pages.is_empty()
+    (!plan.resource_pages.is_empty() || plan.facts.app_module.has_owned_sources())
         && !crate::resource::sources::keyed(plan)
         && crate::mutation::can_cycle_gates(plan)
 }
@@ -1207,16 +1266,18 @@ pub(crate) fn session(
     );
     let source = select_template(&source, "route-delivery", !deferred_local);
     let source = select_template(&source, "tab-focus", plan.routes.iter().any(|r| r.tab));
+    let autofocus = plan.facts.route_options.client_shell
+        && plan.view_bindings().any(|b| {
+            b.kind == exact_plan::BindingKind::Prop
+                && b.id == exact_kernel_style::PropId::Autofocus as u16
+        });
+    let source = select_template(&source, "arrival-autofocus", autofocus);
     let visit_params = parameterized || has_continuation;
     let source = select_template(&source, "path-params", parameterized);
     let source = select_template(&source, "visit-params", visit_params);
     let source = select_template(&source, "ancestor", captured_parent || captured_root);
     let source = select_template(&source, "fallback", fallback);
-    let source = select_template(
-        &source,
-        "back",
-        back || (!split::selected(plan) && split::has_route_modal(plan)),
-    );
+    let source = select_template(&source, "back", back || split::has_route_modal(plan));
     let has_id_queries = plan.route_params.iter().any(|p| p.is_query && p.identity);
     let source = select_template(&source, "id-queries", has_id_queries);
     let has_guards = !plan.route_guards.is_empty();
@@ -1284,7 +1345,9 @@ pub(crate) fn session(
     .concat();
     // A navigationSplit push moves focus into the detail. Adaptive columns
     // keep focus in an interactive list while its selected detail changes.
-    let covered = if !plan.route_splits.is_empty() {
+    let covered = if split::bound(plan) {
+        ",[data-route-top=false]:not([data-route-width]),[data-route-top=false]:not([data-route-width]) *"
+    } else if !plan.route_splits.is_empty() {
         ",[data-route-top=false]:not([data-route-list]),[data-route-top=false]:not([data-route-list]) *"
     } else if split::selected(plan) {
         ",[data-route-top=false],[data-route-top=false] *"

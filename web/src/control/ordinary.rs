@@ -87,7 +87,7 @@ impl Hooks {
                 ("offer", if text_only { "" } else if self.change { include_str!("offer.js") } else { "n._shown=p;" }),
                 ("click-start", pick(self.click, "const click=e.type==='click'&&n._reader,edit=n._edit;n._click=click;")),
                 ("reading", if text_only { "p.value" } else { "p===n._shown?p?.checked??p?.value:undefined" }),
-                ("deliver", if text_only { "return n._input?.({target:p,stopPropagation:()=>e.stopPropagation()})" } else { "return run?.call(n,p?{target:p,stopPropagation:()=>e.stopPropagation()}:e)" }),
+                ("deliver", &self.delivery(text_only)),
                 ("click-end", pick(self.click, "n._click=false;if(click)setTimeout(()=>{if(r.contains(n)&&edit===n._edit)controlRepair(n)},0);else ")),
                 ("finally-repair", &finally_repair),
         ])).transpose()?.unwrap_or_default();

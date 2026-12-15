@@ -22,6 +22,19 @@ pub(crate) fn pin(b: &BindingsRow) -> bool {
 }
 
 pub(crate) fn literal(plan: &Plan, code: Code) -> Option<String> {
+    let key = (code.offset, code.len);
+    if let Some(value) = plan.facts.mode_literals.borrow().get(&key) {
+        return value.clone();
+    }
+    let value = literal_value(plan, code);
+    plan.facts
+        .mode_literals
+        .borrow_mut()
+        .insert(key, value.clone());
+    value
+}
+
+fn literal_value(plan: &Plan, code: Code) -> Option<String> {
     let body = lowering::lower(plan, code).ok()?;
     let lowering::Expr::Text(pin) = body.value else {
         return None;
@@ -176,7 +189,9 @@ fn compose_at(
         });
     };
     let invalid = || "mode pin needs a declared axis and value in every arm".to_owned();
-    let (js, traps) = finite(plan, code, &scope.owner(plan, owner)?, &mut |value| {
+    let mut choices = scope.owner(plan, owner)?;
+    choices.string_choices = true;
+    let (js, traps) = finite(plan, code, &choices, &mut |value| {
         let next = bridge::pinned(plan, value.as_str().ok_or_else(invalid)?, base);
         let next = next.ok_or_else(invalid)?;
         compose_at(plan, scope, rest, next, tuples, indexed)
@@ -202,6 +217,25 @@ pub(crate) fn compose(plan: &Plan, site: NodesId, scope: &Scope) -> Lowered<(Str
     Ok((format!("[{}]", choices.join(",")), tuples))
 }
 
+// A boundary writes its scoped expression. Descendants need only its
+// possible tuples, which are independent of the current row bindings.
+pub(crate) fn view_mode(plan: &Plan, site: NodesId, scope: &Scope) -> Lowered<(String, Tuples)> {
+    let Some(owner) = ancestry(plan, Some(site)).find(|&id| has_pin(plan, id)) else {
+        return compose(plan, site, scope);
+    };
+    if owner != site {
+        if let Some(tuples) = plan.facts.mode_tuples.borrow().get(&owner.0) {
+            return Ok((String::new(), tuples.clone()));
+        }
+    }
+    let value = compose(plan, site, scope)?;
+    plan.facts
+        .mode_tuples
+        .borrow_mut()
+        .insert(owner.0, value.1.clone());
+    Ok(value)
+}
+
 pub(crate) fn read(
     plan: &Plan,
     b: &BindingsRow,
@@ -214,12 +248,17 @@ pub(crate) fn read(
     }
     let previous = bridge::set_tuple(tuple);
     let (result, names) = exact_kernel_style::style::theme::recorded(|| {
-        if b.id == StyleId::Rotate as u16 {
-            let axis = BindingsRow {
-                id: StyleId::RotateAxis as u16,
+        let companion = match StyleId::from_bit(b.id.into()) {
+            Some(StyleId::Rotate) => Some(StyleId::RotateAxis),
+            Some(StyleId::Translate) => Some(StyleId::TranslatePercent),
+            _ => None,
+        };
+        if let Some(row) = companion {
+            let other = BindingsRow {
+                id: row as u16,
                 ..*b
             };
-            bridge::set_binding_style(&mut style, &axis, value, plan)?;
+            bridge::set_binding_style(&mut style, &other, value, plan)?;
         }
         bridge::set_binding_style(&mut style, b, value, plan)
     });
@@ -418,17 +457,15 @@ pub(crate) fn leaf(
     let refuse = || {
         format!("style {} reads token {name:?} with different declaration shapes; give it one declaration shape in every tuple", id.name())
     };
-    let shape = |s: &StyleProps| {
-        (
-            styles::root_value(s),
-            styles::paired_shadow(s),
-            s.box_shadow.shadows().len(),
-        )
-    };
+    let window = crate::window_mode::enabled(plan);
     let mut arms = vec![(first_tuple, first.text.clone())];
     for &tuple in tuples.iter().skip(1) {
         let (other, _) = read(plan, b, value, tuple).map_err(|_| refuse())?;
-        if shape(&style) != shape(&other) {
+        if first.root_height != styles::root_value(&other)
+            || window
+                && (styles::paired_shadow(&style) != styles::paired_shadow(&other)
+                    || style.box_shadow.shadows().len() != other.box_shadow.shadows().len())
+        {
             return Err(refuse());
         }
         first.paired |= styles::paired_value(other.get(id));
@@ -444,14 +481,31 @@ pub(crate) fn leaf(
     let token = token_index(plan, name).ok_or_else(refuse)?;
     let row = &plan.theme[token];
     let property = styles::css_name(id);
+    use exact_kernel_style::style::theme::Kind;
+    let compound = value
+        .as_str()
+        .is_some_and(|text| text != &**name && text != format!("var(--{name})"));
+    // One token may supply several font longhands, or a component of a
+    // larger value. Those declarations cannot share the bare token's variable.
+    let suffix = if compound {
+        format!(
+            "-{property}-{}",
+            crate::chunk_api::digest(value.text().as_bytes())
+        )
+    } else if Kind::of(row.kind) == Some(Kind::Type) {
+        format!("-{property}")
+    } else {
+        String::new()
+    };
     let prefix = format!("{property}:");
     let keywords = ["inherit", "initial", "unset", "revert", "revert-layer"];
     let (mut axes, mut stride) = (Vec::new(), 1);
     let slice = |t: usize| plan.theme_slices[row.slices.start as usize + t].value;
     for (i, axis) in plan.axes.iter().enumerate().rev() {
         let count = plan.str(axis.values).split('|').count();
-        if (0..row.slices.len as usize)
-            .any(|t| t / stride % count + 1 < count && slice(t) != slice(t + stride))
+        if names.len() > 1
+            || (0..row.slices.len as usize)
+                .any(|t| t / stride % count + 1 < count && slice(t) != slice(t + stride))
         {
             axes.push(i);
         }
@@ -460,9 +514,9 @@ pub(crate) fn leaf(
     let namespace = census.fragment_mode.as_deref().unwrap_or("--exact-mode-");
     let literal_window = census.literal_window.is_some();
     let var = if literal_window && token == 0 {
-        namespace.to_owned()
+        format!("{namespace}{suffix}")
     } else {
-        format!("{namespace}{token}")
+        format!("{namespace}{token}{suffix}")
     };
     let mut fallback = String::new();
     for (tuple, css) in arms {
@@ -488,7 +542,9 @@ pub(crate) fn leaf(
             selector
         };
         let rule = format!("{selector}{{{var}:{value}}}");
-        let old = census.mode_css.insert((selector, token), rule.clone());
+        let old = census
+            .mode_css
+            .insert((format!("{selector}{suffix}"), token), rule.clone());
         if old.is_some_and(|old| old != rule) {
             return Err(refuse());
         }

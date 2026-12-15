@@ -81,6 +81,38 @@ pub(super) fn inline_scripts(html: &str) -> Result<Vec<&str>, String> {
 /// Each import map's exact range and digest in its document.
 pub(crate) type ImportMap = BTreeMap<String, (std::ops::Range<usize>, String)>;
 
+pub(crate) fn reader_policies(
+    documents: &[String],
+    files: &BTreeMap<String, Vec<u8>>,
+    map: &ImportMap,
+    plan: &crate::plan::Plan,
+    manifest: &serde_json::Value,
+) -> Result<(serde_json::Value, Option<String>), String> {
+    let worker = match manifest.get("web_source_worker") {
+        None => None,
+        Some(value) => {
+            let name = value.as_str().unwrap_or_default();
+            if !plan.facts.app_module.has_owned_sources()
+                || name == "index.mjs"
+                || !name.strip_suffix(".mjs").is_some_and(|stem| {
+                    !stem.is_empty()
+                        && stem
+                            .bytes()
+                            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_'))
+                })
+                || !files.contains_key(&format!("exact-app-modules/{name}"))
+            {
+                return Err(
+                    "web_source_worker must name an app-sources worker in modules/web".into(),
+                );
+            }
+            Some(name.to_string())
+        }
+    };
+    let rows = policies(documents, files, map, false, true, worker.is_some())?;
+    Ok((rows, worker))
+}
+
 /// Each scripted document's policy names its inline scripts and shared map.
 pub(crate) fn policies(
     documents: &[String],
@@ -88,6 +120,7 @@ pub(crate) fn policies(
     map: &ImportMap,
     verified_template_modules: bool,
     links_wasm: bool,
+    owned_worker: bool,
 ) -> Result<serde_json::Value, String> {
     let mut policies = serde_json::Map::new();
     for file in documents {
@@ -109,6 +142,10 @@ pub(crate) fn policies(
         } else {
             read(&mut digests, html)?;
         }
+        // A routed reader can have a scriptless not-found document.
+        if links_wasm && digests.is_empty() {
+            continue;
+        }
         let digests: Vec<_> = digests.iter().map(String::as_str).collect();
         let policy = document_csp(
             &digests,
@@ -117,6 +154,7 @@ pub(crate) fn policies(
                 ..Default::default()
             },
             verified_template_modules,
+            owned_worker,
         )
         .map_err(|e| format!("The policy of {file}: {e:?}"))?;
         policies.insert(file.clone(), policy.into());
@@ -186,7 +224,7 @@ pub fn build_document_csp(
     inline_sha256_b64: &[&str],
     caps: ChunkCapabilities,
 ) -> Result<String, CspError> {
-    document_csp(inline_sha256_b64, caps, false)
+    document_csp(inline_sha256_b64, caps, false, false)
 }
 
 /// Validates a strict single-origin `connect-src` token (no wildcards, whitespace, quotes,
@@ -236,6 +274,7 @@ fn document_csp(
     inline_sha256_b64: &[&str],
     caps: ChunkCapabilities,
     verified_template_modules: bool,
+    owned_worker: bool,
 ) -> Result<String, CspError> {
     if inline_sha256_b64.is_empty()
         || !inline_sha256_b64
@@ -254,12 +293,14 @@ fn document_csp(
     if caps.links_wasm {
         script_src.push_str(" 'wasm-unsafe-eval'");
     }
-    Ok(finish_policy(script_src, caps))
+    Ok(finish_policy(script_src, caps, owned_worker))
 }
 
-fn finish_policy(mut directives: String, caps: ChunkCapabilities) -> String {
+fn finish_policy(mut directives: String, caps: ChunkCapabilities, owned_worker: bool) -> String {
     directives.push_str(if caps.links_verified_workers {
         "; worker-src blob:"
+    } else if owned_worker {
+        "; worker-src 'self'"
     } else {
         "; worker-src 'none'"
     });
@@ -343,5 +384,5 @@ pub fn build_document_csp_v2(policy: &DocumentCspPolicy<'_>) -> Result<String, C
     } else {
         directives.push_str(&policy.frame_origins.join(" "));
     }
-    Ok(finish_policy(directives, policy.caps))
+    Ok(finish_policy(directives, policy.caps, false))
 }

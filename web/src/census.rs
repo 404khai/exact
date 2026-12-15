@@ -158,6 +158,7 @@ pub(crate) struct Census {
     pub fragment_mode: Option<String>,
     pub title: String,
     pub app_id: Option<String>,
+    pub(crate) mounted_refs: bool,
     pub(crate) settings: Option<crate::web_persist::Settings>,
     /// The manifest's `auth.web`, with its issuer, for a page with web sign-in (`auth.rs`).
     pub(crate) web_auth: Option<contract::WebAuth>,
@@ -218,6 +219,31 @@ pub(crate) struct ShadowEdit {
 }
 
 impl Census {
+    pub(crate) fn read_settings(
+        &mut self,
+        manifest: &serde_json::Value,
+        plan: &Plan,
+    ) -> Result<(), Box<exact_diag::Diagnostic>> {
+        use crate::{diagnostic::INPUT, shortcuts, tooltip, web_persist};
+        self.mounted_refs = manifest["web_mounted_references"] == true;
+        self.settings = web_persist::Settings::read(manifest, plan).map_err(|why| {
+            refusal(
+                INPUT,
+                why,
+                "Declare root persisted states in web_settings.slots in app.json",
+            )
+        })?;
+        self.tooltips = tooltip::Policy::from_manifest(manifest)?;
+        self.shortcuts = shortcuts::read(manifest, plan).map_err(|why| {
+            refusal(
+                INPUT,
+                why,
+                "Declare web_shortcuts with optional in_editors and repeat chord lists",
+            )
+        })?;
+        Ok(())
+    }
+
     pub(crate) fn has_omitted_styles(&self) -> bool {
         self.sites
             .iter()

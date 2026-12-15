@@ -552,6 +552,9 @@ pub(super) fn expression(
     scope: &Scope,
     retained: impl FnOnce() -> Result<String, String>,
 ) -> Result<String, String> {
+    if plan.facts.mounted_refs {
+        return Ok(format!("'data-exact-ref-{name}':{value}"));
+    }
     let resolve = |text: &str| -> Result<String, String> {
         if printer == Printer::Reference && text.split_ascii_whitespace().count() > 1 {
             return Err(format!("property {} needs one id", id.name()));
