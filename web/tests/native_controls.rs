@@ -1101,3 +1101,31 @@ fn one_checkbox_whole_script_stays_under_its_byte_row() {
     let script = recorded::inline_scripts(&html);
     check_helper("native_checkbox_page", script.as_bytes());
 }
+
+#[test]
+fn calendar_controls_publish_bound_values_and_labels() {
+    let source = r#"component App:
+  state day = "2024-02-29"
+  state meal = "12:30"
+  state confirmed = ""
+  action editDate(value: string):
+    day = value
+  action editTime(value: string):
+    meal = value
+  action confirm(value: string):
+    confirmed = value
+  action reset:
+    day = "2025-01-01"
+    meal = "00:00"
+  view:
+    column:
+      input type="date" aria-label="Day" min="2020-01-01" max="2030-12-31" value=day input=editDate
+      input type="time" aria-label="Meal" min="00:00" max="23:59" value=meal input=editTime change=confirm
+      button "Reset" press=reset
+      text (day + " " + meal + " " + confirmed) testId="report"
+"#;
+    let html = publish("calendar", source, false);
+    for value in ["date", "time", "2024-02-29", "12:30", "2020-01-01", "23:59"] {
+        assert!(html.contains(&format!("=\"{value}\"")), "missing {value}");
+    }
+}
