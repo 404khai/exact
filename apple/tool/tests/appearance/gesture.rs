@@ -4,11 +4,16 @@ pub(crate) fn swift() -> String {
     func reorderPaintLayer(_ id: UInt32) -> CALayer? { layers[id] }
 }
 
+final class GestureShadow: CALayer {
+    var draws = 0
+    override func display() { draws += 1 }
+}
+
 @MainActor final class GestureInput {
     weak var sessionView: SessionView?
-    let shadow = CALayer()
+    let shadow = GestureShadow()
     var raw: GestureInput? { self }
-    func noAnim(_ body: () -> Void) { UIView.performWithoutAnimation(body) }
+    // Gesture transaction
     func releaseTouches(ownedBy: GestureProbe, cancelAt: Double) {}
     func unregister(_ bridge: GestureProbe) {}
 }
@@ -37,6 +42,7 @@ pub(crate) fn swift() -> String {
         return false
     }
     func syncGestureShadow(_ host: GestureInput, _ id: UInt64, _ pose: CATransform3D) {
+        host.shadow.setNeedsDisplay()
         guard id == nodeId, !CommandLine.arguments.contains("--omit-gesture-shadow") else { return }
         host.shadow.transform = pose
     }
@@ -44,7 +50,14 @@ pub(crate) fn swift() -> String {
 }
 "#;
     let bridge = include_str!("../../../swift/GestureBridge.swift");
-    let start = bridge.find("  private func setVisual(").unwrap();
-    let end = bridge.find("  private func ancestorHitChain(").unwrap();
-    input.replace("// Gesture presenter", &bridge[start..end])
+    let section =
+        |start: &str, end: &str| &bridge[bridge.find(start).unwrap()..bridge.find(end).unwrap()];
+    let transaction = section("  fileprivate func noAnim(", "  func rejectReorderHold(");
+    let presenter = section(
+        "  private func setVisual(",
+        "  private func ancestorHitChain(",
+    );
+    input
+        .replace("// Gesture transaction", transaction)
+        .replace("// Gesture presenter", presenter)
 }

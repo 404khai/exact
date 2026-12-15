@@ -1038,6 +1038,7 @@ grow = [
   [13, "Keep the press opacity curve only while the destination matches the current pose (LLP 1172.012 E1)."],
   [11, "Let a new paint layer join the live press release on the same clock (LLP 1172.012 E1)."],
   [15, "Use the mounted detail page to size search results across split changes. LLP 1263.002."],
+  [1, "Keep gesture and sibling updates in the same UIKit frame (LLP 1215.003 D4)."],
 ]
 
 [[piece]]

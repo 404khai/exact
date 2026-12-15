@@ -338,10 +338,11 @@ final class GestureSessionHost {
   }
 
   fileprivate func noAnim(_ body: () -> Void) {
-    CATransaction.begin()
+    // A per-view commit can display a gesture before the rest of its frame.
+    let previous = CATransaction.disableActions()
     CATransaction.setDisableActions(true)
+    defer { CATransaction.setDisableActions(previous) }
     body()
-    CATransaction.commit()
   }
 
   func rejectReorderHold() {

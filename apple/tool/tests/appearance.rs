@@ -703,13 +703,22 @@ final class SessionView: UIView {
         s.transform = nil
         layers[id] = CALayer()
         let gesture = GestureProbe(self, id)
+        let shadow = gesture.hostSession.shadow
+        shadow.frame = box.bounds
+        layer.addSublayer(shadow)
+        let disabled = CATransaction.disableActions()
+        CATransaction.flush()
+        shadow.draws = 0
         gesture.sampleAndApply(now: 1)
+        if CommandLine.arguments.contains("--flush-gesture") { CATransaction.flush() }
+        check(shadow.draws == 0, "gesture drew before the rest of the frame")
+        check(CATransaction.disableActions() == disabled, "gesture changed animation policy")
         let pose = CGAffineTransform(rotationAngle: -.pi / 4).scaledBy(x: 2, y: 2)
         check(box.transform == pose && gesture.paintLayer?.affineTransform() == pose,
               "first gesture sample lost the rotation or scale")
         check(box.alpha == 0.5 && gesture.paintLayer?.opacity == 0.5,
               "first gesture sample lost the opacity")
-        check(gesture.hostSession.shadow.affineTransform() == pose,
+        check(shadow.affineTransform() == pose,
               "outer shadow missed the first gesture sample")
         struct Removal: SceneRevision {
             let row: UnsafeRawPointer
@@ -724,6 +733,8 @@ final class SessionView: UIView {
             presenter.applyDelta(Removal(row: UnsafeRawPointer(pointer)), on: self)
         }
         CATransaction.flush()
+        check(shadow.draws == 1, "gesture shadow did not draw with the frame")
+        shadow.removeFromSuperlayer()
         check(box.transform == pose, "retiring the box erased the gesture transform")
 
         s.transform = row
@@ -1085,6 +1096,10 @@ final class SessionView: UIView {
         device.install(&product)?;
         for (arguments, expected) in [
             (&[][..], serde_json::json!([])),
+            (
+                &["--flush-gesture"][..],
+                serde_json::json!(["gesture drew before the rest of the frame"]),
+            ),
             (
                 &["--omit-gesture-shadow"][..],
                 serde_json::json!(["outer shadow missed the first gesture sample"]),
