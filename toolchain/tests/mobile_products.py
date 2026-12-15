@@ -211,6 +211,15 @@ class Products(unittest.TestCase):
              patch.object(release, "read_profile", return_value=profile), \
              patch.object(release, "run", return_value=names) as run:
             self.assertEqual(release.apple_identity(meta)[2:4], (grants, selector))
+            uuid = "11111111-1111-4111-8111-aaaaaaaaaaaa"
+            with patch.dict(release.os.environ, {"EXACT_APPLE_PROFILE": uuid}):
+                with patch.dict(profile, Name=uuid):
+                    with self.assertRaisesRegex(ValueError, "profile"):
+                        release.apple_identity(meta)
+                    with self.assertRaisesRegex(ValueError, "profile"):
+                        release.profile_grants(profile, meta)
+                with patch.dict(profile, UUID=uuid.upper()):
+                    self.assertEqual(release.apple_identity(meta)[2:4], (grants, selector))
             ios = names.replace("Apple Distribution", "iPhone Distribution")
             run.return_value = ios
             self.assertEqual(release.apple_identity(meta)[2:4], (grants, selector))
@@ -347,6 +356,101 @@ class Products(unittest.TestCase):
             with patch.object(release, "apple_identity", return_value=selected):
                 release.sign_apple(root, dict(meta, product="ios-archive"), imported, imported)
             self.assertFalse((imported / "signed.xcarchive.zip").exists())
+
+    def test_eas_worker_publishes_an_export_and_draft_together(self):
+        root, meta = self.prepared("android")
+        (root / "base.zip").write_bytes(b"module")
+        approval = release.seal(root, meta)
+        policy = self.root / "destination.json"
+        cert = "f" * 64
+        policy.write_bytes(release.encode(dict(projectId="11111111-1111-4111-8111-111111111111",
+                                               slug="shop", appId=meta["id"], certificateSHA256=cert)))
+        out = self.root / "published"
+
+        def stage(output, digest=approval):
+            return expo.for_cli(self.app, "android", root, digest, output, "1.0", "1", policy, False)
+
+        def sign(cmd, **options):
+            self.assertEqual(options["env"]["EXACT_STORE_CERT_SHA256"], cert)
+            self.assertEqual(options["cwd"], self.app)
+            self.assertEqual(cmd[2], release.__file__)
+            self.assertEqual(cmd[3:6], ["android", root, approval])
+            if cmd[-1] == "inspect":
+                return SimpleNamespace(returncode=0, stdout=b'{"ready": true}', stderr=b"")
+            dest = Path(cmd[6])
+            dest.mkdir()
+            (dest / "app.aab").write_bytes(b"signed")
+            (dest / "symbols.zip").write_bytes(b"symbols")
+            result = dict(meta, schema=1, certificate=cert, files=release.inventory(dest))
+            receipt = dest / "receipt.json"
+            receipt.write_bytes(release.encode(result))
+            result["receipt_sha256"] = release.sha(receipt)
+            return SimpleNamespace(returncode=0, stdout=release.encode(result), stderr=b"")
+
+        with patch.dict(release.os.environ, {}, clear=True), \
+             patch.object(expo.subprocess, "run", side_effect=sign) as run:
+            with patch.dict(release.os.environ, {"EXACT_STORE_CERT_SHA256": "0" * 64}), \
+                 self.assertRaisesRegex(ValueError, "conflicts"):
+                stage(out)
+            with self.assertRaisesRegex(ValueError, "approval"):
+                stage(out, "a" * 64)
+            with self.assertRaisesRegex(ValueError, "outside"):
+                stage(self.app / "publish")
+            run.assert_not_called()
+            self.assertTrue(stage("")["ready"])
+            self.assertFalse(out.exists())
+            with patch.object(expo, "submit", side_effect=ValueError("copy failed")), \
+                 self.assertRaisesRegex(ValueError, "copy failed"):
+                stage(out)
+            self.assertFalse(out.exists())
+            result = stage(out)
+            self.assertNotIn("EXACT_STORE_CERT_SHA256", release.os.environ)
+        self.assertEqual(result["receipt_sha256"], release.sha(out / "export/receipt.json"))
+        self.assertEqual(result["submission"]["files"], release.inventory(out / "submit"))
+        self.assertEqual((out / "submit/app.aab").read_bytes(), b"signed")
+        self.assertFalse((out / "submit/symbols.zip").exists())
+        settings = json.loads((out / "submit/eas.json").read_bytes())
+        self.assertEqual(settings["submit"]["exact"]["android"],
+                         {"track": "internal", "releaseStatus": "draft"})
+
+    def test_eas_destination_can_replay_only_an_approved_release(self):
+        args = self.fake_receipt("ios")
+        path = args.input / "receipt.json"
+        record = json.loads(path.read_bytes())
+        record.update(team="ABCDEFGHIJ", certificate="a" * 64, source=self.source)
+        path.write_bytes(release.encode(record))
+        target = dict(projectId=args.project_id, slug=args.slug, appId=args.app_id, ascAppId="123456",
+                      appleTeamId=record["team"], certificateSHA256=record["certificate"],
+                      profileUUID="11111111-1111-4111-8111-111111111111")
+        policy = self.root / "destination.json"
+
+        def stage(binding, output="", platform="ios", approval=release.sha(path)):
+            policy.write_bytes(release.encode(binding))
+            return expo.for_cli(self.app, platform, args.input, approval, str(output), "1.0", "2",
+                                policy, True)
+
+        for key, wrong in [("projectId", "x"), ("appId", "other.app"), ("ascAppId", "0"),
+                           ("appleTeamId", "ABCDEFGHIH"), ("certificateSHA256", "b" * 64),
+                           ("groups", ["staff"]), ("profileUUID", "not-a-uuid")]:
+            with self.subTest(key=key), self.assertRaises(ValueError):
+                stage({**target, key: wrong}, args.out)
+            self.assertFalse(args.out.exists())
+        with self.assertRaises(ValueError):
+            stage(target, args.out, "android")
+        with self.assertRaises(ValueError):
+            stage(target, args.out, approval="b" * 64)
+        self.assertTrue(stage(target)["ready"])
+        self.assertFalse(args.out.exists())
+        result = stage(target, args.out)
+        self.assertEqual(result["argv"][-3:], ["--no-auto-testflight-setup", "--path", "app.ipa"])
+        self.assertEqual(set(result["files"]), {"app.json", "package.json", "eas.json", "app.ipa"})
+        self.assertEqual(result["expect"], release.digest(release.encode(release.inventory(args.out))))
+        self.assertEqual((args.out / "app.ipa").read_bytes(), (args.input / "app.ipa").read_bytes())
+        with self.assertRaises(FileExistsError):
+            stage(target, args.out)
+        (args.input / "app.ipa").write_bytes(b"changed")
+        with self.assertRaises(ValueError):
+            stage(target)
 
     def test_isolated_internal_submission_profile(self):
         args = self.fake_receipt()
