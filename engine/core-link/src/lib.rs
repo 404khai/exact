@@ -899,6 +899,7 @@ fn style_entries(
     let mut table_choices = BTreeSet::new();
     let mut computed = grid_choices;
     let mut open_scalar = false;
+    let mut open_edge = false;
     let mut paints = false;
     let mut bound_paint = false;
     let mut open_paint = false;
@@ -1178,6 +1179,8 @@ fn style_entries(
                 continue;
             }
         }
+        let edge = style_operand(id)
+            .is_some_and(|p| p.border_width_side().is_some() || p.border_style_side().is_some());
         let forms = exact_core_plan::guarded_forms::<STYLE_CHOICES>;
         let Some(forms) = forms(p, &b, parse_fn) else {
             if exact_core_plan::literal_value(p, &b).is_none() {
@@ -1219,10 +1222,9 @@ fn style_entries(
                             b.id, b.written
                         ));
                     }
-                    if style_operand(id).is_some_and(|p| {
-                        p.border_width_side().is_some() || p.border_style_side().is_some()
-                    }) {
+                    if edge {
                         painted_edges.insert(b.id);
+                        open_edge = true;
                     }
                 }
             }
@@ -1236,9 +1238,7 @@ fn style_entries(
         computed |= !paint;
         paints |= paint;
         bound_paint |= paint;
-        if style_operand(id)
-            .is_some_and(|p| p.border_width_side().is_some() || p.border_style_side().is_some())
-        {
+        if edge {
             painted_edges.insert(b.id);
         }
         for (v, d) in forms {
@@ -1345,12 +1345,11 @@ fn style_entries(
             out.push_str("None");
         }
     } else {
-        let fields = painted_edges
-            .iter()
-            .map(u16::to_string)
-            .collect::<Vec<_>>()
-            .join(" | ");
-        let edge = if guarded {
+        let fields: Vec<_> = painted_edges.iter().map(u16::to_string).collect();
+        let fields = fields.join(" | ");
+        let edge = if open_edge {
+            "bind_painted_style"
+        } else if guarded {
             "bind_guarded_border"
         } else {
             "bind_border"
