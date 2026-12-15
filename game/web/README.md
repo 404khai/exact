@@ -90,7 +90,9 @@ worker also have a combined limit, checked again in [the embed tests](tests/embe
 The combined limit starts at 488 lines. It includes another 2 for suspension
 and gesture retries, 5 for device bindings, 17 for startup and frame pacing,
 2 for input timestamps, 2 for GPU features, 1 for gamepad polling, 2 for
-pointer capture, 3 for text and 19 for render scale.
+pointer capture, 3 for text, 19 for render scale, 8 for optional pipeline
+hints and 12 for retiring a worker with pending requests. The build and
+embed tests read the same limits from `runtimeCeilings`.
 
 | What the lines cover | Rust | Shipped JS | Build script |
 |---|---:|---:|---:|
@@ -99,6 +101,7 @@ pointer capture, 3 for text and 19 for render scale.
 | Page record stored with its save | | 1 | |
 | Tier allowance and asset maker named on failure | | | 1 + 1 |
 | Close, stop, loss, suspension and refusals | | 6 | |
+| Cancel outstanding requests and ignore replies during shutdown | | 12 | 5 |
 | Refused save kept for reset and stored without overwriting an earlier one | | 1 + 28 | |
 | Numeric tier allowances and Bun pin | | | 8 |
 | Shared Bun version check and tier limit including record slack | | | −1 |
