@@ -323,3 +323,53 @@ fn preview_locates_only_the_refused_literal_link_properties() {
         .collect();
     assert_eq!(ranges, [(6, 12), (8, 12)]);
 }
+
+#[test]
+fn hostless_tests_build_imported_data_in_the_cli() {
+    let files: Files = &[
+        (
+            "app.contract",
+            br#"type Item = { title: string }
+component App:
+  resource item = load() as shape Item else empty(title="Loading")
+  view:
+    text item.title testId="status"
+"#,
+        ),
+        (
+            "app.json",
+            br#"{"app":{"id":"dev.exact.items","name":"Items"}}"#,
+        ),
+        (
+            "app.test.contract",
+            br#"test "read imported item"
+  clock settle
+  expect text "status" == "Hill"
+  expect state item.title == "Hill"
+"#,
+        ),
+        ("app.ts", b"export { load } from './items';"),
+        (
+            "items.ts",
+            b"import item from './item.json'; export const load = () => item;",
+        ),
+        ("item.json", br#"{"title":"Hill"}"#),
+    ];
+    let (out, _) = run("exact test app.test.contract", files);
+    if exact_js_ts_build::Tools::resolve().is_err() {
+        assert_ne!(out.exit_code, 0);
+        let message = &out.findings[0].message;
+        assert!(
+            message.contains("EXACT_TS_TOOLS_DIR") && message.contains("./items"),
+            "{message}"
+        );
+        return;
+    }
+    assert_eq!(out.exit_code, 0, "{:?}", out.findings);
+    let (missing, _) = run("exact test app.test.contract", &files[..files.len() - 1]);
+    assert_ne!(missing.exit_code, 0);
+    assert!(
+        missing.findings[0].message.contains("item.json"),
+        "{missing:?}"
+    );
+}

@@ -453,6 +453,7 @@ grow = [
   [57, "Attach the selected command receipt and redacted reproducer to a diary entry (LLP 1266)."],
   [61, "Share the offline publisher with read-only release inspection and explicit export (LLP 1265.000 D2)."],
   [65, "Stage a verified EAS Submit directory from an approved worker input or signed export (LLP 1265.002 D1)."],
+  [12, "Supply the native TypeScript build for imported app data in authored tests (LLP 1208 D4)."],
 ]
 
 [[piece]]
@@ -1162,6 +1163,7 @@ grow = [
   [47, "Validate and select the declared route for fresh UIKit windows. LLP 1212.003."],
   [14, "Notify AppKit of changed worker deadlines even without a new revision (LLP 1250.001 D3)."],
   [12, "Compile the reference app again: its session carries the members every scene calls and its registry omits the engine's session open (LLP 1047.001.002 D1)."],
+  [-12, "Share the app module build with authored tests (LLP 1208 D4)."],
   [20, "Link displayed subtree capture only for UIKit products with motion and box shadows (LLP 1258.003 D2)."],
   [174, "Cache and draw fitted UIKit dashes and dots for selected plans and scene fixtures (LLP 1172.023.000)."],
 ]
@@ -1212,6 +1214,7 @@ grow = [
   [20, "Retain the published caller when resolving a browser selection after source edits."],
     [7, "Verify the mounted declaration’s design snapshot before locating inspected tokens"],
   [17, "Select authored test admission for apps, standalone components and collections."],
+  [238, "Share compiled app modules across fresh workers and read committed values during authored tests (LLP 1172.025.000)."],
 ]
 
 [[piece]]
@@ -1877,6 +1880,7 @@ ceiling = 13500
 grow = [
   [121, "Stage and watch app-local and shared packages per import while retaining the original diagnostic paths (LLPs 1207 and 1252)."],
   [14, "Report package icon paths to the live preview when a read succeeds or fails (LLP 1199 D4)."],
+  [87, "Select the admitted app build on an Ibex dependency and share the native bytecode request (LLP 1208 D4)."],
 ]
 
 [[piece]]
