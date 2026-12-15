@@ -600,8 +600,8 @@
         "skips-order"
       ],
       "infrastructure": false,
-      "find": "    var (ordered, tailOrdered) = (whole ? frames : [UInt32](), [UInt32]())\n    let skipOrder = false\n    if !whole && !containers.isEmpty {\n",
-      "replace": "    var (ordered, tailOrdered) = (whole ? frames : [UInt32](), [UInt32]())\n    let skipOrder = seeded(\"skips-order\")\n    if !whole && !containers.isEmpty {\n"
+      "find": "    var (ordered, tailOrdered) = (whole ? frames : [UInt32](), [UInt32]())\n    let skipOrder = false\n    var stacked = Set<Int64>()\n",
+      "replace": "    var (ordered, tailOrdered) = (whole ? frames : [UInt32](), [UInt32]())\n    let skipOrder = seeded(\"skips-order\")\n    var stacked = Set<Int64>()\n"
     },
     {
       "file": "ApplierApply.swift",
