@@ -1695,6 +1695,7 @@ grow = [
   [2, "Keep the drawing inside a displaced Canvas and check its size against the mounted frame (LLP 1172.018 E8)."],
   [-1, "Share the edge predicate and select the painted scalar binding when a border depends on a runtime value (LLP 1190)."],
   [100, "Publish file filter and multiplicity, validate selections and build typed Picked arrays for native controls (LLP 1258.001 D1)."],
+  [4, "Move row operands directly into shared storage and cache sizes only for reusable subtrees (LLP 1190 C7)."],
 ]
 
 [[piece]]
