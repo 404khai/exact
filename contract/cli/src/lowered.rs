@@ -15,6 +15,7 @@ type TypedHoles = std::collections::BTreeMap<(u32, u32, u32, u32), contract_type
 
 #[derive(Default)]
 pub(crate) struct CheckedDiagnostics {
+    pub(crate) root: Option<Span>,
     pub(crate) holes: TypedHoles,
     pub(crate) texts: BTreeMap<PathBuf, std::sync::Arc<str>>,
 }
@@ -145,7 +146,10 @@ fn compile_path_lowered(
         // A language check runs before the selected host admits collections and streams.
         let (tier, checking, holes) = match mode {
             PathMode::Compile(tier) => (tier, false, None),
-            PathMode::Check(checked) => (ComponentTier::Frames, true, Some(&mut checked.holes)),
+            PathMode::Check(checked) => {
+                checked.root = file.components.first().map(|component| component.span);
+                (ComponentTier::Frames, true, Some(&mut checked.holes))
+            }
         };
         sources.allow_event_streams = checking;
         let target = (capture, surfaces, profile, checking, tier);
