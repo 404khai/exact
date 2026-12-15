@@ -57,6 +57,68 @@ fn open_edge_publishes_inside_and_outside_a_region() {
 }
 
 #[test]
+fn open_z_index_links_on_its_own_and_matches_literal_paint() {
+    use exact_core_plan::{paint::PaintOp, Declaration};
+    use exact_plan::Value;
+
+    let source = r#"component App:
+  state items: string[] = []
+  action fill:
+    items = ["one", "two", "three"]
+  view:
+    column:
+      button "Populate" press=fill
+      for item, i in items key=item:
+        view position="relative" z-index=(1 - i)
+"#;
+    let plan = contract::compile(source).unwrap();
+    let generated = exact_core_link::emit_appkit(&plan, false, false, true, true).unwrap();
+    assert!(generated.contains("dynamic_bound_with"));
+    assert!(generated.contains("parse_scalar_open"));
+    let binding = &plan
+        .bindings
+        .iter()
+        .find(|b| {
+            b.kind == exact_plan::BindingKind::Style
+                && b.id == exact_kernel_style::StyleId::ZIndex as u16
+        })
+        .unwrap();
+    for (value, index) in [
+        (Value::Number(1.), Some(1)),
+        (Value::Number(0.), Some(0)),
+        (Value::Number(-1.), Some(-1)),
+        (Value::Number(f64::from(i32::MIN)), Some(i32::MIN)),
+        (Value::Number(f64::from(i32::MAX)), Some(i32::MAX)),
+        (Value::str(" -2 "), Some(-2)),
+        (Value::str(" Auto "), None),
+    ] {
+        let expected = Some(Declaration::Paint(PaintOp::z_index(index)));
+        assert_eq!(
+            exact_core_link::parse_style(&plan, binding, &value),
+            expected
+        );
+        assert_eq!(
+            exact_core_plan::parse_scalar_open(&plan, binding, &value),
+            expected
+        );
+    }
+    for value in [
+        Value::Number(0.5),
+        Value::Number(f64::NAN),
+        Value::Number(f64::INFINITY),
+        Value::Number(f64::from(i32::MIN) - 1.),
+        Value::Number(f64::from(i32::MAX) + 1.),
+        Value::str("2px"),
+        Value::str("2147483648"),
+    ] {
+        assert_eq!(
+            exact_core_plan::parse_scalar_open(&plan, binding, &value),
+            None
+        );
+    }
+}
+
+#[test]
 fn root_corners_select_their_own_reader() {
     use exact_core_plan::paint::{PaintOp, PaintValue};
     let plan = |length: &str| {

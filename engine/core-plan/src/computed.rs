@@ -364,6 +364,22 @@ pub fn parse_scalar_open(_p: &Plan, b: &BindingsRow, value: &Value) -> Option<De
                     let n = if i == 2 { n.clamp(0., 1.) } else { n.max(0.) };
                     return Some(Declaration::Paint(PaintOp::vector_metric(i, n.to_bits())));
                 }
+                PaintField::ZIndex => {
+                    let index = match value {
+                        Value::Number(n) => {
+                            let index = *n as i32;
+                            if f64::from(index) != *n {
+                                return None;
+                            }
+                            Some(index)
+                        }
+                        v => match v.as_str()?.trim() {
+                            s if s.eq_ignore_ascii_case("auto") => None,
+                            s => Some(s.parse().ok()?),
+                        },
+                    };
+                    return Some(Declaration::Paint(PaintOp::z_index(index)));
+                }
                 PaintField::Corner(i) => {
                     if let Some(text) = value.as_str() {
                         let text = text.trim_matches(['\t', '\n', '\u{c}', '\r', ' ']);
