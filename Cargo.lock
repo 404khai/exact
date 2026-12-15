@@ -1230,6 +1230,7 @@ dependencies = [
  "exact-core-layout",
  "exact-core-link",
  "exact-core-plan",
+ "exact-core-route",
  "exact-delivery",
  "exact-diag",
  "exact-engine-api",

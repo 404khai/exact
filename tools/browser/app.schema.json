@@ -631,9 +631,9 @@
       "x-ios-impact": "metadata-only"
     },
     "start_url": {
-      "description": "The web page the installed app opens at; `/` for most apps.",
+      "description": "The initial path of an installed web app or a fresh routed iOS window. A nonroot path on iOS requires a linked host.",
       "type": "string",
-      "x-ios-impact": "metadata-only"
+      "x-ios-impact": "native-binary"
     },
     "display": {
       "description": "How an installed web app is framed: `standalone` (its own window, no browser chrome) is the usual choice.",
