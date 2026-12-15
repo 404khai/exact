@@ -108,7 +108,9 @@ func macHasPointerTarget(_ snapshot: Snapshot, _ id: UInt32) -> Bool {
   private weak var host: SessionView?
 
   func cursor(_ hit: NSView?) -> NSCursor? {
-    if let held, let host, let box = live(held, host), let cursor = box.pointerTarget.cursor {
+    if let held, !held.ending, let host, let box = live(held, host),
+      let cursor = box.pointerTarget.cursor
+    {
       return cursor
     }
     var view = hit
