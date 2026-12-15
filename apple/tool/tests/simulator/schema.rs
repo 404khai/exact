@@ -240,6 +240,10 @@ pub fn operations() -> Vec<Operation> {
     let BorderPattern { node: _, styles: _ } = BorderPattern::default();
     for action in ["set", "change", "remove"] {
         add(&mut ops, "BorderPattern.styles", action, move |t| {
+            t.sides
+                .paints
+                .entry(1)
+                .or_insert_with(|| (initial_row!(Paint, 1), String::new()));
             if action == "remove" {
                 t.sides.border_patterns.remove(&1);
             } else {

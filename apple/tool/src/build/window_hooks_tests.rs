@@ -138,6 +138,20 @@ component Huge
 }
 
 #[test]
+fn notes_acceptance_links_one_pattern_reader_for_fixture_revisions() {
+    let root = crate::root();
+    let reader = root.join("apple/border/BorderPatterns.swift");
+    for (notes, selected, expected) in [(false, false, 0), (true, false, 1), (true, true, 1)] {
+        let mut sources = Vec::new();
+        if selected {
+            sources.push(reader.clone());
+        }
+        attach_development_sources(false, false, true, notes, "notes", &root, &mut sources);
+        assert_eq!(sources.iter().filter(|p| **p == reader).count(), expected);
+    }
+}
+
+#[test]
 fn development_templates_link_the_native_effects_a_stamped_plan_can_use() {
     let plain = contract::compile("component App:\n  view:\n    text \"Hello\"\n").unwrap();
     let selectable =
