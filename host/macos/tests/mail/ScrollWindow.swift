@@ -52,6 +52,33 @@ private final class RecycledBox: SceneBoxView {
     n.generation = 1
     return n
   }
+  // Several rows share a deep layout path to nested scroll containers.
+  for count in [100, 800] {
+    var updates = Set((0..<count).map { UInt32($0 + 100) })
+    var placement = Set<UInt32>()
+    var reads = 0
+    includeMacOwners(
+      &updates, &placement,
+      parent: { id in id >= 100 ? 12 + Int64(id % 10) : id >= 12 ? 11 : Int64(id) - 1 },
+      node: { id in
+        reads += 1
+        if id == 0 { return row(id, .scroll) }
+        return row(id, .box, id == 10 ? SceneFlag.scrolls : 0)
+      })
+    precondition(placement == [0, 10] && updates.count == count)
+    if reads != 22 { fatalError("read \(reads) ancestors for \(count) changes under 22 owners") }
+  }
+  // A walk above a button cannot satisfy another path looking for its first button.
+  for leaves: Set<UInt32> in [[5], [5, 6]] {
+    var updates = leaves
+    var placement = Set<UInt32>()
+    includeMacOwners(
+      &updates, &placement,
+      parent: { id in id == 6 ? 3 : Int64(id) - 1 },
+      node: { id in row(id, id == 0 ? .scroll : id == 2 || id == 4 ? .button : .box) })
+    precondition(placement == [0])
+    precondition(updates == (leaves.count == 1 ? [4, 5] : [2, 4, 5, 6]))
+  }
   func check(_ old: [ExactSceneNode], _ next: [ExactSceneNode], _ expected: [(UInt32, UInt32)]) {
     let before = [row(1, .box)] + old
     let held = Dictionary(uniqueKeysWithValues: before.map { ($0.node, $0) })
@@ -210,11 +237,18 @@ private final class LabelLayer: CALayer {
     let height = rows ?? (index == 64 ? 128 : 64)
     let size = CGSize(width: 64, height: height)
     var drew = false
-    let image = cache.image(view.label!, ink, size, scale, space) {
+    func draw() -> CGImage? {
       drew = true
       return CGContext(
         data: nil, width: 64, height: height, bitsPerComponent: 8, bytesPerRow: 512,
         space: space, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)?.makeImage()
+    }
+    let image: CGImage?
+    if view.superview == nil {
+      image = cache.image(view.label!, ink, size, scale, space, draw)
+    } else {
+      view.setFrameSize(size)
+      image = appRowImage(view, view.label!, ink, scale, space, draw)
     }
     guard let image, image.bytesPerRow == 512, drew != hit else {
       fatalError("bitmap \(index) expected hit \(hit), drew \(drew)")
@@ -262,6 +296,39 @@ private final class LabelLayer: CALayer {
   lookup(48, hit: true, scale: 2, rows: 256)
   for index in [0, 3] { lookup(index, hit: true, rows: 128) }
   for index in [2, 1] { lookup(index, hit: false, rows: 128) }
+
+  guard macCoreOffMain else { return }
+  let list = SceneScrollView(nodeId: 1, frame: NSRect(x: 0, y: 0, width: 128, height: 80))
+  list.flippedDoc.setFrameSize(NSSize(width: 128, height: 800))
+  let row = SceneBoxView(nodeId: 2, frame: NSRect(x: 0, y: 160, width: 128, height: 300))
+  list.flippedDoc.addSubview(row)
+  row.addSubview(view)
+  // A prefetched row can report a nonempty visibleRect outside the clip.
+  lookup(10, hit: false, rows: 32)
+  lookup(10, hit: true, rows: 32)
+  for _ in 0..<3 {
+    lookup(11, hit: false, rows: 33)
+    lookup(12, hit: false, scale: 2, rows: 256)
+  }
+  // One visible point is enough. Prefetching must not count as a preview visit.
+  list.contentView.scroll(to: NSPoint(x: 0, y: row.frame.minY - list.contentView.bounds.height + 1))
+  lookup(11, hit: false, rows: 33)
+  lookup(11, hit: true, rows: 33)
+  admitPreview(12)
+  lookup(12, hit: true, scale: 2, rows: 256)
+  list.contentView.scroll(to: .zero)
+  lookup(11, hit: true, rows: 33)
+  lookup(12, hit: true, scale: 2, rows: 256)
+
+  // During a gesture the next row can enter the viewport before another draw.
+  list.isLiveScrolling = true
+  lookup(13, hit: false, rows: 33)
+  lookup(13, hit: true, rows: 33)
+  admitPreview(14)
+  lookup(14, hit: true, scale: 2, rows: 256)
+  list.isLiveScrolling = false
+  lookup(15, hit: false, rows: 33)
+  lookup(15, hit: false, rows: 33)
 }
 
 @MainActor private func checkRowReset(_ host: SessionView) {

@@ -18,16 +18,13 @@ pub(crate) struct Scan {
     pub instructions: usize,
 }
 
-/// The UIKit entry points that can commit a clipboard write. Contract inlines calls
-/// between actions. Compiled component action arguments retain their target row.
-pub fn clipboard_writer_required(plan: &exact_plan::Plan) -> bool {
-    if !plan.strings.iter().any(|s| s == "copyText") || plan.module_named("copyText").is_some() {
-        return false;
-    }
+/// Distinct action bodies that native hosts can invoke. Contract inlines calls
+/// between actions. Component action arguments retain their target row.
+pub fn native_action_entries(
+    plan: &exact_plan::Plan,
+) -> impl Iterator<Item = exact_plan::ActionsId> + '_ {
     let mut seen = alloc::collections::BTreeSet::new();
-    let mut scan = Scan::default();
-    let mut actions = plan
-        .handlers
+    plan.handlers
         .iter()
         .map(|h| h.action)
         .chain(plan.component_use_actions.iter().map(|a| a.target))
@@ -35,11 +32,17 @@ pub fn clipboard_writer_required(plan: &exact_plan::Plan) -> bool {
         .chain(plan.timers.iter().map(|t| t.action))
         .chain(plan.tools.iter().map(|t| t.action))
         .chain(plan.sequences.iter().filter_map(|s| s.ended))
-        .chain(plan.mutations.iter().filter_map(|m| m.then));
-    actions.any(|action| {
-        if !seen.insert(action) {
-            return false;
-        }
+        .chain(plan.mutations.iter().filter_map(|m| m.then))
+        .filter(move |action| seen.insert(*action))
+}
+
+/// Whether a built-in clipboard write can be committed by this product.
+pub fn clipboard_writer_required(plan: &exact_plan::Plan) -> bool {
+    if !plan.strings.iter().any(|s| s == "copyText") || plan.module_named("copyText").is_some() {
+        return false;
+    }
+    let mut scan = Scan::default();
+    native_action_entries(plan).any(|action| {
         let (bytes, _) = plan.read_code(plan.code(plan.action(action).body));
         let mut writes = false;
         scan.walk(bytes, |ins| {
@@ -866,6 +869,26 @@ pub fn binding_closed_values(
         return add(value);
     }
     domain::values::<0>(p, b, true, true, add)
+}
+
+/// An authored press action or link can turn a label into a press target.
+pub fn has_press_action(plan: &exact_plan::Plan, node: &exact_plan::NodesRow) -> bool {
+    node.handlers
+        .iter()
+        .any(|id| plan.handler(id).event == exact_plan::EventKind::Press)
+        || node.bindings.iter().map(|id| plan.binding(id)).any(|b| {
+            b.kind == exact_plan::BindingKind::Prop && b.id == crate::vocab::PropId::Href as u16
+        })
+}
+
+/// A host needs a press cue if any reachable value can request feedback.
+pub fn active_press_cue(plan: &exact_plan::Plan, binding: &exact_plan::BindingsRow) -> bool {
+    binding.kind == exact_plan::BindingKind::Style
+        && binding.id == crate::vocab::StyleId::PressHaptic as u16
+        && binding_closed_values(plan, binding, |value| {
+            (value.as_str() == Some("none")).then_some(())
+        })
+        .is_none()
 }
 
 /// Visits the known strings and returns whether they exhaust the possible words.

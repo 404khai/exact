@@ -23,6 +23,8 @@ extension SessionView {
   // An explicitly focused negative rank has no link in the closed loop. Resume
   // at its reading-order neighbour and let AppKit validate the destination.
   func traversalOrigin(_ view: NSView, forward: Bool) -> NSView {
+    // The session points into the cycle but has no predecessor of its own.
+    if !forward, view === self, let first = nextKeyView { return first }
     guard macHasTabRanks, let snapshot, let owner = macInputWindow(self),
       let id = activeFocusedMacNodeId(),
       (macTabRank(snapshot, id) ?? 0) < 0,
@@ -425,6 +427,29 @@ final class ExactWindow: NSWindow {
     return accepted
   }
 
+  private var traversalRoot: SessionView? {
+    guard let host = sessionView, firstResponder === self || firstResponder === host,
+      macInputWindow(host) === self
+    else { return nil }
+    return host
+  }
+
+  override func keyDown(with event: NSEvent) {
+    guard event.keyCode == 48, event.modifierFlags.isDisjoint(with: [.command, .control, .option]),
+      let host = traversalRoot
+    else {
+      super.keyDown(with: event)
+      return
+    }
+    // The content view has already offered Tab to the app when it is the responder.
+    if firstResponder === self && host.dispatchMacKeyEvent(event) { return }
+    if event.modifierFlags.contains(.shift) {
+      selectKeyView(preceding: host)
+    } else {
+      selectKeyView(following: host)
+    }
+  }
+
   override func selectKeyView(following view: NSView) {
     sessionView?.rebuildKeyViewLoopIfNeeded()
     super.selectKeyView(following: sessionView?.traversalOrigin(view, forward: true) ?? view)
@@ -436,11 +461,13 @@ final class ExactWindow: NSWindow {
   }
 
   override func selectNextKeyView(_ sender: Any?) {
+    if let root = traversalRoot { return selectKeyView(following: root) }
     sessionView?.rebuildKeyViewLoopIfNeeded()
     super.selectNextKeyView(sender)
   }
 
   override func selectPreviousKeyView(_ sender: Any?) {
+    if let root = traversalRoot { return selectKeyView(preceding: root) }
     sessionView?.rebuildKeyViewLoopIfNeeded()
     super.selectPreviousKeyView(sender)
   }

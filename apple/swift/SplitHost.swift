@@ -69,9 +69,12 @@ final class SplitHost {
           ?? makeNav(view: view, outlet: outlet, frame: frame, factory: makeNavController)
         columnNavs[k] = nav
       }
-      columnContainer(nav).view.frame = frame
       if nav.viewControllers != stack { nav.setViewControllers(stack, animated: false) }
-      nav.view.layoutIfNeeded()
+    }
+    place(view, outlet, activeCols, frames)
+    for col in activeCols {
+      let nav = col == 0 ? view.navigation[outlet] : columnNavs[key(outlet, col)]
+      nav?.view.layoutIfNeeded()
     }
     return true
   }
@@ -79,6 +82,17 @@ final class SplitHost {
   func layoutColumns(_ view: SessionView, outlet: UInt32) {
     guard let activeCols = activeColumns[outlet], activeCols.count > 1 else { return }
     let frames = computeFrames(view: view, outlet: outlet, activeCols: activeCols)
+    place(view, outlet, activeCols, frames)
+  }
+
+  private func place(
+    _ view: SessionView, _ outlet: UInt32, _ activeCols: [UInt32], _ frames: [CGRect]
+  ) {
+    if let primary = view.navigation[outlet], let secondary = columnNavs[key(outlet, 1)],
+      shareSplitColumns(primary, secondary, activeCols == [0, 1] ? frames : [])
+    {
+      return
+    }
     for (idx, col) in activeCols.enumerated() {
       let nav = col == 0 ? view.navigation[outlet] : columnNavs[key(outlet, col)]
       guard let nav else { continue }
@@ -166,6 +180,10 @@ final class SplitHost {
     host.removeFromParent()
   }
 }
+
+@inline(__always) private func shareSplitColumns<T: UIViewController>(
+  _ primary: T, _ secondary: T, _ frames: [CGRect]
+) -> Bool { false }
 
 @inline(__always) private func makeColumnContainer<T: UIView>(
   _ view: T, _ nav: UINavigationController

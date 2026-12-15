@@ -58,9 +58,25 @@ extension ExactMacAppDelegate {
     checkChoice(all, true)
     checkChoice(open, false)
     let recycled = RecycledChoice(nodeId: all.nodeId)
+    func checkBezel(_ selected: Bool) {
+      recycled.reads = 0
+      recycled.writes = 0
+      for _ in 0..<2 {
+        let face = recycled.applyNativeButton(
+          title: "Option", font: .systemFont(ofSize: 13), ink: nil, drawBezel: true)
+        precondition(face.selectedBezel == selected && face.cell.isBordered != selected)
+        recycled.updateLayer()
+      }
+      if recycled.reads != 0 || recycled.writes != 0 {
+        fatalError(
+          "painting a button queried AppKit \(recycled.reads) times and wrote \(recycled.writes) times"
+        )
+      }
+    }
     for selected in [true, false] {
       syncMacChoice(recycled, scene)
       checkChoice(recycled, selected)
+      checkBezel(selected)
       recycled.reads = 0
       recycled.writes = 0
       syncMacChoice(recycled, scene)
@@ -71,8 +87,10 @@ extension ExactMacAppDelegate {
     }
     let reload = choice("Reload")
     recycled.setAccessibilitySelected(true)
+    checkBezel(true)
     recycled.setAccessibilityValue("Previous")
     recycled.resetForRecycle(newId: reload.nodeId)
+    checkBezel(false)
     precondition(!recycled.isAccessibilitySelected() && recycled.accessibilityValue() == nil)
     recycled.reads = 0
     recycled.writes = 0

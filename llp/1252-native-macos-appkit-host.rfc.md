@@ -129,6 +129,7 @@ Every structural bottleneck observed in exact2's AppKit host is prevented by des
    - A button click leaves the first responder and its selection in place, including on a toolbar that sets `retainFocus`. Like a native button, a scene button declines key status on mouse-down. It still accepts explicit focus and keyboard traversal. An app action can request a different focus.
    - Space presses the focused control. Return and keypad Enter activate a link. For a button or pressable, read the nearest ancestor's `-exact-return-presses` from the displayed scene, including groups with no native view. Under `descendants`, activate it as for Space. Under `none` or with no declaration, leave Return to the responder chain. A modified key remains available to the shortcut or key handler. Link the ancestor lookup only for plans that use the property.
    - Select the native `KeyboardHints` rank reader when the plan uses `tabindex`. Keep negative ranks out of the key-view loop without changing explicit focus, click handling or accessibility order. Visit positive ranks first, in ascending order with ties in reading order. Follow with zero and implicit stops in reading order. Sort only the positive ranks. Adding, changing or removing a rank invalidates the loop for its next traversal. From a focused negative rank, resume at the next eligible stop in reading order in the requested direction. Leave native validation to AppKit.
+   - When the window or its content view holds focus, offer Tab and Shift-Tab to the app once. A handled key leaves the loop untouched. Otherwise start Tab at the first eligible control and Shift-Tab at the last. The content view points into the cycle, so start reverse traversal from its first link. The navigation exercises check both origins with key events and window commands. The mail key exercises check that a list can handle Tab without rebuilding the loop.
    - The navigation exercises change ranks on the same controls and restore natural order. A click on a focused Back control with `tabindex=-1` removes it while the mounted inbox retains the same list, row and native offset. The field exercises skip a negative rank with Tab and Shift-Tab and focus the same editor explicitly.
    - Keep the platform focus ring unless the control declares `outline="none"` or `outline-style="none"`. Apply `suppressFocusRing` to the wrapper and its native focus target, including the document view of a text area. Restore the normal ring when a recycled view loses the flag. Tab traversal and focus events are independent of this visual choice.
    - Rebuild the closed `nextKeyView` cycle only for sequential focus traversal. Prepare it when an editor receives `insertTab:` or `insertBacktab:` because AppKit checks the next valid view before calling the window. The window also prepares the cycle for `selectKeyView(following:)`, `selectKeyView(preceding:)`, `selectNextKeyView(_:)` and `selectPreviousKeyView(_:)`, covering Full Keyboard Access and VoiceOver traversal. Fieldbook checks the first Tab from title to tags. The mail composer checks both directions between To and Cc.
@@ -178,13 +179,15 @@ Every structural bottleneck observed in exact2's AppKit host is prevented by des
      and enabled state of a box. Write only the properties that change.
      When recycling, immediately restore the native group role, empty
      name and identifier and enabled state. Reset hidden state too.
-     For controls in plans with choices, clear selection and remove the
-     native value before assigning the next role. An unchecked radio
-     button reports false. A plain button has no value. Remember direct
-     selection and value assignments on the control, including values
-     of a different type. The tab window checks both radio states, a
-     direct assignment and reuse as a plain button. Applying an unchanged
-     choice reads and writes neither native property.
+     Every button remembers native selection assignments and clears
+     selection on reuse. Draw the bezel and restore focus when a strip
+     wraps using that selection. In plans with choices, remember native
+     value assignments too, including values of a different type. Clear
+     the value before assigning the next role. An unchecked radio button
+     reports false. A plain button has no value. The tab and caption
+     windows check both radio states, direct selection and reuse as a
+     plain button. Painting and applying an unchanged choice read and
+     write neither native property.
      A default row can then reuse those values without another write.
      Compare identifiers and box and image labels by their exact UTF-8.
      Two canonically equivalent spellings can have different glyphs.
@@ -408,11 +411,43 @@ spacer and the first row start at the same position. Track that position
 even when the document height stays the same, since the bottom padding
 can change by the opposite amount.
 
-Keep the top and bottom attached. Inside the top padding keep the native
-position. In the rows, add the change in top padding to the reading row's
-movement. Defer this adjustment during a gesture. For a primary scroll
-view at rest, navigation already accounts for leading padding when it
-updates the safe area.
+Keep the top and bottom attached. Use the same visible edge as a pinned
+heading to decide whether the reader has reached the rows. The clip's
+logical position includes the content inset. Add the toolbar clearance
+paid by document padding. Inside the leading gap keep the distance from
+the clip’s resting origin, even if AppKit takes over part of the toolbar
+clearance. In the rows, add the change in top padding to the reading
+row's movement. Navigation applies this change for a primary view at
+rest.
+
+During a gesture leave the clip with AppKit. When padding or toolbar
+clearance first changes, record whether the reader is in the rows, the
+gap above them and the first row’s distance from rest. This distance
+includes the clip’s top inset. When AppKit and the document trade
+responsibility for the same toolbar clearance, the distance stays
+constant. At release, add the change in that distance once if the reader
+started in the rows and stayed past the original gap. Reaching the end
+or replacing the list cancels the adjustment. Check full and partial
+toolbar clearance in both directions in
+`appkit_navigation_scroll_keeps_native_range_and_indicator_clearance`.
+
+Bind navigation padding to the list generation that reported it. A
+replacement cannot inherit the previous list’s gap or pending movement.
+At rest, classify the reader before moving any rows. When both the
+padding and the row change, combine their effects before clamping to
+the new range. An intermediate position could fall inside the gap.
+Changes to horizontal padding alone leave the list’s vertical placement
+intact.
+
+A stationary gesture with no net movement must leave snap alignment
+alone. Count row edits and padding together, then clear the adjustment
+even when they cancel. If the same list grew at the pinned end, resolve
+that end on release even when no alignment is due. Wait for navigation
+to report toolbar clearance before choosing between the end and an
+edited row. Compare padding and clearance at release with their initial
+values. When both match, follow the keyed edit even if the toolbar
+moved temporarily. Otherwise keep the end pinned unless the reader
+moved away.
 
 The two Mac scroll action tests swap 24 points of padding between the
 ends, reveal a distant key and remove the padding. Check the position
@@ -1171,6 +1206,13 @@ only after that turn succeeds, keeps one generation per image node and
 discards entries when their nodes leave the scene or change generation.
 An unchanged batch makes no layout turn.
 
+When the same image view and source survive a generation change, send
+the natural size once for the new generation. The view can reuse a
+matching bitmap. A pending decode reports only to the current generation.
+If a requested symbol cannot be drawn, keep the previous pixels visible
+and wait for a successful drawing to report the size. Changes in backing
+resolution alone do not repeat a measurement.
+
 Draw system symbols into a bitmap at the destination window's scale.
 An implicit AppKit context can choose the primary display instead.
 Use the scene size until attachment and the pixel-aligned bounds once
@@ -1261,6 +1303,14 @@ joins that window. Otherwise detached and recycled rows can request
 different pixel sizes for the same avatar. The first mailbox switch
 checks every visible sender and bitmap before row edits can warm a
 second size in the image cache.
+
+Measure launch from process start. Record the first laid-out rows
+(`launch_rows_ms`), then send J without waiting for image decoding.
+Record `launch_first_key_ms` when the cursor has moved and its row is
+visible. Record `launch_ready_ms` once the header has its natural size,
+the first avatar has pixels and no images are pending. Check that the
+same selection is still visible. Use this last time for the combined
+launch budget.
 
 A list can use `focus`, `blur` and `setScheme` on the worker (LLP 1258.001 D3).
 The mail test opens the palette with Command-K and search with slash.
@@ -1423,6 +1473,18 @@ bypass storage. Charge each image its actual row stride times its height,
 including padding. Each scroll view retains at most 128 images. Images
 up to 64 KiB share a 2 MiB allowance. Recycling the scroll view releases
 the cache.
+
+A mounted list can extend well beyond the clip. During a live scroll,
+cache prepared labels on the same terms as visible ones so a reversal
+can reuse them. When the list is stationary, a label outside the clip
+can reuse any cached image and can add one up to 16 KiB, the average
+share of the small image allowance across 128 slots. For larger misses,
+draw the label but only record its hash or store its pixels if some part
+of the label intersects the clip. Convert the label bounds to clip
+coordinates because AppKit can extend a view’s visible rectangle into
+the prepared rows. This keeps prefetched rows from displacing large
+labels in the viewport. The scroll exercise moves a nested label one
+point into view and back out, checking both admission and reuse.
 
 At 2× scale or higher, a single line of preview text can exceed 64 KiB.
 For images above 64 KiB through 128 KiB, remember the last 64 distinct

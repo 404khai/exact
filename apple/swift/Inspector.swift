@@ -1,7 +1,7 @@
 import UIKit
 
-// The outer split already has its column frames, including any hinge. Give
-// UIKit just the detail's space to divide between the detail and its inspector.
+// UIKit can make room for an inspector by hiding an adjacent sidebar.
+// A physical gap confines the split to the detail's own region.
 @available(iOS 26.0, *)
 @MainActor
 private final class DetailSplit: UISplitViewController, UISplitViewControllerDelegate {
@@ -24,6 +24,57 @@ private final class DetailSplit: UISplitViewController, UISplitViewControllerDel
   }
 
   required init?(coder: NSCoder) { nil }
+
+  private weak var sidebar: UINavigationController?
+
+  func share(_ primary: UINavigationController, frames: [CGRect]) -> Bool {
+    guard frames.count == 2, !frames[0].isEmpty, !frames[1].isEmpty,
+      frames[0].maxX == frames[1].minX || frames[1].maxX == frames[0].minX,
+      let parent, let host, traitCollection.horizontalSizeClass == .regular,
+      sidebar === primary || (primary.parent === parent && primary.view.superview === host)
+    else {
+      releaseSidebar()
+      return false
+    }
+    let frame = frames[0].union(frames[1])
+    if sidebar === primary, view.frame == frame, preferredPrimaryColumnWidth == frames[0].width {
+      return true
+    }
+    if view.frame != frame { view.frame = frame }
+    if preferredPrimaryColumnWidth != frames[0].width {
+      preferredPrimaryColumnWidth = frames[0].width
+    }
+    if sidebar !== primary {
+      releaseSidebar()
+      primary.willMove(toParent: nil)
+      primary.view.removeFromSuperview()
+      primary.removeFromParent()
+      sidebar = primary
+      preferredDisplayMode = .automatic
+      displayModeButtonVisibility = .automatic
+      presentsWithGesture = true
+      setViewController(primary, for: .primary)
+    }
+    view.layoutIfNeeded()
+    return true
+  }
+
+  private func releaseSidebar() {
+    guard let primary = sidebar, let parent, let host else { return }
+    sidebar = nil
+    setViewController(nil, for: .primary)
+    preferredDisplayMode = .secondaryOnly
+    displayModeButtonVisibility = .never
+    presentsWithGesture = false
+    parent.addChild(primary)
+    host.addSubview(primary.view)
+    primary.didMove(toParent: parent)
+  }
+
+  override func willMove(toParent parent: UIViewController?) {
+    if parent == nil { releaseSidebar() }
+    super.willMove(toParent: parent)
+  }
 
   func clear() {
     guard entry != nil else { return }
@@ -144,6 +195,15 @@ private final class DetailSplit: UISplitViewController, UISplitViewControllerDel
     }
     DispatchQueue.main.async { finish() }
   }
+}
+
+@MainActor func shareSplitColumns(
+  _ primary: UINavigationController, _ secondary: UINavigationController, _ frames: [CGRect]
+) -> Bool {
+  guard #available(iOS 26.0, *), let split = secondary.splitViewController as? DetailSplit else {
+    return false
+  }
+  return split.share(primary, frames: frames)
 }
 
 @MainActor func makeColumnContainer(_ host: SessionView, _ nav: UINavigationController)
