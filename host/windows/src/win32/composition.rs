@@ -19,11 +19,17 @@ pub(super) fn presenter(
 ) -> impl FnMut(&Frame, &[Quad]) -> std::result::Result<(), String> {
     let mut slot = None;
     move |frame, batch| {
-        let pitch = retained::pitch(frame.width, frame.height, frame.pixels.len())?;
-        let area = if batch.is_empty() {
-            retained::content(frame.width, frame.height, &frame.pixels)
+        let (pitch, area) = if batch.is_empty() {
+            let pitch = retained::pitch(frame.width, frame.height, frame.pixels.len())?;
+            (
+                pitch,
+                retained::content(frame.width, frame.height, &frame.pixels),
+            )
         } else {
-            (0, 0, frame.width, frame.height)
+            if frame.width == 0 || frame.height == 0 || !frame.pixels.is_empty() {
+                return Err("supply dimensions alone with a hardware fill batch".into());
+            }
+            (0, (0, 0, frame.width, frame.height))
         };
         retained::submit(
             &mut slot,
@@ -151,8 +157,6 @@ impl Surface {
         let (x, y, width, height) = area;
         let size = (width, height);
         let client = (frame.width, frame.height);
-        let start = y as usize * frame.width as usize + x as usize;
-        let source = &frame.pixels[start..];
         unsafe {
             let changed = self.client != client || self.area != area;
             if self.client != client {
@@ -185,6 +189,8 @@ impl Surface {
             }
             let back: ID3D11Texture2D = self.chain.GetBuffer(0)?;
             if batch.is_empty() {
+                let start = y as usize * frame.width as usize + x as usize;
+                let source = &frame.pixels[start..];
                 // The checked pitch spans one row. The painter stores opaque
                 // 0xFFRRGGBB words, already BGRA in memory on Windows.
                 let region = D3D11_BOX {
