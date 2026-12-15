@@ -55,9 +55,13 @@ pub(super) struct Selected {
     ibex_carrier: bool,
     worker_haptics: bool,
     pub(super) clipboard_writer: bool,
+    /// The plan binds `wakelock`: the archive compiles its holders (`exact_wakelock`) and
+    /// the app links `Wakelock.swift`.
+    pub(super) wakelock: bool,
     pub(super) bar_menus: bool,
     pub(super) date_picker: bool,
     select_control: bool,
+    pub(super) button_metrics: bool,
     links: Option<String>,
 }
 
@@ -186,9 +190,11 @@ impl Selected {
             ibex_carrier: false,
             worker_haptics: false,
             clipboard_writer: false,
+            wakelock: false,
             bar_menus: false,
             date_picker: false,
             select_control: false,
+            button_metrics: false,
             links: None,
         }
     }
@@ -209,13 +215,25 @@ impl Selected {
         manifest: &serde_json::Value,
         standalone: bool,
     ) -> std::result::Result<(), String> {
+        self.button_metrics = super::button_metrics::sized(plan);
+        if self.button_metrics
+            && (!standalone || matches!(self.own, Some(Own::Seed | Own::DynamicCore)))
+        {
+            return Err(super::button_metrics::UNSUPPORTED.into());
+        }
         let local = super::native_views::local::has_calls(plan)
             || super::native_views::local::has_views(plan);
         if local && !standalone {
             return Err("Local Swift providers require a standalone UIKit app".into());
         }
         self.clipboard_writer = super::clipboard::select(plan, manifest, standalone)?;
-        if !local && !self.clipboard_writer {
+        if let Some((_, message)) = exact_apple_stamp::classify::unlinked_wakelock(plan) {
+            if !standalone {
+                return Err(message.into());
+            }
+            self.wakelock = true;
+        }
+        if !local && !self.clipboard_writer && !self.wakelock && !self.button_metrics {
             return Ok(());
         }
         match self.own {
@@ -455,10 +473,13 @@ impl Selected {
             app_module_views: self.packages.local_views(),
             worker_haptics: self.worker_haptics,
             clipboard_writer: self.clipboard_writer,
+            wakelock: self.wakelock,
             bar_menus: self.bar_menus,
             date_picker: self.date_picker,
             select_control: self.select_control,
+            button_metrics: self.button_metrics,
             mac_store: None,
+            mac_store_package: None,
             mac_store_sources: Vec::new(),
         }
     }
@@ -712,6 +733,9 @@ fn recipe_for_plan(directory: &str, plan: &CoreArchivePlan, links: Option<&str>)
     }
     if let Some(links) = links {
         flags.extend(["--cfg", SELECTS]);
+        if plan.button_metrics {
+            flags.extend(["--cfg", "exact_button_metrics"]);
+        }
         if plan.select_control {
             flags.extend(["--cfg", "exact_select_control"]);
         }
@@ -720,6 +744,9 @@ fn recipe_for_plan(directory: &str, plan: &CoreArchivePlan, links: Option<&str>)
         }
         if plan.date_picker {
             flags.extend(["--cfg", "exact_date_input"]);
+        }
+        if plan.wakelock {
+            flags.extend(["--cfg", "exact_wakelock"]);
         }
         if plan.uses_no_std() {
             flags.extend(["--cfg", NO_STD]);
@@ -844,10 +871,13 @@ pub struct CoreArchivePlan {
     pub app_module_views: bool,
     pub worker_haptics: bool,
     pub clipboard_writer: bool,
+    pub wakelock: bool,
     pub bar_menus: bool,
     pub date_picker: bool,
     pub select_control: bool,
+    pub button_metrics: bool,
     pub mac_store: Option<PathBuf>,
+    pub mac_store_package: Option<mac_store::Package>,
     /// Names of app calls routed to the native store.
     pub mac_store_sources: Vec<String>,
 }
@@ -858,6 +888,7 @@ impl CoreArchivePlan {
     pub fn uses_no_std(&self) -> bool {
         !self.development
             && !self.host_requires_std
+            && !self.button_metrics
             && !self.images
             && !self.worlds
             && !self.tier2
@@ -972,6 +1003,15 @@ fn archive_command(
     let mut args = core_archive_recipe(archive_path(&directory)?, plan, generated.as_deref())?;
     let mut cargo = catalogue::device_cargo(&root(), &directory, &mut args)?;
     if let Some(store) = &plan.mac_store {
+        if let Some(package) = &plan.mac_store_package {
+            package.link(
+                out,
+                &plan.target,
+                plan.deployment_target.as_deref(),
+                &mut cargo,
+                &mut args,
+            )?;
+        }
         cargo
             .env("EXACT_MAC_STORE", store)
             .env("EXACT_MAC_STORE_SOURCES", plan.mac_store_sources.join("\n"));

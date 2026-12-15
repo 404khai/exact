@@ -34,7 +34,8 @@ const LINKS: exact_core_plan::Links = exact_core_link::dynamic(COLUMN);
 ))]
 const LINKS: exact_core_plan::Links = exact_core_link::dynamic_images(COLUMN);
 #[cfg(any(not(exact_core_product), exact_apple_world))]
-pub(super) const LINKS: exact_core_plan::Links = exact_core_link::dynamic_images(COLUMN);
+pub(super) const LINKS: exact_core_plan::Links =
+    exact_core_link::dynamic_images(COLUMN).with_wakelock(cfg!(any(exact_wakelock, test)));
 
 /// The session's engine: the core, with what this plan's links select and nothing else.
 #[cfg(all(exact_core_product, not(exact_apple_world)))]
@@ -48,7 +49,12 @@ pub(super) type Interim = exact_core_engine::CoreEngine<
 pub(super) type Interim = exact_core_engine::CoreEngine;
 
 /// Keep per-app and stamped products on the same style metrics.
-pub(super) const COLUMN: Column = Column::Web;
+pub(super) const COLUMN: Column = if cfg!(all(exact_button_metrics, not(exact_core_product))) {
+    // The portable worker harness requests the same UIKit admission as a device.
+    Column::Ios
+} else {
+    Column::Web
+};
 
 fn product(
     plan: impl exact_core_plan::IntoPlan,

@@ -724,3 +724,31 @@ fn cold_protocol_link_reaches_the_routed_provider() -> exact_apple_tool::Result<
     local_fixture::cold_route(app.path(), "ios");
     run_native_panel(&app.path().join("app.contract"), "protocol")
 }
+
+#[cfg(target_os = "macos")]
+#[path = "support/ui.rs"]
+mod xctest;
+
+#[cfg(target_os = "macos")]
+#[test]
+#[ignore = "taps native settings cells on an owned iOS simulator"]
+fn settings_rows_route_each_selection_once() -> exact_apple_tool::Result<()> {
+    use exact_apple_tool::{build, simulator::Simulator};
+    let product = build::build_app_core_from(
+        build::Options {
+            simulator: true,
+            development: false,
+            reference: false,
+        },
+        "settings-rows",
+        &repo_root().join("apple/tool/tests/settings_rows/app.contract"),
+    )?;
+    let mut device = Simulator::named(&format!("settings-rows-{}", std::process::id()))?;
+    let result = device.install(&product).and_then(|()| {
+        let source = include_str!("settings_rows/Observe.swift")
+            .replace("PRODUCT_IDENTIFIER", &product.identifier);
+        xctest::run_xctest(&device, "testSelectRows", &source)
+    });
+    device.delete()?;
+    result
+}

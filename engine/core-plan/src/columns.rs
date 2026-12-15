@@ -43,7 +43,11 @@ pub const COLUMNS: ColumnLink = ColumnLink {
         line: unset_line,
         ..link(exact_num::push_js)
     },
-    kind: support::carried,
+    kind: if support::WAKE_ROWS {
+        support::held_kind
+    } else {
+        support::carried
+    },
     flags,
     state,
     admit,
@@ -72,7 +76,31 @@ fn publish(
         Value::Number(n) => Operand::Number(*n),
         other => other.as_str().map_or(Operand::Other, Operand::Text),
     });
+    // A computed wake request outside its two words is unset and journaled, as a value
+    // of another kind is; the compiler refuses such a literal (LLP 1172.008.001 D2).
+    let operand = match operand {
+        Some(Operand::Text(word))
+            if support::WAKE_ROWS
+                && column == crate::vocab::PropId::Wakelock as u16
+                && !matches!(word, "screen" | "none") =>
+        {
+            Some(Operand::Other)
+        }
+        operand => operand,
+    };
     let ok = turn.set_column(store, id, column, kind, operand)?;
+    #[cfg(exact_button_metrics)]
+    if column == crate::vocab::PropId::ButtonStyle as u16 {
+        use exact_core::style_ir::{StyleOperand, StylePropId, StyleValue};
+        let ordinal = value
+            .and_then(Value::as_str)
+            .and_then(|word| exact_schema::BUTTON_STYLES.iter().position(|&s| s == word));
+        turn.set_style_value(
+            id,
+            StylePropId::BUTTON_STYLE,
+            ordinal.map(|i| StyleOperand::Value(StyleValue::Keyword(i as u16 + 1))),
+        )?;
+    }
     if column == crate::vocab::PropId::ViewBox as u16 {
         let size = if ok {
             value.and_then(Value::as_str).and_then(parse_view_box)
@@ -215,15 +243,20 @@ fn state(properties: &exact_core::scene_delta::Properties) -> (u32, u32) {
     )
 }
 
-/// The kind of the column a property of this ordinal is carried as.
+/// The kind of the column a property of this ordinal is carried as, the admitted wake
+/// request's among them.
 pub fn carried_kind(prop: u16) -> Option<Kind> {
-    support::carried(prop)
+    (COLUMNS.kind)(prop)
 }
 
 /// A range publishes a form-control row even when all its bounds are implicit.
 pub fn needs_columns(p: &Plan) -> bool {
     crate::lists::uses_window(p)
         || authored_columns(p)
+        || (cfg!(any(not(exact_core_product), exact_button_metrics))
+            && p.bindings.iter().any(|b| {
+                b.kind == BindingKind::Style && b.id == crate::vocab::StyleId::ControlSize as u16
+            }))
         || p.nodes.iter().any(|n| {
             crate::sites::form_control(p, &n) == Some(exact_core::layout_seam::LayoutKind::Range)
         })

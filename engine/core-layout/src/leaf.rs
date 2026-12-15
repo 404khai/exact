@@ -16,6 +16,8 @@ use exact_core::{
 };
 use exact_layout::*;
 
+#[cfg(exact_button_metrics)]
+pub(super) mod button;
 mod reservation;
 #[cfg(exact_select_control)]
 mod select;
@@ -151,6 +153,11 @@ impl CoreLeaf {
                                         text_h = text_h.max(rh.raw());
                                     }
                                 }
+                            }
+                            // Native titles round outward. A fractional button can round
+                            // inward on the pixel grid and wrap even a single short word.
+                            if chrome_x > 0 && pts.is_some() {
+                                text_w = text_w.saturating_add(63) / 64 * 64;
                             }
                             let chrome_y = if chrome_x > 0 { 12 * 64 } else { 0 };
                             let max_w = text_w.saturating_add(chrome_x).max(face_w);
@@ -649,7 +656,7 @@ impl super::CoreLayoutDriver {
         (leaf, first_line)
     }
 
-    #[cfg(exact_host_appkit)]
+    #[cfg(any(exact_host_appkit, exact_button_metrics))]
     pub(crate) fn refresh_text_leaves(&mut self) {
         let leaves: Vec<_> = self
             .nodes
@@ -657,6 +664,10 @@ impl super::CoreLayoutDriver {
             .filter_map(|(_, meta)| {
                 let key = meta.key?;
                 let kind = meta.kind;
+                #[cfg(not(exact_host_appkit))]
+                if kind != LayoutKind::Button {
+                    return None;
+                }
                 if meta.is_caption
                     || !self.uses_measured_leaf(kind, &meta.style)
                     || !(kind.is_text() || kind.is_form_control() || kind == LayoutKind::Button)
@@ -1352,9 +1363,12 @@ mod tests {
             operand: StyleOperand::Value(value),
         });
         let row_site = StyleSite::new(StyleIr::compile(&row).unwrap());
-        let widths = |enabled, depth| {
+        let widths = |enabled, depth, point_width: Option<f32>| {
             let mut inputs = SessionInputs::from(1);
             inputs.native_button_sizing = enabled;
+            if let Some(width) = point_width {
+                inputs.measure = Some(Rc::new(move |_| [width, 20., 16.]));
+            }
             let mut s = inputs.session();
             s.set_layout_driver(Some(crate::driver_all_without_inline()));
             let (button, caption, symbol) = s
@@ -1402,10 +1416,15 @@ mod tests {
             assert_eq!(s.layout_output(button).unwrap().rect.width, short);
             (before, short)
         };
-        assert_eq!(widths(false, 0), (64 * 64, 64 * 64));
-        let (long, short) = widths(true, 0);
+        assert_eq!(widths(false, 0, None), (64 * 64, 64 * 64));
+        let (long, short) = widths(true, 0, None);
         assert!(long > 160 * 64 && short < long, "{long} -> {short}");
-        assert_eq!(widths(true, 63), (long, short));
+        assert_eq!(widths(true, 63, None), (long, short));
+
+        // A 41.4 pt title draws at 41⅔ pt on a 3× screen. Both button edges
+        // can round independently, so keep enough room even when centered.
+        assert_eq!(widths(true, 0, Some(41.4)).0, 66 * 64);
+        assert_eq!(widths(true, 0, Some(42.)).0, 66 * 64);
 
         // A symbol alone has the same shrink limit as a titled face.
         for (available, expected) in [(200, 122), (88, 88), (40, 64)] {

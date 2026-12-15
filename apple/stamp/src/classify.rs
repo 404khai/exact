@@ -507,12 +507,37 @@ fn scan_dir(
     Ok(())
 }
 
+/// An initial end position requires a host that answers placement requests
+/// (LLP 1172.002.001). Following later appends is independent.
+pub fn unlinked_list_placement(plan: &Plan) -> Option<(&'static str, &'static str)> {
+    exact_core_plan::lists::starts_at_end(plan).then_some((
+        "list.window-policy",
+        r#"Opening a list with scroll-start="end" requires a per-app UIKit link with list placement. Use scroll-start="start" on this host."#,
+    ))
+}
+
+/// A shared host has no session wake reader (LLP 1172.008.001 D2).
+pub fn unlinked_wakelock(plan: &Plan) -> Option<(&'static str, &'static str)> {
+    exact_core_plan::wakelock_required(plan).then_some((
+        "prop.wakelock",
+        "Omit `wakelock` or build a standalone UIKit app with a wake reader.",
+    ))
+}
+
 fn classify_plan(
     plan: &Plan,
     app_dir: &Path,
     template: &HostTemplate,
     reasons: &mut Vec<NativeReason>,
 ) -> Result<(), StampError> {
+    for (kind, unsupported) in [
+        ("list_placement_unlinked", unlinked_list_placement(plan)),
+        ("wakelock_unlinked", unlinked_wakelock(plan)),
+    ] {
+        if let Some((_, message)) = unsupported {
+            push(reasons, kind, message, Some("app.contract"), None);
+        }
+    }
     if crate::gesture::needs_gesture_bridge(plan) {
         push(
             reasons,
@@ -625,6 +650,13 @@ fn classify_plan(
             Some("modules/apple"),
             None,
         );
+    }
+    if plan
+        .bindings
+        .iter()
+        .any(|b| b.kind == BindingKind::Style && b.id == exact_schema::StyleId::ControlSize as u16)
+    {
+        push(reasons, "button_metrics_required", "A literal -exact-control-size needs a per-app archive with the button metrics for this plan.", Some("app.contract"), None);
     }
     if exact_core_link::plan_uses_material(plan)
         && template.engine == "core"

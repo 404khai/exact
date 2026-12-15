@@ -213,7 +213,7 @@ pub(crate) fn site_css(id: exact_kernel_style::StyleId) -> bool {
     use exact_kernel_style::StyleId::*;
     matches!(
         id,
-        BoxShadow | PressHaptic | FontSmoothing | MaskImage | PositionArea | PositionTryFallbacks
+        BoxShadow | PressHaptic | MaskImage | PositionArea | PositionTryFallbacks
     )
 }
 
