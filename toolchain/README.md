@@ -1,7 +1,7 @@
 # Local toolchain
 
 `python3 toolchain/pack.py DIRECTORY` builds a clean commit with the pinned Rust
-and prepares three archives in a directory origin under the home directory.
+and prepares the selected archives in a directory origin under the home directory.
 The packer builds for its host on Linux x86-64 or ARM64, Apple Silicon, and
 Windows x64. On macOS it verifies that `exact-bootstrap`, `bin/exact`, and
 `bin/bun` each include an ARM64 Mach-O slice, link only
@@ -42,14 +42,13 @@ and packages them with the native evaluator. Hello and TypeScript-only apps
 fetch neither part.
 
 The core contains one Exact executable, `bin/exact`, the generated reference and
-unchanged hello and notes examples. `exact --static-web build APP --out DIRECTORY`
+hello and notes examples, and the [module guide](../modules/AUTHORING.md) with its examples. `exact --static-web build APP --out DIRECTORY`
 runs the existing static builder. `exact --session APP DIRECTORY` starts the
 resident as a separate process. The launcher and release verifier select that mode
 explicitly on the running executable, including when it has been renamed.
 The archive never accepts another Exact executable or a supplied link.
 
-The core manifest pins two optional parts by their own SHA-256 and compressed
-size. `javascript` contains Bun, used by the browser session driver. `browser`
+The core manifest pins optional parts by SHA-256 and compressed size. `javascript` contains Bun, used by the browser session driver. `browser`
 contains the session helper, its relative module imports, app schema and wire-format table.
 `exact open web` requires both parts. Static building measures Brotli inside
 Exact and fetches no parts; hostless hello also needs neither.
@@ -58,6 +57,34 @@ refused before fetching. A wrong hash, size, component or revision is refused
 before its code runs. Fetches are printed as stages on stderr. A browser is not
 bundled. The platform's `ps` command supplies process lease identity. Set `CHROME` to an installed Chrome or Chromium executable. A missing
 browser is refused with that fix before either part is fetched.
+
+## Native builders
+
+Publish the host sets for the apps and profiles the release supports. For
+Android, set `EXACT_ANDROID_EXPORT` to a fresh directory per build and run
+`android/hybrid/build.sh APP --core --profile host-dev --out preview.apk`.
+For a module preview this exports a dynamic host that can read changed
+layouts with the same native facilities. Use `--profile release` for
+specialized release links. Point
+`EXACT_ANDROID_KIT` at a single export or a directory of sibling exports
+when running `toolchain/pack.py`. All exports must share the revision and
+common tools. Each distinct flag selection carries its own emitter.
+
+For macOS, use the same CLI binary that will enter the core. Run
+`exact build macos --export-host-pack` or add `--release`. Set
+`EXACT_MACOS_HOSTS` to the exported `MacHostPack` directory or a parent
+containing one such directory per recipe. Include each recipe once.
+For iOS, supply the device and simulator host descriptors through
+`--external-parts`.
+
+The first build installs the pinned platform part and checks the actual
+links. `--plan` can inspect the available pins without a download. An
+unpublished combination needs a new release from its producer. For local
+phone previews run `exact build ios --profile app-drop` or
+`exact build android --profile app-drop`. Upload the resulting IPA or APK
+separately. The preview commands do not contact AppDrop.
+
+## Pinned toolchains
 
 `app.json` selects `"toolchain": "sha256:<64 lowercase hex digits>"`.
 Run `exact-bootstrap APP ORIGIN CACHE -- ARGS...` for every command.

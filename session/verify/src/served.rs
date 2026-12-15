@@ -97,6 +97,17 @@ pub fn receipt(made: Result<crate::api::Receipt, Refusal>) -> OpenVerdict {
     let receipt = match made {
         Ok(receipt) => receipt,
         Err(Refusal::NoApp(why)) => return refused(explained(ids::SESSION_NO_APP, why)),
+        Err(Refusal::Unanswered(source)) => {
+            let finding = explained(ids::VERIFY_INCOMPLETE, format!(
+                "The hostless walk has no provider for `{source}`. Exercise this call in a build for its target platform."
+            ));
+            return OpenVerdict {
+                result: Value::Null,
+                text: String::new(),
+                findings: vec![finding
+                    .lost("The walk stopped before it could produce a verification receipt.")],
+            };
+        }
         Err(Refusal::Failed(why)) => {
             let argv = ["exact", "version", "--json"];
             let fix = Fix::command("Report this defect", Applicability::None, argv);

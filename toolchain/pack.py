@@ -346,6 +346,26 @@ def pack(origin, hourly=False, external_parts=None, version=None, managed_rust=N
             managed_rust=managed_rust,
         )
 
+def stage_module_guide(core, tracked):
+    # Keep the example paths relative to the guide, including its widget links.
+    guides = {
+        "modules/AUTHORING.md", "apps/shop/app.contract",
+        "toolchain/README.md", "toolchain/guides/store.md",
+        "android/hybrid/tests/assistive/README.md", "android/hybrid/tests/apps.rs",
+        "llp/1172.008.002-reusing-the-native-host.rfc.md",
+    }
+    examples = (
+        "apps/shop/modules/", "apps/stocktake/",
+        "android/hybrid/tests/fixtures/scanner/",
+        "android/hybrid/tests/fixtures/camera-scanner/",
+        "android/hybrid/tests/fixtures/native-calls-demo/",
+    )
+    for name in sorted(tracked):
+        if name in guides or name.startswith(examples):
+            dest = core / "examples" / name
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(ROOT / name, dest)
+
 def stage_mac_sources(core):
     # The imported archive supplies the engine. Xcode still builds the app's Swift surface.
     for pattern in (
@@ -360,19 +380,54 @@ def stage_mac_sources(core):
             dest.parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(source, dest)
 
-def stage_android(core, kit, commit):
-    if (kit / "commit").read_text().strip() != commit:
-        raise SystemExit("toolchain.android-revision: rebuild the Android kit for this revision")
+def host_variants(directory, marker):
+    if (directory / marker).is_file():
+        return [directory]
+    variants = sorted(p for p in directory.iterdir() if p.is_dir())
+    if not variants:
+        raise SystemExit(f"toolchain.host-empty: no host exports in {directory}")
+    return variants
+
+def stage_mac_hosts(part, directory, executable):
+    builder = hashlib.sha256(executable.read_bytes()).hexdigest()
+    index = []
+    for kit in host_variants(directory, "host.json"):
+        record = json.loads((kit / "host.json").read_text())
+        recipe = record["recipe"]
+        if record["format"] != 1 or record["builder"] != builder:
+            raise SystemExit("toolchain.macos-builder: use the CLI being packed to export the host")
+        if not re.fullmatch("[0-9a-f]{64}", recipe) or recipe in index:
+            raise SystemExit("toolchain.macos-recipe: invalid or duplicate host recipe")
+        archive = kit / "host.a"
+        if hashlib.sha256(archive.read_bytes()).hexdigest() != record["archive"]:
+            raise SystemExit("toolchain.macos-archive: the exported host archive changed")
+        dest = part / "macos" / recipe
+        dest.mkdir(parents=True)
+        for name in ("host.a", "host.json"):
+            shutil.copyfile(kit / name, dest / name)
+        index.append(recipe)
+    (part / "macos/index.json").write_text(json.dumps(sorted(index)))
+
+def stage_android(core, directory, commit):
     tools = core / "bin/android"
-    tools.mkdir(parents=True)
-    for name in ("contract", "exact-core-link", "exact-android-tool", "android-link"):
-        dest = tools / name
-        shutil.copyfile(kit / name, dest)
-        dest.chmod(0o755)
-    for name in ("libexact_android.so", "recipe", "selection"):
-        dest = core / "android" / name
-        dest.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copyfile(kit / name, dest)
+    for kit in host_variants(directory, "commit"):
+        if (kit / "commit").read_text().strip() != commit:
+            raise SystemExit("toolchain.android-revision: rebuild the Android kit for this revision")
+        recipe = (kit / "recipe").read_text().strip()
+        flags = (kit / "selection").read_text().rstrip("\n")
+        selection = hashlib.sha256(flags.encode()).hexdigest()
+        for name in ("contract", "exact-core-link", "exact-android-tool", "android-link"):
+            dest = (tools / selection if name == "android-link" else tools) / name
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            if dest.exists() and dest.read_bytes() != (kit / name).read_bytes():
+                raise SystemExit(f"toolchain.android-tools: incompatible tool {name} in host exports")
+            shutil.copyfile(kit / name, dest)
+            dest.chmod(0o755)
+        dest = core / "android/hosts" / selection / recipe
+        if not re.fullmatch("[0-9a-f]{64}", recipe) or dest.exists():
+            raise SystemExit("toolchain.android-recipe: invalid or duplicate host recipe")
+        dest.mkdir(parents=True)
+        shutil.copyfile(kit / "libexact_android.so", dest / "libexact_android.so")
     for name in ("android/hybrid/build.sh", "android/hybrid/compile/ExactProtocol.kt",
                  "modules/packages/clipboard/android/ClipboardText.kt"):
         dest = core / name
@@ -412,8 +467,6 @@ def pack_staged(origin, stage, commit, core_target, executable, built_bootstrap,
     packed_exact.chmod(0o755)
     if core_target == "aarch64-apple-darwin":
         stage_mac_sources(core)
-    if kit := os.environ.get("EXACT_ANDROID_KIT"):
-        stage_android(core, Path(kit), commit)
     # Only the browser session driver runs JavaScript; static builds measure Brotli in process.
     bun_name = "bun.exe" if core_target == WINDOWS_X64 else "bun"
     bun = shutil.which(bun_name)
@@ -429,7 +482,9 @@ def pack_staged(origin, stage, commit, core_target, executable, built_bootstrap,
             target_error=f"toolchain.bun-target: {bun} has no arm64 Mach-O slice; install arm64 Bun and put it on PATH",
         )
         verify_darwin_binary(packed_exact)
-    copy_browser(ROOT, browser, set(command("git", "ls-files").splitlines()))
+    tracked = set(command("git", "ls-files").splitlines())
+    copy_browser(ROOT, browser, tracked)
+    stage_module_guide(core, tracked)
     for app in ("hello", "notes"):
         destination = core / "examples" / app
         destination.mkdir(parents=True)
@@ -462,6 +517,12 @@ def pack_staged(origin, stage, commit, core_target, executable, built_bootstrap,
             raise SystemExit("toolchain.not-reproducible: two packs of the same prepared tree differ")
         return first
     inputs = {"javascript": javascript, "browser": browser, "web-motion": motion}
+    if kit := os.environ.get("EXACT_ANDROID_KIT"):
+        inputs["android-builder"] = stage / "android-builder"
+        stage_android(inputs["android-builder"], Path(kit), commit)
+    if hosts := os.environ.get("EXACT_MACOS_HOSTS"):
+        inputs["macos-host"] = stage / "macos-host"
+        stage_mac_hosts(inputs["macos-host"], Path(hosts), packed_exact)
     if web_bake is not None:
         helper, libraries = web_bake
         evaluator = stage / "web-bake"

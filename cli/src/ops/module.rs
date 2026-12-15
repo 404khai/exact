@@ -28,10 +28,16 @@ pub fn run(request: &Request) -> Outcome {
         Err("Use module new <slug> or module inspect <host> [--receipt <file>].".into())
     };
     match result {
-        Ok(files) => Outcome::new(
-            json!({"package":package,"files":files}),
-            format!("Created {package} in modules/{name}/.\n"),
-        ),
+        Ok(files) => Outcome::new(json!({"package":package,"files":files}), {
+            let mut text = format!("Created {package} in modules/{name}/.\n");
+            if let Some(root) = std::env::var_os("EXACT_TOOLCHAIN_ROOT") {
+                let guide = Path::new(&root).join("examples/modules/AUTHORING.md");
+                if guide.is_file() {
+                    text.push_str(&format!("Guide and examples: {}\n", guide.display()));
+                }
+            }
+            text
+        }),
         Err(reason) => Outcome::refused(vec![Diagnostic::new(ids::CLI_ARGUMENT_MALFORMED, reason)
             .lost("No package was added to app.json.")
             .expected("an unused lowercase slug in an app directory")

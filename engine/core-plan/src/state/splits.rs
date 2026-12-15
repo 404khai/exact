@@ -12,15 +12,39 @@ use crate::vocab::no_std_prelude::*;
 use alloc::collections::BTreeMap;
 use exact_core::style_ir::{Display, StyleOperand, StylePropId, StyleValue};
 use exact_core::{CoreFault, SlotId, Turn};
-use exact_core_eval::routes::{active_split_layout, project_stacks_for_viewport, ViewportGeometry};
+use exact_core_eval::routes::{
+    active_split_layout, project_stacks_for_viewport, ColumnRect, ViewportGeometry,
+};
 use exact_plan::{Plan, Value};
 
 pub use exact_core::layout_seam::OwnerBlock;
 
+#[derive(Clone, Copy)]
+struct PaneBounds {
+    left: i32,
+    width: i32,
+    height: Option<i32>,
+}
+
+fn projected_bounds(column: &ColumnRect) -> Option<PaneBounds> {
+    let units = |px: u32| i32::try_from(px.saturating_mul(64)).unwrap_or(i32::MAX);
+    // AppKit mounts the entry directly in the outlet. Hosts with a native
+    // column container place that container and lay out its child locally.
+    (column.visible && column.width_px > 0).then(|| PaneBounds {
+        left: if cfg!(exact_host_appkit) {
+            units(column.x_px)
+        } else {
+            0
+        },
+        width: units(column.width_px),
+        height: None,
+    })
+}
+
 #[derive(Clone, Default)]
 pub(super) struct SavedPane {
     props: [Option<StyleOperand>; 8],
-    bounds: Option<(i32, Option<i32>)>,
+    bounds: Option<PaneBounds>,
     compact_width: Option<i32>,
     owner: Option<OwnerBlock>,
     clearance: [i32; 4],
@@ -39,7 +63,7 @@ impl SavedPane {
                 (!self.intrinsic_height).then_some(owner.size.height - top - bottom),
             ))
         } else {
-            self.bounds.map(|(w, h)| (0, 0, w, h))
+            self.bounds.map(|b| (b.left, 0, b.width, b.height))
         }
     }
 
@@ -302,7 +326,7 @@ fn set_pane_bounds(
     turn: &mut Turn<'_>,
     saved: &mut BTreeMap<SlotId, SavedPane>,
     slot: SlotId,
-    bounds: Option<(i32, Option<i32>)>,
+    bounds: Option<PaneBounds>,
     compact_width: Option<i32>,
 ) -> Result<(), CoreFault> {
     if bounds.is_none() && compact_width.is_none() && !saved.contains_key(&slot) {
@@ -323,34 +347,26 @@ fn set_pane_bounds(
     Ok(())
 }
 
-fn set_placeholder_width(
+fn set_placeholder_bounds(
     turn: &mut Turn<'_>,
     saved: &mut BTreeMap<SlotId, SavedPane>,
     slot: SlotId,
-    width_px: Option<u32>,
+    bounds: Option<PaneBounds>,
 ) -> Result<(), CoreFault> {
-    match width_px {
-        Some(w) => {
-            turn.set_style_value(
-                slot,
-                StylePropId::DISPLAY,
-                Some(StyleOperand::Value(StyleValue::Display(Display::Flex))),
-            )?;
-            let units = i32::try_from(w.saturating_mul(64)).unwrap_or(i32::MAX);
-            set_pane_bounds(turn, saved, slot, Some((units, None)), None)
-        }
-        None => {
-            turn.set_style_value(
-                slot,
-                StylePropId::DISPLAY,
-                Some(StyleOperand::Value(StyleValue::Display(Display::None))),
-            )?;
-            set_pane_bounds(turn, saved, slot, None, None)
-        }
-    }
+    let display = if bounds.is_some() {
+        Display::Flex
+    } else {
+        Display::None
+    };
+    turn.set_style_value(
+        slot,
+        StylePropId::DISPLAY,
+        Some(StyleOperand::Value(StyleValue::Display(display))),
+    )?;
+    set_pane_bounds(turn, saved, slot, bounds, None)
 }
 
-/// Apply pre-flush column width and modal container bounds constraints to mounted/staged
+/// Apply pre-flush column and modal container bounds to mounted/staged
 /// route panes and activate or hide native `empty=` placeholder boxes in the current `turn`.
 pub(super) fn apply_column_styles(
     plan: &Plan,
@@ -425,21 +441,26 @@ pub(super) fn apply_column_styles(
         return Ok(());
     }
 
-    let mut visit_bounds = BTreeMap::<u64, Option<(i32, Option<i32>)>>::new();
+    let mut visit_bounds = BTreeMap::<u64, Option<PaneBounds>>::new();
     for item in &projected {
         if let Some(group) = item.modal_group {
             let wire_group = u32::try_from(group.saturating_add(1)).unwrap_or(u32::MAX);
             let fit_content = route_uses_fit_content_detent(plan, item.route);
-            let modal_size = state
-                .split_saved_styles
-                .modal_bounds
-                .get(&wire_group)
-                .map(|&(w, h)| (w, (!fit_content).then_some(h)));
+            let modal_size =
+                state
+                    .split_saved_styles
+                    .modal_bounds
+                    .get(&wire_group)
+                    .map(|&(w, h)| PaneBounds {
+                        left: 0,
+                        width: w,
+                        height: (!fit_content).then_some(h),
+                    });
             visit_bounds.insert(item.visit_id, modal_size);
         }
     }
 
-    let mut placeholder_width: Option<u32> = None;
+    let mut placeholder_bounds = None;
     let mut compact = None;
     if has_splits {
         let primary_outlet = outlet_keyed
@@ -496,25 +517,18 @@ pub(super) fn apply_column_styles(
         } else if active.columns.len() > 1 {
             for item in &projected[active.active_start..active.active_end] {
                 if item.modal_group.is_none() {
-                    let width = active
+                    let bounds = active
                         .columns
                         .get(usize::from(item.column))
-                        .filter(|r| r.visible && r.width_px > 0)
-                        .map(|r| {
-                            (
-                                i32::try_from(r.width_px.saturating_mul(64)).unwrap_or(i32::MAX),
-                                None,
-                            )
-                        });
-                    visit_bounds.insert(item.visit_id, width);
+                        .and_then(projected_bounds);
+                    visit_bounds.insert(item.visit_id, bounds);
                 }
             }
-            placeholder_width = active.placeholder.and_then(|(_, col)| {
+            placeholder_bounds = active.placeholder.and_then(|(_, col)| {
                 active
                     .columns
                     .get(usize::from(col))
-                    .filter(|r| r.visible && r.width_px > 0)
-                    .map(|r| r.width_px)
+                    .and_then(projected_bounds)
             });
         }
     }
@@ -529,7 +543,7 @@ pub(super) fn apply_column_styles(
     }
     if has_splits || !outlet_placeholders.is_empty() {
         for &(slot, _) in &outlet_placeholders {
-            set_placeholder_width(turn, saved, slot, placeholder_width)?;
+            set_placeholder_bounds(turn, saved, slot, placeholder_bounds)?;
         }
     }
     Ok(())

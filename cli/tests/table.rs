@@ -743,11 +743,9 @@ fn build_macos_notarization_requires_an_explicit_direct_release_identity() {
 }
 
 #[test]
-fn mac_host_packs_require_one_pinned_release_operation() {
+fn mac_host_packs_require_one_pinned_operation() {
     for bad in [
         "ios --release --export-host-pack",
-        "macos --export-host-pack",
-        "macos --host-pack Pack",
         "macos --release --host-pack Pack --allow-unpinned-host-pack",
         "macos --release --host-pack Pack --export-host-pack",
     ] {
@@ -755,8 +753,13 @@ fn mac_host_packs_require_one_pinned_release_operation() {
         let (refusal, _) = run(&cmd, &[]);
         assert_eq!(refusal.verdict, Verdict::Usage, "{cmd}");
     }
-    for flags in ["--host-pack Pack", "--export-host-pack"] {
-        let cmd = format!("exact build macos --release --plan {flags}");
+    for flags in [
+        "--host-pack Pack",
+        "--export-host-pack",
+        "--release --host-pack Pack",
+        "--release --export-host-pack",
+    ] {
+        let cmd = format!("exact build macos --plan {flags}");
         let (preview, _) = run(&cmd, &[]);
         assert_eq!(
             preview.verdict,

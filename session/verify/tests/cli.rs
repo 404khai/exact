@@ -215,7 +215,7 @@ fn seeded_lost_clear_replays_each_edit_and_reports_the_missing_patch() {
     let app = Copy::of("../../apps/notes", "lost-clear");
     let good = run(&app.0, &["verify"]);
     assert_eq!(
-        good["result"]["verdict"], "incomplete (hostless): 8 held, 0 false, 2 unknown",
+        good["result"]["verdict"], "incomplete (hostless): 9 held, 0 false, 1 unknown",
         "{good:#}"
     );
     assert_eq!(good["result"]["execution"], "zero-defects");
@@ -231,9 +231,9 @@ fn seeded_lost_clear_replays_each_edit_and_reports_the_missing_patch() {
 
     let source = app.0.join("app.contract");
     let good = std::fs::read_to_string(&source).unwrap();
-    let guard = "if isOpen and (hasDraft or loaded)";
+    let guard = "if isOpen && (hasDraft || loaded)";
     assert!(good.contains(guard));
-    std::fs::write(source, good.replace(guard, &format!("{guard} and title != \"\""))).unwrap();
+    std::fs::write(source, good.replace(guard, &format!("{guard} && title != \"\""))).unwrap();
     let envelope = run(&app.0, &["verify"]);
     let properties = envelope["result"]["properties"].as_array().unwrap();
     let verdicts: Vec<_> = properties.iter().map(|p| p["verdict"].as_str().unwrap()).collect();

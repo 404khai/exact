@@ -20,7 +20,10 @@ impl Eq for dyn Part {}
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum Retained {
     Plain(Fields),
-    Extended(Box<(Fields, Vec<Rc<dyn Part>>)>),
+    Extended {
+        own: Option<Box<Fields>>,
+        parts: Vec<Rc<dyn Part>>,
+    },
 }
 
 const _: () = assert!(size_of::<Retained>() == size_of::<Fields>());
@@ -33,25 +36,42 @@ impl Default for Retained {
 impl core::ops::Deref for Retained {
     type Target = Fields;
     fn deref(&self) -> &Fields {
-        match self {
-            Self::Plain(f) => f,
-            Self::Extended(row) => &row.0,
-        }
+        const EMPTY: &Fields = &Fields {
+            role: None,
+            level: None,
+            strings: [const { None }; 13],
+        };
+        self.own().unwrap_or(EMPTY)
     }
 }
 impl core::ops::DerefMut for Retained {
     fn deref_mut(&mut self) -> &mut Fields {
         match self {
             Self::Plain(f) => f,
-            Self::Extended(row) => &mut row.0,
+            Self::Extended { own, .. } => own.get_or_insert_with(Box::default),
         }
     }
 }
 impl Retained {
+    pub(super) fn own(&self) -> Option<&Fields> {
+        match self {
+            Self::Plain(f) => Some(f),
+            Self::Extended { own, .. } => own.as_deref(),
+        }
+    }
+
+    pub(super) fn compact(&mut self) {
+        if let Self::Extended { own, .. } = self {
+            if own.as_deref() == Some(&Fields::default()) {
+                *own = None;
+            }
+        }
+    }
+
     pub(super) fn parts(&self) -> &[Rc<dyn Part>] {
         match self {
             Self::Plain(_) => &[],
-            Self::Extended(row) => &row.1,
+            Self::Extended { parts, .. } => parts,
         }
     }
     pub(crate) fn part<T: Part>(&self) -> Option<&T> {
@@ -69,18 +89,19 @@ impl Retained {
             let mut parts = Vec::new();
             parts.try_reserve_exact(1)?;
             parts.push(value);
-            *self = Self::Extended(Box::new((core::mem::take(fields), parts)));
-        } else if let Self::Extended(row) = self {
-            match (row.1.binary_search_by_key(&bit, |p| p.bit()), value) {
-                (Ok(i), Some(v)) => row.1[i] = v,
+            let own = (*fields != Fields::default()).then(|| Box::new(core::mem::take(fields)));
+            *self = Self::Extended { own, parts };
+        } else if let Self::Extended { own, parts } = self {
+            match (parts.binary_search_by_key(&bit, |p| p.bit()), value) {
+                (Ok(i), Some(v)) => parts[i] = v,
                 (Err(i), Some(v)) => {
-                    row.1.try_reserve_exact(1)?;
-                    row.1.insert(i, v);
+                    parts.try_reserve_exact(1)?;
+                    parts.insert(i, v);
                 }
                 (Ok(i), None) => {
-                    row.1.remove(i);
-                    if row.1.is_empty() {
-                        *self = Self::Plain(core::mem::take(&mut row.0));
+                    parts.remove(i);
+                    if parts.is_empty() {
+                        *self = Self::Plain(own.take().map(|f| *f).unwrap_or_default());
                     }
                 }
                 (Err(_), None) => {}

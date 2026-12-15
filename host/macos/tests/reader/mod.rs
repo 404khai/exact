@@ -25,8 +25,11 @@ fn exercise_reader(worker: bool) {
     )
     .unwrap();
     let mut source = r#"component App:
+  state loads = 0
   state showing = true
   state body = "data:text/html,%3Cstyle%3Ebody{margin:0;height:90px}%3C/style%3EShort"
+  action reveal:
+    loads = loads + 1
   action next:
     body = "data:text/html;charset=utf-8,%3Cstyle%3Ebody{margin:0;height:218px}%3C/style%3EReply%20%E2%9C%93%3Cscript%3Edocument.body.innerText='ran'%3C/script%3E"
   action invalid:
@@ -45,7 +48,8 @@ fn exercise_reader(worker: bool) {
         text "Unsupported"
       button press=reset testId="reset":
         text "Reset"
-      iframe src=body sandbox="" width="100%" testId="inline"
+      text `${loads}` testId="loads"
+      iframe src=body sandbox="" width="100%" testId="inline" load=reveal
       if showing:
         iframe "/message.html" sandbox="" width="100%" testId="message"
 "#.to_owned();

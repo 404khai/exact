@@ -764,8 +764,8 @@ fn seeded_packaged_protocol_routes_match_the_exported_activity() {
         ],
         true,
     );
-    let verify = |fragment: &str| {
-        let mut tools = MockTools::plain(&expected.package, false);
+    let check = |fragment: &str, exports: &str| {
+        let mut tools = MockTools::plain(&expected.package, false).with_android_exports(exports);
         tools.tree.push_str(fragment);
         verify_hybrid_with(
             &apk,
@@ -790,6 +790,14 @@ fn seeded_packaged_protocol_routes_match_the_exported_activity() {
                   E: data (line=29)
                     A: http://schemas.android.com/apk/res/android:scheme(0x01010027)="shop" (Raw: "shop")
 "#;
+    let exports = "Java_exact_android_Native_appCreate T 00001000 00000010\n\
+                   Java_exact_android_Native_createInApp T 00001100 00000010\n\
+                   Java_exact_android_Native_open T 00001200 00000010\n";
+    for required in ["appCreate", "createInApp", "open"] {
+        let err = check(fragment, &exports.replace(required, "missing")).unwrap_err();
+        assert!(err.contains(required), "{err}");
+    }
+    let verify = |fragment: &str| check(fragment, exports);
     verify(fragment).unwrap();
     let filters = &fragment[fragment.find("              E: intent-filter").unwrap()..];
     for bad in [

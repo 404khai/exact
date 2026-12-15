@@ -133,6 +133,8 @@ pub enum Component {
     IosDevHost,
     IosSimHost,
     AndroidHost,
+    AndroidBuilder,
+    MacosHost,
     GameEngine,
     ManagedRust,
     DebugSymbols,
@@ -149,6 +151,8 @@ impl Component {
             "ios-dev-host" => Some(Self::IosDevHost),
             "ios-sim-host" => Some(Self::IosSimHost),
             "android-host" => Some(Self::AndroidHost),
+            "android-builder" => Some(Self::AndroidBuilder),
+            "macos-host" => Some(Self::MacosHost),
             "game-engine" => Some(Self::GameEngine),
             "managed-rust" => Some(Self::ManagedRust),
             "debug-symbols" => Some(Self::DebugSymbols),
@@ -159,6 +163,8 @@ impl Component {
     pub fn validate_pack_target(self, target: &str) -> Result<ArtifactTarget> {
         let parsed = ArtifactTarget::parse(target)?;
         let valid = match self {
+            Self::AndroidBuilder => matches!(parsed, ArtifactTarget::Host(_)),
+            Self::MacosHost => parsed == ArtifactTarget::Host(Target::MacArm64),
             Self::Core | Self::Javascript | Self::WebBake | Self::ManagedRust => {
                 matches!(parsed, ArtifactTarget::Host(_))
             }
@@ -184,6 +190,7 @@ impl Component {
         let host = Target::parse(host_target)?;
         let parsed = self.validate_pack_target(archive_target)?;
         let allowed = match self {
+            Self::AndroidBuilder | Self::MacosHost => parsed == ArtifactTarget::Host(host),
             Self::Core | Self::Javascript | Self::WebBake | Self::ManagedRust => {
                 parsed == ArtifactTarget::Host(host)
             }
@@ -222,6 +229,8 @@ pub enum Use {
     Browser,
     IosDeviceStamp,
     IosSimStamp,
+    AndroidBuild,
+    MacosBuild,
 }
 #[derive(Clone, Debug)]
 pub struct Pack {
