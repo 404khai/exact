@@ -60,10 +60,12 @@ func checkExitSnapshots(
     if mode == "fill" {
       check(pixel.3 == 0 && ghost.backgroundColor != nil, "animated fill baked into exit")
     } else if mode == "shown" {
-      check(pixel.1 > 100 && pixel.2 > 40 && (185...198).contains(pixel.3),
+      check(
+        pixel.1 > 100 && pixel.2 > 40 && (185...198).contains(pixel.3),
         "displayed pixels must composite over paint, got \(pixel)")
     } else {
-      check(pixel.0 > 45 && pixel.1 < 10 && pixel.2 > 75 && (154...166).contains(pixel.3),
+      check(
+        pixel.0 > 45 && pixel.1 < 10 && pixel.2 > 75 && (154...166).contains(pixel.3),
         "fallback must paint the view and its backing exactly once, got \(pixel)")
     }
     session.retireMotion(id)
