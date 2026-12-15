@@ -1030,6 +1030,7 @@ grow = [
   [138, "Present native range sliders and deliver stepped input and change events only in products that select them."],
   [11, "Select option measurement with the UIKit pop-up in generated and reloadable products."],
   [26, "Bind the name to each AppKit session before its worker starts. LLP 1252 section 8."],
+  [102, "Link native playback controls only for UIKit video plans that can show them and preserve the paused playhead when moving between outputs (LLP 1042)."],
 ]
 
 [[piece]]
@@ -1570,6 +1571,7 @@ grow = [
   [4, "Publish the range control row when the bounds and step are implicit."],
   [117, "Measure the widest option in the native pop-up font and invalidate its flex width when labels change."],
   [49, "Resolve internal named links and the Settings shortcut on AppKit and publish the page name. LLP 1212.002 D3."],
+  [6, "Admit UIKit video controls and carry the request with the rest of the playback flags (LLP 1042)."],
 ]
 
 [[piece]]
