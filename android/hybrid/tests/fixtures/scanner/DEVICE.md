@@ -69,10 +69,6 @@ The [canvas accessibility probe](../../assistive/README.md) also passed.
   A double tap submitted `jkt-12` and the service returned `JKT-12`.
 - Frame captured its sample with the grid enabled. Tapping the sun in
   the captured image returned `#FF4F27`. Retake restored the sample.
-- A 540 × 300 pixel button used the host's container clip and accessibility
-  delegate. Only the bottom 60 pixels were visible. Android's accessibility
-  tree reported y=1682 to y=1742. Touching that strip with TalkBack enabled
-  drew the focus outline from y=1442 to y=1742, including the hidden area.
 
 Shop uses recorded replies for `https://shop.example/api`. In the separate
 [Android session test](../../apps.rs),
@@ -80,6 +76,20 @@ Shop uses recorded replies for `https://shop.example/api`. In the separate
 checks the argument to `normalize` and supplies the `ABC42` reply. It advances
 the search timer, checks the outgoing query and opens the Hearthline Jacket
 from the first page of results.
+
+### Clipped TalkBack focus
+
+A separate signed test mounted a 540 × 300 pixel button in
+`ExactNativeViewHost` and exposed only the bottom 60 pixels. Clipping the
+pixels and accessibility node alone left a 300 pixel focus outline.
+With the parent sized to the visible strip, the TalkBack outline and
+Android's accessibility tree agreed. Both spanned y=1682 to y=1742,
+expanded to y=1442 to y=1742 on a double tap and returned to the strip
+on the next double tap.
+
+The scanner's `SurfaceView` passed the same sequence on API 37. It delivered
+one `separate` event per double tap and kept the same 540 × 300 surface
+through both clip changes.
 
 On physical phones, check TalkBack speech, touch exploration and the visible
 focus outline as the scanner scrolls. Verify camera permission, optical focus
