@@ -214,7 +214,10 @@ fn ranges_for_key(
                 call_sites(
                     ctx,
                     exact_core_plan::native_action_entries(ctx.plan),
-                    command,
+                    |op, id| {
+                        op == Opcode::Command
+                            && exact_core_plan::clipboard_command(ctx.plan, ctx.plan.str(id))
+                    },
                 )
             } else {
                 call_sites(ctx, all_actions(ctx.plan), command)
