@@ -144,7 +144,7 @@ extension SessionView {
     } else if isMacGlyphTextView(view) {
       resetRecycledMacGlyphText(view)
     } else if isMacImageView(view) {
-      resetRecycledMacImage(view, newId: newId)
+      resetRecycledMacImage(view, newId: newId, in: snapshot)
     } else if isMacVectorView(view) {
       resetRecycledMacVector(view, newId: newId)
     } else if isMacVideoView(view) {

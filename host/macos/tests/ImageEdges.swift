@@ -251,6 +251,70 @@ extension MacImageLoader {
         precondition(view.layer!.sublayers!.first!.contents as AnyObject? === image.cgImage)
       }
     }
+    // Reusing the node number and generation cannot reuse the old size callback.
+    let path = "assets/" + a
+    let bitmap = view.layer!.sublayers!.first!
+    let previous = view.incarnation
+    view.resetForRecycle(newId: 12, bundledSource: path)
+    precondition(view.incarnation != previous && view.accessibilityLabel() == nil)
+    precondition(bitmap.contents as AnyObject? === first.cgImage)
+    var nextSizes: [CGSize] = []
+    for _ in 0..<2 {
+      view.configure(
+        source: path, kind: 1, fit: 2, tint: nil, label: "Next sender", hintSize: size, scale: 1,
+        loader: loader
+      ) { nextSizes.append($0!) }
+    }
+    precondition(nextSizes == [natural] && view.accessibilityLabel() == "Next sender")
+    // Start a larger request while the small image is still on screen.
+    let large = CGSize(width: 192, height: 192)
+    let pending = CacheKey(path, large, 2, bundled: true)
+    loader.assetWaiters[pending] = [{ _ in }]
+    view.configure(
+      source: path, kind: 1, fit: 2, tint: nil, label: "Loading", hintSize: large, scale: 1,
+      loader: loader
+    ) { _ in fatalError("retired image owner received the pending size") }
+    let replies = loader.assetWaiters.removeValue(forKey: pending)!
+    precondition(replies.count == 2 && view.currentImage === first.cgImage)
+    view.resetForRecycle(newId: 13, bundledSource: path)
+    precondition(view.currentImage == nil && bitmap.contents == nil)
+    view.configure(
+      source: path, kind: 1, fit: 2, tint: nil, label: "Next sender", hintSize: size, scale: 1,
+      loader: loader, onNatural: nil)
+    for reply in replies { reply(.success(second)) }
+    precondition(view.currentImage === first.cgImage, "late reply replaced a recycled image")
+    // The previous row could not upgrade its smaller bitmap. The new row must still try.
+    loader.assetWaiters[pending] = [{ _ in }]
+    view.configure(
+      source: path, kind: 1, fit: 2, tint: nil, label: "Loading", hintSize: large, scale: 1,
+      loader: loader, onNatural: nil)
+    for reply in loader.assetWaiters.removeValue(forKey: pending)! {
+      reply(.failure(CocoaError(.fileReadUnknown)))
+    }
+    precondition(view.currentImage === first.cgImage)
+    view.resetForRecycle(newId: 13, bundledSource: path)
+    loader.remember(second, pending)
+    view.configure(
+      source: path, kind: 1, fit: 2, tint: nil, label: "Retry", hintSize: large, scale: 1,
+      loader: loader, onNatural: nil)
+    precondition(view.currentImage === second.cgImage, "new row skipped a failed resize")
+    view.configure(
+      source: path, kind: 1, fit: 2, tint: .blue, label: "Tinted", hintSize: size, scale: 1,
+      loader: loader, onNatural: nil)
+    view.resetForRecycle(newId: 14, bundledSource: path)
+    precondition(view.currentImage == nil && bitmap.contents == nil, "retained tinted layer")
+    view.configure(
+      source: path, kind: 1, fit: 2, tint: nil, label: "Untinted", hintSize: size, scale: 1,
+      loader: loader, onNatural: nil)
+    precondition(view.currentImage === first.cgImage)
+    view.resetForRecycle(newId: 14, bundledSource: "assets/" + b)
+    precondition(view.currentImage == nil && bitmap.contents == nil, "distinct UTF-8 paths")
+    view.configure(
+      source: url, kind: 0, fit: 2, tint: nil, label: "Remote", hintSize: size, scale: 1,
+      loader: loader, onNatural: nil)
+    precondition(view.currentImage != nil)
+    view.resetForRecycle(newId: 15, bundledSource: url)
+    precondition(view.currentImage == nil && bitmap.contents == nil, "a URL is not a bundle path")
     for kind: UInt32 in [1, 0] {
       view.resetForRecycle(newId: 3 + kind)
       view.frame.size = CGSize(width: 96, height: 96)

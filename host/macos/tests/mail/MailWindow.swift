@@ -807,12 +807,6 @@ extension ExactMacAppDelegate {
       "tab_rows_ms": samples["tab_rows"]!,
     ]
     if observeEdit { report["first_palette_edit_turn"] = firstPaletteEditTurn }
-    func ownedTrackingAreas(_ view: NSView) -> Int {
-      let own = view.trackingAreas.filter {
-        $0.owner is SessionView || $0.owner is SceneBoxView || $0.owner is SceneTextView
-      }.count
-      return own + view.subviews.reduce(0) { $0 + ownedTrackingAreas($1) }
-    }
     report["tracking_areas"] = ownedTrackingAreas(host)
     report["key_loop_rebuilds"] = host.keyLoopRebuildCount
     var usage = rusage()
@@ -846,10 +840,12 @@ extension ExactMacAppDelegate {
       precondition(host.currentCursor == .pointingHand)
       point("thread-198")
       until("move to previous row") { find("archive-198") != nil && find("archive-199") == nil }
-      moveList(to: 0)
-      precondition(host.hoveredNode == nil)
-      settle()
-      until("retire hovered row") { find("thread-198") == nil }
+      checkAvatarReuse(host) {
+        moveList(to: 0)
+        precondition(host.hoveredNode == nil)
+        settle()
+        until("retire hovered row") { find("thread-198") == nil }
+      }
       moveList(to: axis.maximum)
       settle()
       until("return to previously hovered row") { find("thread-198") != nil }
