@@ -41,10 +41,16 @@ extension ExactMacAppDelegate {
     waitFor("link activation") { clicked }
     RunLoop.main.run(until: Date().addingTimeInterval(0.1))
     precondition(web.url?.fragment == nil, "guest was allowed to navigate")
-    for (width, height): (CGFloat, Float) in [(470, 486), (800, 312)] {
+    // Each size changes the layout of the same guest without replacing its document.
+    for (width, height): (CGFloat, Float) in [
+      (470, 486), (750, 312), (600, 150), (650, 160), (700, 145), (525, 190),
+      (410, 106), (800, 312),
+    ] {
       window.setContentSize(NSSize(width: width, height: 640))
       window.layoutIfNeeded()
-      waitFor("height after resize") { host.snapshot?.node(id)?.height == height }
+      waitFor("height \(height) after resizing to \(width)") {
+        host.snapshot?.node(id)?.height == height
+      }
       precondition(host.views[id] === reader && reader.subviews.first === web)
       window.layoutIfNeeded()
       precondition(web.frame == reader.bounds, "guest width differs from frame")

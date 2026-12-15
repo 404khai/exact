@@ -64,7 +64,22 @@ fn exercise_reader(worker: bool) {
     }
     fs::write(app.path().join("app.contract"), source).unwrap();
     fs::write(app.path().join("message.html"), r#"<style>
-body { margin: 0 } p { margin: 0; height: 312px } @media(max-width: 550px) { p { height: 486px } }
+body { margin: 0 } p { margin: 0; height: 312px }
+@media (max-width: 440px) {
+  body { height: 80px; border: 6px solid }
+  p { height: 100px }
+}
+@media (min-width: 441px) and (max-width: 500px) { p { height: 486px } }
+@media (min-width: 501px) and (max-width: 550px) {
+  p { position: absolute; top: 50px; height: 140px }
+}
+@media (min-width: 551px) and (max-width: 625px) { p { float: left; height: 150px } }
+@media (min-width: 626px) and (max-width: 675px) { p { margin: 23px 0 37px; height: 100px } }
+@media (min-width: 676px) and (max-width: 725px) {
+  html { padding: 7px 0 31px; border: 3px solid }
+  p { height: 100.25px }
+}
+@media (min-width: 726px) and (max-width: 775px) { html { height: 100% } }
 </style><p><a href="about:blank#jump">Local message</a></p><script>document.body.innerHTML = 'Script ran'</script>"#).unwrap();
     let _home = exercise_window(
         app.path(),
