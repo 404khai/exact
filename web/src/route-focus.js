@@ -37,3 +37,32 @@ function routeJump(changed,hash){
   });
 }
 /*}else{*//*}stack-hash*/
+/*shell-travel{*//* A refreshed row can disappear for one or more turns. Keep its focus only
+while the visit, public ID and row key still match and no user has moved on. */
+let routeControl;
+r.addEventListener('focusin',({target})=>{
+  const key=target.dataset?.k;
+  routeControl=target.id&&target.tabIndex>=0&&key?.includes('[')?
+    {id:target.id,key,node:target}:null;
+},true);
+r.addEventListener('focusout',({target})=>{
+  if(routeControl?.node===target)queueMicrotask(()=>{
+    if(routeControl?.node===target&&target.isConnected&&document.activeElement!==target)routeControl=null;
+  });
+},true);
+for(const type of ['pointerdown','keydown','wheel'])
+  r.addEventListener(type,()=>{if(!routeControl?.node?.isConnected)routeControl=null},{capture:true,passive:true});
+function routeKeepControl(moved){
+  if(moved){routeControl=null;return}
+  const saved=routeControl;
+  if(!saved||saved.node?.isConnected||saved.waiting)return;
+  saved.node=null;
+  saved.waiting=true;
+  requestAnimationFrame(()=>{
+    saved.waiting=false;
+    if(routeControl!==saved||!r.isConnected||document.activeElement!==document.body)return;
+    const node=r.getRootNode().getElementById(saved.id);
+    if(node?.dataset.k===saved.key&&r.contains(node)&&routeVisible(node))node.focus({preventScroll:true});
+  });
+}
+/*}else{*//*}shell-travel*/

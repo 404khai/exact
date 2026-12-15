@@ -1308,7 +1308,7 @@ fn lower_checked(
                     None
                 }
                 Opcode::StoreSlot if plan.router.is_some_and(|r| r.0 == id) => {
-                    let value = pop(&mut stack)?;
+                    let mut value = pop(&mut stack)?;
                     if let Some(nav) = navigation.as_mut() {
                         nav.forwards = Some(
                             nav.forwards.is_none()
@@ -1318,7 +1318,12 @@ fn lower_checked(
                                 && joins.is_empty(),
                         );
                     }
-                    statements.push_str(&format!("nav={};", value.js));
+                    if defer_writes {
+                        materialize(format!("$s{}", i.pc), &mut value, &mut statements);
+                        statements.push_str(&format!("$stores.push(()=>nav={});", value.js));
+                    } else {
+                        statements.push_str(&format!("nav={};", value.js));
+                    }
                     None
                 }
                 Opcode::StoreSlot => {

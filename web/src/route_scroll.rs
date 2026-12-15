@@ -364,6 +364,12 @@ pub(crate) fn scroll_session(
             let source = include_str!("route-recorded-paths.js");
             format!("const pathFields=['focus','focusVisit','focusFrame','scroll'],privateKey={pattern};{source}")
         });
+    let shell_travel = plan.facts.route_options.client_shell
+        && plan.route_guards.is_empty()
+        && plan
+            .handlers
+            .iter()
+            .any(|h| h.event == exact_plan::EventKind::Navigate);
     let source = [
         paths.as_deref().unwrap_or_default(),
         &crate::routes::session_template()?,
@@ -381,16 +387,12 @@ function routeRestore(record=/*private-rows{*/entryPaths/*}else{*/current/*}priv
         include_str!("route-commit.js"),
         "  ",
         if retained { "/*native-pop{*/if(!target)/*}else{*//*}native-pop*/routeScrollConfirm(tabChanged,top);" } else { "" },
+        // A query edit within the same visit keeps the current reading position.
+        if shell_travel && !kinds.is_empty() { "if(prev?.[0]!==top[0]||prev?.[5]!==top[5])" } else { "" },
         &select_template(commit, "tabs", crate::routes::expanded(plan)),
         include_str!("route-receipt.js"),
     ]
     .concat();
-    let shell_travel = plan.facts.route_options.client_shell
-        && plan.route_guards.is_empty()
-        && plan
-            .handlers
-            .iter()
-            .any(|h| h.event == exact_plan::EventKind::Navigate);
     let source = select_template(&source, "shell-travel", shell_travel);
     let source = select_template(&source, "stack-hash", plan.facts.route_options.stack_hash);
     let source = select_template(&source, "private-rows", paths.is_some());

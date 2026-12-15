@@ -142,6 +142,7 @@ component App:
     nav = push(nav, "/items/123")
   action resize:
     size = 360
+    nav = replace(nav, "/items/123?mode=wide")
   view:
     main navigationKey=top(nav).id.toString() navigationBack="back" navigate=follow:
       for entry in stack(nav) key=entry.id:
@@ -154,6 +155,9 @@ component App:
         if entry.name == "item":
           column navigationKey=entry.id.toString() testId="detail":
             text entry.url
+            text searchParam(entry, "mode")
+            scroll testId="notes" height=70:
+              text "Note" height=480 flex-shrink=0
             link href="/":
               text "Overview"
 `;
@@ -174,7 +178,11 @@ component App:
         expect((await detail.boundingBox()).x).toBe(330);
         await page.evaluate(() => new Promise(requestAnimationFrame));
         expect(await list.locator(':focus').allTextContents()).toEqual(['Show']);
+        const notes = page.getByTestId('notes');
+        expect(await notes.evaluate(el => { el.scrollTop = 80; return el.scrollTop; })).toBe(80);
         await page.getByRole('button',{name:'Resize'}).click();
+        await page.evaluate(() => new Promise(requestAnimationFrame));
+        expect(await notes.evaluate(el => el.scrollTop)).toBe(80);
         expect((await detail.boundingBox()).x).toBe(360);
         await page.setViewportSize({width:480,height:640});
         await list.waitFor({state:'hidden'});
@@ -246,14 +254,18 @@ component App:
     nav = go(nav, url)
   action menu:
     showPopover("picker", source="trigger")
+  state previous = ""
   action show:
+    let prior = top(nav).name
     hidePopover("picker")
     nav = open(nav, "/items/new?tag-12=%26two#details")
+    previous = prior
   view:
     main navigationKey=top(nav).id.toString() navigate=follow:
       text top(nav).name testId="route"
       text top(nav).url testId="address"
       text arrived testId="arrived"
+      text previous testId="previous"
       text fragment(top(nav)) testId="hash"
       if top(nav).name == "create" && viewport.width > 0:
         text "Details" id="details"
@@ -263,6 +275,8 @@ component App:
       for entry in stack(nav) key=entry.id:
         column navigationKey=entry.id.toString() testId=entry.name:
           text entry.name
+          if entry.name == "item" && viewport.width >= 900:
+            button "Actions" id="row-actions" testId="actions" press=menu
       column popover="manual" id="picker":
         button "Show" press=show
         text viewport.width.toString()
@@ -281,8 +295,23 @@ component App:
         expect(await page.locator('#picker').count()).toBe(1);
         expect(await read(page,'address')).toBe('/items/newer?tag-99=old&tag=first');
         expect(await read(page,'hash')).toBe('first');
+        const resize=width=>page.setViewportSize({width,height:720});
+        const actions=page.getByTestId('actions');
+        await resize(1200);
+        await actions.focus();
+        await resize(800);
+        await actions.waitFor({state:'detached'});
+        await resize(1200);
+        await actions.and(page.locator(':focus')).waitFor({timeout:2000});
+        await resize(800);
+        await actions.waitFor({state:'detached'});
+        await page.locator('#other').focus();
+        await resize(1200);
+        await actions.waitFor();
+        expect(await page.evaluate(()=>document.activeElement.id)).toBe('other');
         await page.getByRole('button',{name:'Choose'}).click();
         await page.getByRole('button',{name:'Show'}).click();
+        expect(await read(page,'previous')).toBe('item');
         expect(await read(page,'route')).toBe('create');
         expect(await read(page,'hash')).toBe('details');
         await page.locator('#details:focus').waitFor();

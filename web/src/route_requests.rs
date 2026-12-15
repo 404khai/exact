@@ -377,7 +377,11 @@ fn js(t: &Term) -> String {
         Term::If(c, a, b) => format!("({}?{}:{})", js(c), js(a), js(b)),
         Term::Record(fields) => format!(
             "[{}]",
-            fields.iter().map(|(_, v)| js(v)).collect::<Vec<_>>().join(",")
+            fields
+                .iter()
+                .map(|(_, v)| js(v))
+                .collect::<Vec<_>>()
+                .join(",")
         ),
         Term::OptSome(inner) => js(inner),
     }
