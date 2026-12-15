@@ -300,15 +300,10 @@ where
         let core = session.core();
         let row = session.reader().get(slot)?;
         let layout = row.layout?;
-        let (x, y, width, height) = (
-            layout.rect.x as f32 / 64.,
-            layout.rect.y as f32 / 64.,
-            layout.rect.width as f32 / 64.,
-            layout.rect.height as f32 / 64.,
-        );
+        let [_, _, width, height] = core.host_frame(&row);
         let content = DrawBox {
-            x,
-            y,
+            x: 0.,
+            y: 0.,
             width,
             height,
         };
@@ -1112,6 +1107,13 @@ component App
             .find(|n| n.node == identity.node)
             .unwrap();
         assert_eq!(identity.generation, mounted.generation);
+        assert!(mounted.y > 0.);
+        let content = pub_draw.drawings[0].content;
+        assert_eq!((content.x, content.y), (0., 0.));
+        assert_eq!(
+            (content.width, content.height),
+            (mounted.width, mounted.height)
+        );
         assert_eq!(
             engine.refuse_canvas(&pub_draw.acknowledgement),
             Verdict::Accepted
