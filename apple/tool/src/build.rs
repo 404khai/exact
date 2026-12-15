@@ -719,6 +719,7 @@ fn build_at(
         }
         own.register(
             &plan,
+            Some(&map),
             navigation,
             images,
             native_hints,
