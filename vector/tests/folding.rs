@@ -12,8 +12,11 @@ impl StyledPlatform for Text {
     }
 }
 fn source(condition: &str, functions: &str, runtime: bool) -> String {
+    // Keep the runtime oracle's condition inside the drawing. An empty group
+    // adds no path and prevents lifting a sole conditional into a root region.
+    let sibling = if runtime { "      g\n" } else { "" };
     format!(
-        "{functions}\ncomponent App\n  state argument = true\n  view\n    svg width=24 height=24 viewBox=\"0 0 24 24\"\n      if {}\n        circle r=1\n      else\n        circle r=2\n",
+        "{functions}\ncomponent App\n  state argument = true\n  view\n    svg width=24 height=24 viewBox=\"0 0 24 24\"\n{sibling}      if {}\n        circle r=1\n      else\n        circle r=2\n",
         if runtime { format!("argument && ({condition})") } else { condition.to_string() }
     )
 }

@@ -187,6 +187,7 @@ pub fn lower_plan<'a>(plan: &'a Plan, seed: Option<&'a dyn Fn(&str) -> String>) 
         if let Some(p) = r.parent {
             let reason = match (r.kind, value(plan, r.key)) {
                 (RegionKind::When, Value::Str(diagnostic)) => diagnostic.to_owned(),
+                (RegionKind::Each, _) => "a `for` loop inside an SVG".to_owned(),
                 _ => format!("{:?} condition: {}", r.kind, operand(plan, r.subject)),
             };
             regions.entry(p.0).or_insert_with(Vec::new).push(reason);

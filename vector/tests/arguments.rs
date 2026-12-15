@@ -556,3 +556,12 @@ fn kept_svg_runtime_conditions_do_not_claim_constancy() {
     }
     assert!(failures.is_empty(), "{}", failures.join("\n"));
 }
+
+#[test]
+fn drawing_a_shape_for_each_row_names_the_unsupported_loop() {
+    let source =
+        "component App:\n  view:\n    svg width=24 height=24:\n      for k in range(2) key=k:\n        circle r=4\n";
+    let plan = contract::compile(source).unwrap();
+    let error = exact_vector::bake(&plan).unwrap_err();
+    assert!(error.contains("`for` loop inside an SVG"), "{error}");
+}
