@@ -1030,6 +1030,7 @@ grow = [
   [138, "Present native range sliders and deliver stepped input and change events only in products that select them."],
   [11, "Select option measurement with the UIKit pop-up in generated and reloadable products."],
   [26, "Bind the name to each AppKit session before its worker starts. LLP 1252 section 8."],
+  [45, "Refresh UIKit paint when a route inherits a new scheme and apply selected window scheme commands (LLP 1258.001 D3 and 1258.003 D4)."],
 ]
 
 [[piece]]

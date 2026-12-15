@@ -25,23 +25,43 @@ pub(super) fn emit_drain(
     );
 }
 
+#[derive(Default)]
+pub(super) struct Commands {
+    pub field_drain: bool,
+    pub share: bool,
+    pub reveal: bool,
+    pub scheme: bool,
+}
+
 pub(super) fn emit(
     inputs: Option<CapturedInputs>,
-    has_drain: bool,
-    share: bool,
-    reveal: bool,
+    commands: Commands,
     sources: &mut Vec<PathBuf>,
     header: &mut String,
     swift: &mut String,
 ) {
-    if !has_drain && (share || reveal) {
+    if !commands.field_drain && (commands.share || commands.reveal || commands.scheme) {
         emit_drain(inputs, sources, header, swift);
     }
-    if share {
+    if commands.scheme {
+        swift.push_str(
+            r#"extension SessionView {
+  func applyWindowScheme(_ argument: UInt32) {
+    if let style = UIUserInterfaceStyle(rawValue: Int(argument)),
+      let window, window.overrideUserInterfaceStyle != style
+    {
+      window.overrideUserInterfaceStyle = style
+    }
+  }
+}
+"#,
+        );
+    }
+    if commands.share {
         sources.push(crate::root().join("apple/swift/ShareRequest.swift"));
         sources.push(crate::root().join("apple/swift/Share.swift"));
     }
-    if reveal {
+    if commands.reveal {
         sources.push(crate::root().join("apple/swift/Reveal.swift"));
     }
 }
@@ -69,9 +89,12 @@ fn a_share_without_a_field_selects_one_acknowledged_command_drain() {
         }
         emit(
             Some(inputs),
-            field_drain,
-            true,
-            true,
+            Commands {
+                field_drain,
+                share: true,
+                reveal: true,
+                scheme: true,
+            },
             &mut sources,
             &mut header,
             &mut registry,
@@ -100,9 +123,10 @@ fn a_reveal_without_fields_or_sharing_selects_the_session_drain() {
     let (mut header, mut registry, mut sources) = (String::new(), String::new(), Vec::new());
     emit(
         None,
-        false,
-        false,
-        true,
+        Commands {
+            reveal: true,
+            ..Default::default()
+        },
         &mut sources,
         &mut header,
         &mut registry,
