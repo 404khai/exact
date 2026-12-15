@@ -811,8 +811,8 @@ fn build_macos(
     )
 }
 
-/// `exact push [--profile <...>] [--recovery <json>] [--candidate <json>]`: validates E7 profile
-/// and E4 Beta/GA persisted-state evolution admission before publishing a signed OTA update.
+/// Validate a profile and optional recovery pair. Only an explicit preflight
+/// may pass while this CLI lacks a signed OTA publisher (LLP 1209.002 D2).
 pub fn push(request: &Request) -> Outcome {
     let profile_raw = request.string("profile").unwrap_or("app-store");
     let profile = match DistributionProfile::parse(profile_raw) {
@@ -820,6 +820,12 @@ pub fn push(request: &Request) -> Outcome {
         Err(refusal) => return profile_refusal(profile_raw, refusal),
     };
     let mut verdict = "admitted-no-evolution-check";
+    if request.path("recovery").is_some() != request.path("candidate").is_some() {
+        return Outcome::refused(vec![Diagnostic::new(
+            ids::CLI_MISSING_ARGUMENT,
+            "Pass both --recovery and --candidate to check rollback safety.",
+        )]);
+    }
     if let (Some(rec_path), Some(cand_path)) = (request.path("recovery"), request.path("candidate"))
     {
         let read = |p: &std::path::Path| -> Result<EvolutionManifest, String> {
@@ -849,13 +855,27 @@ pub fn push(request: &Request) -> Outcome {
         }
         verdict = "rollback-safe";
     }
+    if !request.flag("check") {
+        return Outcome::refused(vec![Diagnostic::new(
+            ids::PUSH_UNAVAILABLE,
+            "This CLI cannot publish over-the-air updates. No update was uploaded.",
+        )
+        .fix(Fix::command(
+            "Check the distribution profile locally without publishing",
+            Applicability::PossiblyWrong,
+            ["exact", "push", "--check", "--profile", profile.as_str()],
+        ))]);
+    }
     Outcome::new(
         json!({
             "profile": profile.as_str(),
             "admitted": true,
             "verdict": verdict,
         }),
-        format!("push ({}): {verdict}", profile.as_str()),
+        format!(
+            "Local check ({}) completed with {verdict}. No update was published.",
+            profile.as_str()
+        ),
     )
 }
 

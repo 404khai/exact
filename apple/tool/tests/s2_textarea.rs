@@ -522,6 +522,42 @@ struct TextAreaProbeMain {
       "after IME composition ends, postponed engine value must settle; got \(String(describing: area.text))"
     )
 
+    // Drive UIKit's own edit callbacks through overflow and back. The mock
+    // scene acknowledges each accepted value before the next keystroke.
+    s.hints[2]!.content_sizing = 1
+    area.frame.size.height = 100
+    for insets: ExactSceneFieldInsets in [
+      .init(top: 3, right: 7, bottom: 5, left: 19),
+      .init(top: 0, right: 0, bottom: 0, left: 0),
+    ] {
+      s.insets[2] = insets
+      s.texts[2] = "A"
+      host.fieldFace(2)
+      area.selectedRange = NSRange(location: 1, length: 0)
+      let original = area.frame
+      for lines in [2, 3, 4, 5, 6, 5, 4, 3, 2, 1] {
+        let count = g_posted_texts.count
+        if lines > area.text.count { area.insertText("\n") } else { area.deleteBackward() }
+        let expected = "A" + String(repeating: "\n", count: lines - 1)
+        check(g_posted_texts.count == count + 1 && g_posted_texts.last?.1 == expected,
+          "each insert or delete must deliver the complete value once")
+        s.texts[2] = expected
+        host.fieldFace(2)
+        host.settleFields()
+        area.setNeedsLayout()
+        area.layoutIfNeeded()
+        check(area.selectedRange == NSRange(location: lines, length: 0),
+          "acknowledging a growing edit moved the caret")
+        check(area.frame == original, "the editor must leave frame ownership to layout")
+        if lines == 6 { check(area.isScrollEnabled, "editing through the cap must enable scrolling") }
+        if lines == 1 {
+          check(!area.isScrollEnabled && area.contentOffset == .zero,
+            "deleting back to one line must return scrolling to the parent")
+        }
+      }
+    }
+    s.hints[2]!.content_sizing = 0
+
     // 5. Readonly & disabled gating (`isEditable`, `shouldChangeTextIn`).
     s.nodes[2] = ExactSceneNode(
       node: 2, generation: 1,

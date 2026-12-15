@@ -403,6 +403,7 @@ grow = [
   [7, "Locate rejected Contract tools at their declared names."],
   [10, "Report each build target’s mode or missing prerequisite in terminal setup from the same host matrix as JSON (LLP 1209.002 D1)."],
   [8, "Give ranged list and native binding refusals a concrete repair (LLP 1258.003)."],
+  [20, "Require an explicit OTA preflight, refuse unavailable publication and reject a lone evolution manifest (LLP 1209.002 D2)."],
 ]
 
 [[piece]]
@@ -1065,6 +1066,7 @@ grow = [
   [11, "Let a new paint layer join the live press release on the same clock (LLP 1172.012 E1)."],
   [1, "Keep gesture and sibling updates in the same UIKit frame (LLP 1215.003 D4)."],
   [4, "Explain how to separate a scale pivot from rotation in Apple preflight and admission (LLP 1172.012 E1)."],
+  [102, "Link native playback controls only for UIKit video plans that can show them and preserve the paused playhead when moving between outputs (LLP 1042)."],
   [45, "Refresh UIKit paint when a route inherits a new scheme and apply selected window scheme commands (LLP 1258.001 D3 and 1258.003 D4)."],
 ]
 
@@ -1646,6 +1648,8 @@ grow = [
   [117, "Measure the widest option in the native pop-up font and invalidate its flex width when labels change."],
   [49, "Resolve internal named links and the Settings shortcut on AppKit and publish the page name. LLP 1212.002 D3."],
   [1, "Preserve the haptic refusal alongside native motion refusals when controls are linked (LLP 1172.012 E1)."],
+  [6, "Admit UIKit video controls and carry the request with the rest of the playback flags (LLP 1042)."],
+  [11, "Keep the mounted AppKit list edge ready for a second turn within the previous row span (LLP 1190 C10)."],
 ]
 
 [[piece]]
@@ -2306,6 +2310,7 @@ seeded = "cargo test --manifest-path game/Cargo.toml -p exact-game-web -p exact-
 interface = "game/web/src/lib.rs"
 ceiling = 5097
 grow = [
+    [7, "Reject replies during worker shutdown and share runtime limits between the build and its test (LLP 1183.011 B10)."],
     [10, "Settle pending calls and discard late replies at embedded worker retirement (LLP 1183.011 B10)."],
     [12, "Expose schema-checked game messages and live render scale on a ready embed handle."],
     [7, "Allow development web pages to opt out of GPU timestamps via page.timestamps = false or --no-timestamps."],
@@ -3252,6 +3257,9 @@ grow = [
   [66, "Keep full-screen route groups in the presenting AppKit pane and restore their invoking control. LLP 1252 D3."],
   [42, "Use the document Tab rules inside each active AppKit sheet. LLP 1252 D3."],
   [51, "Move pointer tracking, hit testing and gesture delivery with the active AppKit route sheet. LLP 1252 D3."],
+  [38, "Keep the captured AppKit row live only through its own presentation and final pointer callbacks. LLP 1252 D3."],
+  [2, "Release the captured cursor before publishing the final mouse events. LLP 1252 D3."],
+  [103, "Share box border rendering with Mac fields and retain separate edges through editing and resize (LLP 1252 D3)."],
 ]
 
 [[piece]]

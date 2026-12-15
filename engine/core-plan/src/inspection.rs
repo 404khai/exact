@@ -923,7 +923,8 @@ pub(super) fn inspect_selected<const DATA: bool, const SELECT: u32>(
                 {
                     mapped("node.Audio".into(), 1);
                 }
-                if b.id == crate::vocab::PropId::Controls as u16
+                if host != AdmissionHost::UIKit
+                    && b.id == crate::vocab::PropId::Controls as u16
                     && literal_value(p, &b) != Some(exact_plan::Value::Bool(false))
                 {
                     mapped("value.prop.controls".into(), 1);
@@ -1417,7 +1418,25 @@ pub(super) fn inspect_selected<const DATA: bool, const SELECT: u32>(
     }
     #[cfg(exact_native)]
     if let Some(native) = links.native.filter(|_| native_required != 0) {
-        native.admit(p, &mut a);
+        native.admit(
+            p,
+            native_tables::uikit_scene(host, links.style_column),
+            &mut a,
+        );
+    }
+    #[cfg(not(any(exact_native, exact_core_no_std)))]
+    if a.used.contains_key("prop.navigationDetent") || a.used.contains_key("prop.navigationGrabber")
+    {
+        for node in p.nodes.iter() {
+            for b in node
+                .bindings
+                .iter()
+                .map(|id| p.binding(id))
+                .filter(|b| b.kind == BindingKind::Prop)
+            {
+                native_tables::check_sheet(p, &node, &b, host == AdmissionHost::UIKit, &mut a);
+            }
+        }
     }
     if DATA
         && !p.fetches.is_empty()

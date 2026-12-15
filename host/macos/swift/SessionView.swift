@@ -60,8 +60,10 @@ final class SessionView: NSView {
         editorIdle = AppEditorIdle()
         openingKeys.cancel()
         shortcutInput.cancel()
-        pointerInput.end(self)
-        leavePointer()
+        if pointerRoot === self {
+          pointerInput.end(self)
+          leavePointer()
+        }
       }
       if isWindowKey && !oldValue { prepareMacShortcutEditor(self) }
       if oldValue != isWindowKey { publishWindowPage(self) }
@@ -230,9 +232,10 @@ final class SessionView: NSView {
 
   func movePointerTracking(from previous: NSView) {
     let root = pointerRoot
-    guard root !== previous, let area = rootTrackingArea else { return }
+    guard root !== previous else { return }
     pointerInput.cancel()
     leavePointer()
+    guard let area = rootTrackingArea else { return }
     previous.removeTrackingArea(area)
     root.addTrackingArea(area)
   }
@@ -435,6 +438,7 @@ final class SessionView: NSView {
       settleMacAccessory(self)
       viewport.applied(self, session, revision)
       routeSheets.settle(self)
+      pointerInput.revalidate(self)
       acknowledgeAppHostCommands(self, session, &ack)
       drainClipboardWrites(self)
       drainAppWindowIntents(self)

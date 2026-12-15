@@ -513,7 +513,7 @@ fn every_verb_passes_with_an_envelope_its_schema_accepts() {
                 ),
             ],
         ),
-        ("exact push --profile app-store", &[]),
+        ("exact push --check --profile app-store", &[]),
         (
             "exact symbolicate fault.json --symbols symbols.json",
             &[

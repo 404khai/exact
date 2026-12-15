@@ -218,6 +218,7 @@ final class MacRouteSheet: NSWindow {
   }
 
   func end(live: Bool) {
+    if let host, host.pointerRoot === pane { host.pointerInput.cancel() }
     appearanceObservation = nil
     observation = nil
     pane.onLayout = nil
@@ -244,7 +245,7 @@ final class MacRouteSheet: NSWindow {
   }
 
   override func sendEvent(_ event: NSEvent) {
-    if let host = inputHost, host.pointerInput.route(host, event) { return }
+    if let host = inputHost, host.pointerInput.route(host, event, from: self) { return }
     super.sendEvent(event)
   }
 

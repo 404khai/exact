@@ -456,6 +456,36 @@ fn refuses_uikit_unpresented_aria_roles_and_admits_presented_roles() {
 }
 
 #[test]
+fn ios_links_sheet_properties_only_on_dialogs() {
+    let source = r#"component App:
+  view:
+    main:
+      button commandfor="sheet" command="show-modal":
+        text "Open"
+      dialog id="sheet" navigationDetent="medium large" navigationGrabber="visible":
+        text "Contents"
+"#;
+    let (dir, plan) = compile_ios_plan(source);
+    admit_ios_plan(&plan, dir.path(), false).unwrap();
+    let (dir, column) = compile_ios_plan(
+        r#"component App:
+  view:
+    main:
+      column navigationDetent="medium large" navigationGrabber="visible":
+        text "Contents"
+"#,
+    );
+    let refused = admit_ios_plan(&column, dir.path(), false).unwrap_err();
+    assert!(
+        refused
+            .iter()
+            .any(|r| r.key.as_deref() == Some("prop.navigationDetent")
+                && r.message.contains("prop.navigationGrabber")),
+        "{refused:?}"
+    );
+}
+
+#[test]
 fn refuses_uikit_unpresented_popovers_and_admits_alertdialog_close_and_dialogs() {
     let (dir, popover_plan) = compile_ios_plan(
         "component App:\n  view:\n    main:\n      button(popovertarget=\"menu\"):\n        text(\"Open\")\n      column(id=\"menu\", popover=\"auto\"):\n        text(\"Item\")\n",

@@ -719,6 +719,8 @@ struct DialogRoot {
     kind: u32,
     commanded: bool,
     closes: u32,
+    detents: String,
+    grabber: u32,
     popover: bool,
 }
 
@@ -757,9 +759,9 @@ impl Dialogs {
             let label = props
                 .owned(StringProperty::Label)
                 .map_err(|e| format!("{e:?}"))?;
-            let closes = links
+            let (closes, detents, grabber) = links
                 .and_then(|l| l.dialog)
-                .map_or(Ok(1), |read| read(props))?;
+                .map_or_else(|| Ok((1, String::new(), 0)), |read| read(props))?;
             let kind = if alert {
                 if closes == 2 {
                     2
@@ -777,6 +779,8 @@ impl Dialogs {
                 kind,
                 commanded,
                 closes,
+                detents,
+                grabber,
                 popover: has_popover,
             });
         }
@@ -1106,87 +1110,34 @@ impl Dialogs {
                 }
                 stack.extend(item.children.iter().copied().rev());
             }
-            let (title, _) = exact_schema::confirmation::alert_text(root.label.as_deref(), &lines);
+            let has_detents = root.kind == 1 && !root.detents.is_empty();
+            let text = if has_detents {
+                root.detents.clone()
+            } else {
+                exact_schema::confirmation::alert_text(root.label.as_deref(), &lines)
+                    .0
+                    .unwrap_or_default()
+            };
             insert(
                 &mut tables.sides,
-                Dialog::new(node, root.kind, u32::from(root.commanded), root.closes),
-                title.unwrap_or_default(),
+                Dialog::new(
+                    node,
+                    root.kind,
+                    u32::from(root.commanded),
+                    root.closes,
+                    u32::from(has_detents),
+                    root.grabber,
+                ),
+                text,
             );
         }
         Ok(())
     }
 }
 
-#[test]
-fn dialog_rows_follow_published_positions() {
-    let numbers = NodeNumbers::default();
-    let mut rows = PublishedRows::default();
-    let mut tables = exact_scene::Tables::default();
-    let mut dialogs = Dialogs::default();
-    for node in [7, 4] {
-        dialogs.roots.insert(
-            node,
-            DialogRoot {
-                id: None,
-                label: None,
-                kind: 1,
-                commanded: true,
-                closes: 0,
-                popover: false,
-            },
-        );
-    }
-    for (node, kind, children) in [
-        (7, Kind::Box, vec![4, 2, 1]),
-        (4, Kind::Box, vec![3]),
-        (3, Kind::Text, vec![]),
-        (2, Kind::Text, vec![]),
-        (1, Kind::Button, vec![]),
-    ] {
-        rows.insert(numbers.id(node).unwrap(), tables.items.len());
-        tables.items.push(exact_scene::Item {
-            node: exact_scene::Node::new(node, 0, kind as u32, 0, 0., 0., 0., 0.),
-            children,
-        });
-    }
-    insert(&mut tables.sides, exact_scene::Text::new(3), "Inner".into());
-    insert(&mut tables.sides, exact_scene::Text::new(2), "Outer".into());
-    dialogs
-        .publish(
-            &mut tables,
-            None,
-            &numbers,
-            &rows,
-            &ReaderProjection::default(),
-        )
-        .unwrap();
-    assert_eq!(tables.sides.dialogs[&7].1, "Outer");
-    assert_eq!(tables.sides.dialogs[&4].1, "Inner");
-    assert_eq!(tables.sides.dialogparts.len(), 3);
-
-    // A splice moved the title. Refuse a stale position pointing at the other dialog.
-    let title = numbers.id(2).unwrap();
-    rows.place(title, 2);
-    assert!(dialogs
-        .publish(
-            &mut tables,
-            None,
-            &numbers,
-            &rows,
-            &ReaderProjection::default()
-        )
-        .is_err());
-    rows.remove(title);
-    assert!(dialogs
-        .publish(
-            &mut tables,
-            None,
-            &numbers,
-            &rows,
-            &ReaderProjection::default()
-        )
-        .is_err());
-}
+#[cfg(test)]
+#[path = "native_dialog_tests.rs"]
+mod dialog_tests;
 
 fn command_of(props: &Properties) -> Option<(Option<Text>, Text)> {
     let columns = props.carried()?;

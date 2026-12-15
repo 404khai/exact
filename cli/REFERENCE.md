@@ -57,7 +57,7 @@ Verbs:
   check            Check a Contract file (and optional target host admission) or emit editor grammars.
   setup            Check host triple and Web, iOS, and Android build readiness.
   build            Build a target app or stamp an iOS development host.
-  push             Publish an E4-checked signed OTA update for a distribution profile.
+  push             Check OTA policy locally. Publishing is unavailable.
   symbolicate      Resolve a release fault record offline against a sidecar symbol archive.
   migrate          Emit the exact2-to-exact3 migration checklist or 1.0 stability inventory.
   feedback         Capture, audit, stage, and submit Authoring Diaries v2 feedback.
@@ -4526,12 +4526,12 @@ Its result, when it passes:
 ## `push`
 
 ```text
-exact push: Publish an E4-checked signed OTA update for a distribution profile.
+exact push: Check OTA policy locally. Publishing is unavailable.
 
-Usage: exact push [--profile <string>] [--recovery <path>] [--candidate <path>]
+Usage: exact push [--profile <string>] [--recovery <path>] [--candidate <path>] [--check]
 
-Checks distribution profile policy and directional persisted-state evolution
-manifests before publishing a signed OTA update (LLP 1209.000 D3, LLP 1209.002 D2).
+Without --check, push fails. To check rollback safety, supply both
+--recovery and --candidate. No update is signed or uploaded.
 
 Hosts: none; it takes no host.
 Target: none.
@@ -4539,10 +4539,12 @@ Arguments:
   --profile <string>  optional. E7 distribution profile (default app-store).
   --recovery <path>  optional. Recovery EvolutionManifest JSON path.
   --candidate <path>  optional. Candidate EvolutionManifest JSON path.
+Flags:
+  --check  Validate the profile and supplied manifests.
 Global flags: --json, --strict, --help.
-Side effects: network.
+Side effects: none.
 Progress: none. Cancellation: instant.
-Refusals: the parser's.
+Refusals: push.unavailable, and the parser's.
 `exact explain <id>` explains a refusal.
 ```
 
