@@ -1102,8 +1102,9 @@ The development property map includes `box_shadow` when the plan uses it.
 A mounted paired shadow, including a finite alternative of a mounted live
 binding, enables `color-scheme` on the document or the fragment mount. The
 automatic scheme declares `light dark`; the manifest's `userInterfaceStyle`
-declares just `light` or `dark` when pinned. An authored subtree scheme takes
-precedence. Fixed and empty shadows leave the page's scheme alone.
+declares just `light` or `dark` from first paint, even on a plain page or a
+page with a single palette. An authored subtree scheme takes precedence.
+Fixed and empty shadows leave the page's scheme alone.
 
 Development can apply edits to the fixed style table. A token edit that
 changes a live shadow alternative requires a rebuild. Source and token edits

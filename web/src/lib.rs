@@ -1179,12 +1179,12 @@ fn prepare_inner(
         } else {
             ""
         };
-        page.paired_paint |= control_paired_paint;
-        if page.paired_paint && census.edit_scripts.is_some() {
+        let paint_scheme =
+            page.paired_paint || control_paired_paint || census.edit_scheme != "light dark";
+        if paint_scheme && census.edit_scripts.is_some() {
             census.paired_documents.insert(file.clone());
         }
-        let scheme =
-            (page.paired_paint || !page.grouped_style.is_empty()).then_some(census.edit_scheme);
+        let scheme = (paint_scheme || !page.grouped_style.is_empty()).then_some(census.edit_scheme);
         let mode_css = census.mode_css.values().cloned().collect::<String>();
         if census.edit_scripts.is_some() && !mode_css.is_empty() {
             census.edit_mode_css.insert(file.clone(), mode_css.clone());

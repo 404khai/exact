@@ -40,7 +40,7 @@ impl Policy {
 
     pub(crate) fn publish(self, plan: &Plan, page: &mut Page) {
         let rules = &mut *plan.facts.part_rules.borrow_mut();
-        rules.insert("[role=tooltip][popover=manual]:popover-open{position:fixed;inset:auto;margin:0;pointer-events:none;max-height:100vh;box-sizing:border-box}:where([role=tooltip][popover=manual]:popover-open){max-width:100vw;white-space:normal;overflow-wrap:anywhere}".into());
+        rules.insert("[role=tooltip][popover=manual]:popover-open{position:fixed;inset:auto;margin:0;pointer-events:none;max-height:100vh;box-sizing:border-box}:where([role=tooltip][popover=manual]:popover-open){width:max-content;max-width:100vw;white-space:normal;overflow-wrap:anywhere}".into());
         if self.show_shortcuts {
             rules.insert("[role=tooltip][data-tooltip-shortcut]::after{content:attr(data-tooltip-shortcut);margin-inline-start:.5em;white-space:nowrap}".into());
         }
