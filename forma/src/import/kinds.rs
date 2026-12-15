@@ -64,7 +64,12 @@ pub(super) fn bare(value: &str, token: impl Fn(&str) -> Option<String>) -> Resul
             out.push(' ');
             continue;
         }
-        if chars[i..].starts_with(&['v', 'a', 'r', '(']) {
+        if chars.get(i..i + 4).is_some_and(|prefix| {
+            prefix
+                .iter()
+                .zip("var(".chars())
+                .all(|(a, b)| a.eq_ignore_ascii_case(&b))
+        }) {
             let mut depth = 1;
             let mut j = i + 4;
             while j < chars.len() && depth > 0 {

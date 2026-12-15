@@ -11,6 +11,7 @@
 use crate::cx::LowerCx;
 use crate::LowerError;
 use contract_syntax::{Attr, Expr, Node, Span, StyleDecl};
+use exact_forma::LABEL_CONTRAST;
 use exact_kernel_style::generated::{Fidelity, CONTROLS, CONTROL_HOSTS};
 
 /// A field's role and the row of its own that wins over it.
@@ -27,10 +28,6 @@ const PROMINENT: [&str; 4] = [
     "prominent-glass",
     "prominent-clear-glass",
 ];
-
-/// The contrast below which a control's label on its own fill is low:
-/// WCAG 1.4.11's 3:1, as `check` judges it (scripts/agent-check.mjs).
-const LABEL_CONTRAST: f64 = 3.0;
 
 /// Note what white reads at on the `AccentColor` of the design lowered.
 pub(crate) fn note_accent(cx: &mut LowerCx, ink: Option<(f64, bool)>) {

@@ -256,9 +256,17 @@ pub(crate) fn param_values(
                 ))
                 .map(|(line, col, e)| at(*line, *col, e.id, &e.message))
                 .collect();
+        let at_default = |token: &contract_lower::params::ParamToken, id: &str, text: &str| {
+            let (source, line, col) =
+                contract::forma_params::default_location(app, token, Some((file, &design)));
+            json!({"file":source, "line":line, "col":col, "id":id, "message": message(text)})
+        };
         let laid = contract::forma_params::laid(&design, app, Some(file));
         match exact_forma::check_design(laid, vocab) {
             Err(all) => refused.extend(all.iter().map(|d| {
+                if let Some(token) = d.line.checked_sub(contract_lower::params::LINE).and_then(|n| list.get(n as usize)) {
+                    return at_default(token, d.id, &contract_lower::package_unband(&d.message));
+                }
                 let mut d = d.clone();
                 match contract::forma_params::relocate(&mut d, app) {
                     Some(declaring) => json!({"file": declaring, "line": d.line, "col": d.col, "id": d.id, "message": d.message}),
@@ -299,7 +307,7 @@ pub(crate) fn param_values(
                         .map(|e| match overridden.iter().any(|(_, s)| *s == e.span) {
                             true => at(e.span.line, e.span.col, e.id, &e.message),
                             false => match list.iter().find(|t| t.param.default_span == e.span) {
-                                Some(t) => json!({"file": t.identity.rsplit_once('#').map_or("", |(f, _)| f), "line": e.span.line, "col": e.span.col, "id": e.id, "message": message(&e.message)}),
+                                Some(t) => at_default(t, e.id, &e.message),
                                 None => json!({"file": file, "id": e.id, "message": message(&e.message)}),
                             },
                         }),

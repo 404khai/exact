@@ -874,7 +874,8 @@ pub fn set_style(
     stacks: usize,
 ) -> Result<StyleId, BridgeError> {
     let style = StyleId::from_bit(id as u32).ok_or(BridgeError::UnknownStyle(id))?;
-    if matches!(style, StyleId::Rotate | StyleId::RotateAxis) && unsets(id, value) {
+    // A CSS-wide clear is a successful declaration. The binding still sets its written bit.
+    if unsets(id, value) {
         patch.clear(exact_kernel_style::StyleMask::of(style));
         return Ok(style);
     }

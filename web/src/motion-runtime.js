@@ -22,6 +22,12 @@ function defaultInertAncestor(el) {
   return false;
 }
 
+function translationAxis(px, percent) {
+  if (!percent) return `${px}px`;
+  if (!px) return `${percent}%`;
+  return `calc(${px}px ${percent < 0 ? '-' : '+'} ${Math.abs(percent)}%)`;
+}
+
 function defaultController(views) {
   const active = new Map();
   function cancel(key) {
@@ -39,8 +45,8 @@ function defaultController(views) {
       if (!op.values?.length || !(op.duration > 0)) return;
       const frames = op.values.map((v) => {
         if (op.property === 'translate') {
-          const [x, y] = Array.isArray(v) ? v : [v, 0];
-          return { translate: `${x}px ${y}px` };
+          const [x, y, xPercent, yPercent] = Array.isArray(v) ? v : [v, 0];
+          return { translate: `${translationAxis(x, xPercent)} ${translationAxis(y, yPercent)}` };
         }
         if (op.property === 'rotate') return { rotate: `${v}deg` };
         if (op.property === 'height') return { height: `${v}px` };
@@ -164,12 +170,13 @@ export async function engine({
       n.transition = transition;
       if (!w.m_transitions(id, put(transition ?? '')) && transition) say(`motion: transition ${JSON.stringify(transition)} refused`);
     }
-    const speed = typeof velocity === 'string' ? velocity.trim().split(/\s+/).map((v) => (/^[+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?$/i.test(v) ? Math.fround(Number(v)) : NaN)) : [];
+    const speed = typeof velocity === 'string' ? velocity.split(/[ \t\r\n\f]+/).filter(Boolean)
+      .map(v => /^[+-]?(?:\d*\.)?\d+(?:e[+-]?\d+)?$/i.test(v) ? Math.fround(Number(v)) : NaN) : [];
     const supplied = speed.length === 2 && speed.every(Number.isFinite);
     n.velocity = velocity;
     // A spring returning from a percentage still needs its untransformed box.
     const relative = px !== 0 || py !== 0;
-    if ((relative || n.relative) && transition?.includes('-exact-spring')) {
+    if ((relative || n.relative) && /-exact-spring\(/i.test(transition)) {
       const el = views.get(id);
       w.m_translate_box(id, el?.offsetWidth ?? NaN, el?.offsetHeight ?? NaN);
     }

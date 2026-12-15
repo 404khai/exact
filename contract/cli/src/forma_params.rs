@@ -246,14 +246,41 @@ pub fn relocate(d: &mut exact_forma::Diagnostic, app: &AppParams) -> Option<Stri
         );
     }
     let p = app.tokens.get(d.line.checked_sub(params::LINE)? as usize)?;
-    d.line = p.param.default_span.line;
-    d.col = p.param.default_span.col;
-    let id = p.param.default_span.source_id as usize;
-    Some(app.files.get(id).cloned().unwrap_or_else(|| {
-        p.identity
-            .rsplit_once('#')
-            .map_or(p.identity.clone(), |(f, _)| f.to_string())
-    }))
+    let (file, line, col) = default_location(app, p, None);
+    d.line = line;
+    d.col = col;
+    Some(file)
+}
+
+/// A parameter's default in its source file. During a transaction, declarations
+/// in the proposed design may have moved since the app loaded.
+pub fn default_location(
+    app: &AppParams,
+    token: &ParamToken,
+    proposal: Option<(&str, &exact_forma::Design)>,
+) -> (String, u32, u32) {
+    let span = token.param.default_span;
+    let identity = token.identity.rsplit_once('#');
+    let source = app
+        .files
+        .get(span.source_id as usize)
+        .map(String::as_str)
+        .unwrap_or_else(|| identity.map_or(&token.identity, |(path, _)| path));
+    let local = proposal
+        .filter(|(path, _)| *path == source)
+        .and_then(|(_, design)| {
+            let (_, component) = identity?;
+            let owner = design
+                .components
+                .iter()
+                .find(|c| c.name.value == component)?;
+            owner
+                .params
+                .iter()
+                .find(|p| p.name.value == token.param.name)
+        });
+    let (line, col) = local.map_or((span.line, span.col), |p| (p.value.line, p.value.col));
+    (source.to_owned(), line, col)
 }
 
 /// [`relocate`]d, as a line a terminal prints: `file:line:col: id: message`,

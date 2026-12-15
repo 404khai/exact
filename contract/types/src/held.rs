@@ -61,14 +61,15 @@ pub(crate) fn root_derives(root: &Component, types: &ComponentTypes, sink: &mut 
     }
 }
 
-/// `==` or `!=` on operands of types `ta` and `tb`, refused when both are
-/// actions: an action is code, not a value, so it has no equality (even when
-/// their parameter signatures differ).
+/// One known action rules out equality, even while the other operand is unresolved.
 pub(crate) fn compared(ta: &Ty, tb: &Ty, span: Span) -> Result<(), TypeError> {
-    if matches!(ta, Ty::Action(_)) && matches!(tb, Ty::Action(_)) {
-        return Err(TypeError::new("type-operand", format!(
-                "cannot compare `{ta}` with `{tb}`: an action is code, not a value, and has no equality"
-            ), span));
+    if matches!(ta, Ty::Action(_)) || matches!(tb, Ty::Action(_)) {
+        let message = if matches!(ta, Ty::Unknown) || matches!(tb, Ty::Unknown) {
+            "an action has no equality and cannot be compared".to_owned()
+        } else {
+            format!("cannot compare `{ta}` with `{tb}`: an action has no equality")
+        };
+        return Err(TypeError::new("type-operand", message, span));
     }
     Ok(())
 }

@@ -925,3 +925,48 @@ fn quoted_export_names_survive_parameter_resolution() {
     assert_eq!(reply["ok"]["token"], expected, "{reply}");
     assert_eq!(reply["ok"]["tuples"][0]["name"]["light"], expected);
 }
+
+fn default_refusal(dir: &std::path::Path, param: &str) -> Value {
+    let design = dir.join("app.forma");
+    let before = digest(&design);
+    let (reply, _) = Serve::start(dir, &[]).ask(json!({
+        "method": "transaction", "client": "editor", "files": {"app.forma": before},
+        "ops": [{"op": "unset-param", "name": param}]
+    }));
+    assert_eq!(before, digest(&design));
+    let error = &reply["error"]["diagnostics"][0];
+    assert_eq!(error["id"], "forma-param-range", "{reply}");
+    error.clone()
+}
+
+#[test]
+fn default_refusal_names_the_installed_source() {
+    let dir = reading("installed-default");
+    let source = "node_modules/@acme/reading/index.contract";
+    std::fs::write(
+        dir.join(source),
+        CARD.replace("\"reading.gap\"", "\"99px\"  range=\"0..24\""),
+    )
+    .unwrap();
+    std::fs::write(
+        dir.join("app.forma"),
+        "forma t\n\nparams\n  Card.inset = 20px\n",
+    )
+    .unwrap();
+    let error = default_refusal(&dir, "Card.inset");
+    assert_eq!(error["file"], source, "{error}");
+    assert_eq!(error["line"], 3);
+}
+
+#[test]
+fn default_refusal_uses_the_proposed_declaration_line() {
+    let dir = app("moved-default", "forma t\n\nparams\n  Tile.gap = 20px\n\ncomponent Tile\n  params\n    gap: length = 99px  in 0..24\n");
+    std::fs::write(
+        dir.join("app.contract"),
+        "component App\n  view\n    text \"hi\"\n",
+    )
+    .unwrap();
+    let error = default_refusal(&dir, "Tile.gap");
+    assert_eq!(error["file"], "app.forma");
+    assert_eq!(error["line"], 5, "{error}");
+}

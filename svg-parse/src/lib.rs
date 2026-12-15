@@ -92,3 +92,6 @@ mod tests {
         assert_eq!(StyleId::from_bit(u32::MAX), None);
     }
 }
+
+#[cfg(test)]
+mod geometry_tests;
