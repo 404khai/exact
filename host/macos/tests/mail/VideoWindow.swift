@@ -29,6 +29,40 @@ extension ExactMacAppDelegate {
         fatalError("press \(name) refused")
       }
     }
+    func checkEdges(_ index: Int, playing: Bool = false) {
+      var wrong = [String]()
+      for name in ["clip", "star", "message"] {
+        guard let id = find("\(name)-\(index)"), let view = host.views[id], let layer = view.layer
+        else {
+          fatalError("missing \(name) at \(index)")
+        }
+        view.displayIfNeeded()
+        let w = Int(view.bounds.width * 2)
+        let h = Int(view.bounds.height * 2)
+        let ctx = CGContext(
+          data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w * 4,
+          space: CGColorSpace(name: CGColorSpace.sRGB)!,
+          bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+        ctx.translateBy(x: 0, y: CGFloat(h))
+        ctx.scaleBy(x: 2, y: -2)
+        layer.render(in: ctx)
+        let pixels = ctx.data!.assumingMemoryBound(to: UInt8.self)
+        func mark(_ x: Int, _ y: Int) -> UInt32? {
+          let i = (y * w + x) * 4
+          guard pixels[i + 2] == 0, pixels[i + 3] == 255 else { return nil }
+          if pixels[i] == 255 && pixels[i + 1] == 0 { return 0xff00_00ff }
+          if pixels[i] == 0 && pixels[i + 1] == 255 { return 0x00ff_00ff }
+          return nil
+        }
+        let expected: UInt32? = index == 0 ? (playing ? 0x00ff_00ff : 0xff00_00ff) : nil
+        if mark(4, h - 1) != expected || mark(w - 5, h - 2) != expected || mark(4, h - 3) != nil
+          || mark(4, 0) != nil || mark(0, h / 2) != nil || mark(w - 1, h / 2) != nil
+        {
+          wrong.append(name)
+        }
+      }
+      guard wrong.isEmpty else { fatalError("wrong bottom borders on row \(index) for \(wrong)") }
+    }
     func check(_ index: Int) -> (SceneVideoView, AVPlayer) {
       until("clip \(index)") { clip(index) != nil }
       guard let view = clip(index), let surface = layer(view), let player = surface.player,
@@ -43,14 +77,17 @@ extension ExactMacAppDelegate {
       else {
         fatalError("bundled clip did not decode")
       }
+      checkEdges(index)
       return (view, player)
     }
     let (first, original) = check(0)
     let rows = find("rows")!
     press("toggle")
     until("play") { original.rate > 0 }
+    checkEdges(0, playing: true)
     press("toggle")
     until("pause") { original.rate == 0 }
+    checkEdges(0)
     guard layer(first)?.player === original else { fatalError("pause rebuilt the player") }
     press("toggle")
     until("resume") { original.rate > 0 }

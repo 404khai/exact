@@ -116,14 +116,18 @@ fn image_extension_follows_the_local_title_bar_with_one_bitmap() {
         concat!(
             include_str!("../../../apple/image-pipeline/ImagePixels.swift"),
             include_str!("../swift/IdentifiedView.swift"),
+            include_str!("../swift/Borders.swift"),
             include_str!("../swift/Images.swift"),
             include_str!("../../../apple/image-pipeline/ImageEdges.swift"),
             include_str!("ImageEdges.swift"),
         ),
     )
     .unwrap();
+    let header = dir.path().join("Scene.h");
+    std::fs::write(&header, exact_scene::C_HEADER).unwrap();
     let output = std::process::Command::new("xcrun")
-        .arg("swift")
+        .args(["swift", "-import-objc-header"])
+        .arg(header)
         .arg(source)
         .output()
         .unwrap();

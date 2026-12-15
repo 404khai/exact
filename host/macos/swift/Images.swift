@@ -636,7 +636,8 @@ final class MacImageLoader {
 
 /// Native macOS layer-backed image view supporting remote HTTP(S), bundled `Resources/assets/`,
 /// SF Symbols (`symbol:sf/<name>`), all 5 `object-fit` modes, tinting, and `RowRecycle`.
-final class SceneImageView: SceneIdentifiedView {
+final class SceneImageView: SceneIdentifiedView, MacBorderSurface {
+  var edgeLayers: MacBorderLayers?
   var nodeId: UInt32
   var incarnation: UInt64 = 1
   private weak var loader: MacImageLoader?
@@ -695,7 +696,7 @@ final class SceneImageView: SceneIdentifiedView {
     backdrop?.removeFromSuperview()
     let pair = mountImageEdges(self, imageEdges)
     backdrop = pair?.0
-    (pair?.1.layer ?? layer)?.addSublayer(imageLayer)
+    (pair?.1.layer ?? layer)?.insertSublayer(imageLayer, at: 0)
     updateClip()
   }
   private func updateClip() {
@@ -776,7 +777,7 @@ final class SceneImageView: SceneIdentifiedView {
     if !axIdentifier.isEmpty { setAccessibilityIdentifier("") }
     if appearance != nil { appearance = nil }
     onNatural = nil
-    applyBoxChrome(cornerRadius: 0, backgroundColor: nil)
+    applyBoxChrome(nil, dark: false)
   }
 
   func configure(
@@ -1003,6 +1004,7 @@ final class SceneImageView: SceneIdentifiedView {
   override func layout() {
     if backdrop != nil && edgeBinding?.isActive != true { remountEdges() }
     super.layout()
+    edgeLayers?.layout(self)
     if kind == 2 && !source.isEmpty && bounds.width > 1 && bounds.height > 1
       && (bounds.size != lastSymbolBounds || displayScale != symbolDrawing?.scale)
     {
@@ -1013,18 +1015,8 @@ final class SceneImageView: SceneIdentifiedView {
     applyImageLayer()
   }
 
-  func applyBoxChrome(
-    cornerRadius: CGFloat, backgroundColor: CGColor?, borderWidth: CGFloat = 0,
-    borderColor: CGColor? = nil
-  ) {
-    guard let layer else { return }
-    let radius = max(0, cornerRadius)
-    let width = max(0, borderWidth)
-    let border = width > 0 ? borderColor : nil
-    if layer.backgroundColor != backgroundColor { layer.backgroundColor = backgroundColor }
-    if layer.cornerRadius != radius { layer.cornerRadius = radius }
-    if layer.borderWidth != width { layer.borderWidth = width }
-    if layer.borderColor != border { layer.borderColor = border }
+  func applyBoxChrome(_ paint: ExactScenePaint?, dark: Bool) {
+    applySurfacePaint(paint, dark: dark, curve: .circular)
     updateClip()
   }
 
