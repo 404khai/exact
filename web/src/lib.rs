@@ -1243,7 +1243,8 @@ fn prepare_inner(
         } else if let Some(root) = &options.fragment {
             embed_build::fragment_document(root, scheme, &mode_css, &layout_css, &page.html)
         } else {
-            if client_shell && !options.development {
+            // Keep the reader inline so the published policy includes its script digest.
+            if client_shell && !options.development && !plan.facts.replies.enabled() {
                 output::cache_session(&mut page, &mut files);
             }
             output::open_document(

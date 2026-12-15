@@ -355,9 +355,9 @@ test('a standalone state edit updates the selected preview without a stream',asy
   }
 },30000);
 
-for(const mode of ['direct','forwarded','siblings','guarded','routed'])test('live Markdown follows keyed resource rows, '+mode,async()=>{
+for(const mode of ['direct','forwarded','siblings','guarded','routed','shell'])test('live Markdown follows keyed resource rows, '+mode,async()=>{
   const forwarded=mode==='forwarded';
-  const routed=mode==='routed';
+  const routed=mode==='routed'||mode==='shell';
   const guarded=routed||mode==='guarded';
   const siblings=mode==='siblings';
   const row=guarded?`column gap=4 padding=2:
@@ -373,6 +373,7 @@ for(const mode of ['direct','forwarded','siblings','guarded','routed'])test('liv
   let browser;
   try{
     const config={app:{id:'dev.exact.transcript',name:'Transcript'},name:'Transcript',host:{web:{}}};
+    if(mode==='shell')config.web_routes={client_shell:true};
     const source=`${routed?'routes nav:\n  home "/"\n\n':''}type Message = { id: string, text: string, assistant: bool }
 type Reply = { entries: Message[] }
 
@@ -442,6 +443,7 @@ component Transcript:
     expect(built.exitCode,built.stdout.toString().slice(0,900)).toBe(0);
     writeFileSync(out+'.json',built.stdout);
     const serve=staticPublication(out);
+    if(routed)expect((await serve('/')).found.policy).toContain("'wasm-unsafe-eval'");
     browser=await suiteBrowser();
     const page=await browser.newPage();
     page.setDefaultTimeout(4000);
@@ -834,12 +836,14 @@ component App:
   }
 },30000);
 
-for (const gated of [false, true]) test('read-only routed transcript from a serving source, gated=' + gated, async () => {
+for (const [gated, shell] of [[false, false], [true, false], [true, true]]) test(
+  `read-only routed transcript from a serving source, gated=${gated} shell=${shell}`, async () => {
   const app = mkdtempSync(join(tmpdir(), 'exact-routed-feed-'));
   const out = join(app, 'site');
   let browser;
   try {
     const config = JSON.parse(readFileSync('apps/hello/app.json', 'utf8'));
+    if (shell) config.web_routes = {client_shell: true};
     writeFileSync(join(app, 'app.json'), JSON.stringify({...config, web_live_markdown: true}));
     writeFileSync(join(app, 'app.contract'), `routes nav:
   home "/"
@@ -863,6 +867,7 @@ component App:
       if (args[0] === '--static-web') writeFileSync(out + '.json', result.stdout);
     }
     const serve = staticPublication(out);
+    expect((await serve('/')).found.policy).toContain("'wasm-unsafe-eval'");
     browser = await suiteBrowser();
     const page = await browser.newPage();
     page.setDefaultTimeout(4000);
