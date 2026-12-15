@@ -1266,6 +1266,24 @@ pub fn viewport(plan: &exact_plan::Plan) -> bool {
     native_property(plan, &[PropId::ViewportFit])
 }
 
+pub(crate) fn reads_local_safe_area(text: &str) -> bool {
+    text.contains(exact_kernel_style::style::env::LOCAL_PREFIX)
+}
+
+pub(crate) fn reads_window_safe_area(text: &str) -> bool {
+    text.split("env(")
+        .skip(1)
+        .any(|body| body.trim_start().starts_with("safe-area-inset-"))
+}
+
+/// A window can receive additional insets even with its normal title bar.
+pub fn appkit_viewport(plan: &exact_plan::Plan) -> bool {
+    viewport(plan)
+        || style_reads(plan, |_, _, text| {
+            reads_local_safe_area(text) || reads_window_safe_area(text)
+        })
+}
+
 pub fn keyboard_geometry(plan: &exact_plan::Plan) -> bool {
     plan.handlers
         .iter()
