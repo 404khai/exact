@@ -46,6 +46,7 @@ impl ColdControls {
     /// (LLP 1172.011.000 §7) from the hooks' reading of the plan.
     pub(crate) fn cut(&mut self, plan: &Plan, facts: &Hooks) {
         self.single = !facts.many;
+        self.calendar = facts.calendar;
         self.text_inputs = plan.nodes.iter().all(|node| {
             node.node_type != NodeType::Control as u8
                 || crate::projection::nodes::plan_element(plan, &node)

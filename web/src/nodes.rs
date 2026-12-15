@@ -93,10 +93,10 @@ pub(crate) const fn control_row(kind: exact_kernel_style::ControlKind) -> Dispos
         Progress | ProgressBar => Element("progress", HTML),
         Select => Element("select", HTML),
         Checkbox | Switch => Element("input", HTML),
-        Range => Element("input", HTML),
+        Range | Date | Time => Element("input", HTML),
         Radio => Behaviour("radio needs controlled group selection; use a select"),
         File => Behaviour("file needs picker and file-record delivery; use a file-capable host"),
-        Date | Time | DateTimeLocal => Behaviour(
+        DateTimeLocal => Behaviour(
             "calendar inputs need their value and accessibility projection; use a text input",
         ),
     }
