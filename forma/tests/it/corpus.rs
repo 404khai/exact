@@ -120,3 +120,27 @@ fn corpus() {
     assert!(count > 10, "the corpus is {count} files");
     assert!(failures.is_empty(), "{}", failures.join("\n"));
 }
+
+#[test]
+fn only_unknown_exact_tint_suggests_the_accent_role() {
+    let vocab = vocab();
+    let design = |value: &str| {
+        check(
+            &format!("forma app\n\ntheme\n  primary = {value}\n"),
+            &vocab,
+        )
+    };
+    design("AccentColor").unwrap();
+    for name in ["-exact-tint", "-exact-tints", "missing"] {
+        let errors = design(name).unwrap_err();
+        let error = errors
+            .iter()
+            .find(|e| e.id == "forma-unknown-token")
+            .unwrap();
+        assert_eq!(
+            error.message.contains("AccentColor"),
+            name == "-exact-tint",
+            "{error:?}"
+        );
+    }
+}
