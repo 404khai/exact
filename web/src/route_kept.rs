@@ -323,6 +323,15 @@ impl<'p> InstanceSlots<'p> {
         Ok(Self { kept, ordinary })
     }
 
+    // Cache entries have lifetimes even when the page has no instance state.
+    pub(crate) fn snapshot(&self, plan: &Plan) -> bool {
+        !plan.facts.binding_graph.get()
+            || self.ordinary
+            || self.keeps()
+            || plan.slots.iter().any(|s| s.owner.is_some())
+            || plan.component_def_frames.iter().any(|df| df.slots.len > 0)
+    }
+
     pub(crate) fn keeps(&self) -> bool {
         !self.kept.is_empty()
     }
@@ -383,4 +392,37 @@ pub(super) fn wire(tail: String, commit: &str, own: bool) -> Result<String, Stri
         "{commit}{finish}for(const key of routeLocals.keys())if(!routeSeen.has(key))routeLocals.delete(key);"
     );
     super::replace_once(&tail, commit, &accepted)
+}
+
+pub(crate) fn standalone(plan: &Plan) -> bool {
+    super::joined(plan)
+        && !super::input(plan)
+        && !super::split::selected(plan)
+        && !crate::route_window::enabled(plan)
+        && plan.route_guards.is_empty()
+        && plan.route_splits.is_empty()
+        && !crate::commands::enabled(plan)
+        && !crate::window_mode::enabled(plan)
+        && plan.timers.is_empty()
+        && plan.resources.is_empty()
+        && plan.fetches.is_empty()
+        && plan.mutations.is_empty()
+        && plan.query_params.is_empty()
+        && plan
+            .routes
+            .iter()
+            .all(|r| !plan.str(r.pattern).contains(':'))
+        && plan.slots.iter().all(|s| s.owner.is_none())
+        && plan.derives.iter().all(|d| d.owner.is_none())
+        && !plan.bindings.iter().any(|b| {
+            b.kind == exact_plan::BindingKind::Prop
+                && b.id == exact_kernel_style::PropId::NavigationKey as u16
+        })
+        && plan
+            .router
+            .is_some_and(|router| crate::mutation::unread_router(plan, router))
+}
+
+pub(crate) fn opening_address() -> String {
+    format!("try{{const d=routeURL(location.pathname+location.search,true);if(location.pathname+location.search!==d.url)history.replaceState(history.state,'',d.url+location.hash);}}catch(refusal){{r.textContent=JSON.stringify(refusal);return;}}")
 }

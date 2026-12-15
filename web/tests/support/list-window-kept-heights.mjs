@@ -27,23 +27,23 @@ export function keptHeightSource(source, selection) {
     source = once(source, '  state count = 60', '  state barHeight = "40px"\n  state count = 60');
     source = once(source, '          row height=40', '          row height=barHeight');
     const list = source.slice(source.indexOf('          list virtualized='));
-    return once(source, list, '          if false\n' + list.trimEnd().split('\n').map(line => '  ' + line).join('\n') + '\n');
+    return once(source, list, '          if false:\n' + list.trimEnd().split('\n').map(line => '  ' + line).join('\n') + '\n');
   }
   const branch = '      if top(nav).name == "detail"';
   if (selection === '-kept-second' || selection === '-kept-visits') {
     source = once(source, '  detail "/detail"', selection === '-kept-second'
       ? '  detail "/detail"\n  again "/again"'
       : '  detail "/detail"\n  visit "/visits/:id" render=request');
-    if (selection === '-kept-second') source = once(source, '          row height=40',
-      '          row height=40\n            link href="/again" testId="again"\n              text "Second list"');
+    if (selection === '-kept-second') source = once(source, '          row height=40:',
+      '          row height=40:\n            link href="/again" testId="again":\n              text "Second list"');
     const at = source.indexOf(branch);
     return once(source, source.slice(at), [
-      '      for visitId in [top(nav).id] key=visitId',
+      '      for visitId in [top(nav).id] key=visitId:',
       ...source.slice(at).trimEnd().split('\n').map(line => '  ' + line), '',
     ].join('\n'));
   }
   if (selection === '-kept-shared') {
-    const at = source.indexOf('      else\n        column');
+    const at = source.indexOf('      else:\n        column');
     return once(source, source.slice(at), source.slice(at).split('\n').slice(1)
       .map(line => line.slice(2)).join('\n'));
   }
@@ -58,28 +58,28 @@ export function keptHeightSource(source, selection) {
     action = 'prepend';
   } else if (selection === '-kept-insert-inside' || selection === '-kept-remove-above') {
     const rows = selection === '-kept-insert-inside'
-      ? 'range(count + (changed ? 12 : 0)).map(i => changed and i >= 6 ? (i < 18 ? i - 18 : i - 12) : i)'
-      : 'range(count).filter(i => not changed or i < 6 or i >= 18)';
+      ? 'range(count + (changed ? 12 : 0)).map(i => changed && i >= 6 ? (i < 18 ? i - 18 : i - 12) : i)'
+      : 'range(count).filter(i => !changed || i < 6 || i >= 18)';
     source = once(source, '  action fill(rows: number)',
-      '  state changed = false\n  action changeRows\n    changed = true\n  action fill(rows: number)');
+      '  state changed = false\n  action changeRows:\n    changed = true\n  action fill(rows: number)');
     source = once(source, 'range(count + prepended)', rows);
   } else if (selection === '-kept-late') {
     source = once(source, '  action fill(rows: number)',
-      '  action changeRows\n    prepended = 12\n    count = 31\n  action fill(rows: number)');
+      '  action changeRows:\n    prepended = 12\n    count = 31\n  action fill(rows: number)');
   } else if (selection === '-kept-removed') {
     source = once(source, '  action fill(rows: number)',
-      '  state changed = false\n  action changeRows\n    changed = true\n    count = 44\n  action fill(rows: number)');
+      '  state changed = false\n  action changeRows:\n    changed = true\n    count = 44\n  action fill(rows: number)');
     source = once(source, 'range(count + prepended)',
-      'range(count + prepended).filter(i => not changed or i != 30)');
+      'range(count + prepended).filter(i => !changed || i != 30)');
   } else {
     source = once(source, '  action fill(rows: number)',
-      '  state changed = false\n  action changeRows\n    changed = true\n  action fill(rows: number)');
+      '  state changed = false\n  action changeRows:\n    changed = true\n  action fill(rows: number)');
     source = once(source, '(position == 0 ? 131 : 132)',
-      `(changed and position == ${resized} ? 212 : (position == 0 ? 131 : 132))`);
+      `(changed && position == ${resized} ? 212 : (position == 0 ? 131 : 132))`);
   }
   return once(source, '        text "Details" testId="detail"', [
-    '        column height=40', '          text "Details" testId="detail"',
-    `          button press=${action} testId="change"`, '            text "Change rows"',
+    '        column height=40:', '          text "Details" testId="detail"',
+    `          button press=${action} testId="change":`, '            text "Change rows"',
   ].join('\n'));
 }
 

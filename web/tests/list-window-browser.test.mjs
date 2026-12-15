@@ -131,16 +131,16 @@ beforeAll(async () => {
       const at = authored.indexOf(start);
       if (at < 0 || at !== authored.lastIndexOf(start)) throw Error('expected one fixture route body');
       const branch = authored.slice(at).replace('top(nav).name', 'visit.name')
-        .replace('      else\n', '      else if visit.name == "list"\n')
+        .replace('      else:\n', '      elif visit.name == "list":\n')
         .replace('height=96 flex=1 testId=', 'height=96 flex=1 overflow="hidden" testId=');
       authored = authored.slice(0, at) + [
-        '      for tab in nav.tabs key=tab.name',
-        '        for visit in tab.stack key=visit.id',
-        '          column navigationKey=`${visit.id}`',
+        '      for tab in nav.tabs key=tab.name:',
+        '        for visit in tab.stack key=visit.id:',
+        '          column navigationKey=`${visit.id}`:',
         ...branch.trimEnd().split('\n').map(line => '      ' + line), '',
       ].join('\n');
       authored = once(authored, '                      link href="/detail"', [
-        '                      scroll height=44 width=90 overflow-x="auto" testId=`strip-${position - prepended}`',
+        '                      scroll height=44 width=90 overflow-x="auto" testId=`strip-${position - prepended}`:',
         '                        view width=360 height=16',
         '                      link href="/detail"',
       ].join('\n'));
@@ -148,8 +148,9 @@ beforeAll(async () => {
     if(selection==='-fragment-cold-baked'){
       const start=authored.indexOf('component App');
       const action=authored.indexOf('  action follow(');
-      const body=authored.indexOf('        column\n');
-      authored=authored.slice(start,action)+'  view\n    main\n'+
+      const body=authored.indexOf('        column:\n');
+      if(start<0||action<start||body<action)throw Error('missing cold list fixture section');
+      authored=authored.slice(start,action)+'  view:\n    main:\n'+
         authored.slice(body).split('\n').map(line=>line.slice(2)).join('\n');
       authored=once(authored,'href="/detail"','href="#row-0"');
     }
@@ -992,11 +993,13 @@ function alternateBake(port, mode) {
 }
 
 async function differentBake(page) {
+  // Wrong adoption can leave the old test ID in place. Check the retained
+  // element before looking up any content by its new identity.
+  expect(await page.evaluate(() => window.bakedRow?.isConnected), 'a different item is never adopted').toBe(false);
   const row = page.getByTestId('row--12');
   expect(await row.count(), 'the first accepted key replaces the baked identity').toBe(1);
   expect(await row.getByTestId('different-shape').evaluate(node => node.localName),
     'the link child keeps its tag').toBe('a');
-  expect(await row.evaluate(node => node !== window.bakedRow), 'a different item is never adopted').toBe(true);
 }
 
 async function shrinkUnderPointer(page, empty) {
@@ -1118,13 +1121,7 @@ for (const mode of ['release','development']) {
     withPage('element',mode,retiredInput));
   test('' + mode + ' matches baked item identity and child tag', () => {
     alternateBake('element',mode);
-    return withPage('element',mode,differentBake,'-new-shape-baked-prior-markup',() => {
-      const observer = new MutationObserver(() => {
-        const row = document.querySelector('[data-testid=row-0]');
-        if (row) { window.bakedRow = row; observer.disconnect(); }
-      });
-      observer.observe(document,{childList:true,subtree:true});
-    });
+    return withPage('element',mode,differentBake,'-new-shape-baked-prior-markup',rememberBakedRow);
   });
   for (const empty of [false,true]) test('' + mode + ' settles held shrink to ' + (empty ? 'empty' : 'shorter'), () =>
     withPage('element',mode,page => shrinkUnderPointer(page,empty),'-anchor'));

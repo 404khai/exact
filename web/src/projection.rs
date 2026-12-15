@@ -22,13 +22,7 @@ pub(crate) mod styles;
 #[cfg(test)]
 #[path = "styles_tests.rs"]
 mod styles_tests;
-pub(crate) fn escape(text: &str) -> String {
-    text.replace('&', "&amp;")
-        .replace('<', "&lt;")
-        .replace('>', "&gt;")
-        .replace('"', "&quot;")
-        .replace('\'', "&#39;")
-}
+pub(crate) use crate::sanitize::escape;
 
 #[derive(Default)]
 pub(crate) struct Page {
@@ -896,8 +890,12 @@ fn emit_checked(
         && share
         && !excluded.is_empty()
         && crate::css_sheet::can_hoist_prefix(plan, site.0 as usize, tag, &census.pointer);
+    let label = live
+        .then(|| crate::resource::range_rows::plain_label(plan, site, tag))
+        .flatten();
     let (body_css, dyn_css) = styles(
         &node,
+        label.is_some_and(|l| l.native_display),
         site.0,
         plan,
         census,
@@ -962,8 +960,8 @@ fn emit_checked(
     if census.control_paint.contains_key(&(site.0 as usize)) {
         attrs.push_str(&format!(" data-exact-control=\"{}\"", site.0));
     }
-    if census.pointer.marks(site.0) {
-        attrs.push_str(&format!(" data-exact-pointer=\"{}\"", site.0));
+    if let Some(name) = census.pointer.marker(site.0) {
+        attrs.push_str(&format!(" {name}=\"{}\"", site.0));
     }
     if plan.facts.authored_tab_keys.contains(&site.0) {
         attrs.push_str(" data-exact-key=\"\"");
@@ -1448,6 +1446,11 @@ fn emit_checked(
     }
     let saved_preloads = in_dialog.then(|| page.hero_preloads.len());
     for (index, child) in node.child_nodes().enumerate() {
+        if label.is_some() {
+            page.html
+                .push_str(&escape(child.props.str(PropId::Text).unwrap_or("")));
+            continue;
+        }
         emit(
             child,
             &format!("{path}/{index}"),

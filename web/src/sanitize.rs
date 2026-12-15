@@ -327,3 +327,11 @@ pub fn admit_mathml_tag_and_attr(
 #[cfg(test)]
 #[path = "sanitize_tests.rs"]
 mod tests;
+
+pub(crate) fn escape(text: &str) -> String {
+    text.replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
+        .replace('"', "&quot;")
+        .replace('\'', "&#39;")
+}
