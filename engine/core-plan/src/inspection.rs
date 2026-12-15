@@ -1106,45 +1106,40 @@ pub(super) fn inspect_selected<const DATA: bool, const SELECT: u32>(
         for id in n.bindings.iter() {
             let b = p.binding(id);
             let location = AdmissionSite::NodeBinding(exact_plan::NodesId(i as u32), id);
+            let mut refuse = |at, key: String| {
+                site(at, &key);
+                mapped(key, 1);
+            };
             #[cfg(any(not(exact_core_product), exact_button_metrics))]
             if b.kind == BindingKind::Style
                 && b.id == exact_schema::StyleId::ControlSize as u16
                 && native_tables::uikit_scene(host, links.style_column)
                 && !sites::button_sizing(p, &n, &b)
             {
-                let key = "value.style.control_size";
-                site(location, key);
-                mapped(key.into(), 1);
+                refuse(location, "value.style.control_size".into());
             }
             if b.kind == BindingKind::Style
                 && b.id == exact_schema::StyleId::FieldSizing as u16
                 && native_tables::uikit_scene(host, links.style_column)
                 && !sites::editor_sizing(p, &n, &b)
             {
-                let key = "value.style.field_sizing";
-                site(location, key);
-                mapped(key.into(), 1);
+                refuse(location, "value.style.field_sizing".into());
             }
             if bindings[id.0 as usize].check_press_target
                 && (name != Some("Text") || crate::has_press_action(p, &n))
             {
-                let key = "value.style.press_haptic";
-                site(location, key);
-                mapped(key.into(), 1);
+                refuse(location, "value.style.press_haptic".into());
             }
             if name != Some("View")
                 && b.kind == BindingKind::Style
                 && b.id == exact_schema::StyleId::BackgroundImage as u16
             {
-                let key = String::from("value.style.background_image");
-                site(location, &key);
-                mapped(key, 1);
+                refuse(location, "value.style.background_image".into());
             }
             #[cfg(not(exact_core_no_std))]
             if android_motion {
                 if let Some(key) = presentation::android_motion_refusal(p, &b, painted_leaf) {
-                    site(AdmissionSite::Binding(id), key);
-                    mapped(key.into(), 1);
+                    refuse(AdmissionSite::Binding(id), key.into());
                 }
             }
             #[cfg(not(exact_core_no_std))]
@@ -1163,8 +1158,7 @@ pub(super) fn inspect_selected<const DATA: bool, const SELECT: u32>(
                     None => Some((location, "style.value-unlinked")),
                 };
                 if let Some((at, key)) = failure {
-                    site(at, key);
-                    mapped(key.into(), 1);
+                    refuse(at, key.into());
                 }
             }
             #[cfg(not(exact_core_no_std))]
@@ -1174,9 +1168,7 @@ pub(super) fn inspect_selected<const DATA: bool, const SELECT: u32>(
                     !*rotation.get_or_insert_with(|| (check.node)(p, &n, host))
                 })
             {
-                let key = format!("value.{}", bindings[id.0 as usize].name);
-                site(location, &key);
-                mapped(key, 1);
+                refuse(location, format!("value.{}", bindings[id.0 as usize].name));
             }
             #[cfg(not(exact_core_no_std))]
             if b.kind == BindingKind::Style && b.id == exact_schema::StyleId::TransformOrigin as u16
@@ -1186,9 +1178,7 @@ pub(super) fn inspect_selected<const DATA: bool, const SELECT: u32>(
                         .and_then(|unit| unit.paint?.scale_origin)
                         .is_some_and(|check| check(p, &n, &b))
                 {
-                    let key = String::from("value.style.transform_origin");
-                    site(location, &key);
-                    mapped(key, 1);
+                    refuse(location, "value.style.transform_origin".into());
                 }
             }
             // A container declaration needs inherited invalidation on all its symbol descendants.
@@ -1202,9 +1192,7 @@ pub(super) fn inspect_selected<const DATA: bool, const SELECT: u32>(
                     )
                 )
             {
-                let key = format!("value.{}", bindings[id.0 as usize].name);
-                site(location, &key);
-                mapped(key, 1);
+                refuse(location, format!("value.{}", bindings[id.0 as usize].name));
             }
             // Several nodes can share a binding. Report its missing link once.
             if let Some(gap) = bindings[id.0 as usize].refused_axis.take() {
