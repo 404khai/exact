@@ -287,3 +287,25 @@ fn seeded_fill_and_inversion_cover_the_same_centres() {
     rounded.invert(area, [(20, 20); 4], Clip::to(area));
     assert!(square != rounded);
 }
+
+#[test]
+fn seeded_sibling_ranks_change_order_but_leave_ties_in_source_order() {
+    let colours = |ranks: [&str; 3]| {
+        let mut source = String::from("component App:\n  view:\n    box width=64 height=48:\n");
+        for (rank, colour) in ranks.into_iter().zip(["ff0000", "00ff00", "0000ff"]) {
+            source.push_str(&format!(
+                "      box width=8 height=8 background-color=\"#{colour}\" {rank}\n"
+            ));
+        }
+        let plan = contract::compile(&source).unwrap();
+        let host: Host = Host::boot(plan, "/", (), (), (64, 48)).unwrap();
+        let mut quads = Vec::new();
+        host.stage_quads(Vec::new(), &mut quads);
+        quads.into_iter().map(|q| q.rgba).collect::<Vec<_>>()
+    };
+    let high = "position=\"relative\" z-index=2";
+    let [red, green, blue] = [0xff0000ff, 0x00ff00ff, 0x0000ffff];
+    assert_eq!(colours([""; 3]), [red, green, blue]);
+    assert_eq!(colours(["", high, high]), [red, green, blue]);
+    assert_eq!(colours([high, "", high]), [green, red, blue]);
+}

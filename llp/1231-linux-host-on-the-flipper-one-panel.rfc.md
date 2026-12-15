@@ -57,6 +57,7 @@ These are the system interface's own rules, from its guide to writing an app (`d
   - Timers use the engine's deadlines: the host lends its clock, sleeps until the armed deadline, and posts the wake.
 - **D3. The painter.**
   - One walk over the applied snapshot in paint order, holding no tree of its own (P12). It walks each node once (`1231/frame-work`).
+  - Borrow the children when their paint ranks are nondecreasing. A missing rank is zero. On an inversion, sort a copy stably so ties keep source order. Check the fill sequence with and without an inversion.
   - Text below the clip needs no line breaking. Above it, wrapped lines may overflow their box, so use the scaled font cell of each line to reject wholly clipped rows. Stop looking up glyphs once the pen reaches the clip's right edge. Partially visible lines keep the same pixels as a full draw cropped to the clip.
   - For opaque text at scale one, a glyph cell that fits wholly inside a rectangular clip writes its ink bits directly. Compare the result with single-dot fills, including the fallback at clipped edges, rounded corners, and partial alpha.
   - Each edge of a box is moved to the nearest pixel boundary, so boxes that share an edge in layout share it on the display. A pixel is in a shape when its centre is. Nothing is antialiased.

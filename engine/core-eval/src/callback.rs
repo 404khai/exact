@@ -28,7 +28,7 @@ pub fn local(f: &mut Frame<'_>, s: &Step) -> Result<(), Trap> {
     let value = f
         .locals
         .get(i as usize)
-        .ok_or(Trap::BadScope { pc: s.pc, depth: i })?;
+        .ok_or_else(|| Trap::BadScope { pc: s.pc, depth: i })?;
     f.stack.push(value.clone());
     Ok(())
 }
@@ -39,7 +39,9 @@ pub fn drop_local(f: &mut Frame<'_>, s: &Step) -> Result<(), Trap> {
     {
         return Err(Trap::Malformed { pc: s.pc });
     }
-    f.locals.pop().ok_or(Trap::StackUnderflow { pc: s.pc })?;
+    f.locals
+        .pop()
+        .ok_or_else(|| Trap::StackUnderflow { pc: s.pc })?;
     Ok(())
 }
 pub fn map(f: &mut Frame<'_>, s: &Step) -> Result<(), Trap> {
