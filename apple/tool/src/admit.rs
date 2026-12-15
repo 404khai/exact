@@ -93,6 +93,20 @@ fn single_constant_word(plan: &Plan, binding: &BindingsRow) -> Option<String> {
     }
 }
 
+fn minute_picker_supported(plan: &Plan, node: &NodesRow) -> bool {
+    let bound = |id, fallback| match last_prop(plan, node, id) {
+        None => Some(fallback),
+        Some(b) => exact_core_plan::clock_minutes(&single_constant_word(plan, &b)?),
+    };
+    last_prop(plan, node, PropId::Step).is_none()
+        && matches!((bound(PropId::Min, 0), bound(PropId::Max, 1439)), (Some(min), Some(max)) if min <= max)
+        && [PropId::Value, PropId::Start].into_iter().all(|id| {
+            last_prop(plan, node, id)
+                .and_then(|b| single_constant_word(plan, &b))
+                .is_none_or(|v| exact_core_plan::clock_minutes(&v).is_some())
+        })
+}
+
 fn node_scope(plan: &Plan, node: NodesId) -> Option<TargetScope> {
     let mut arms = Vec::new();
     let mut top = node;
@@ -182,6 +196,9 @@ pub(crate) fn product_refusals(plan: &Plan, has_canvas: bool, has_world: bool) -
     }
     if has_canvas && crate::selection::native(plan, "Switch") {
         refusals.push("a switch control alongside a Canvas 2D drawer".into());
+    }
+    if has_canvas && crate::selection::native(plan, "Time") {
+        refusals.push("a time input alongside a Canvas 2D drawer".into());
     }
     if has_canvas && crate::selection::native(plan, "Date") {
         refusals.push("a date input alongside a Canvas 2D drawer".into());
@@ -307,7 +324,7 @@ pub fn check_ios_plan(
     let select_control = crate::selection::select_control(plan, canvas, false);
     let slider = crate::selection::slider(plan, canvas, false);
     let switch_control = crate::selection::switch_control(plan, canvas, false);
-    let date_picker = !canvas && crate::selection::native(plan, "Date");
+    let date_picker = crate::selection::date_picker(plan, canvas, false);
     check_uikit_nodes(
         plan,
         select_control,
@@ -775,6 +792,7 @@ fn check_uikit_nodes(
                 .as_ref()
                 .is_some_and(|b| all_closed_words(plan, b, |r| r == "switch"));
             let role_hint = is_switch.then_some("switch");
+            let mut has_time = false;
             let mut bad_type: Option<String> = None;
             let type_ok = match last_prop(plan, &node, PropId::Type) {
                 None => false,
@@ -788,11 +806,12 @@ fn check_uikit_nodes(
                     .and_then(|c| exact_scene::kind_of_schema(NodeType::Control, Some(c)))
                     .is_some_and(|k| {
                         // These controls and their implicit roles live in the native catalogue.
+                        has_time |= k == exact_scene::Kind::Time;
                         let linked = match k {
                             exact_scene::Kind::Select => select_control,
                             exact_scene::Kind::Range => slider,
                             exact_scene::Kind::Switch => switch_control,
-                            exact_scene::Kind::Date => date_picker,
+                            exact_scene::Kind::Date | exact_scene::Kind::Time => date_picker,
                             _ => return k.presented(exact_scene::Host::Uikit),
                         };
                         native_role = Some(k.role());
@@ -808,6 +827,14 @@ fn check_uikit_nodes(
                     }
                 }),
             };
+            if type_ok && has_time && !minute_picker_supported(plan, &node) {
+                control_refused_here = true;
+                refuse(
+                    "host.ios.time-precision".into(),
+                    "UIKit time inputs use minute precision and same-day bounds".into(),
+                    "use HH:mm, omit step, and specify constant min and max in chronological order",
+                );
+            }
             if !type_ok {
                 control_refused_here = true;
                 let kind_name = if is_switch {

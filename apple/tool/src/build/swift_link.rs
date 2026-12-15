@@ -151,8 +151,7 @@ pub(super) fn select_opt_in_hosts(
     if switch_control {
         sources.push(root().join("apple/swift/Switch.swift"));
     }
-    let date_picker =
-        !canvas && (resident || dynamic_core || crate::selection::native(plan, "Date"));
+    let date_picker = crate::selection::date_picker(plan, canvas, resident || dynamic_core);
     if date_picker {
         sources.push(root().join("apple/swift/DatePicker.swift"));
     }
@@ -851,7 +850,7 @@ fn link_and_finalize(
         );
     }
     if !ctx.date_picker && symbols.contains("SceneDatePicker") {
-        return Err("an app without date inputs reaches SceneDatePicker".into());
+        return Err("an app without date or time inputs reaches SceneDatePicker".into());
     }
     if !ctx.video && !video_roots.is_empty() {
         return Err(format!("an app without video reaches {video_roots:?}; select VideoView.swift and AVFoundation only by use").into());

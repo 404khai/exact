@@ -19,6 +19,53 @@ fn compile_ios_plan(source: &str) -> (tempfile::TempDir, exact_plan::Plan) {
 }
 
 #[test]
+fn date_picker_admits_a_controlled_time_and_refuses_canvas() {
+    let source = r#"component App:
+  state meal = "12:30"
+  action choose(v: string):
+    meal = v
+  view:
+    main:
+      input type="time" value=meal input=choose change=choose aria-label="Meal time"
+"#;
+    let (dir, plan) = compile_ios_plan(source);
+    admit_ios_plan(&plan, dir.path(), false).unwrap();
+    check_ios_plan(&plan, dir.path(), false, false).unwrap();
+
+    let (_, canvas) = compile_ios_plan(&format!(
+        "{source}      canvas surface=rectangle(20,\"#14954a\") width=40 height=32\n"
+    ));
+    let drawers = crate::root().join("apple/tool/tests/canvas/resident");
+    let refusals = admit_ios_plan(&canvas, &drawers, false).unwrap_err();
+    assert_eq!(
+        refusals[0].key.as_deref(),
+        Some("host.ios.unpresented-control.time")
+    );
+    assert_eq!(refusals[0].nodes, [NodesId(1)]);
+    assert!(product_refusals(&canvas, true, false)
+        .iter()
+        .any(|r| r.contains("time")));
+}
+
+#[test]
+fn date_picker_rejects_unsupported_clock_precision_and_overnight_bounds() {
+    for attrs in [
+        r#"value="10:20:30""#,
+        r#"min="20:00" max="06:00""#,
+        r#"step="30""#,
+    ] {
+        let source = format!(
+            "component App:\n  view:\n    input type=\"time\" {attrs} aria-label=\"Time\"\n"
+        );
+        let (dir, plan) = compile_ios_plan(&source);
+        let refusals = admit_ios_plan(&plan, dir.path(), false).unwrap_err();
+        assert!(refusals
+            .iter()
+            .any(|r| r.key.as_deref() == Some("host.ios.time-precision")));
+    }
+}
+
+#[test]
 fn date_picker_admits_a_controlled_date_and_refuses_canvas() {
     let source = r#"component App:
   state day = "2024-02-29"
@@ -396,7 +443,6 @@ fn refuses_uikit_unpresented_popovers_and_admits_alertdialog_close_and_dialogs()
     );
 
     for (ty, expected_key) in [
-        ("time", "host.ios.unpresented-control.time"),
         (
             "datetime-local",
             "host.ios.unpresented-control.datetime-local",
