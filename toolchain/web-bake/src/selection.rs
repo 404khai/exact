@@ -74,7 +74,7 @@ fn run(cmd: &mut Command) -> Result<Vec<u8>, Refusal> {
 
 enum Compiler {
     Checkout,
-    Packed { bin: PathBuf, libs: PathBuf },
+    Packed { bin: PathBuf, evaluator: PathBuf },
 }
 
 impl Compiler {
@@ -89,7 +89,7 @@ impl Compiler {
             .ok_or_else(|| build_error("the evaluator is missing its toolchain directory"))?;
         Ok(Self::Packed {
             bin: bin.into(),
-            libs: root.join("lib/wasm32-unknown-unknown"),
+            evaluator: root.to_owned(),
         })
     }
 
@@ -136,10 +136,13 @@ impl Compiler {
             .env("CARGO_INCREMENTAL", "0")
             .env_remove("CARGO_ENCODED_RUSTFLAGS")
             .env("RUSTFLAGS", "-C link-arg=--max-memory=67108864");
-        if let Compiler::Packed { libs, .. } = self {
+        if let Compiler::Packed { evaluator, .. } = self {
+            let libs = evaluator.join("lib/wasm32-unknown-unknown");
             let mut plan = std::ffi::OsString::from("exact_plan=");
             plan.push(libs.join("libexact_plan.rlib"));
             cargo.args(["--", "--extern"]).arg(plan).arg("-L").arg(libs);
+            #[cfg(windows)]
+            cargo.arg("--sysroot").arg(evaluator);
         }
         cargo
     }
@@ -461,9 +464,10 @@ fn project(
 fn generated_manifest_argument_survives_app_relocation() {
     let temp = tempfile::tempdir().unwrap();
     let base = temp.path().canonicalize().unwrap();
+    let evaluator = base.join("web evaluator");
     let compiler = Compiler::Packed {
         bin: base.join("bin"),
-        libs: base.join("libs"),
+        evaluator: evaluator.clone(),
     };
     let relative = Path::new(".exact/web-bake/exact-web-bake/crate/key");
     let shared = base.join("shared target");
@@ -474,11 +478,12 @@ fn generated_manifest_argument_survives_app_relocation() {
         ] {
             let cargo = compiler.wasm_command(&root, &directory, &base);
             assert_eq!(cargo.get_current_dir(), Some(root.as_path()));
-            let manifest = cargo
-                .get_args()
-                .skip_while(|arg| *arg != "--manifest-path")
-                .nth(1)
-                .unwrap();
+            let argument = |flag: &str| cargo.get_args().skip_while(|arg| *arg != flag).nth(1);
+            assert_eq!(
+                argument("--sysroot"),
+                cfg!(windows).then_some(evaluator.as_os_str())
+            );
+            let manifest = argument("--manifest-path").unwrap();
             assert_eq!(Path::new(manifest), expected.join("Cargo.toml"));
         }
     }
