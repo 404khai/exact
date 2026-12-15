@@ -297,7 +297,8 @@ fn walk_use_node(
         }
         let t = infer(&arg.value, scope, &types.shapes)?;
         if !checks::accepts_expr(&target_t.props[i], &arg.value, &t, scope, &types.shapes) {
-            return err(
+            return crate::err_for_type(
+                &t,
                 "type-prop",
                 format!(
                     "`{}` expects `{}`, given `{t}`{}",
@@ -333,7 +334,8 @@ fn walk_uses_each(
 ) -> Result<(), TypeError> {
     let lt = infer(list, scope, &types.shapes)?;
     let (Ty::List(item) | Ty::BoundedList(item, _)) = lt else {
-        return err(
+        return crate::err_for_type(
+            &lt,
             "type-each-list",
             format!("`for` needs a list, given `{lt}`"),
             list.span(),
@@ -360,7 +362,8 @@ fn walk_uses_match(
 ) -> Result<(), TypeError> {
     let st = infer(subject, scope, &types.shapes)?;
     let Ty::Option(item) = st else {
-        return err(
+        return crate::err_for_type(
+            &st,
             "type-match-subject",
             format!("`match` needs an option, given `{st}`"),
             subject.span(),
@@ -524,7 +527,7 @@ pub(crate) fn prefer_call_sites(
     walk_uses(&root.view, &scope, types, file, &index, false, &mut found);
     // Leave refusals caused by unknown types for the full check.
     for e in found.errors {
-        if !e.message.contains("`?`") {
+        if !e.dependent {
             sites.push(e);
         }
     }

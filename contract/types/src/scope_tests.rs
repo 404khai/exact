@@ -729,3 +729,48 @@ component Child:
     let file = contract_syntax::parse(&valid).unwrap();
     crate::check(&file, |_| false).unwrap();
 }
+
+#[test]
+fn unrelated_enum_errors_survive_an_unknown_type() {
+    for bad in ["other", "`?`"] {
+        let source = format!(
+            r#"component App:
+  state broken: number = "wrong"
+  state mode: enum<"on", "off"> = "on"
+  action flip:
+    mode = "{bad}"
+    if broken:
+      mode = "off"
+  view:
+    button "Flip" press=flip
+"#
+        );
+        let file = contract_syntax::parse(&source).unwrap();
+        let errors = crate::check_all(&file, false, |_| false, None)
+            .err()
+            .unwrap();
+        let ids: Vec<_> = errors.iter().map(|e| (e.id, e.span.line)).collect();
+        assert_eq!(
+            ids,
+            [("type-state-initializer", 2), ("type-assign", 5)],
+            "{errors:?}"
+        );
+    }
+}
+
+#[test]
+fn provider_error_survives_the_held_action_limit() {
+    for count in [1, crate::MAX_REFUSALS] {
+        let bindings: String = (0..count)
+            .map(|i| format!("  derive x{i} = bump\n"))
+            .collect();
+        let source = format!("component App\n  state n = 0\n  action bump\n    n = n + 1\n{bindings}  provide\n    tap = x0\n  view\n    Child()\ncomponent Child\n  inject\n    tap: action\n  view\n    button \"Go\" press=tap\n");
+        let file = contract_syntax::parse(&source).unwrap();
+        let errors = crate::check_all(&file, false, |_| false, None)
+            .err()
+            .unwrap();
+        assert_eq!(errors.len(), (count + 1).min(crate::MAX_REFUSALS));
+        assert_eq!(errors[0].id, "type-action-provide-shape");
+        assert!(errors[1..].iter().all(|e| e.id == "type-action-held"));
+    }
+}

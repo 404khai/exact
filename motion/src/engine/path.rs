@@ -125,12 +125,12 @@ impl Engine {
         };
         let mut curve = Running::start(
             &declaration,
-            Value::scalar(0.0),
+            (Value::scalar(0.0), Value::ZERO),
             Value::scalar(1.0),
-            Value::ZERO,
             now,
             Value::scalar(0.0),
             factor,
+            None,
         );
         self.paths.insert(
             node,

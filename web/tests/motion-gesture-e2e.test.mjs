@@ -165,3 +165,31 @@ describe('Real exact-web-motion WASM + web/src/motion-runtime.js E2E (LLP 1215.0
     }
   }, 60_000);
 });
+
+test('percentage translate springs settle in the untransformed border box', async () => {
+  const bytes = loadRealMotionWasm();
+  const previous = globalThis.__files;
+  globalThis.__files = () => bytes;
+  try {
+    const values = ['20px', '10%', '0px 50%'];
+    const views = new Map(values.map((_, i) => [i + 1, { offsetWidth: 200, offsetHeight: 40 }]));
+    const ops = [];
+    const motion = await engine({
+      views,
+      clock: { agent: true, now: 0 },
+      controller: { animate: op => ops.push(op) },
+    });
+    const spring = 'translate -exact-spring(300, 20, 1)';
+    for (const [i, initial] of values.entries()) {
+      motion.observe(i + 1, [initial, 1, 0, 1, spring]);
+      motion.observe(i + 1, ['0px', 1, 0, 1, spring]);
+    }
+    motion.flush();
+    expect(ops).toHaveLength(3);
+    expect(ops[0].duration).toBeGreaterThan(0);
+    expect(ops.map(op => op.duration)).toEqual(Array(3).fill(ops[0].duration));
+  } finally {
+    if (previous === undefined) delete globalThis.__files;
+    else globalThis.__files = previous;
+  }
+});

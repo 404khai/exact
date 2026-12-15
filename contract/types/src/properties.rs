@@ -15,11 +15,11 @@ pub(crate) fn check_requires_list(
     for req in requires {
         match infer(&req.expr, scope, shapes) {
             Ok(Ty::Bool | Ty::Unknown) => {}
-            Ok(other) => sink.push(TypeError {
-                id: "type-requires",
-                message: format!("`requires` expects `bool`, given `{other}`"),
-                span: req.expr.span(),
-            }),
+            Ok(other) => sink.push(TypeError::new(
+                "type-requires",
+                format!("`requires` expects `bool`, given `{other}`"),
+                req.expr.span(),
+            )),
             Err(e) => sink.push(e),
         }
     }
@@ -53,14 +53,14 @@ fn check_property(
         PropertyKind::Clock => true,
         PropertyKind::NeverRefuses => {
             if !c.actions.iter().any(|a| a.name == prop.name) {
-                sink.push(TypeError {
-                    id: "type-property-action",
-                    message: format!(
+                sink.push(TypeError::new(
+                    "type-property-action",
+                    format!(
                         "`never refuses` names unknown action `{}` in `{}`",
                         prop.name, c.name
                     ),
-                    span: prop.span,
-                });
+                    prop.span,
+                ));
             }
             return;
         }
@@ -85,11 +85,11 @@ fn check_property(
                         .collect(),
                 );
             } else {
-                sink.push(TypeError {
-                    id: "type-property-action",
-                    message: format!("`after` names unknown action `{act_name}` in `{}`", c.name),
-                    span: prop.span,
-                });
+                sink.push(TypeError::new(
+                    "type-property-action",
+                    format!("`after` names unknown action `{act_name}` in `{}`", c.name),
+                    prop.span,
+                ));
             }
             true
         }
@@ -102,14 +102,10 @@ fn check_property(
                     let known = c.states.iter().any(|s| s.name == *slot)
                         || c.mutations.iter().any(|m| m.name == *slot);
                     if !known {
-                        sink.push(TypeError {
-                            id: "type-property-slot",
-                            message: format!(
+                        sink.push(TypeError::new("type-property-slot", format!(
                                 "`only writes` names `{slot}`, which is not a state or mutation of `{}`",
                                 c.name
-                            ),
-                            span: line.span,
-                        });
+                            ), line.span));
                     }
                 }
             }
@@ -119,21 +115,21 @@ fn check_property(
                 };
                 match infer(&rewritten, &prop_scope, shapes) {
                     Ok(Ty::Bool | Ty::Unknown) => {}
-                    Ok(other) => sink.push(TypeError {
-                        id: "type-property-expr",
-                        message: format!("property `expect` expects `bool`, given `{other}`"),
-                        span: expr.span(),
-                    }),
+                    Ok(other) => sink.push(TypeError::new(
+                        "type-property-expr",
+                        format!("property `expect` expects `bool`, given `{other}`"),
+                        expr.span(),
+                    )),
                     Err(e) => sink.push(e),
                 }
             }
             PropertyForm::Hold { name, .. } => {
                 if prop_scope.lookup(name).is_none() {
-                    sink.push(TypeError {
-                        id: "type-property-slot",
-                        message: format!("property names unknown state/derive `{name}`"),
-                        span: line.span,
-                    });
+                    sink.push(TypeError::new(
+                        "type-property-slot",
+                        format!("property names unknown state/derive `{name}`"),
+                        line.span,
+                    ));
                 }
             }
             PropertyForm::Command { .. } => {}
@@ -146,11 +142,11 @@ fn strip_old_calls(expr: &Expr, allow_old: bool, c: &Component, sink: &mut Sink)
     match expr {
         Expr::Call(name, args, span) if name == "old" => {
             if !allow_old {
-                sink.push(TypeError {
-                    id: "type-property-old",
-                    message: "`old(...)` is only allowed inside `after` properties".into(),
-                    span: *span,
-                });
+                sink.push(TypeError::new(
+                    "type-property-old",
+                    "`old(...)` is only allowed inside `after` properties".into(),
+                    *span,
+                ));
                 return None;
             }
             match args.as_slice() {
@@ -159,24 +155,24 @@ fn strip_old_calls(expr: &Expr, allow_old: bool, c: &Component, sink: &mut Sink)
                         || c.derives.iter().any(|d| d.name == *slot)
                         || c.mutations.iter().any(|m| m.name == *slot);
                     if !known {
-                        sink.push(TypeError {
-                            id: "type-property-old",
-                            message: format!(
+                        sink.push(TypeError::new(
+                            "type-property-old",
+                            format!(
                                 "`old({slot})` must name a state, derive, or mutation of `{}`",
                                 c.name
                             ),
-                            span: *id_span,
-                        });
+                            *id_span,
+                        ));
                         return None;
                     }
                     Some(Expr::Ident(slot.clone(), *id_span))
                 }
                 _ => {
-                    sink.push(TypeError {
-                        id: "type-property-old",
-                        message: "`old(...)` takes one bare state or derive identifier".into(),
-                        span: *span,
-                    });
+                    sink.push(TypeError::new(
+                        "type-property-old",
+                        "`old(...)` takes one bare state or derive identifier".into(),
+                        *span,
+                    ));
                     None
                 }
             }
@@ -241,11 +237,11 @@ fn strip_old_calls(expr: &Expr, allow_old: bool, c: &Component, sink: &mut Sink)
             // Check no nested `old(...)` hides inside other compound expressions.
             for child in other.operands() {
                 if contains_old(child) {
-                    sink.push(TypeError {
-                        id: "type-property-old",
-                        message: "`old(...)` is not supported inside this subexpression".into(),
-                        span: span_of(child),
-                    });
+                    sink.push(TypeError::new(
+                        "type-property-old",
+                        "`old(...)` is not supported inside this subexpression".into(),
+                        span_of(child),
+                    ));
                     return None;
                 }
             }

@@ -49,18 +49,14 @@ pub(crate) fn starts_from_request(ex: &Expanded) -> Vec<TypeError> {
                 ),
             };
             let span = ex.instances[at as usize].span.unwrap_or(state.span);
-            Some(TypeError {
-                id: "type-state-reads-request",
-                message: format!(
+            Some(TypeError::new("type-state-reads-request", format!(
                     "`state {}` in `{}` starts from a prop that reads the {kind} `{}` of `{}`: with no `if`, `match` or `for` between the two, they start together, and a state's initializer runs once, before its instance's requests are asked, so it would see only {seen}. Read the prop in a `derive` or in the view{told}, or use `{}` inside an `if` that waits for the answer",
                     shown(&state.name),
                     name(at),
                     shown(request),
                     name(*of),
                     name(at)
-                ),
-                span,
-            })
+                ), span))
         })
         .collect()
 }
@@ -94,11 +90,11 @@ pub(crate) fn check_tasks(c: &Component, scope: &Scope, shapes: &Shapes, sink: &
     for t in &c.tasks {
         match infer(&t.timer.0, scope, shapes) {
             Ok(Ty::Number) => {}
-            Ok(_) => sink.push(TypeError {
-                id: "type-timer",
-                message: "a task needs a number of milliseconds".into(),
-                span: t.timer.2,
-            }),
+            Ok(_) => sink.push(TypeError::new(
+                "type-timer",
+                "a task needs a number of milliseconds".into(),
+                t.timer.2,
+            )),
             Err(e) => sink.push(e),
         }
         check_gate(t.gate.as_ref(), t.key.as_ref(), "task", scope, shapes, sink);
@@ -118,24 +114,20 @@ pub(crate) fn check_gate(
     if let Some(gate) = gate {
         match infer(gate, scope, shapes) {
             Ok(Ty::Bool | Ty::Unknown) => {}
-            Ok(ty) => sink.push(TypeError {
-                id: "type-task-gate",
-                message: gate_message(gate, &ty),
-                span: gate.span(),
-            }),
+            Ok(ty) => sink.push(TypeError::new(
+                "type-task-gate",
+                gate_message(gate, &ty),
+                gate.span(),
+            )),
             Err(e) => sink.push(e),
         }
     }
     if let Some(key) = key {
         match infer(key, scope, shapes) {
             Ok(Ty::String | Ty::Enum(_) | Ty::Id(..) | Ty::Number | Ty::Bool | Ty::Unknown) => {}
-            Ok(ty) => sink.push(TypeError {
-                id: "type-task-key",
-                message: format!(
+            Ok(ty) => sink.push(TypeError::new("type-task-key", format!(
                     "a {what}'s `key=` is a string, number or bool, as a `for` key is; this one is {ty}"
-                ),
-                span: key.span(),
-            }),
+                ), key.span())),
             Err(e) => sink.push(e),
         }
     }
