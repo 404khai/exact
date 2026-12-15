@@ -656,6 +656,9 @@ class RecordingScrollView: NSScrollView {
   }
   func move(_ offset: CGFloat) { list.contentView.scrollToPosition(CGPoint(x: 0, y: offset)) }
 
+  update(0)
+  update(14)
+  precondition(list.mainAxis().offset == 80, "an empty chat lost its pin on first fill")
   update(8)
   update(12)
   precondition(list.mainAxis().offset == 40, "the first overflow lost the pinned end")

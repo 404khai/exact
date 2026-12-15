@@ -605,7 +605,7 @@ fn only_virtualized_local_lists_select_the_worker_without_a_store() {
         assert_eq!(shaped.worker_engine, worker);
         let (header, swift) = emit_links(&shaped);
         for source in [header, swift] {
-            assert!(source.contains("list_placement"));
+            assert!(source.contains("list_placement_v2"));
             assert_eq!(source.contains("exact_worker_list_placement"), worker);
             assert_eq!(source.contains("exact_worker_font_ref"), worker);
             assert_eq!(source.contains("exact_session_font_ref"), !worker);

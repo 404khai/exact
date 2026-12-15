@@ -734,7 +734,9 @@ final class SceneScrollView: NSScrollView {
     let rows = host?.session.map { appListPlacement($0, nodeId, &shift, &endSlack) } ?? 0
     let previous = listAnchor?.generation
     var paddingChanged = false
-    if rows > 0, let snapshot = host?.snapshot, let generation = snapshot.node(nodeId)?.generation {
+    if rows > 0 || endSlack > 0, let snapshot = host?.snapshot,
+      let generation = snapshot.node(nodeId)?.generation
+    {
       // The first child is the leading spacer or the first row. Both
       // start immediately after the list's resolved top padding.
       let first = snapshot.firstChild(nodeId).flatMap { snapshot.node($0) }
@@ -763,7 +765,7 @@ final class SceneScrollView: NSScrollView {
       listAnchor = nil
       pendingShift = 0
     }
-    let continued = previous != nil && previous == listAnchor?.generation
+    let continued = rows > 0 && previous != nil && previous == listAnchor?.generation
     let sameCount = continued && rows == listRowCount
     let follows = continued && endSlack > 0
     listRowCount = rows
