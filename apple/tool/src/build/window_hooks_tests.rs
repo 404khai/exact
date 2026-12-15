@@ -291,9 +291,10 @@ fn uikit_list_reveal_selects_the_window_and_acknowledged_scroll_together() {
         let inputs = crate::build::CapturedInputs::for_plan(&plan, false, window, false, false);
         crate::build::sharing::emit(
             inputs,
-            false,
-            false,
-            owner_policy(&plan).element_scroll,
+            crate::build::sharing::Commands {
+                reveal: owner_policy(&plan).element_scroll,
+                ..Default::default()
+            },
             &mut sources,
             &mut header,
             &mut registry,
