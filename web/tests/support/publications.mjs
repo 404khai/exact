@@ -275,8 +275,7 @@ component App:
         await page.getByRole('button',{name:'Show'}).click();
         await page.locator('[data-testid=entry]:focus').waitFor();
         await page.keyboard.press('Enter');
-        expect(new URL(page.url()).pathname).toBe('/');
-        expect(new URL(page.url()).search).toBe('?saved=yes');
+        await page.waitForURL(u=>u.pathname==='/'&&u.search==='?saved=yes');
       }, path => path.startsWith('/assets/session.') ? new Response(Bun.file(join(out,path))) : undefined);
     });
     test(`reserved paths and numbered filters retain keyed visit fragments (dev=${dev})`, async () => {
