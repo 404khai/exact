@@ -1,3 +1,4 @@
+import {decodePng} from '../../../tools/browser/png.mjs';
 import {expect, test} from 'bun:test';
 
 export function controlAppearance(publish,visit){
@@ -46,18 +47,26 @@ export function controlAppearance(publish,visit){
       await page.goto(url.href);
       const field = page.getByRole('slider');
       const before = await field.boundingBox();
-      const image = () => field.screenshot({animations:'allow'});
-      const idle = await image();
+      // Read only the shadow. Mouse down can also change the input's focus paint.
+      const shadow = async () => {
+        const {width,height,data} = decodePng(await field.screenshot({animations:'allow'}));
+        const center = Math.floor(height/2)*width + Math.floor(width/2);
+        return Array.from(data.subarray((center+5)*4,(center+11)*4));
+      };
+      const idle = await shadow();
       await field.hover();
-      const changing = await image();
+      const changing = await shadow();
+      expect(changing).not.toEqual(idle);
+      await page.mouse.move(0,100);
       await page.emulateMedia({reducedMotion:'reduce'});
-      const hover = await image();
-      expect(changing.equals(idle)).toBe(false);
-      expect(changing.equals(hover)).toBe(false);
+      await field.hover();
+      const hover = await shadow();
+      expect(hover.slice(12,15)).toEqual([255,0,0]);
+      expect(changing).not.toEqual(hover);
       await page.mouse.down();
-      expect((await image()).equals(hover)).toBe(false);
+      expect((await shadow()).slice(12,15)).toEqual([0,255,0]);
       await page.mouse.up();
-      expect((await image()).equals(hover)).toBe(true);
+      expect((await shadow()).slice(12,15)).toEqual([255,0,0]);
       expect(await field.boundingBox()).toEqual(before);
     });
   }, 15000);
