@@ -3,7 +3,8 @@ extension SceneVideoView {
     let deadline = Date(timeIntervalSinceNow: 10)
     while !ready() {
       guard Date() < deadline else { fatalError(message) }
-      RunLoop.main.run(mode: .default, before: deadline)
+      // AVFoundation can update layer readiness without waking the main loop.
+      RunLoop.main.run(mode: .default, before: Date(timeIntervalSinceNow: 0.02))
     }
   }
 

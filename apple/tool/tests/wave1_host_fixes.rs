@@ -901,6 +901,7 @@ extension SessionView: UINavigationControllerDelegate {
   func attachStack(_ nav: UINavigationController, to target: UIView, owner: UIViewController? = nil) {}
   @discardableResult func nativeInput(_ t: NativeTarget, _ k: SceneNativeEvent, request: UInt64 = 0, value: String = "", reportError: Bool = true) -> Bool { true }
 }
+func bindLinkDestination(_: SessionView, _: UIView) {}
 extension DialogHost {
   func allowsRetiredAlertHandler() -> Bool { false }
   func auditDialogDetached(_ host: SessionView) {}
