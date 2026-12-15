@@ -91,6 +91,18 @@ func mainAxis(_ s: UIScrollView) -> (
   )
 }
 extension SessionView: UIScrollViewDelegate {
+  // Invert firstVisibleOffset on the reporting axis of the innermost list.
+  func restoreRowOffset(_ scroll: UIScrollView, _ rect: CGRect, _ kind: UInt32) {
+    let offset = Double(Float(bitPattern: kind ^ Float.infinity.bitPattern))
+    let axis = mainAxis(scroll)
+    guard offset.isFinite, axis.valid else { return }
+    let start = Double(axis.across ? rect.minX : rect.minY)
+    let origin = CGFloat(max(0, min(axis.maximum, start + offset)) - axis.inset)
+    var next = scroll.contentOffset
+    if axis.across { next.x = origin } else { next.y = origin }
+    if next != scroll.contentOffset { scroll.setContentOffset(next, animated: false) }
+  }
+
   // The first delegate call may already be a jump. Read the native origin
   // after mounting has established the viewport, extent and adjusted insets.
   func recordMountedScrollOrigins(_ scrolls: Set<UInt32>) {

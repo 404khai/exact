@@ -154,10 +154,10 @@ pub fn plan_uses_material(p: &Plan) -> bool {
     })
 }
 
-/// Element scrolls use the native view. List seeks have their own window driver.
+/// A list seek also needs the native scroll view to reveal the mounted row.
 pub fn plan_uses_element_scroll(p: &Plan) -> bool {
     exact_core_plan::any_command(p, |name, n| {
-        matches!((name, n), ("scrollIntoView", 4) | ("scrollBy", 3))
+        matches!((name, n), ("scrollIntoView", 4 | 7) | ("scrollBy", 3))
     })
 }
 

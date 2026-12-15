@@ -34,7 +34,7 @@ extension SessionView {
       case 2, 3:
         explicit = true
         applyEditorCommand(kind, argument)
-      case 16...47, 56:
+      case 16...47, 56, Float.leastNormalMagnitude.bitPattern...:
         revealElement(commands[start...index])
       case 48...52, 54, 55:
         continue

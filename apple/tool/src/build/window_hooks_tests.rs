@@ -247,3 +247,65 @@ component App:
         }
     }
 }
+
+#[test]
+fn uikit_list_reveal_selects_the_window_and_acknowledged_scroll_together() {
+    let source = r#"component App
+  state count = 0
+  action load
+    count = 200
+    scrollIntoView("feed", 199, block="end")
+  view
+    column
+      button "Load" press=load
+      list id="feed" listStyle="none" virtualized=true estimated-item-height=36 width=320 height=180
+        for i in range(count) key=i
+          text `Item ${i}` height=36
+"#;
+    let plain = source.replace("    scrollIntoView(\"feed\", 199, block=\"end\")\n", "");
+    for (src, window, reveal) in [
+        (source, true, true),
+        (plain.as_str(), true, false),
+        (
+            include_str!("../../../../apps/hello/app.contract"),
+            false,
+            false,
+        ),
+    ] {
+        let plan = contract::compile(src).unwrap();
+        let product = exact_core_link::emit_uikit(&plan, false, false, true, false).unwrap();
+        let mask: u32 = product
+            .split_once("property_mask: ")
+            .unwrap()
+            .1
+            .split(',')
+            .next()
+            .unwrap()
+            .parse()
+            .unwrap();
+        assert_eq!(mask & exact_core_plan::WINDOWS != 0, window);
+        assert_eq!(mask & exact_core_plan::HOST_COMMANDS != 0, reveal);
+        let mut sources = Vec::new();
+        let mut header = String::new();
+        let mut registry = String::new();
+        let inputs = crate::build::CapturedInputs::for_plan(&plan, false, window, false, false);
+        crate::build::sharing::emit(
+            inputs,
+            false,
+            false,
+            owner_policy(&plan).element_scroll,
+            &mut sources,
+            &mut header,
+            &mut registry,
+        );
+        for name in ["FieldCommands.swift", "Reveal.swift"] {
+            assert_eq!(sources.iter().any(|path| path.ends_with(name)), reveal);
+        }
+        for entry in ["take_host_commands", "acknowledge_host_commands"] {
+            assert_eq!(
+                registry.contains(&format!("exact_clock_shown_{entry}")),
+                reveal
+            );
+        }
+    }
+}

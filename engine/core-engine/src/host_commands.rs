@@ -95,8 +95,7 @@ where
             matches!(name, "setScheme" | "focus" | "blur")
                 || (cfg!(any(exact_host_appkit, target_os = "ios")) && name == "share")
                 || (cfg!(target_os = "ios") && name == "scrollBy" && n == 3)
-                || ((cfg!(exact_host_appkit) || (cfg!(target_os = "ios") && n == 4))
-                    && name == "scrollIntoView")
+                || (Self::HOST_REVEALS && name == "scrollIntoView")
                 || (cfg!(exact_host_appkit) && exact_core_plan::appkit_command(name))
         });
         let session_id = self.view.scene.session();
