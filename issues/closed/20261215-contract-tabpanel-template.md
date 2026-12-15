@@ -1,6 +1,7 @@
 # A constant role template skips the tab panel’s state boundary
 
-**Status:** Open
+**Status:** Closed
+**Resolution:** Expansion recognizes a constant tab panel role through string templates and typed props. Tests compare state ownership for literal, template and dynamic roles.
 **Systems:** Contract expansion, navigation
 **Author:** Compiler and motion audit
 **Date:** 2026-12-15

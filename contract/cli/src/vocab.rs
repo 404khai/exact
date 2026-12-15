@@ -41,8 +41,12 @@ pub fn run(args: &[String]) -> ExitCode {
             }
             "--json" => json = true,
             "--all" => all = true,
-            // A vendor-prefixed name (`-exact-fit`, `-webkit-line-clamp`) is a name, not a flag.
-            _ if !arg.starts_with('-') || (arg.len() > 2 && !arg.starts_with("--")) => {
+            // Look up vendor prefixes and registered custom properties such as
+            // `--exact-safe-area-inset-top`. Other double-dash options are usage errors.
+            _ if !arg.starts_with('-')
+                || (arg.len() > 2
+                    && (!arg.starts_with("--") || concepts::concept(arg).is_some())) =>
+            {
                 names.push(arg.as_str())
             }
             _ => {

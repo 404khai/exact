@@ -1,6 +1,7 @@
 # An intermediate package hides a viewport read from the library checker
 
-**Status:** Open
+**Status:** Closed
+**Resolution:** The provider walk crosses package wrappers while retaining the nearest provider and restricting diagnostics to library components. A two-package fixture tests both paths.
 **Systems:** Contract library checks
 **Author:** Compiler and motion audit
 **Date:** 2026-12-15

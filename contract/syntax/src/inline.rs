@@ -551,6 +551,7 @@ fn expand_prepared(
         compiled,
         compiled_sites,
         errors: Vec::new(),
+        missing_injects: HashMap::new(),
         instances: vec![Instance {
             component: file.components[0].name.clone(),
             parent: None,
@@ -695,6 +696,9 @@ struct Ctx<'a> {
     compiled_sites: Option<&'a BTreeSet<(String, crate::Span)>>,
     /// Every instantiation so far, the root first (LLP 1035.005 D3).
     instances: Vec<Instance>,
+    /// A shared call site can lack different providers on different visits.
+    /// Keep the first error's position and the union of missing declaration indices.
+    missing_injects: HashMap<(crate::Span, &'a str), (usize, BTreeSet<usize>)>,
     /// Uses that could not be expanded, in the order met.
     errors: Vec<SyntaxError>,
 }

@@ -1,6 +1,7 @@
 # An inactive division by zero hides an out-of-range design parameter
 
-**Status:** Open
+**Status:** Closed
+**Resolution:** If an isolated range probe fails, the checker uses the design’s recorded choices to recover the values selected at that line. Tests cover both directions and an in-range control.
 **Systems:** Forma, Contract parameters
 **Author:** Compiler and motion audit
 **Date:** 2026-12-15

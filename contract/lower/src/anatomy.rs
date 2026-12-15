@@ -496,16 +496,16 @@ pub(crate) fn unknown_params(
 
 /// Each host read in a component of a library package (LLP 1139 D6).
 pub(crate) fn platform(file: &File) -> Vec<LowerError> {
-    let components: Vec<(&Component, &str)> = file
+    if file.library_packages.is_empty() {
+        return Vec::new();
+    }
+    // A package without a design may relay or shadow a library's provider.
+    let components: Vec<_> = file
         .components
         .iter()
         .filter_map(|c| {
-            let i = c.params.identity.as_ref()?;
-            let p = file
-                .library_packages
-                .iter()
-                .find(|p| i.starts_with(&format!("{p}/")))?;
-            Some((c, p.as_str()))
+            let package = c.params.package.as_ref()?;
+            Some((c, file.library_packages.contains(package)))
         })
         .collect();
     platform::check(file, &components)
@@ -536,7 +536,7 @@ impl Lowerer<'_> {
         for e in platform(file) {
             self.push(e);
         }
-        for c in &file.components {
+        for (ci, c) in file.components.iter().enumerate() {
             // An exported library component's slot (LLP 1139 D0, D4).
             let library = c
                 .params
@@ -554,7 +554,12 @@ impl Lowerer<'_> {
             // knobs and controls; any component of a library package's host
             // reads.
             if library {
-                let controls = library::control(c);
+                let derives = self
+                    .types
+                    .components
+                    .get(ci)
+                    .map_or(&[][..], |t| t.derives.as_slice());
+                let controls = library::control(c, derives);
                 for e in library::literal(&self.cx, c, file)
                     .into_iter()
                     .chain(controls.refused)

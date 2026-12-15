@@ -1,6 +1,7 @@
 # The vocabulary command refuses safe-area custom properties
 
-**Status:** Open
+**Status:** Closed
+**Resolution:** The vocabulary parser accepts a double-dash argument if it names a documented concept. Tests cover the four edges and an unknown switch.
 **Systems:** Contract CLI, vocabulary
 **Author:** Compiler and motion audit
 **Date:** 2026-12-15

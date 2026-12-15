@@ -660,8 +660,37 @@ pub fn written_ranges(
             .map(|e| (v.line, v.col, e))
             .collect::<Vec<_>>()
     };
+    // An isolated probe forces a value into modes where the author guarded it
+    // away. If that fails (e.g. division by zero), use the original fold's
+    // selection for this line. Share that trace across all failed probes.
+    let original = std::cell::OnceCell::new();
     let one = |index: usize, t: &ParamToken, v: &exact_forma::At<String>| {
-        probe(&[(index, v)]).map_or(Vec::new(), |f| errors(t, v, &Folded::new(&f)))
+        if let Some(f) = probe(&[(index, v)]) {
+            return errors(t, v, &Folded::new(&f));
+        }
+        let Some(f) = original.get_or_init(|| exact_forma::traced(|| probe(&[]))) else {
+            return Vec::new();
+        };
+        let Some(token) = f.tokens.iter().find(|token| token.name == t.token) else {
+            return Vec::new();
+        };
+        let branch = design.params[index]
+            .whens
+            .iter()
+            .position(|w| w.value.line == v.line);
+        let mut selected = token.clone();
+        selected.values = token
+            .values
+            .iter()
+            .zip(&token.by_tuple.selected)
+            .filter(|(_, choices)| choices.contains(&branch))
+            .map(|(value, _)| value.clone())
+            .collect();
+        let folding = Folded {
+            tokens: [(t.token.as_str(), &selected)].into(),
+            icons: Default::default(),
+        };
+        errors(t, v, &folding)
     };
     // A line whose value names a param, or a token that reads one, folds with what that
     // holds, so each of its values is folded alone; the others (literals, dials and tokens

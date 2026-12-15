@@ -1,6 +1,7 @@
 # An element key error omits how to specify a list key
 
-**Status:** Open
+**Status:** Closed
+**Resolution:** Invalid element key bindings explain list identity and the rebuild’s keydown handler spelling. The tests check a list key and an unrelated event as controls.
 **Systems:** Contract analysis, diagnostics
 **Author:** Compiler and motion audit
 **Date:** 2026-12-15

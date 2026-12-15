@@ -1,6 +1,7 @@
 # A shared component omits missing providers from later paths
 
-**Status:** Open
+**Status:** Closed
+**Resolution:** The expansion records the missing names at each call site and combines them in injection order. Reversing the caller order produces the same diagnostic.
 **Systems:** Contract expansion, diagnostics
 **Author:** Compiler and motion audit
 **Date:** 2026-12-15

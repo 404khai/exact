@@ -1,6 +1,7 @@
 # An unknown tint in a design omits the supported accent role
 
-**Status:** Open
+**Status:** Closed
+**Resolution:** An unresolved -exact-tint in a color expression suggests AccentColor after normal lookup. Tests cover the supported role and unrelated names.
 **Systems:** Forma diagnostics
 **Author:** Compiler and motion audit
 **Date:** 2026-12-15

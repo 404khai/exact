@@ -651,3 +651,40 @@ fn package_enum_props_check_each_possible_value() {
         );
     }
 }
+
+#[test]
+fn a_conditional_range_error_survives_an_inactive_zero_denominator() {
+    let mut file = contract_syntax::parse(
+        "component App\n  params\n    fade: number = \"0.6\" range=\"0..1\"\n  view\n    text \"x\" opacity=\"param.fade\"\n",
+    ).unwrap();
+    file.components[0].params.identity = Some("app.contract#App".into());
+    let _ = contract_lower::params::rewrite(&mut file);
+    let params = contract_lower::params::tokens(&file);
+    let identities = contract_lower::params::identities(&file);
+    let formula = "calc(1 / factor)";
+    for (day, dim, base, other, expected) in [
+        (0.25, 0.0, formula, "0.2", Some(11)),
+        (0.0, 0.25, "0.2", formula, Some(12)),
+        (4.0, 0.0, formula, "0.2", None),
+        (0.0, 4.0, "0.2", formula, None),
+    ] {
+        let text = format!("forma app\n\naxes\n  type = day | dim\n\ntheme\n  factor: number = {day}\n    when type=dim: {dim}\n\nparams\n  App.fade = {base}\n    when type=dim: {other}\n");
+        let design = exact_forma::parse(&text).unwrap();
+        let errors = contract_lower::params::written_ranges(
+            &design,
+            &params,
+            &identities,
+            &contract_lower::forma_vocab(),
+            None,
+        );
+        let actual: Vec<_> = errors
+            .into_iter()
+            .map(|(line, _, e)| (line, e.id))
+            .collect();
+        assert_eq!(
+            actual,
+            expected.map(|line| (line, "forma-param-range")).as_slice(),
+            "{text}"
+        );
+    }
+}

@@ -1,6 +1,7 @@
 # A library button can show a derived state without announcing it
 
-**Status:** Open
+**Status:** Closed
+**Resolution:** The library control check uses inferred derive types and follows aliases to already checked states. Tests cover silent and announced states.
 **Systems:** Contract library checks, accessibility
 **Author:** Compiler and motion audit
 **Date:** 2026-12-15
