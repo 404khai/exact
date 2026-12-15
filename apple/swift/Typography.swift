@@ -108,8 +108,35 @@ private struct TextInsets: Equatable {
 private protocol TypographyApplied: UILabel {
   var applied: (ObjectIdentifier, String, TypographyAttrKey, UInt32)? { get set }
 }
+// UIKit rounds the last line's descent on the display grid, then rounds
+// each baseline up. Undo the first rounding and move the second threshold
+// from the next pixel to the nearest one. Keep ties on the next pixel by
+// stopping half a layout unit short of the halfway point.
+@MainActor private func alignBaselines(_ label: UILabel, _ content: CGRect) -> CGContext? {
+  guard let text = label.attributedText, text.length > 0,
+    let p = text.attribute(.paragraphStyle, at: 0, effectiveRange: nil) as? NSParagraphStyle,
+    p.maximumLineHeight > 0, p.minimumLineHeight == p.maximumLineHeight,
+    let context = UIGraphicsGetCurrentContext()
+  else { return nil }
+  let scale = label.traitCollection.displayScale
+  guard scale > 0 else { return nil }
+  let line = p.maximumLineHeight
+  let height = (content.height / line).rounded() * line
+  guard height > 0, abs(content.height - height) <= 1 / scale + 1.0 / 64 else { return nil }
+  let bottom = (height + label.font.descender) * scale
+  let offset = bottom - bottom.rounded() - (0.5 - 1.0 / 128)
+  context.saveGState()
+  context.translateBy(x: 0, y: offset / scale)
+  return context
+}
+
 final class PlainTypographyLabel: UILabel, TypographyApplied {
   fileprivate var applied: (ObjectIdentifier, String, TypographyAttrKey, UInt32)?
+  override func drawText(in rect: CGRect) {
+    let context = alignBaselines(self, rect)
+    defer { context?.restoreGState() }
+    super.drawText(in: rect)
+  }
 }
 class TypographyLabel: UILabel, TypographyApplied, ProjectedTextLabel {
   fileprivate var hadTracking = false, suppressedDraw = false, skipKernScan = false
@@ -192,6 +219,8 @@ class TypographyLabel: UILabel, TypographyApplied, ProjectedTextLabel {
     let projected = hadTracking || wrapHints
     let content = contentInsets.inset(projected ? bounds : rect)
     guard !content.isEmpty else { return }
+    let context = alignBaselines(self, content)
+    defer { context?.restoreGState() }
     projected
       ? projection(UILabel(frame: bounds), paint: true).drawText(in: content)
       : super.drawText(in: content)

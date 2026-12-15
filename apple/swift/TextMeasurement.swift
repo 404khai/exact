@@ -171,6 +171,14 @@ func measurementText(_ run: ExactSceneMeasureRun, _ bytes: UnsafeBufferPointer<U
     as: UTF8.self)
 }
 
+// Intrinsic advances round up to one core layout unit. A whole-point
+// ceiling here can shift a trailing label by three device pixels.
+func layoutAdvance(_ value: CGFloat) -> Float {
+  let width = ceil(value * 64) / 64
+  let answer = Float(width)
+  return CGFloat(answer) < width ? answer.nextUp : answer
+}
+
 // Resolve min-content after joining runs, so a font change within a word
 // cannot introduce a break. Foundation and Core Text use UTF-16 offsets.
 func fittingWidth(_ offer: Float, _ content: NSAttributedString, _ wrap: UInt32) -> Float {
@@ -200,7 +208,7 @@ func fittingWidth(_ offer: Float, _ content: NSAttributedString, _ wrap: UInt32)
       measure(CFStringTokenizerGetCurrentTokenRange(tokens))
     }
   }
-  return Float(ceil(widest))
+  return layoutAdvance(widest)
 }
 
 final class StyledTextMeasurer {
@@ -382,9 +390,14 @@ final class StyledTextMeasurer {
     _ runs: UnsafeBufferPointer<ExactSceneMeasureRun>, _ paragraph: ExactSceneMeasureParagraph,
     _ bytes: UnsafeBufferPointer<UInt8>, _ width: Float
   ) -> ExactSceneMetrics {
-    resources.measure(runs, paragraph, bytes, width) { self.font($0, bytes) }
+    let metrics = resources.measure(runs, paragraph, bytes, width) { self.font($0, bytes) }
+    return trimMetrics(paragraph, metrics, font(paragraph.strut, bytes))
   }
 }
+
+@inline(__always) private func trimMetrics<P>(
+  _: P, _ metrics: ExactSceneMetrics, _: @autoclosure () -> UIFont
+) -> ExactSceneMetrics { metrics }
 
 // The ring lives in insertion order. Bucket links refer to its slots, so a key
 // has just one allocation and evicting the oldest entry never probes a bucket.

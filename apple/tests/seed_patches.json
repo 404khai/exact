@@ -555,8 +555,8 @@
         "accepts-wrong-base"
       ],
       "infrastructure": false,
-      "find": "    #endif\n    #if DEVELOPMENT && COLOUR_SCOPES\n      if appliesScopes {\n        try snapshot.applyMeasuring(revision, &scopeTraversals)\n      } else {\n        try snapshot.apply(revision)\n      }\n    #else\n      try snapshot.apply(revision)\n    #endif\n    if applyTransformOnlyHook(self, revision, revision.header.tables, whole) { return [] }\n    mountedRoots = newRoots\n",
-      "replace": "    #endif\n    if seeded(\"accepts-wrong-base\") && revision.header.whole == 0 {\n      _ = exact_snapshot_seed_base(snapshot.raw, revision.raw)\n    } else {\n      #if DEVELOPMENT && COLOUR_SCOPES\n        if appliesScopes {\n          try snapshot.applyMeasuring(revision, &scopeTraversals)\n        } else {\n          try snapshot.apply(revision)\n        }\n      #else\n        try snapshot.apply(revision)\n      #endif\n    }\n    if applyTransformOnlyHook(self, revision, revision.header.tables, whole) { return [] }\n    mountedRoots = newRoots\n"
+      "find": "    #if DEVELOPMENT && COLOUR_SCOPES\n      if appliesScopes {\n        try snapshot.applyMeasuring(revision, &scopeTraversals)\n      } else {\n        try snapshot.apply(revision)\n      }\n    #else\n      try snapshot.apply(revision)\n    #endif\n",
+      "replace": "    if seeded(\"accepts-wrong-base\") && revision.header.whole == 0 {\n      _ = exact_snapshot_seed_base(snapshot.raw, revision.raw)\n    } else {\n      #if DEVELOPMENT && COLOUR_SCOPES\n        if appliesScopes {\n          try snapshot.applyMeasuring(revision, &scopeTraversals)\n        } else {\n          try snapshot.apply(revision)\n        }\n      #else\n        try snapshot.apply(revision)\n      #endif\n    }\n"
     },
     {
       "file": "ApplierApply.swift",
@@ -740,8 +740,8 @@
         "skips-entry-view"
       ],
       "infrastructure": false,
-      "find": "    while parent == nil && at >= 0 {\n      if let view = views[UInt32(at)] {\n        parent = view\n      } else {\n        if let node = snapshot.node(at) {\n          frame.origin = CGPoint(\n",
-      "replace": "    while parent == nil && at >= 0 {\n      if let view = views[UInt32(at)], !seeded(\"skips-entry-view\") {\n        parent = view\n      } else {\n        if let node = snapshot.node(at), !seeded(\"skips-entry-geometry\") {\n          frame.origin = CGPoint(\n"
+      "find": "    while parent == nil && at >= 0 {\n      if let view = views[UInt32(at)] {\n        parent = view\n        anchor = at\n      } else {\n        if let node = snapshot.node(at) {\n          frame.origin = CGPoint(\n",
+      "replace": "    while parent == nil && at >= 0 {\n      if let view = views[UInt32(at)], !seeded(\"skips-entry-view\") {\n        parent = view\n        anchor = at\n      } else {\n        if let node = snapshot.node(at), !seeded(\"skips-entry-geometry\") {\n          frame.origin = CGPoint(\n"
     },
     {
       "file": "ApplierApply.swift",

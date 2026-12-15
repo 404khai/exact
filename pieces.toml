@@ -456,7 +456,9 @@ grow = [
   [40, "Generate image-free SVG headers and pin scene IDs for scroll edges and motion across Apple catalogues (LLP 1236.000 D3)."],
   [8, "Share entry coverage with the Android Back preview (LLP 1212.003 D3)."],
   [56, "Index changed scene listings together and retain matching child links at both ends (LLP 1172.023.000 R6)."],
+  [7, "Generate typography edge and trim cases from the kernel enums (LLP 1172.001 E11)."],
   [62, "Keep only the active projected header eligible for document titles and test competing covers. LLP 1172.023.000 R8."],
+  [115, "Resolve physical edges once per display with incremental parent fractions (LLP 1172.001 E12)."],
 ]
 
 [[piece]]
@@ -496,6 +498,7 @@ grow = [
   [4, "Admit an explicit literal break-word for native Apple word wrapping (LLP 1258.003 D4)."],
   [7, "Limit authored overflow wrapping and suppressed hyphenation to native labels (LLP 1258.003 D4)."],
   [10, "Validate the deployment requirement once for stamped and linked iOS bundles. LLP 1242 D3."],
+  [31, "Limit text box trimming to paragraphs drawn by a single label (LLP 1172.001 E11)."],
   [9, "Honor the iOS status bar preference for both stamped and linked apps. LLP 1242."],
 ]
 
@@ -997,11 +1000,15 @@ grow = [
   [19, "Use the app minimum for Swift compilation, linking and bundle metadata. LLP 1242 D3."],
   [34, "Expose the visible inspector before the overlapping detail in UIKit automation. LLP 1263."],
   [3, "Ignore document metadata when checking for a stable native menu anchor. LLP 1172.007."],
+  [94, "Trim native label measurements and restore the full lines before painting, including when the style clears (LLP 1172.001 E11)."],
+  [49, "Keep trimmed ink outside layout paint, hit and accessibility frames and round padded lines before insetting (LLP 1172.001 E11)."],
   [-1, "Pass changes to title eligibility in one flag and keep focus order independent. LLP 1172.023.000 R8."],
   [5, "Let AppKit retry a full scroll queue without refusing the window (LLP 1250.001 D2)."],
   [80, "Share snap selection, index the active targets, and read the current visible bounds. LLP 1172.002 E7."],
   [13, "Publish the logical list count and keyed displacement together to AppKit (LLP 1252 D3)."],
   [2, "Apply authored snap padding inside current visible bounds. LLP 1172.002 E7."],
+  [83, "Mount views and layers on physical pixels without changing text offers or live offsets (LLP 1172.001 E12)."],
+  [43, "Align explicit line baselines on the display grid and check backing rows separately from layout (LLP 1172.004 E8)."],
   [-8, "Share caption sizing across Apple session constructors. LLP 1258.003 D1."],
   [8, "Keep scene text names accessible when UILabel has no direct text (LLP 1172.023.000 R8)."],
   [113, "Deliver and verify UIKit image results without linking unselected callbacks (LLP 1172.023.000 R9)."],
@@ -1011,11 +1018,13 @@ grow = [
   [30, "Publish app-owned view measurements after mounting and suppress stale or duplicate reports (LLP 1024)."],
   [95, "Give UIKit adjacent sidebar and inspector columns and confine extended image paint to the requested bands. LLP 1263.001."],
   [3, "Publish native controls once when two columns share a split view. LLP 1263.002."],
+  [11, "Use UIKit named fonts with the shared style metrics in both Apple launch paths (LLP 1242 D2.2)."],
   [15, "Use the mounted detail page to size search results across split changes. LLP 1263.002."],
   [40, "Keep the front scroll content at zero so UIKit draws the native edge, and preserve sibling order (LLP 1172.002 E7)."],
   [4, "Apply the committed selection to UIKit buttons. LLP 1172.015 E3."],
   [37, "Deliver local route measurements to the Mac worker. LLP 1250.001 D2."],
   [18, "Move the outlet's navigation stack into the selected UIKit tab slot before selecting it without animation, and keep a hidden tab bar hidden when a stack enters it."],
+  [10, "Keep single-line UIKit advances on the layout grid and make the same word agree at min-content (LLP 1172.004 E8)."],
 ]
 
 [[piece]]
@@ -1538,6 +1547,8 @@ grow = [
   [42, "Route element reveals to UIKit while retaining virtual list seeks and their order (LLP 1258.001 D3)."],
   [24, "Resolve relative UIKit scroll commands in order against the projected scene (LLP 1172.002 E7 and LLP 1258.001 D3)."],
   [-5, "Share queue admission and clock validation for scroll observations and ordinary events (LLP 1250.001 D2)."],
+  [14, "Lower text box trim and inherited edge styles into each measured paragraph (LLP 1186.000)."],
+  [2, "Publish the two resolved text box ordinals for native typography (LLP 1172.001 E11)."],
   [10, "Wake a waiting scroll presenter when the next input fits after a quiet turn (LLP 1250.001 D2)."],
   [-21, "Publish scroll target bounds and alignment without predicting native insets. LLP 1172.002 E7."],
   [40, "Track the reading row across keyed edits and report the resulting Mac page position (LLP 1172.002 E7)."],
@@ -2566,8 +2577,10 @@ grow = [
   [14, "Compute the inherited line length separately from font size and validate its expression id (LLP 1172.004 E3)."],
   [43, "Check each row and remove consecutive rendered siblings together before retiring their subtrees (LLP 1190 C3)."],
   [106, "Share sorted pages of host numbers and scroll offsets across staged revisions (LLP 1190 C9.2)."],
+  [34, "Compute the paragraph trim and edge in the existing typography row (LLP 1186.000)."],
   [18, "Share space between live values and free links and verify pool growth, refusal and reuse across the full slot range (LLP 1190 C1)."],
   [63, "Resolve Mac inline spaces across runs for Tier 1 measurement while retaining source offsets (LLP 1186.005 D1)."],
+  [12, "Resolve UIKit line pitch at the body size only for named styles (LLP 1115 D3)."],
 ]
 
 [[piece]]

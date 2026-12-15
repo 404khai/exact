@@ -357,7 +357,8 @@ where
     ) -> Result<Self, String> {
         let shared = plan.into_plan();
         let links = Links {
-            style_column: Some(host.column),
+            // Explicit product metrics can differ from the host's typography.
+            style_column: links.style_column.or(Some(host.column)),
             ..links
         };
         let column = exact_core_plan::vocab::column_index(host.column);

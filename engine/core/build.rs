@@ -26,8 +26,8 @@ fn main() {
         let leading = row.leadings.map(|v| v.unwrap_or(0.).to_bits());
         writeln!(
             out,
-            "Row {{ sizes: {:?}, weights: {:?}, leading: {:?} }},",
-            row.sizes, row.weights, leading
+            "Row {{ sizes: {:?}, ios_pitches: {:?}, weights: {:?}, leading: {:?} }},",
+            row.sizes, row.ios_pitches, row.weights, leading
         )
         .unwrap();
     }
@@ -40,6 +40,12 @@ fn main() {
         _ => panic!("heading weight must be numeric or unset"),
     });
     writeln!(out, "{weights:?};").unwrap();
+    writeln!(
+        out,
+        "const IOS_COLUMN: usize = {};",
+        metrics::column_index(Ios)
+    )
+    .unwrap();
     let (w, h) = metrics::BUTTON_DEFAULT_SIZE;
     writeln!(
         out,

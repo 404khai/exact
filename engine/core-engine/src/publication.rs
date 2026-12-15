@@ -1393,6 +1393,8 @@ impl<const SELECT: u32> Sites<SELECT> {
                         direction: text.direction,
                         clamp: typography.clamp,
                         hyphens: crate::viewport::paragraph_hyphens(typography.hyphens) as u32,
+                        trim: typography.text_box_trim().into(),
+                        edge: typography.text_box_edge().into(),
                         overflow: typography.overflow.into(),
                         spacing: f32::from_bits(typography.spacing),
                         decoration: extended.map_or(0, |row| row.decoration.into()),

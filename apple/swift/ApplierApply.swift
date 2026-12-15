@@ -256,6 +256,7 @@ extension SessionView {
         entries: navChanged ? Array(entryNodes) : [],
         inert: inertRoots ?? [])
     #endif
+    if !whole { addTextBoxFrames(self, revision, &geometry) }
     #if DEVELOPMENT && COLOUR_SCOPES
       if appliesScopes {
         try snapshot.applyMeasuring(revision, &scopeTraversals)
@@ -265,7 +266,10 @@ extension SessionView {
     #else
       try snapshot.apply(revision)
     #endif
-    if applyTransformOnlyHook(self, revision, revision.header.tables, whole) { return [] }
+    snapshot.updateGrid(revision, traitCollection.displayScale, &geometry)
+    if geometry.isEmpty && applyTransformOnlyHook(self, revision, revision.header.tables, whole) {
+      return []
+    }
     mountedRoots = newRoots
     entryByNode.removeAll(keepingCapacity: true)
     for entry in snapshot.entries where entry.node != 0 { entryByNode[entry.node] = entry }
@@ -910,6 +914,7 @@ extension SessionView {
         {
           type = PlainTypographyLabel.self
         }
+        type = textBoxType(self, id, type)
       #endif
       if n.kind == SceneKind.text.rawValue { type = selectableParagraphType(self, id, type) }
       type = foregroundTextType(self, id, type)
@@ -1005,9 +1010,11 @@ extension SessionView {
       if parent == nil { parent = resultParent(self, id) }
       if parent == nil { entryPlacement(id) }
     #endif
+    var anchor: Int64 = -1
     while parent == nil && at >= 0 {
       if let view = views[UInt32(at)] {
         parent = view
+        anchor = at
       } else {
         if let node = snapshot.node(at) {
           frame.origin = CGPoint(
@@ -1021,7 +1028,11 @@ extension SessionView {
       at = snapshot.parent(at)
     }
     let resolved = parent.map { materialMountTargetHook(self, $0) } ?? self
-    return (resolved, frame)
+    var drawn = snapshot.pixelRect(frame, in: anchor)
+    // Keep the paragraph offer intact. Rounding a label's width or height
+    // down can wrap a word or hide a line that fit during measurement.
+    if n.kind == SceneKind.text.rawValue { drawn.size = frame.size }
+    return (resolved, drawn)
   }
   func placeLayer(_ layer: CALayer, below upper: CALayer, in parent: CALayer) {
     guard
@@ -1162,7 +1173,14 @@ extension SessionView {
       }
       if framing {
         worked("framed", id)
-        frameView(object, frame)
+        var backing = labelFrame(self, id, object, frame)
+        let scale = traitCollection.displayScale
+        if object is UILabel, scale > 0 {
+          // A fractional backing height resamples the glyph raster even
+          // when the label's origin is on a pixel. Never lose a final line.
+          backing.size.height = ceil(backing.height * scale) / scale
+        }
+        frameView(object, backing)
       }
       if object is UIScrollView { locateScrollInset(id, under: target) }
     }
@@ -1255,6 +1273,15 @@ private func retireMaterial<T: UIView>(_: T, _: UInt32, _: UIView, keepingDispla
   _: T, _: UInt32, _: UIView, _: CGRect, _: Bool
 ) -> Bool { false }
 @inline(__always) private func retireTabBarAccessoryHook<T: UIView>(_: T, _: UInt32) {}
+@inline(__always) private func textBoxType<T: UIView>(_: T, _: UInt32, _ type: UIView.Type)
+  -> UIView.Type
+{ type }
+@inline(__always) private func labelFrame<T: UIView>(_: T, _: UInt32, _: UIView, _ f: CGRect)
+  -> CGRect
+{ f }
+@inline(__always) private func addTextBoxFrames<T: UIView>(
+  _: T, _: SceneRevision, _: inout [UInt32]
+) {}
 @inline(__always) private func paragraphOwner<T: UIView>(_: T, _: UInt32) -> Bool { false }
 @inline(__always) private func retireBoxShadowHook<T: UIView>(_: T, _: UInt32) {}
 @inline(__always) private func mountBoxShadowHook<T: UIView>(_: T, _: UInt32) {}
