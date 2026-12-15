@@ -300,9 +300,16 @@ fn a_stationary_pane_keeps_measured_rows_through_a_small_height_change() {
 
 #[test]
 fn worker_prepares_the_first_visible_band_before_publication() {
-    let source = VIRTUAL_LIST.replace("height=200", "height=880");
-    for prepare in [false, true] {
-        let plan = contract::compile(&source).unwrap();
+    let base = VIRTUAL_LIST.replace("height=200", "height=880");
+    let paged = base
+        .replace(
+            "  view",
+            "  state pages = 0\n  action start\n    pages = pages + 1\n  view",
+        )
+        .replace("list id=", "list reachstart=start id=")
+        .replace("Row ${i}", "Row ${i} pages ${pages}");
+    for (source, prepare) in [(&base, false), (&base, true), (&paged, true)] {
+        let plan = contract::compile(source).unwrap();
         let mut engine = CoreEngine::new(
             &plan,
             1,
@@ -331,6 +338,24 @@ fn worker_prepares_the_first_visible_band_before_publication() {
         assert!(!text.contains("Row 79"), "mounted all rows");
         engine.prepare_list_viewports().unwrap();
         assert!(engine.take_revision().unwrap().is_none());
+        if source == &paged {
+            assert!(text.contains("pages 0"));
+            let h = first.header;
+            assert_eq!(
+                engine.acknowledge(Acknowledgement::new(h.session, h.revision, h.generation)),
+                Verdict::Accepted
+            );
+            let Answered::Node(Some(node)) = engine
+                .sync(Question::Find {
+                    test_id: "list".into(),
+                })
+                .unwrap()
+            else {
+                panic!("list missing")
+            };
+            let reported = scroll_and_take(&mut engine, node, ScrollMotion::Offset(0.)).unwrap();
+            assert!(String::from_utf8_lossy(&reported.utf8).contains("pages 1"));
+        }
     }
 }
 
@@ -365,6 +390,47 @@ fn derived_row_estimate_sets_the_extent_of_unmeasured_rows() {
             assert_eq!((pos.offset, pos.maximum), (offset, 3000.));
             assert!(mounted(&mut engine, present));
             assert!(!mounted(&mut engine, absent));
+        }
+    }
+}
+
+#[cfg(exact_host_appkit)]
+#[test]
+fn preparing_padded_rows_keeps_the_last_report_until_the_host_moves() {
+    let source = VIRTUAL_LIST
+        .replace("  view", r#"  state inset = 24
+  state calls = 0
+  state position = ""
+  action moved(x: number, y: number, e: ScrollEvent)
+    calls = calls + 1
+    position = `${y}:${e.firstVisibleKey ?? "-"}:${e.firstVisibleOffset}`
+    if y == 147
+      inset = 48
+    if y == 211
+      inset = 24
+  view"#)
+        .replace("list id=", r#"list scroll=moved box-sizing="border-box" padding-top=inset padding-bottom=(72 - inset) id="#);
+    let (mut engine, list) = boot_report(&source);
+    for (offset, expected) in [
+        ("147/3072", Some("147:r3:3")),
+        ("171/3072", Some("171:r3:3")),
+        ("171/3072", None),
+        ("211/3072", Some("211:r4:3")),
+        ("187/3072", Some("187:r4:3")),
+        ("187/3072", None),
+    ] {
+        engine.prepare_list_viewports().unwrap();
+        assert_eq!(
+            report(&mut engine, list, offset, exact_scene::Phase::Changed),
+            Verdict::Accepted
+        );
+        let writes = engine.turns(0).pop().unwrap().writes;
+        match expected {
+            Some(value) => assert!(
+                writes.iter().any(|w| w.value.contains(value)),
+                "{offset} {writes:?}"
+            ),
+            None => assert!(writes.is_empty(), "{offset} {writes:?}"),
         }
     }
 }

@@ -54,6 +54,7 @@ func macHasPointerTarget(_ snapshot: Snapshot, _ id: UInt32) -> Bool {
     let start: NSPoint
     var last: NSEvent
     var dragged = false
+    var ending = false
     let touch: UInt32
     var panning = false
     var delivered: NSPoint
@@ -107,7 +108,9 @@ func macHasPointerTarget(_ snapshot: Snapshot, _ id: UInt32) -> Bool {
   private weak var host: SessionView?
 
   func cursor(_ hit: NSView?) -> NSCursor? {
-    if let held, let host, let box = live(held, host), let cursor = box.pointerTarget.cursor {
+    if let held, !held.ending, let host, let box = live(held, host),
+      let cursor = box.pointerTarget.cursor
+    {
       return cursor
     }
     var view = hit
@@ -140,7 +143,7 @@ func macHasPointerTarget(_ snapshot: Snapshot, _ id: UInt32) -> Bool {
     guard let box = contact.owner, host.views[contact.node] === box, box.nodeId == contact.node,
       let snapshot = host.snapshot, snapshot.node(contact.node)?.generation == contact.generation,
       !snapshot.inert(contact.node), !box.isDisabled, !box.pointerEventsNone,
-      !box.isHiddenOrHasHiddenAncestor, box.window === host.window
+      !box.isHiddenOrHasHiddenAncestor, box.window === host.pointerRoot.window
     else { return nil }
     return box
   }
@@ -149,7 +152,7 @@ func macHasPointerTarget(_ snapshot: Snapshot, _ id: UInt32) -> Bool {
     guard let box = live(c, host) else { return }
     let event = c.last
     let offset = box.convert(event.locationInWindow, from: nil)
-    let point = host.convert(event.locationInWindow, from: nil)
+    let point = host.pointerRoot.convert(event.locationInWindow, from: nil)
     let flags = event.modifierFlags
     var modifiers = 0
     if flags.contains(.shift) { modifiers |= 1 }
@@ -173,7 +176,7 @@ func macHasPointerTarget(_ snapshot: Snapshot, _ id: UInt32) -> Bool {
       c.delivered = p
       send(host, c, .pan, "\(p.x - previous.x),\(previous.y - p.y)")
     }
-    guard ending, live(c, host)?.pointerTarget.touch == c.touch else { return }
+    guard ending, held === c, live(c, host)?.pointerTarget.touch == c.touch else { return }
     if interrupted && c.touch & 16 != 0 {
       send(host, c, .pancancel, "")
     } else if c.touch & 8 != 0 {
@@ -195,12 +198,13 @@ func macHasPointerTarget(_ snapshot: Snapshot, _ id: UInt32) -> Bool {
     pending = c
     guard !waiting else { return }
     self.host = host
-    if host.window?.occlusionState.contains(.visible) == true {
+    let root = host.pointerRoot
+    if root.window?.occlusionState.contains(.visible) == true {
       if let frame {
         frame.isPaused = false
         return
       }
-      let link = host.displayLink(target: self, selector: #selector(step))
+      let link = root.displayLink(target: self, selector: #selector(step))
       link.add(to: .main, forMode: .common)
       frame = link
     } else {
@@ -218,7 +222,12 @@ func macHasPointerTarget(_ snapshot: Snapshot, _ id: UInt32) -> Bool {
     guard let c = pending, let host else { return }
     pending = nil
     if c.owner?.pointerTarget.motion == true { post(host, c, .pointermove) }
-    pan(host, c)
+    if held === c { pan(host, c) }
+  }
+
+  // A page can hide and reveal the same row between two mouse events.
+  func revalidate(_ host: SessionView) {
+    if let c = held ?? pending, live(c, host) == nil { cancel() }
   }
 
   func cancel() {
@@ -229,13 +238,19 @@ func macHasPointerTarget(_ snapshot: Snapshot, _ id: UInt32) -> Bool {
     held = nil
   }
 
-  func end(_ host: SessionView, release: NSEvent? = nil) {
+  @discardableResult func end(_ host: SessionView, release: NSEvent? = nil) -> Bool {
+    // A final delta can open a dialog. Keep the contact cancellable through each callback.
+    guard let c = held ?? pending, !c.ending else { return false }
+    c.ending = true
     if pending != nil { step() }
-    guard let c = held else { return }
-    cancel()
+    guard held === c else { return false }
     if let release { c.record(release) } else { c.velocity = .zero }
     pan(host, c, ending: true, interrupted: release == nil)
+    guard held === c else { return false }
     if c.owner?.pointerTarget.up == true { post(host, c, .pointerup) }
+    guard held === c else { return false }
+    cancel()
+    return true
   }
 
   func moved(_ host: SessionView, _ event: NSEvent, _ hit: NSView?) {
@@ -244,25 +259,38 @@ func macHasPointerTarget(_ snapshot: Snapshot, _ id: UInt32) -> Bool {
     }
   }
 
-  func route(_ host: SessionView, _ event: NSEvent) -> Bool {
-    guard event.window == nil || event.window === host.window else { return false }
+  func route(_ host: SessionView, _ event: NSEvent, from sender: NSWindow? = nil) -> Bool {
+    guard
+      event.type == .leftMouseDown || event.type == .leftMouseDragged || event.type == .leftMouseUp
+    else { return false }
+    // An offscreen window can receive an event with no associated window object.
+    guard let window = sender ?? host.window,
+      event.window === window || (event.window == nil && event.windowNumber == window.windowNumber)
+    else { return false }
+    func active() -> Bool {
+      !host.retired && !host.routeSheets.transitioning && host.pointerRoot.window === window
+        && macInputWindow(host) === window
+    }
+    guard active() else { return false }
     switch event.type {
     case .leftMouseDown:
       if pending != nil || held != nil { end(host) }
+      guard held == nil, active() else { return false }
       let hit = host.contentHit(at: event.locationInWindow)
-      guard let c = contact(host, event, hit), let box = c.owner else { return false }
+      guard let c = contact(host, event, hit) else { return false }
       host.flushPendingFocusOut()
+      guard held == nil, active(), let box = live(c, host) else { return true }
       self.host = host
       held = c
       (box as? SceneControlView)?.setPressed(true)
       if box.pointerTarget.down { post(host, c, .pointerdown) }
     case .leftMouseDragged, .leftMouseUp:
-      guard let c = held else { return false }
+      guard let c = held, !c.ending else { return false }
       let p = event.locationInWindow
       c.recognize(event)
       if event.type == .leftMouseUp {
-        end(host, release: event)
-        if !c.dragged, let box = live(c, host), box.isPressable,
+        if end(host, release: event), !c.dragged, active(), let box = live(c, host),
+          box.isPressable,
           box.acceptsPointerPress(at: p)
         {
           _ = host.performAccessiblePress(c.node)

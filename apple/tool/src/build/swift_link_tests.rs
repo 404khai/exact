@@ -151,3 +151,68 @@ fn a_switch_without_handlers_posts_through_the_shown_native_entry() {
         "Switch.swift posts native input with the shown authority"
     );
 }
+
+#[test]
+fn video_controls_are_admitted_only_on_uikit() {
+    use exact_core_plan::{AdmissionHost, StyleColumn};
+    let links = exact_core_link::dynamic(StyleColumn::Web);
+    for (props, controls) in [
+        ("", false),
+        ("controls=false", false),
+        ("controls=true", true),
+        ("controls=shown", true),
+    ] {
+        let plan = contract::compile(&format!(
+            "component App\n  state shown = false\n  view\n    video \"demo.mp4\" {props} width=160 height=90\n"
+        )).unwrap();
+        for host in [
+            AdmissionHost::Portable,
+            AdmissionHost::AppKit,
+            AdmissionHost::UIKit,
+        ] {
+            let admission = links.admit_on(host, &plan, |_, _| {}).unwrap();
+            assert_eq!(
+                admission.missing.contains_key("value.prop.controls"),
+                controls && host != AdmissionHost::UIKit,
+                "{props}: {:?}",
+                admission.missing
+            );
+        }
+        exact_core_link::admit_ios(&plan, false).unwrap();
+    }
+    let audio =
+        contract::compile("component App\n  view\n    audio \"demo.mp3\" controls=true\n").unwrap();
+    assert!(links
+        .admit_on(AdmissionHost::UIKit, &audio, |_, _| {})
+        .unwrap()
+        .missing
+        .contains_key("node.Audio"));
+}
+
+#[test]
+fn video_controls_link_only_when_reachable() {
+    let dir = tempfile::tempdir().unwrap();
+    for (props, resident, expected) in [
+        ("", false, false),
+        ("controls=false", false, false),
+        ("controls=true", false, true),
+        ("controls=shown", false, true),
+        ("", true, true),
+    ] {
+        let plan = contract::compile(&format!(
+            "component App\n  state shown = false\n  view\n    video \"demo.mp4\" {props} width=160 height=90\n"
+        )).unwrap();
+        let mut sources = vec![];
+        let selection =
+            super::select_opt_in_hosts(&plan, dir.path(), false, resident, false, &mut sources)
+                .unwrap();
+        assert!(selection.video);
+        assert_eq!(
+            sources
+                .iter()
+                .any(|s| s.ends_with("video/PlaybackControls.swift")),
+            expected,
+            "{props}, resident={resident}"
+        );
+    }
+}

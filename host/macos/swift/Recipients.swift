@@ -56,7 +56,10 @@ private final class SceneRecipientCell: NSTokenFieldCell, MacInsetCell {
   }
 }
 
-final class SceneRecipientField: NSTokenField, NSTokenFieldDelegate, MacDraftEditor {
+final class SceneRecipientField: NSTokenField, NSTokenFieldDelegate, MacDraftEditor,
+  MacBorderSurface
+{
+  var edgeLayers: MacBorderLayers?
   private(set) var nodeId: UInt32
   private weak var host: SessionView?
   private weak var history: MacRecipients?
@@ -129,6 +132,7 @@ final class SceneRecipientField: NSTokenField, NSTokenFieldDelegate, MacDraftEdi
 
   override func layout() {
     super.layout()
+    edgeLayers?.layout(self)
     alignMacEditor()
   }
 

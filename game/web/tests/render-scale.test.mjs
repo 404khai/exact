@@ -185,12 +185,12 @@ for (const finish of ['reply', 'timeout']) test(`retiring an embed settles reque
     setTimeout(fn, ms) { assert.equal(ms, 250); fallback = fn; return 1; },
     clearTimeout() { fallback = undefined; },
   };
-  const h = harness({ embed: true, timers, hold: ({ type }) => ['resize', 'state', 'stop'].includes(type) });
+  const h = harness({ embed: true, timers, hold: ({ type }) => ['resize', 'state', 'stop', 'barrier'].includes(type) });
   const controller = new AbortController();
   const game = await h.open({ signal: controller.signal });
   const worker = h.workers[0];
   const outcomes = [];
-  for (const call of [game.renderScale({ renderScale: 0.5 }), game.state()]) {
+  for (const call of [game.renderScale({ renderScale: 0.5 }), game.state(), game.barrier(), game.renderScale({ renderScale: 1 })]) {
     call.then(() => outcomes.push('resolved'), error => outcomes.push(error.message));
   }
   await turns();
@@ -200,15 +200,19 @@ for (const finish of ['reply', 'timeout']) test(`retiring an embed settles reque
   const stops = worker.sent.filter(m => m.type === 'stop');
   assert.equal(stops.length, 1);
   const reply = m => worker.onmessage({ data: { type: 'reply', id: m.id, result: {} } });
+  // These replies were already in transit when the editor closed the mount.
+  for (const m of worker.sent.filter(m => ['state', 'resize'].includes(m.type))) reply(m);
+  await turns();
+  assert.ok(!outcomes.includes('resolved'), 'no retired action succeeds during shutdown');
   if (finish === 'reply') reply(stops[0]); else fallback();
   await turns();
   assert.equal(worker.terminated, 1);
-  assert.equal(outcomes.length, 2, 'all outstanding calls settle by retirement');
+  assert.equal(outcomes.length, 4, 'all outstanding calls settle by retirement');
   for (const outcome of outcomes) assert.match(outcome, /closed|cancelled/);
   for (const m of worker.sent) reply(m);
   worker.onerror({ preventDefault() {}, message: 'late failure' });
   await turns();
-  assert.equal(outcomes.length, 2);
+  assert.equal(outcomes.length, 4);
   assert.deepEqual(h.errors, []);
   const replacement = harness({ embed: true });
   const reopened = await replacement.open();

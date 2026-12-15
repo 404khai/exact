@@ -60,8 +60,10 @@ final class SessionView: NSView {
         editorIdle = AppEditorIdle()
         openingKeys.cancel()
         shortcutInput.cancel()
-        pointerInput.end(self)
-        leavePointer()
+        if pointerRoot === self {
+          pointerInput.end(self)
+          leavePointer()
+        }
       }
       if isWindowKey && !oldValue { prepareMacShortcutEditor(self) }
       if oldValue != isWindowKey { publishWindowPage(self) }
@@ -111,17 +113,25 @@ final class SessionView: NSView {
     teardownForTermination()
   }
 
+  private func retirePointerAndSheets() {
+    if let area = rootTrackingArea {
+      pointerRoot.removeTrackingArea(area)
+      rootTrackingArea = nil
+    }
+    routeSheets.retire()
+  }
+
   // A close intent can arrive inside take(). Finish that borrow before freeing the engine.
   func retireWindow() {
     retired = true
-    routeSheets.retire()
+    retirePointerAndSheets()
     retireMacStatusItems(self)
     callsStorage = nil
     DispatchQueue.main.async { [self] in teardownForTermination() }
   }
 
   func teardownForTermination() {
-    routeSheets.retire()
+    retirePointerAndSheets()
     openingKeys.stop()
     shortcutInput.cancel()
     pointerInput.cancel()
@@ -216,6 +226,18 @@ final class SessionView: NSView {
       userInfo: nil)
     addTrackingArea(area)
     rootTrackingArea = area
+  }
+
+  var pointerRoot: NSView { routeSheets.front?.contentView ?? self }
+
+  func movePointerTracking(from previous: NSView) {
+    let root = pointerRoot
+    guard root !== previous else { return }
+    pointerInput.cancel()
+    leavePointer()
+    guard let area = rootTrackingArea else { return }
+    previous.removeTrackingArea(area)
+    root.addTrackingArea(area)
   }
 
   func bootIfNeeded() {
@@ -416,6 +438,7 @@ final class SessionView: NSView {
       settleMacAccessory(self)
       viewport.applied(self, session, revision)
       routeSheets.settle(self)
+      pointerInput.revalidate(self)
       acknowledgeAppHostCommands(self, session, &ack)
       drainClipboardWrites(self)
       drainAppWindowIntents(self)
@@ -426,9 +449,7 @@ final class SessionView: NSView {
       flushAppScrollReports(self)
       // Refresh hover/cursor AFTER `exact_session_acknowledge` so hover events never re-enter
       // `take()` while a revision is still in flight under the one-in-flight rule.
-      if let window, window.isKeyWindow {
-        updatePointerTarget(windowPoint: window.mouseLocationOutsideOfEventStream)
-      }
+      refreshPointerTarget()
       if firstFrameTime == nil {
         if isPrimaryWindow { macDeliveryFirstFrame() }
         firstFrameTime = CFAbsoluteTimeGetCurrent() + kCFAbsoluteTimeIntervalSince1970
@@ -659,7 +680,7 @@ final class SessionView: NSView {
       }
       for c in v.subviews { countTracking(c) }
     }
-    countTracking(self)
+    countTracking(pointerRoot)
     var payload: [String: Any] = [
       "launch_ms": launchMs,
       "node_count": snapshot?.all.count ?? 0,
@@ -915,7 +936,9 @@ final class SessionView: NSView {
             }
           }
         case "hover":
-          if parts.count >= 2, let id = nodeByTestId(parts[1]), let v = views[id] {
+          if parts.count >= 2, let id = nodeByTestId(parts[1]), let v = views[id],
+            v.window === pointerRoot.window
+          {
             let mid = v.convert(NSPoint(x: v.bounds.midX, y: v.bounds.midY), to: nil)
             updatePointerTarget(windowPoint: mid)
             stepsRun += 1

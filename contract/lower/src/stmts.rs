@@ -15,6 +15,29 @@ use exact_plan::{ActionsId, Opcode};
 use std::collections::BTreeSet;
 
 impl Lowerer<'_> {
+    pub(crate) fn action_body(
+        &mut self,
+        action: ActionsId,
+        body: &[Stmt],
+        scope: &Scope,
+    ) -> Result<(), LowerError> {
+        let first_write = self.sites.as_ref().map_or(0, |sites| sites.writes.len());
+        if let Some(origin) = &mut self.origin {
+            origin.set_action(action);
+        }
+        let mut asm = Asm::new();
+        self.block(action, &mut asm, body, scope, &mut 0)?;
+        let code = self.b.code(asm);
+        if let Some(sites) = &mut self.sites {
+            // The runtime identifies a write by its action and instruction offset.
+            for (pc, _) in &mut sites.writes[first_write..] {
+                *pc |= u64::from(action.0) << 32;
+            }
+        }
+        self.b.set_action_body(action, code);
+        Ok(())
+    }
+
     /// The slot a state's or a mutation's name writes.
     pub(crate) fn slot_named(&self, name: &str) -> exact_plan::SlotsId {
         match self
@@ -30,7 +53,7 @@ impl Lowerer<'_> {
     /// Lower a block of statements in `scope`. Each `let` is evaluated once
     /// where it stands and read from the locals stack by the statements
     /// after it; the block drops its locals before control leaves it.
-    pub(crate) fn block(
+    fn block(
         &mut self,
         action: ActionsId,
         asm: &mut Asm,

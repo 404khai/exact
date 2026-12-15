@@ -10,7 +10,7 @@
 //! `contract gallery <app> -o <dir>` — the design tool's variant gallery of the
 //! app's library components, written into `<dir>` (`contract::gallery`).
 
-use std::process::ExitCode;
+use std::{path::Path, process::ExitCode};
 
 // These macros cover stdout in this binary's modules. Internal pipes keep
 // Rust's ignored SIGPIPE so their callers can handle write errors.
@@ -712,17 +712,18 @@ fn fmt(args: &[String]) -> ExitCode {
         return ExitCode::from(2);
     };
     let result = std::fs::read_to_string(input)
-        .map_err(|e| e.to_string())
+        .map_err(|e| format!("{input}:{e}"))
         .and_then(|before| {
-            let after = if canonical {
-                contract_syntax::fmt::format_canonical(&before).map_err(|e| e.to_string())?
-            } else {
-                contract_syntax::fmt::format_checked(&before, |file| {
-                    contract_lower::check_collection_port(file)
-                        .map_err(contract::CompileError::from)
-                })
-                .map_err(|e| e.to_string())?
-            };
+            let after = contract::format_source_at(Path::new(input), &before, canonical, |file| {
+                contract_lower::check_collection_port(file).map_err(contract::CompileError::from)
+            })
+            .map_err(|e| {
+                if e.file.is_some() {
+                    e.to_string()
+                } else {
+                    format!("{input}:{e}")
+                }
+            })?;
             Ok((before, after))
         });
     match result {
@@ -746,7 +747,7 @@ fn fmt(args: &[String]) -> ExitCode {
             },
         },
         Err(error) => {
-            eprintln!("{input}:{error}");
+            eprintln!("{error}");
             ExitCode::from(1)
         }
     }

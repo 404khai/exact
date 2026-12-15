@@ -110,3 +110,20 @@ component {component}:
     files.sort_unstable();
     assert_eq!(files, ["draft.contract", "entry.contract"]);
 }
+
+#[test]
+fn a_serialized_check_report_uses_the_fixes_from_its_source_revision() {
+    let app = App::new("check-fixes-source");
+    let text = "component App\n  view\n    bobcat\n";
+    app.write("app.contract", text);
+    let path = app.0.join("app.contract");
+    let report = contract::edits::check_path_source(&path, text);
+    let [diagnostic] = report.diagnostics.as_slice() else {
+        panic!("expected one unknown tag");
+    };
+    assert_eq!(diagnostic.error.id, "lower-unknown-tag");
+    assert!(diagnostic.fixes.is_empty());
+    let json = report.to_json_value();
+    app.write("app.contract", &text.replace("bobcat", "hstack"));
+    assert_eq!(report.to_json_value(), json);
+}

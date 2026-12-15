@@ -13,6 +13,12 @@ type FinalizeAccount<'a> = dyn FnMut(&mut Plan) -> Result<(), contract_lower::Lo
 
 type TypedHoles = std::collections::BTreeMap<(u32, u32, u32, u32), contract_types::HoleInfo>;
 
+#[derive(Default)]
+pub(crate) struct CheckedDiagnostics {
+    pub(crate) holes: TypedHoles,
+    pub(crate) texts: BTreeMap<PathBuf, std::sync::Arc<str>>,
+}
+
 pub(crate) fn compile_path_warned(
     path: &Path,
     src: &str,
@@ -57,9 +63,9 @@ pub(crate) fn compile_path_warned_with_holes_in(
     warned: Option<&mut Vec<CompileError>>,
 ) -> (
     Result<(Plan, Option<SourceMap>), Vec<CompileError>>,
-    TypedHoles,
+    CheckedDiagnostics,
 ) {
-    let mut holes = TypedHoles::new();
+    let mut checked = CheckedDiagnostics::default();
     let res = compile_path_lowered(
         cx,
         path,
@@ -68,7 +74,7 @@ pub(crate) fn compile_path_warned_with_holes_in(
         surfaces,
         profile,
         warned,
-        PathMode::Check(&mut holes),
+        PathMode::Check(&mut checked),
     )
     .map(|(plan, map)| {
         let plan = match plan {
@@ -77,7 +83,7 @@ pub(crate) fn compile_path_warned_with_holes_in(
         };
         (plan, map)
     });
-    (res, holes)
+    (res, checked)
 }
 
 pub(crate) fn compile_path_warned_inline(
@@ -104,7 +110,7 @@ pub(crate) fn compile_path_warned_inline(
 
 enum PathMode<'a> {
     Compile(ComponentTier),
-    Check(&'a mut TypedHoles),
+    Check(&'a mut CheckedDiagnostics),
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -116,20 +122,30 @@ fn compile_path_lowered(
     surfaces: bool,
     profile: contract_lower::Profile,
     warned: Option<&mut Vec<CompileError>>,
-    mode: PathMode<'_>,
+    mut mode: PathMode<'_>,
 ) -> Result<(LoweredPlan, Option<SourceMap>), Vec<CompileError>> {
     let app_root = app_root(path)?;
     // A file's syntax refusals do not stop the passes after it: they check
     // what parsed, and the refusals lead what they report (`Refused::join`).
     let mut refused = sources::Refused::default();
-    let loaded = sources::load_partial_in(cx, path, src, &app_root, &mut refused);
+    let (loaded, mut sources) =
+        sources::load_partial_with_sources(cx, path, src, &app_root, &mut refused);
+    if let PathMode::Check(checked) = &mut mode {
+        checked.texts.extend(
+            sources
+                .paths()
+                .iter()
+                .cloned()
+                .zip(sources.texts.iter().cloned()),
+        );
+    }
     let mut own = Vec::new();
-    let compiled = loaded.and_then(|(file, mut sources)| {
+    let compiled = loaded.and_then(|file| {
         let warned = warned.is_some().then_some(&mut own);
         // A language check runs before the selected host admits collections and streams.
         let (tier, checking, holes) = match mode {
             PathMode::Compile(tier) => (tier, false, None),
-            PathMode::Check(holes) => (ComponentTier::Frames, true, Some(holes)),
+            PathMode::Check(checked) => (ComponentTier::Frames, true, Some(&mut checked.holes)),
         };
         sources.allow_event_streams = checking;
         let target = (capture, surfaces, profile, checking, tier);

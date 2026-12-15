@@ -16,6 +16,8 @@ pub struct Registry {
     pub list_seek: bool,
     pub router: bool,
     pub transport: bool,
+    #[cfg(all(target_vendor = "apple", not(exact_core_no_std)))]
+    pub settings: Option<fn(&mut crate::CoreEngine)>,
     /// Opt-in row-pair matcher callback populated only by list registration (`LLP 1251.000`, P9).
     #[cfg(not(target_os = "android"))]
     pub row_pairs: Option<exact_core_engine::RowPairConfig>,
@@ -52,6 +54,19 @@ impl Registry {
     pub fn select_account_requests(&mut self) {
         self.requests = true;
         self.account_requests = true;
+    }
+
+    /// Apply selected links before the first open. Image companions handle
+    /// row pairing themselves and still need the app's settings.
+    #[cfg(not(target_os = "android"))]
+    pub fn configure<const PAIR: bool>(&self, engine: &mut crate::CoreEngine) {
+        if PAIR {
+            engine.set_row_pairs(self.row_pairs);
+        }
+        #[cfg(all(target_vendor = "apple", not(exact_core_no_std)))]
+        if let Some(install) = self.settings {
+            install(engine);
+        }
     }
 
     pub fn select_lists(&mut self) {
@@ -208,6 +223,10 @@ macro_rules! exports {
                 let selection = &mut *raw.cast::<FixedRegistry>();
                 if stringify!($name) == "router" {
                     selection.router = true;
+                }
+                #[cfg(all(target_vendor = "apple", not(exact_core_no_std)))]
+                if stringify!($name) == "settings" {
+                    selection.settings = Some(crate::settings::install);
                 }
             }
         }

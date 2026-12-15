@@ -20,17 +20,19 @@ export async function open(canvas, options = {}) {
     if (closing && type !== 'stop') return reject(Error('session closed; fix: open a new game'));
     if (EMBED && (mountClose.retired || (options.signal?.aborted && !['stop', 'publishedAck'].includes(type)))) return reject(Error('mount cancelled; fix: mount a world before posting'));
     const id = ++sequence, message = record(type, { id, ...data });
+    if (EMBED && type === 'stop') mountClose.stop = id;
     pending.set(id, { resolve, reject, ...(BRIDGE ? { type, message: data.kind?.name === 'Message' } : {}) }); worker.postMessage(message, transfer);
   });
   const failure = (reason, acknowledge, fatal = false) => {
-    if ((EMBED && mountClose.retired) || reason?.reported || (fatal && failed)) return;
+    if ((EMBED && options.signal?.aborted) || reason?.reported || (fatal && failed)) return;
     if (fatal) failed = true;
     try { for (const p of pending.values()) p.reject(Object.assign(Error(reason), { reported: fatal })); pending.clear(); }
     finally { acknowledge?.(); }
     report(reason);
   };
   worker.onmessage = ({ data }) => {
-    if (EMBED && mountClose.retired) return;
+    // Between close and termination only the matching stop reply is live.
+    if (EMBED && (mountClose.retired || (mountClose.stop && (data?.type !== 'reply' || data.id !== mountClose.stop)))) return;
     try { data = record(data.type, data); } catch (error) { failure(String(error)); return; }
     if (FRAME_RATE && data.type === 'frameStats') return closing || failed || onFrame?.(data.value);
     if (BRIDGE && data.type === 'inputTaken') { for (const id of sends.keys()) if (id <= data.through) sends.delete(id); return; }
@@ -134,7 +136,7 @@ export async function open(canvas, options = {}) {
   let scaling = Promise.resolve();
   const rescale = (next = {}) => {
     const run = async () => {
-      if (closing) fail('session closed; fix: open a new game');
+      if (closing || (EMBED && options.signal?.aborted)) fail('session closed; fix: open a new game');
       if (next === null || typeof next !== 'object' || Array.isArray(next)) fail('invalid options; fix: pass { maxPixelRatio, renderScale }');
       if (!Object.keys(next).length) return { maxPixelRatio: scaled.max, renderScale: scaled.factor, ratio: facts.ratio };
       const chosen = checkScale(next.maxPixelRatio === undefined ? scaled.max : next.maxPixelRatio, next.renderScale === undefined ? scaled.factor : next.renderScale), nextFacts = size(chosen);

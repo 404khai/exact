@@ -35,6 +35,34 @@ fn notes_four_rows_engine() {
     assert_eq!(result, Ok(16));
 }
 
+#[test]
+fn inspect_uses_the_selected_design_for_a_token_location() {
+    let scratch = Scratch::new("inspect-design");
+    let app = scratch.0.join("app");
+    support::copy_app(&app);
+    notes(&app);
+    let path = app.join("app.json");
+    let mut manifest: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+    manifest["forma"] = "selected.forma".into();
+    std::fs::write(&path, manifest.to_string()).unwrap();
+    let default = std::fs::read_to_string(app.join("app.forma")).unwrap();
+    std::fs::write(app.join("selected.forma"), format!("\n\n{default}")).unwrap();
+    assert_eq!(
+        exact(&app, &["open", "/nowhere"]).unwrap()["verdict"],
+        "pass"
+    );
+    let result = exact(&app, &["inspect", "not-found-title"]).unwrap();
+    assert_eq!(exact(&app, &["close"]).unwrap()["verdict"], "pass");
+    let style = &result["result"]["styles"][0];
+    assert_eq!(style["origin"]["name"], "note.ink", "{result}");
+    assert_eq!(
+        style["origin"]["place"]["file"], "selected.forma",
+        "{result}"
+    );
+    assert_eq!(style["origin"]["place"]["line"], 6, "{result}");
+}
+
 #[derive(Clone, Copy, Debug)]
 enum Seed {
     Enclosing,

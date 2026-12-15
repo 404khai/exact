@@ -26,58 +26,20 @@ pub fn accepts(prop: PropId) -> Option<&'static str> {
     }
 }
 
-/// Whether `word` is one of a `navigationDetent`'s heights: `large`,
-/// `medium`, `fit-content`, a positive point height, or a percentage above
-/// 0% and at most 100%.
-pub fn detent_word(word: &str) -> bool {
-    matches!(word, "large" | "medium" | "fit-content")
-        || word.parse::<f64>().is_ok_and(|h| h.is_finite() && h > 0.0)
-        || word.strip_suffix('%').is_some_and(|p| {
-            p.parse::<f64>()
-                .is_ok_and(|p| p.is_finite() && p > 0.0 && p <= 100.0)
-        })
+/// Current native target admission for screen lock properties.
+pub fn screen_lock_note(name: &str) -> Option<&'static str> {
+    match name {
+        "wakelock" => Some(
+            r#""screen" requests an awake display while the element is mounted and displayed. An ancestor with `display: none` hides it. "none" withdraws the request. UIKit and Android refuse this property at target admission (LLP 1172.008.001)."#,
+        ),
+        "orientationlock" => Some(
+            r#"A request can narrow the manifest's `orientation`. Contract accepts "portrait", "landscape", their "-primary" and "-secondary" forms, "natural", "any", "current" and "none". A literal outside the manifest's allowed orientations or a lock written inside a dialog or popover fails the bake. UIKit and Android refuse this property at target admission (LLP 1172.008.001)."#,
+        ),
+        _ => None,
+    }
 }
 
-/// The first of a `navigationDetent`'s valid words that is not taller than
-/// the one before it on every screen (LLP 1075.003 §9.13): UIKit takes
-/// detents from shortest to tallest. A point height and a share of the
-/// sheet's maximum (`medium`, which is half, or a percentage) cross on some
-/// screen, so the words before `large` are of one kind and ascend; `large`,
-/// the maximum, goes last, and `100%` is `large` (the same height, so one
-/// of them only). `fit-content` has its own rule.
-pub fn detent_out_of_order<'a>(words: &[&'a str]) -> Option<&'a str> {
-    let mut last: Option<(bool, f64)> = None;
-    let mut large = false;
-    for word in words {
-        if large {
-            return Some(word);
-        }
-        let (share, height) = match *word {
-            "large" => {
-                large = true;
-                continue;
-            }
-            "fit-content" => continue,
-            "medium" => (true, 50.0),
-            w => match w.strip_suffix('%') {
-                Some(p) => {
-                    let p: f64 = p.parse().ok()?;
-                    if p >= 100.0 {
-                        large = true;
-                        continue;
-                    }
-                    (true, p)
-                }
-                None => (false, w.parse().ok()?),
-            },
-        };
-        if last.is_some_and(|(kind, before)| kind != share || height <= before) {
-            return Some(word);
-        }
-        last = Some((share, height));
-    }
-    None
-}
+pub use exact_kernel_style::detents::{detent_out_of_order, detent_word};
 
 include!(concat!(env!("OUT_DIR"), "/vocab.rs"));
 

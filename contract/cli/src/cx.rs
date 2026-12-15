@@ -4,13 +4,14 @@
 //! `sources/overlays::{DESIGN_TEXT, CONTRACT_TEXT}` thread-locals with explicit borrowed state
 //! threaded through source loading, resolution, and lowering.
 
-use crate::cache::SessionCache;
+use crate::cache::{FileLoad, SessionCache};
 use crate::retained::RetentionState;
 use crate::workspace_policy::ActivePolicy;
 use contract_syntax::File;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::{fs, io};
 
 /// Explicit per-compile context carrying overlays, workspace containment policy,
 /// Layer 1 incremental cache, and optional design-server retention state.
@@ -22,6 +23,7 @@ pub(crate) struct CompileCx<'a> {
     pub(crate) cache: Option<&'a mut SessionCache>,
     pub(crate) retention: Option<RetentionState>,
     pub(crate) verification_entry: Option<PathBuf>,
+    pub(crate) observed_paths: Option<&'a mut Vec<PathBuf>>,
     pub(crate) diagnostic_sources: Option<BTreeMap<PathBuf, Arc<str>>>,
 }
 
@@ -38,7 +40,7 @@ impl<'a> CompileCx<'a> {
 
     /// Look up an overlaid Contract source text by path (canonicalizing if needed).
     pub(crate) fn contract_text(&self, path: &Path) -> Option<String> {
-        let key = canonical_or_raw(path);
+        let key = contract_key(path);
         self.held_contract_text(&key)
             .or_else(|| self.held_contract_text(path))
     }
@@ -75,13 +77,14 @@ impl<'a> CompileCx<'a> {
     /// Try to parse `src` through the session's content-addressed Layer 1 cache.
     pub(crate) fn try_parse_cached(
         &mut self,
+        load: &mut FileLoad,
         path: &Path,
         src: &str,
         source_id: u32,
     ) -> Option<Result<(File, Arc<contract_syntax::scope::FileRefSummary>), contract_syntax::Partial>>
     {
         let cache = self.cache.as_deref_mut()?;
-        Some(cache.parse_unit(&path.to_path_buf(), src, source_id))
+        Some(cache.parse_unit(load, path, src, source_id))
     }
 
     /// Intern static data file bytes through the session's Layer 1 cache if present.
@@ -103,8 +106,31 @@ impl<'a> CompileCx<'a> {
     }
 }
 
-pub(crate) fn canonical_or_raw(path: &Path) -> PathBuf {
-    path.canonicalize().unwrap_or_else(|_| path.to_path_buf())
+pub(crate) fn contract_key(path: &Path) -> PathBuf {
+    path.canonicalize().unwrap_or_else(|error| {
+        if error.kind() == io::ErrorKind::NotFound {
+            if let Some(key) = missing_file_key(path) {
+                return key;
+            }
+        }
+        path.to_path_buf()
+    })
+}
+
+/// An unsaved file can have a canonical identity when its parent exists.
+/// A dangling symlink is still a named filesystem entry.
+pub(crate) fn missing_file_key(path: &Path) -> Option<PathBuf> {
+    if fs::symlink_metadata(path).err()?.kind() != io::ErrorKind::NotFound {
+        return None;
+    }
+    let name = path.file_name()?;
+    let parent = path
+        .parent()
+        .filter(|parent| !parent.as_os_str().is_empty())
+        .unwrap_or_else(|| Path::new("."))
+        .canonicalize()
+        .ok()?;
+    parent.is_dir().then(|| parent.join(name))
 }
 
 pub(crate) fn design_key(path: &Path) -> PathBuf {

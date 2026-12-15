@@ -467,6 +467,7 @@ pub(crate) fn script(
                     .iter()
                     .any(|m| m.mode == exact_plan::MutationMode::Queue || m.then.is_some()),
         );
+        let template = crate::admission::auth::reply_fields(plan, &template)?;
         let template = reply_recovery(&template, reply_source, reply_cause)?;
         let template = crate::resource::request_mount(&template, plan)?;
         let template = crate::commands::turn_template(plan, &template, popovers)?;
@@ -1159,6 +1160,7 @@ pub(crate) fn script(
                 ),
             )
         };
+        let sites = host::inspector_sites(sites);
         let targets = crate::sanitize::escape_inline_script(&targets.to_string());
         let state_schema =
             crate::sanitize::escape_inline_script(&serde_json::to_string(&state_schema).unwrap());

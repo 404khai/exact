@@ -435,3 +435,38 @@ component Meter
     press(&mut r, "check").unwrap();
     assert_eq!(text(&r, "meter"), "1 true false");
 }
+
+#[test]
+fn a_child_waiting_for_a_derive_leaves_sibling_row_state_in_scope() {
+    let source = r#"component Main:
+  state values = ["first"]
+  derive list = values
+  view:
+    column:
+      SIBLINGS
+
+component Count(items: string[]):
+  state size = items.length
+  view:
+    text size.toString()
+
+component Rows:
+  state labels = ["visible"]
+  derive shown = labels
+  view:
+    for name in shown key=name:
+      Label(value=name)
+
+component Label(value: string):
+  state textValue = value
+  view:
+    text textValue testId="label"
+"#;
+    for siblings in [
+        "Count(items=list)\n      Rows()",
+        "Rows()\n      Count(items=list)",
+    ] {
+        let runner = boot(&source.replace("SIBLINGS", siblings));
+        assert_eq!(text(&runner, "label"), "visible");
+    }
+}

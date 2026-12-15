@@ -54,10 +54,10 @@ Verbs:
   update           Move the app's toolchain pin to the qualified release.
   dev              Serve the app locally with live reload and interactive platform launch keys.
   fmt              Format a Contract source file without changing literal spelling.
-  check            Check a Contract file (and optional target host admission) or emit editor grammars.
+  check            Check Contract files and host admission or emit editor grammars.
   setup            Check host triple and Web, iOS, and Android build readiness.
   build            Build a target app or stamp an iOS development host.
-  push             Publish an E4-checked signed OTA update for a distribution profile.
+  push             Check OTA policy locally. Publishing is unavailable.
   symbolicate      Resolve a release fault record offline against a sidecar symbol archive.
   migrate          Emit the exact2-to-exact3 migration checklist or 1.0 stability inventory.
   feedback         Capture, audit, stage, and submit Authoring Diaries v2 feedback.
@@ -4200,16 +4200,15 @@ Its result, when it passes:
 ## `check`
 
 ```text
-exact check: Check a Contract file (and optional target host admission) or emit editor grammars.
+exact check: Check Contract files and host admission or emit editor grammars.
 
-Usage: exact check [host] [path] [--stdin-as <string>] [--stdin] [--grammar-textmate] [--grammar-treesitter]
+Usage: exact check [host] [path] [--stdin-as <string>] [--stdin] [--overlays-stdin] [--grammar-textmate] [--grammar-treesitter]
 
 Checks a Contract entry (default `app.contract`) and its imports. Reports parse,
 type, analysis, assertion and lowering diagnostics with `exact fix` edits.
 A named host checks target admission. Without a host, `--strict` checks preview
 session admission. Both run without Cargo or a platform SDK (LLP 1258.003 D4.2).
-Use `--stdin` with an optional `--stdin-as <path>` for an editor buffer.
-Use `--grammar-textmate` or `--grammar-treesitter` to emit an editor grammar.
+For one editor buffer, use `--stdin` with optional `--stdin-as <path>`.
 
 Hosts: web, ios, macos, android; optional (with none, serves the app interactively).
 Target: <path>, optional. Contract file to check (default app.contract).
@@ -4217,6 +4216,7 @@ Arguments:
   --stdin-as <string>  optional. Virtual path for resolving relative `use` imports with `--stdin`.
 Flags:
   --stdin               Read the root Contract file from stdin.
+  --overlays-stdin      For web, read unsaved Contract buffers as JSON from stdin.
   --grammar-textmate    Emit the P15 table-generated TextMate grammar JSON.
   --grammar-treesitter  Emit the P15 table-generated Tree-sitter grammar.js.
 Global flags: --json, --strict, --help.
@@ -4526,12 +4526,12 @@ Its result, when it passes:
 ## `push`
 
 ```text
-exact push: Publish an E4-checked signed OTA update for a distribution profile.
+exact push: Check OTA policy locally. Publishing is unavailable.
 
-Usage: exact push [--profile <string>] [--recovery <path>] [--candidate <path>]
+Usage: exact push [--profile <string>] [--recovery <path>] [--candidate <path>] [--check]
 
-Checks distribution profile policy and directional persisted-state evolution
-manifests before publishing a signed OTA update (LLP 1209.000 D3, LLP 1209.002 D2).
+Without --check, push fails. To check rollback safety, supply both
+--recovery and --candidate. No update is signed or uploaded.
 
 Hosts: none; it takes no host.
 Target: none.
@@ -4539,10 +4539,12 @@ Arguments:
   --profile <string>  optional. E7 distribution profile (default app-store).
   --recovery <path>  optional. Recovery EvolutionManifest JSON path.
   --candidate <path>  optional. Candidate EvolutionManifest JSON path.
+Flags:
+  --check  Validate the profile and supplied manifests.
 Global flags: --json, --strict, --help.
-Side effects: network.
+Side effects: none.
 Progress: none. Cancellation: instant.
-Refusals: the parser's.
+Refusals: push.unavailable, push.evolution-refused, and the parser's.
 `exact explain <id>` explains a refusal.
 ```
 
@@ -4558,6 +4560,10 @@ Its result, when it passes:
     "profile": {
       "type": "string"
     },
+    "published": {
+      "const": false,
+      "type": "boolean"
+    },
     "verdict": {
       "type": "string"
     }
@@ -4565,6 +4571,7 @@ Its result, when it passes:
   "required": [
     "profile",
     "admitted",
+    "published",
     "verdict"
   ],
   "type": "object"

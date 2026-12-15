@@ -277,6 +277,56 @@ fn workspace_policy_bounds_aggregate_read_bytes() {
 }
 
 #[test]
+fn a_bounded_import_refusal_names_the_local_check_even_in_a_truncated_response() {
+    let tmp = TempDir::new("local-check-after-read-limit");
+    let mut root = String::new();
+    for i in 0..19 {
+        root.push_str(&format!("use Row{i} from \"./row{i}.contract\"\n"));
+        fs::write(
+            tmp.path().join(format!("row{i}.contract")),
+            format!(
+                "component Row{i}:\n  view:\n    text \"{}\"\n",
+                "A".repeat(15000)
+            ),
+        )
+        .unwrap();
+    }
+    root.push_str("component App:\n  view:\n    column:\n");
+    for i in 0..19 {
+        root.push_str(&format!("      Row{i}()\n"));
+    }
+    fs::write(tmp.path().join("app.contract"), &root).unwrap();
+    let mut session = init_session(tmp.path());
+    let reply = call_tool(
+        &mut session,
+        2,
+        "check",
+        json!({"max_bytes":MIN_RESPONSE_BYTES}),
+    );
+    let report = &reply["result"]["structuredContent"];
+    assert_eq!(report["ok"], false);
+    assert_eq!(
+        report["local_check"], "exact check web <entry> --json",
+        "{report}"
+    );
+    assert!(report.to_string().len() <= MIN_RESPONSE_BYTES);
+    assert_eq!(report["truncated"], true);
+
+    let unsaved = call_tool(
+        &mut session,
+        3,
+        "check_source",
+        json!({"path":"app.contract", "source":root, "max_bytes":MIN_RESPONSE_BYTES}),
+    );
+    let report = &unsaved["result"]["structuredContent"];
+    assert_eq!(
+        report["local_check"],
+        "exact check web <entry> --overlays-stdin --json"
+    );
+    assert!(report.to_string().len() <= MIN_RESPONSE_BYTES);
+}
+
+#[test]
 fn dev_preflight_normalizes_all_paths_including_related_and_messages() {
     let tmp = TempDir::new("normalize");
     // Unreadable relative `use` triggers `unreadable_target`, putting the absolute target path
@@ -417,6 +467,26 @@ fn dev_preflight_refuses_dotdot_and_symlink_escape() {
         too_big["result"]["structuredContent"]["error"],
         "source_exceeds_max_bytes"
     );
+
+    assert_eq!(
+        too_big["result"]["structuredContent"]["local_check"],
+        "exact check web <entry> --overlays-stdin --json"
+    );
+    fs::write(ws.join("large.contract"), " ".repeat(MAX_SOURCE_BYTES + 1)).unwrap();
+    let disk = call_tool(
+        &mut session,
+        9,
+        "check",
+        json!({"path":"large.contract","max_bytes":MIN_RESPONSE_BYTES}),
+    );
+    assert_eq!(
+        disk["result"]["structuredContent"]["local_check"],
+        "exact check web <entry> --json"
+    );
+    assert!(disk["result"]["structuredContent"].to_string().len() <= MIN_RESPONSE_BYTES);
+    assert!(abs_out["result"]["structuredContent"]
+        .get("local_check")
+        .is_none());
 
     // 7. Oversized JSON-RPC wire frame (> 65,536 bytes) rejected at stdio ingress independently.
     let mut out = Vec::new();

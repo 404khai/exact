@@ -628,3 +628,193 @@ fn android_setup_and_build_use_the_selected_sdk_platform() {
     assert_eq!(status, 0);
     assert_eq!(build["result"]["build_mode"], "local-android-sdk");
 }
+
+#[test]
+fn ported_styles_and_actions_use_the_selected_host_and_grants() {
+    let dir = tempfile::tempdir().unwrap();
+    let source = r#"component App:
+  state on = true
+  action go:
+    copyText("x")
+    setRootFontSize("135%")
+  view:
+    column padding-left=(on ? "var(--exact-safe-area-inset-left)" : "0px"):
+      text "Test" contextmenu=go
+      text "Select" user-select="none"
+      text "Turn" rotate="45deg"
+      text "Hidden" visibility="hidden"
+      text "Blur" filter="blur(2px)"
+      text "Outline" outline-style="none"
+      text "Small" font-size="0.66rem"
+      text "Body" font-size="min(-exact-body, 19px)"
+      text "Press" -exact-press-haptic="impact-light"
+      text "Layout" -exact-layout-transition="500ms ease-in-out"
+"#;
+    std::fs::write(dir.path().join("app.contract"), source).unwrap();
+    let check = |host: &str, grant: bool, refusal: Option<(&str, &str)>| {
+        let grants = if grant {
+            vec!["clipboard.write"]
+        } else {
+            vec![]
+        };
+        let manifest = serde_json::json!({
+            "app": {"id":"org.example.port", "name":"Port"}, "grants": grants
+        });
+        std::fs::write(dir.path().join("app.json"), manifest.to_string()).unwrap();
+        let out = Command::new(env!("CARGO_BIN_EXE_exact"))
+            .args(["check", host, "--strict", "--json"])
+            .current_dir(dir.path())
+            .output()
+            .unwrap();
+        let report: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+        assert_eq!(
+            out.status.code(),
+            Some(i32::from(refusal.is_some())),
+            "{report}"
+        );
+        if let Some((key, token)) = refusal {
+            let findings = report["findings"].as_array().unwrap();
+            assert_eq!(findings.len(), 1, "{report}");
+            assert_eq!(findings[0]["actual"], key, "{report}");
+            let range = &findings[0]["range"];
+            assert_eq!(range["file"], "app.contract");
+            let start = source.find(token).unwrap();
+            assert_eq!(range["start"], start);
+            assert_eq!(range["end"], start + token.len());
+        }
+    };
+    check("ios", false, Some(("command.copyText", "copyText")));
+    check("ios", true, None);
+    for host in ["android", "macos"] {
+        check(host, true, Some(("style.filter", "filter")));
+    }
+}
+
+#[test]
+fn push_only_succeeds_for_an_explicit_local_check() {
+    let dir = tempfile::tempdir().unwrap();
+    let run = |args: &[&str]| {
+        let out = Command::new(env!("CARGO_BIN_EXE_exact"))
+            .current_dir(dir.path())
+            .args(["push", "--json"])
+            .args(args)
+            .output()
+            .unwrap();
+        let report: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+        assert_eq!(
+            out.status.success(),
+            report["verdict"] == "pass",
+            "{report}"
+        );
+        report
+    };
+    let manifest =
+        r#"{"collections":{},"byte_store":{"min_reader_version":1,"written_version":1}}"#;
+    std::fs::write(dir.path().join("current.json"), manifest).unwrap();
+    std::fs::write(dir.path().join("broken.json"), "{").unwrap();
+    let malformed = run(&[
+        "--check",
+        "--recovery",
+        "current.json",
+        "--candidate",
+        "broken.json",
+    ]);
+    assert_eq!(malformed["verdict"], "usage", "{malformed}");
+    assert_eq!(malformed["findings"][0]["id"], "cli.argument-malformed");
+    let pair = ["--candidate", "current.json", "--recovery", "current.json"];
+    for args in [&[][..], &pair[..]] {
+        let report = run(args);
+        assert_eq!(report["verdict"], "environment", "{report}");
+        assert_eq!(report["findings"][0]["id"], "push.unavailable");
+    }
+    for flag in ["--candidate", "--recovery"] {
+        let report = run(&["--check", flag, "current.json"]);
+        assert_eq!(report["findings"][0]["id"], "cli.missing-argument");
+    }
+    let checked = run(&["--check"]);
+    assert_eq!(checked["verdict"], "pass", "{checked}");
+    assert_eq!(checked["result"]["verdict"], "admitted-no-evolution-check");
+    assert_eq!(checked["result"]["published"], false);
+    let checked = run(&[
+        "--check",
+        "--candidate",
+        "current.json",
+        "--recovery",
+        "current.json",
+    ]);
+    assert_eq!(checked["verdict"], "pass", "{checked}");
+    assert_eq!(checked["result"]["verdict"], "rollback-safe");
+    assert_eq!(checked["result"]["published"], false);
+}
+
+#[test]
+fn web_check_uses_the_entire_unsaved_buffer_set() {
+    use serde_json::{json, Value};
+    use std::{fs, io::Write, process::Stdio};
+    let dir = tempfile::tempdir().unwrap();
+    fs::write(
+        dir.path().join("app.json"),
+        r#"{"app":{"id":"com.exact.reader","name":"Reader"}}"#,
+    )
+    .unwrap();
+    let root = "use Reader from \"./reader.contract\"\ncomponent Workspace:\n  state opened = false\n  action select:\n    opened = true\n  action display:\n    showModal(\"reader\")\n  task reveal when opened:\n    after(1, display)\n  view:\n    column:\n      button \"Open\" press=select\n      Reader()\n";
+    let child = "component Reader:\n  view:\n    dialog id=\"reader\":\n      text \"Hello\"\n";
+    let guarded = "\ncomponent Reader:\n  view:\n    column:\n      if true:\n        dialog id=\"reader\":\n          text \"A page\"\n";
+    fs::write(
+        dir.path().join("app.contract"),
+        "component App:\n  view:\n    text \"disk\"\n",
+    )
+    .unwrap();
+    let buffers = json!({"buffers":[{"path":"app.contract","source":root},{"path":"reader.contract","source":guarded}]});
+    let check = |input: Option<&Value>, args: &[&str]| {
+        let mut cmd = Command::new(env!("CARGO_BIN_EXE_exact"));
+        cmd.current_dir(dir.path())
+            .args(["check", "web", "app.contract", "--json"])
+            .args(args);
+        if input.is_some() {
+            cmd.arg("--overlays-stdin");
+        }
+        let mut process = cmd
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .spawn()
+            .unwrap();
+        if let Some(input) = input {
+            process
+                .stdin
+                .take()
+                .unwrap()
+                .write_all(input.to_string().as_bytes())
+                .unwrap();
+        }
+        let out = process.wait_with_output().unwrap();
+        serde_json::from_slice::<Value>(&out.stdout).unwrap()
+    };
+    let held = check(Some(&buffers), &[]);
+    assert_eq!(held["exit_code"], 1, "{held}");
+    assert!(!dir.path().join("reader.contract").exists());
+    assert_eq!(held["findings"][0]["id"], "web.static-required");
+    assert!(held["findings"][0]["message"]
+        .as_str()
+        .unwrap()
+        .contains("target is conditional"));
+    fs::write(dir.path().join("app.contract"), root).unwrap();
+    fs::write(dir.path().join("reader.contract"), guarded).unwrap();
+    let saved = check(None, &[]);
+    for key in ["exit_code", "result", "findings", "next", "artifacts"] {
+        assert_eq!(held[key], saved[key], "{key}");
+    }
+    let fixed = check(
+        Some(&json!({"buffers":[{"path":"reader.contract","source":child}]})),
+        &[],
+    );
+    assert_eq!(fixed["exit_code"], 0, "{fixed}");
+    let duplicate = json!({"buffers":[{"path":"reader.contract","source":child},{"path":"./reader.contract","source":""}]});
+    for invalid in [
+        check(Some(&duplicate), &[]),
+        check(Some(&buffers), &["--stdin"]),
+        check(Some(&json!({"buffers":[{"source":child}]})), &[]),
+    ] {
+        assert_eq!(invalid["findings"][0]["id"], "cli.argument-malformed");
+    }
+}

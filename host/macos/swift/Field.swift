@@ -58,7 +58,7 @@ struct MacWritingSettings: Equatable {
 }
 
 @MainActor func applyMacFieldBox(
-  _ view: NSView, _ node: ExactSceneNode, _ snapshot: Snapshot, _ dark: Bool
+  _ view: MacBorderSurface, _ node: ExactSceneNode, _ snapshot: Snapshot, _ dark: Bool
 ) {
   let bare = node.flags & SceneFlag.fieldBare != 0
   let edges = macFieldInsets(snapshot, node.node)
@@ -86,25 +86,10 @@ struct MacWritingSettings: Equatable {
   } else {
     return
   }
-  // A pooled field can return with a native bezel after a painted draft.
-  if restoreNative, let layer = view.layer {
-    layer.backgroundColor = nil
-    layer.cornerRadius = 0
-    layer.borderWidth = 0
-    layer.borderColor = nil
-  }
-  guard bare else { return }
-  let paint: ExactScenePaint? = snapshot.row(node.node, .paint)
-  view.wantsLayer = true
-  guard let layer = view.layer else { return }
-  let background = paint.map { dark ? $0.background_dark : $0.background_light } ?? 0
-  let border = paint.map { dark ? $0.top_dark : $0.top_light } ?? 0
-  layer.backgroundColor = background & 255 != 0 ? packedNSColor(background).cgColor : nil
-  layer.cornerRadius = CGFloat(paint?.top_left_x ?? 0)
-  layer.cornerCurve = .continuous
-  layer.borderWidth = paint.map { CGFloat(max($0.top, $0.right, $0.bottom, $0.left)) } ?? 0
-  layer.borderColor =
-    layer.borderWidth > 0 && border & 255 != 0 ? packedNSColor(border).cgColor : nil
+  guard bare || restoreNative else { return }
+  if bare { view.wantsLayer = true }
+  let paint: ExactScenePaint? = bare ? snapshot.row(node.node, .paint) : nil
+  view.applySurfacePaint(paint, dark: dark)
 }
 
 extension NSTextField {
@@ -240,10 +225,12 @@ final class SceneTextFieldCell: NSTextFieldCell, MacInsetCell {
   }
 }
 
-final class SceneTextField: NSTextField, NSTextFieldDelegate {
+final class SceneTextField: NSTextField, NSTextFieldDelegate, MacBorderSurface {
+  var edgeLayers: MacBorderLayers?
 
   override func layout() {
     super.layout()
+    edgeLayers?.layout(self)
     alignMacEditor()
   }
 
@@ -676,7 +663,8 @@ func sameMacFieldValue(_ lhs: String, _ rhs: String) -> Bool {
   lhs.utf8.elementsEqual(rhs.utf8)
 }
 
-final class SceneTextAreaScroll: NSScrollView {
+final class SceneTextAreaScroll: NSScrollView, MacBorderSurface {
+  var edgeLayers: MacBorderLayers?
   // Mounted scroll views always have a document. AppKit can still ask
   // about layout and accessibility while the empty shell is parked.
   var textArea: SceneTextAreaView { documentView as! SceneTextAreaView }
@@ -747,6 +735,7 @@ final class SceneTextAreaScroll: NSScrollView {
 
   override func layout() {
     super.layout()
+    edgeLayers?.layout(self)
     guard let textArea = documentView as? SceneTextAreaView else { return }
     let clipSize = contentView.bounds.size
     if clipSize.width > 0 && clipSize.height > 0 {
@@ -797,10 +786,12 @@ private final class SceneSecureTextFieldCell: NSSecureTextFieldCell, MacInsetCel
   }
 }
 
-final class SceneSecureTextField: NSSecureTextField, NSTextFieldDelegate {
+final class SceneSecureTextField: NSSecureTextField, NSTextFieldDelegate, MacBorderSurface {
+  var edgeLayers: MacBorderLayers?
 
   override func layout() {
     super.layout()
+    edgeLayers?.layout(self)
     alignMacEditor()
   }
 

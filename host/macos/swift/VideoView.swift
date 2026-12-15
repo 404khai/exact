@@ -6,7 +6,8 @@ import QuartzCore
 /// Native macOS `<video>` player view (`LLP 1042`, `LLP 1252` Slice 3, `P9` opt-in, `P12` session-owned).
 /// Hosts an `AVPlayerLayer` sublayer preserving `object-fit` `fill`, `contain`, `cover`, `none`,
 /// and `scale-down`, and loading bundled `.mp4`/`.m4v` from `Contents/Resources/`.
-final class SceneVideoView: NSView {
+final class SceneVideoView: NSView, MacBorderSurface {
+  var edgeLayers: MacBorderLayers?
   var nodeId: UInt32
   var incarnation: UInt64 = 1
   private let playerLayer = AVPlayerLayer()
@@ -59,10 +60,7 @@ final class SceneVideoView: NSView {
     source = ""
     resolvedAssetURL = nil
     boxPaint = nil
-    layer?.backgroundColor = nil
-    layer?.cornerRadius = 0
-    layer?.borderWidth = 0
-    layer?.borderColor = nil
+    applyBoxChrome()
     isBundled = false
     isPaused = true
     isLooping = false
@@ -124,23 +122,7 @@ final class SceneVideoView: NSView {
     CATransaction.begin()
     CATransaction.setDisableActions(true)
     defer { CATransaction.commit() }
-    if let p = boxPaint {
-      let dark = macViewIsDark(self)
-      let bg = dark ? p.background_dark : p.background_light
-      layer.backgroundColor = (bg & 255) != 0 ? packedNSColor(bg).cgColor : nil
-      let r = min(CGFloat(max(0, p.top_left_x)), min(bounds.width, bounds.height) * 0.5)
-      layer.cornerRadius = r
-      layer.cornerCurve = .continuous
-      let bw = CGFloat(max(p.top, max(p.right, max(p.bottom, p.left))))
-      layer.borderWidth = bw
-      let bc = dark ? p.top_dark : p.top_light
-      layer.borderColor = (bw > 0 && (bc & 255) != 0) ? packedNSColor(bc).cgColor : nil
-    } else {
-      layer.backgroundColor = nil
-      layer.cornerRadius = 0
-      layer.borderWidth = 0
-      layer.borderColor = nil
-    }
+    applySurfacePaint(boxPaint, dark: macViewIsDark(self), clampRadius: true)
     layer.masksToBounds = true
   }
 
@@ -243,6 +225,7 @@ final class SceneVideoView: NSView {
 
   override func layout() {
     super.layout()
+    if boxPaint != nil { applyBoxChrome() }
     updateVideoLayout()
   }
 

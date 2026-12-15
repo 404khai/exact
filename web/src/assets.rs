@@ -1131,6 +1131,7 @@ pub(crate) fn collect(
     manifest: Option<&serde_json::Value>,
     installed: Option<&Cache>,
     emit: bool,
+    resolve: &mut crate::ResolveInput,
 ) -> Result<Collected, String> {
     let mut result = Collected::default();
     let head = head::Head::read(manifest)?;
@@ -1186,7 +1187,7 @@ pub(crate) fn collect(
                 "Local asset {name} needs a path without empty or dot segments"
             ));
         }
-        let path = app.join(name).canonicalize().map_err(|e| {
+        let path = resolve(&app.join(name)).map_err(|e| {
             format!("Cannot open local asset {name}: {e}; add it to the app or correct its source")
         })?;
         if !path.starts_with(app) {

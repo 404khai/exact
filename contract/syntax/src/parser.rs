@@ -128,9 +128,12 @@ pub fn parse_source_partial_raw(src: &str, source_id: u32) -> Result<File, Parti
 pub(crate) fn parse_tokens(
     src: &str,
     tokens: Vec<Token>,
+    normalize: bool,
 ) -> Result<(File, Vec<Token>), SyntaxError> {
     let mut p = Parser::for_file(tokens, src);
-    let file = p.file()?;
+    let file = p
+        .declarations(false, normalize)
+        .map_err(|mut partial| partial.errors.swap_remove(0))?;
     Ok((file, p.tokens))
 }
 
@@ -392,6 +395,7 @@ impl Parser<'_> {
 
     // ---- declarations -----------------------------------------------------
 
+    #[cfg(test)]
     fn file(&mut self) -> R<File> {
         self.declarations(false, true)
             .map_err(|mut partial| partial.errors.swap_remove(0))

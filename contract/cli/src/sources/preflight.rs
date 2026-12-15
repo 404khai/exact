@@ -51,6 +51,7 @@ pub(crate) fn load_admitted(
         true,
     );
     if has_manifest_refusal(&diagnostics) {
+        loader.observe_paths();
         return Err(diagnostics);
     }
     Ok(finish_admission(loader, path, refused))
@@ -66,6 +67,7 @@ fn finish_admission(mut loader: Loader<'_, '_>, path: &Path, refused: &mut Refus
     let edge_errors = std::mem::take(&mut loader.edge_errors);
     *refused = std::mem::take(&mut loader.refused);
     if !edge_errors.is_empty() {
+        loader.observe_paths();
         return Err(edge_errors);
     }
     // Preserve partial checking of syntax failures without a package refusal.
@@ -77,6 +79,7 @@ fn finish_admission(mut loader: Loader<'_, '_>, path: &Path, refused: &mut Refus
             Ok(())
         },
     );
+    loader.observe_paths();
     let later = std::mem::take(&mut loader.refused);
     refused.errors.extend(later.errors);
     refused.hidden.extend(later.hidden);
@@ -296,6 +299,7 @@ impl Loader<'_, '_> {
             self.load_for_admission(key, src, primary, &names, data_module, clipboard)
         });
         let mut other_results = Vec::new();
+        let mut provider_lookups = self.cx.observed_paths.as_ref().map(|_| Vec::new());
         let mut roster_complete = self.complete();
         let mut entry_paths = BTreeSet::new();
         if src.is_some() && watch_key.as_deref() == Some(key) {
@@ -346,6 +350,7 @@ impl Loader<'_, '_> {
                             &manifest,
                             &loader.sources,
                             borrowed_pkgs.iter().map(|(index, _)| *index),
+                            provider_lookups.as_mut(),
                         );
                         let pkgs: Vec<(
                             usize,
@@ -426,6 +431,7 @@ impl Loader<'_, '_> {
             &manifest,
             &self.sources,
             own.iter().map(|(index, _)| *index),
+            provider_lookups.as_mut(),
         );
         let admission = self.package_records(&own, &own_providers);
         let others: Vec<Vec<(usize, PackageUse<'_>)>> = other_results
@@ -508,6 +514,9 @@ impl Loader<'_, '_> {
         );
         diagnostics.sort_unstable();
         diagnostics.dedup();
+        if let (Some(paths), Some(lookups)) = (&mut self.cx.observed_paths, provider_lookups) {
+            paths.extend(lookups);
+        }
         self.sources.package_admission = admission;
         self.sources.admission_importer = key
             .parent()

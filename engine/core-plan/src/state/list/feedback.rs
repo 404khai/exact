@@ -289,13 +289,6 @@ impl<const DATA: bool, const SELECT: u32> Session<DATA, SELECT> {
                 ))
                 && index.leading() == f64::from(port.padding[0])
                 && index.trailing() == f64::from(port.padding[2]))
-            || [
-                EventKind::Reachstart,
-                EventKind::Reachend,
-                EventKind::Scroll,
-            ]
-            .iter()
-            .any(|kind| self.handler(id, *kind).is_some())
         {
             return None;
         }
@@ -343,7 +336,7 @@ impl<const DATA: bool, const SELECT: u32> Session<DATA, SELECT> {
     /// Retain that reading without extending the measured index.
     pub fn observe_native_offset(&mut self, id: SlotId, offset: f64) {
         if let Some((list, _)) = self.window_mut(id) {
-            list.observed_offset = offset - list.index.borrow().leading();
+            list.observed_offset = offset;
         }
     }
 
@@ -351,10 +344,7 @@ impl<const DATA: bool, const SELECT: u32> Session<DATA, SELECT> {
         let l = self.list(id)?;
         let port = self.core.scroll_port(id)?;
         let index = l.index.borrow();
-        Some((
-            (l.observed_offset + index.leading()).max(0.0),
-            physical_max(&index, &port),
-        ))
+        Some((l.observed_offset, physical_max(&index, &port)))
     }
 
     /// Whether a mounted row of the window was rendered again since its height was last
@@ -491,6 +481,16 @@ impl<const DATA: bool, const SELECT: u32> Session<DATA, SELECT> {
         id: SlotId,
         offset: f64,
     ) -> Result<WindowFeedback, ActionError> {
+        self.measure_window(id, offset, true)
+    }
+
+    /// Preparation measures the rows without reporting a position or consuming an edge.
+    pub fn measure_window(
+        &mut self,
+        id: SlotId,
+        offset: f64,
+        report: bool,
+    ) -> Result<WindowFeedback, ActionError> {
         let fault = |f| ActionError::Core(CoreVerdict::Refused(exact_core::RefusalCause::Fault(f)));
         let (old, live) =
             window(self.state.as_ref(), id).ok_or_else(|| fault(CoreFault::StaleSlot))?;
@@ -615,6 +615,9 @@ impl<const DATA: bool, const SELECT: u32> Session<DATA, SELECT> {
             } else {
                 index.restore_anchor(&anchor, height, Some)?
             };
+            if report {
+                next.observed_offset = (next.offset + leading).max(0.);
+            }
             next.port = Some((height, width, body));
             if shift_at_edges && height > 0. {
                 // A first clip movement can exceed a viewport before the worker
@@ -679,6 +682,8 @@ impl<const DATA: bool, const SELECT: u32> Session<DATA, SELECT> {
             && next
                 .children()
                 .is_ok_and(|children| children.into_iter().eq(old.mounted.iter().map(|m| m.child)));
+        let handles_start = report && handles_start;
+        let handles_end = report && handles_end;
         let mut diagnostic = None;
         let result = self.core.turn(|turn| {
             turn.with_baked_styles(baked, |turn| {
@@ -926,6 +931,17 @@ impl List {
                     let span = index.prefix(last + 1).unwrap() - index.prefix(first).unwrap();
                     let spare = span / height - 2.;
                     self.lead_mult[forward] = self.lead_mult[forward].max(lead.min(spare));
+                    // Crossing one viewport on the first step away can drop
+                    // the edge just before the clip turns back a second time.
+                    // Keep it only if the full outgoing lead still fits.
+                    let back = if step > 0. { self.offset } else { total - end };
+                    if back - step.abs() <= height
+                        && back <= height * lead
+                        && back + height * (1. + lead) <= span
+                    {
+                        // The clipped lead also covers a second departure.
+                        self.lead_mult[1 - forward] = lead;
+                    }
                 }
             }
         }
@@ -973,7 +989,6 @@ impl List {
         // Trading top padding for bottom padding can keep the total
         // height unchanged while moving every row.
         let extent = (index.leading(), index.scroll_extent());
-        self.observed_offset = self.offset;
         Ok(WindowFeedback {
             offset: (self.offset + index.leading()).max(0.0),
             maximum: index.max_offset(height) + index.leading(),
