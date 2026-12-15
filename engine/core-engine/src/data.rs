@@ -270,7 +270,7 @@ where
 
     fn session_deadline(&self) -> Option<Deadline> {
         let session = self.session.as_ref()?;
-        let (at_ms, _) = session.due()?;
+        let (at_ms, _) = session.due_for_clock(self.timing.clock.is_some())?;
         Some(Deadline {
             at_ms,
             now_ms: session.now(),
@@ -331,7 +331,7 @@ where
             let is_timer = self
                 .session
                 .as_ref()
-                .and_then(Session::due)
+                .and_then(|s| s.due_for_clock(true))
                 .is_some_and(|(_, due)| {
                     !matches!(
                         due,
@@ -407,9 +407,10 @@ where
         // Bound total commits across timestamps on `Event::Clock` seeks as well as live advances,
         // while keeping armed `post_deadline` seeks resumable up to their existing per-timestamp cap.
         let limit_total = live || armed.is_none();
-        let completed = self.session.as_mut().unwrap().visit_due_bounded(
+        let completed = self.session.as_mut().unwrap().visit_clock_due(
             cutoff,
             limit_total,
+            live,
             |session, at, due| {
                 let index = self.log.forgotten + self.log.turns.len() as u64;
                 #[cfg(all(
@@ -630,7 +631,7 @@ where
         };
         self.sync_geometry_frames();
         let session = self.session.as_mut().expect("open session");
-        let scheduled = session.due().filter(|(at, _)| *at <= cutoff);
+        let scheduled = session.due_for_clock(live).filter(|(at, _)| *at <= cutoff);
         if scheduled.map(|(at, _)| at) != step.scheduled_ms {
             return Verdict::StaleGeneration;
         }
@@ -801,7 +802,7 @@ impl<const EDITS: bool, const ROUTES: bool, const SELECT: u32>
             engine
                 .session
                 .as_ref()
-                .and_then(Session::due)
+                .and_then(|s| s.due_for_clock(true))
                 .is_some_and(|(at, due)| {
                     at <= cutoff
                         && !matches!(

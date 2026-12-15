@@ -296,7 +296,7 @@ impl Links {
                 .or_else(|| {
                     (appkit && matches!(key,
                         "handlers.event.pointerdown" | "handlers.event.pointermove" | "handlers.event.pointerup"
-                        | "command.stopPropagation"))
+                        | "command.stopPropagation" | "timers.wait.2"))
                         .then_some(Lower::Metadata)
                 })
                 .or_else(|| {

@@ -644,29 +644,25 @@ fn worker_timer_wake_survives_epoch_alignment_and_concurrent_events() {
             node: arm_btn.node,
             generation: arm_btn.generation,
         };
+        let before = *wake.count.lock().unwrap();
         assert!(exact_worker_press(
             session,
             &arm_target,
             id_ptr,
             &mut queued
         ));
-        // `arm` changes `armed = true` (which is not displayed in view text -> no scene revision!),
-        // verifying that `armed_deadline` refreshes even on no-revision turns!
-        let arm_deadline = Instant::now() + Duration::from_secs(5);
+        // Arming does not change the scene. Main must still learn that
+        // a deadline is available without polling the worker.
+        assert!(wake.wait_for_increment(before, Duration::from_secs(5)) > before);
         let (mut when, mut leeway) = (0.0, 0.0);
         let mut arm_ptr: *mut ArmedDeadline = ptr::null_mut();
-        while Instant::now() < arm_deadline {
-            if exact_worker_deadline(
-                session,
-                host_clock_ms(),
-                &mut when,
-                &mut leeway,
-                &mut arm_ptr,
-            ) {
-                break;
-            }
-            std::thread::yield_now();
-        }
+        assert!(exact_worker_deadline(
+            session,
+            host_clock_ms(),
+            &mut when,
+            &mut leeway,
+            &mut arm_ptr,
+        ));
         assert!(
             !arm_ptr.is_null(),
             "no-revision arm turn must publish armed_deadline"

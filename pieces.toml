@@ -1158,6 +1158,7 @@ grow = [
   [2, "Keep unmatched select values visible and check action ownership when the menu changes (LLP 1258.003)."],
   [18, "Share safe-area style selection between UIKit and AppKit. LLP 1252 D3."],
   [47, "Validate and select the declared route for fresh UIKit windows. LLP 1212.003."],
+  [14, "Notify AppKit of changed worker deadlines even without a new revision (LLP 1250.001 D3)."],
 ]
 
 [[piece]]
@@ -1746,6 +1747,7 @@ grow = [
   [107, "Reserve only retained keyed bindings and omit blank ordinary properties from section records (LLP 1190 C3 and C4)."],
   [17, "Select computed z-index and read signed paint levels or auto in generated products (LLP 1190 C7)."],
   [12, "Accept body-relative header sizes in platform font metrics (LLP 1263.004 D1)."],
+  [21, "Select eligible live timers across deadline, batch and replay while preserving seek timing (LLP 1258.003 D3)."],
 ]
 
 [[piece]]
@@ -2782,6 +2784,7 @@ grow = [
   [161, "Cache native button measurements by face, title, symbol, width and environment (LLP 1258.004)."],
   [77, "Reuse the computed style for replacements of explicit inline offset lengths (LLP 1190 C4)."],
   [1, "Distinguish a matching zero inset from fixed padding. LLP 1245.000."],
+  [3, "Expose pending and in-flight scene changes for update waits (LLP 1258.003 D3)."],
 ]
 
 [[piece]]
