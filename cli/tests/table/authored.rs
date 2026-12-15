@@ -267,10 +267,20 @@ fn conditional_root_drawing_names_a_parent_that_admits_the_same_shapes() {
     let span = issue.range.as_ref().unwrap();
     assert_eq!(&source[span.start..span.end], "svg");
     assert!(issue.message.contains("column"), "{issue:?}");
-    let fixed = source
-        .replace("    svg", "    column:\n      svg")
-        .replace("      if", "        if")
-        .replace("        circle", "          circle");
+    let (view, drawing) = source.split_once("    svg").unwrap();
+    let inside = drawing.trim_end().replace('\n', "\n  ");
+    let fixed = format!("{view}    column:\n      svg{inside}\n");
     let accepted = check(&fixed);
     assert_eq!(accepted.exit_code, 0, "{accepted:?}");
+    // An unrelated region failure must not blame the already-parented drawing.
+    let sibling = format!("{fixed}      svg width=20 height=20:\n        g:\n          if on:\n            circle cx=5 cy=5 r=4\n");
+    let nested = check(&sibling);
+    assert_ne!(nested.exit_code, 0);
+    assert!(
+        nested
+            .findings
+            .iter()
+            .all(|f| !f.message.contains("Wrap the root")),
+        "{nested:?}"
+    );
 }

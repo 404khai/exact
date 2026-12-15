@@ -260,8 +260,9 @@ fn ranges_for_key(
             let start = || ctx.map.node(idx).map(|(file, (span, _))| (file, span));
             // A direct conditional can lift the root SVG into one drawing per arm.
             if key == "regions.container" {
+                let region = ctx.plan.region(ctx.plan.arm(node.arm?).region);
                 return (node.parent.is_none()
-                    && node.arm.is_some()
+                    && region.parent.is_none()
                     && node.node_type == exact_schema::NodeType::Svg as u8)
                     .then(start)
                     .flatten();

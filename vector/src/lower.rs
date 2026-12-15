@@ -619,7 +619,7 @@ impl Lowering<'_> {
         }
         let number = |s: StyleId, slot: &mut f32, min: f32, this: &mut Self| match get(s) {
             None => {}
-            Some(Value::Bound) => this.dynamic_style(site, s, "Write a literal number of user units"),
+            Some(Value::Bound) => this.dynamic_style(site, s, "Write a literal number"),
             Some(v) => match length(v) {
                 Some(n) if n >= min => *slot = n,
                 _ => this.refuse(
