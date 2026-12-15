@@ -789,23 +789,23 @@ impl Turn<'_> {
     }
     /// Update a live mount's subscription in the same turn as a design change.
     pub fn set_body_paint(&mut self, id: SlotId, active: bool) -> Result<(), CoreFault> {
-        let layout = &mut self.session.layout;
-        let row = layout.row(id)?;
-        let was = row.paint_body != 0;
-        if was != active {
-            let named = row.style.get().named;
-            let journal = &mut self.session.scratch.journal;
-            if !named {
-                layout.depends(id, was, active, journal)?;
+        self.stage(|s| {
+            let layout = &mut s.layout;
+            let row = layout.row(id)?;
+            let was = row.paint_body != 0;
+            if was != active {
+                let journal = &mut s.scratch.journal;
+                if !row.style.get().named {
+                    layout.depends(id, was, active, journal)?;
+                }
+                layout.edit(id, journal)?.paint_body = if active {
+                    layout.body.points().to_bits()
+                } else {
+                    0
+                };
             }
-            let bits = if active {
-                layout.body.points().to_bits()
-            } else {
-                0
-            };
-            layout.edit(id, journal)?.paint_body = bits;
-        }
-        Ok(())
+            Ok(())
+        })
     }
     pub fn selector_state(&mut self, id: SlotId, change: StateChange) -> Result<(), CoreFault> {
         self.stage(|s| {

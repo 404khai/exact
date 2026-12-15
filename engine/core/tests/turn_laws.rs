@@ -980,6 +980,36 @@ fn the_wire_keeps_authored_decoration_when_the_native_row_inherits() {
 }
 
 #[test]
+fn root_paint_writes_require_a_live_mount_and_an_open_action() {
+    let mut s = laid(83);
+    s.link_body_paint(|_, _| true);
+    let id = node(LayoutKind::Container, None, &mut s);
+    let before = (s.scene_base(), s.layout_extended(id));
+    let stale = SlotId {
+        generation: id.generation + 1,
+        ..id
+    };
+    assert_eq!(
+        s.turn(|t| {
+            t.set_body_paint(id, false)?;
+            let _ = t.set_body_paint(stale, true);
+            Ok(())
+        }),
+        Err(refused(CoreFault::StaleSlot))
+    );
+    assert_eq!((s.scene_base(), s.layout_extended(id)), before);
+    assert_eq!(
+        s.turn(|t| {
+            t.into_view(|_| Ok(()))?;
+            let _ = t.set_body_paint(id, false);
+            Ok(())
+        }),
+        Err(refused(CoreFault::InvalidPhase))
+    );
+    assert_eq!((s.scene_base(), s.layout_extended(id)), before);
+}
+
+#[test]
 fn frozen_root_paint_uses_the_body_of_its_own_revision() {
     use exact_core::style_ir::BodyFont;
     let mut s = laid(82);
