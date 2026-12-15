@@ -126,12 +126,21 @@ pub(super) fn paint<const BORDERS: bool>(
         return Ok(None);
     }
     let mut colours = [[0; 2]; 4];
+    #[cfg(exact_native)]
+    let mut patterns = [0; 4];
     #[cfg(not(any(target_os = "ios", exact_no_scene_colours)))]
     let mut inset = 0;
     for (i, out) in colours.iter_mut().enumerate() {
         if widths[i] == 0. {
             roles[i + 1] = 0;
             continue;
+        }
+        #[cfg(exact_native)]
+        if matches!(
+            exact_scene::KernelBorderStyle::of(style.border_style[i].into()),
+            Some(exact_scene::KernelBorderStyle::Dotted | exact_scene::KernelBorderStyle::Dashed)
+        ) {
+            patterns[i] = style.border_style[i];
         }
         if roles[i + 1] != 0 {
             #[cfg(not(any(target_os = "ios", exact_no_scene_colours)))]
@@ -187,6 +196,13 @@ pub(super) fn paint<const BORDERS: bool>(
     }
     if !drawn {
         return Ok(None);
+    }
+    #[cfg(exact_native)]
+    if patterns != [0; 4] {
+        super::publication::side(
+            sides,
+            exact_scene::BorderPattern::new(node, u32::from_le_bytes(patterns)),
+        );
     }
     let [t, r, b, l] = widths;
     let [[tl, td], [rl, rd], [bl, bd], [ll, ld]] = colours;

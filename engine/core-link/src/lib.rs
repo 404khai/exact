@@ -44,8 +44,9 @@ pub use predicates::{
     plan_uses_vectors, plan_uses_video, plan_uses_window_commands, refresh_sites,
 };
 pub use style::paint_values::{
-    animation_bindings, plan_uses_animations, plan_uses_box_shadow, plan_uses_foreground_blur,
-    plan_uses_gradient, plan_uses_press_feedback, plan_uses_translate, press_feedback_bindings,
+    animation_bindings, plan_uses_animations, plan_uses_border_patterns, plan_uses_box_shadow,
+    plan_uses_foreground_blur, plan_uses_gradient, plan_uses_press_feedback, plan_uses_translate,
+    press_feedback_bindings,
 };
 
 pub use tier2::{

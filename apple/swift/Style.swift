@@ -508,6 +508,7 @@ extension SessionView {
       (p.top_light, p.top_dark), (p.right_light, p.right_dark), (p.bottom_light, p.bottom_dark),
       (p.left_light, p.left_dark),
     ]
+    let stroke = borderStrokeHook(self, p, size, widths, radii)
     #if BOX_PAINT
       let halfShortest = min(w, h) / 2
       let sides = widths.indices.filter { widths[$0] > 0 }
@@ -520,6 +521,7 @@ extension SessionView {
         && (factor == 1 || widths.allSatisfy { $0 == t })
         && sides.allSatisfy { colours[$0] == colours[first] }
         && radii.allSatisfy { $0.0 == $0.1 && ($0.0 == 0 || $0.0 == radius) }
+        && stroke == nil
       let uniform = native && widths.allSatisfy { $0 == t } && t <= halfShortest
       let ink = sides.isEmpty ? nil : colour(colours[first].0, colours[first].1).cgColor
       layer.cornerRadius = native ? min(scaled, halfShortest) : 0
@@ -626,11 +628,12 @@ extension SessionView {
       (e.masksToBounds, e.path, e.fillRule, c.path, e.mask, e.fillColor) = (
         true, ring, .evenOdd, g, c, colour(colours[i].0, colours[i].1).cgColor
       )
+      stroke?(i, e, c)
       layer.addSublayer(e)
     }
   }
 }
-private typealias Radii = [(CGFloat, CGFloat)]
+typealias Radii = [(CGFloat, CGFloat)]
 
 private func paintRadii(_ p: ExactScenePaint) -> Radii {
   [
@@ -638,12 +641,12 @@ private func paintRadii(_ p: ExactScenePaint) -> Radii {
     (p.bottom_right_x, p.bottom_right_y), (p.bottom_left_x, p.bottom_left_y),
   ].map { (CGFloat(max(0, $0.0)), CGFloat(max(0, $0.1))) }
 }
-private func radiusScale(_ r: Radii, _ w: CGFloat, _ h: CGFloat) -> CGFloat {
+func radiusScale(_ r: Radii, _ w: CGFloat, _ h: CGFloat) -> CGFloat {
   min(
     1, w / max(0.001, r[0].0 + r[1].0, r[3].0 + r[2].0),
     h / max(0.001, r[0].1 + r[3].1, r[1].1 + r[2].1))
 }
-private func insetRadii(_ r: Radii, _ p: ExactScenePaint, _ scale: CGFloat) -> Radii {
+func insetRadii(_ r: Radii, _ p: ExactScenePaint, _ scale: CGFloat) -> Radii {
   r.indices.map { i in
     let x = i == 0 || i == 3 ? p.left : p.right
     let y = i < 2 ? p.top : p.bottom
@@ -652,7 +655,7 @@ private func insetRadii(_ r: Radii, _ p: ExactScenePaint, _ scale: CGFloat) -> R
     )
   }
 }
-private func roundedBoxPath(
+func roundedBoxPath(
   _ x: CGFloat, _ y: CGFloat, _ w: CGFloat, _ h: CGFloat, _ r: Radii
 ) -> CGPath {
   let factor = radiusScale(r, w, h)
@@ -710,3 +713,10 @@ private func notifyScrollRebalanceImages<T: UIView>(_: T) {}
 @inline(__always) private func refreshGradient<T: UIView>(_: T) {}
 @inline(__always) private func syncGradient<T: UIView>(_: T, _: UInt32, _: Snapshot) {}
 @inline(__always) private func separateTextPaint<T: UIView>(_: T, _: UIView) -> Bool { false }
+
+typealias BorderStroke = (Int, CAShapeLayer, CAShapeLayer) -> Void
+
+@inline(__always)
+private func borderStrokeHook<T: UIView>(
+  _: T, _: ExactScenePaint, _: CGSize, _: [CGFloat], _: Radii
+) -> BorderStroke? { nil }

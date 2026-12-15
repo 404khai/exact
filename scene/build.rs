@@ -936,8 +936,9 @@ fn generate_catalogue(table: &Value, suffix: &str, colours: bool) {
     } else {
         &[]
     };
-    for name in
-        ["TextAlign", "FontStyle", "Direction"].into_iter().chain(paragraph_enums.iter().copied())
+    for name in ["TextAlign", "FontStyle", "Direction", "BorderStyle"]
+        .into_iter()
+        .chain(paragraph_enums.iter().copied())
     {
         enumeration(
             &mut rust,

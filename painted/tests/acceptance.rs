@@ -164,7 +164,7 @@ fn notes_tables_measurement() {
         println!("{} total={} header={} nodes={} text={} fonts={} labels={} entries={} paint={} order={} colours={} clips={} utf8={} children={}",
             if detail { "detail" } else { "list" }, r.size(), std::mem::size_of::<exact_scene::Header>(),
             r.nodes.len()*40, r.texts.len()*12, r.fonts.len()*8, r.labels.len()*12,
-            r.entries.len()*std::mem::size_of::<exact_scene::Entry>(), r.paints.len()*92, r.stacking.len()*24, r.colours.len()*12, r.clips.len()*20,
+            r.entries.len()*std::mem::size_of::<exact_scene::Entry>(), r.paints.len()*std::mem::size_of::<exact_scene::Paint>(), r.stacking.len()*24, r.colours.len()*12, r.clips.len()*20,
             r.utf8.len(), r.children.len()*4);
     }
 }

@@ -510,6 +510,7 @@ grow = [
   [7, "Generate typography edge and trim cases from the kernel enums (LLP 1172.001 E11)."],
   [62, "Keep only the active projected header eligible for document titles and test competing covers. LLP 1172.023.000 R8."],
   [115, "Resolve physical edges once per display with incremental parent fractions (LLP 1172.001 E12)."],
+  [1, "Generate the kernel border style enum alongside the scene records for patterned sides (LLP 1172.023.000)."],
 ]
 
 [[piece]]
@@ -1154,6 +1155,8 @@ grow = [
   [14, "Expose the navigation padding sources with their measured clearance. LLP 1245.000."],
   [2, "Keep unmatched select values visible and check action ownership when the menu changes (LLP 1258.003)."],
   [18, "Share safe-area style selection between UIKit and AppKit. LLP 1252 D3."],
+  [146, "Draw fitted dashes and dots on UIKit paint layers selected by the plan (LLP 1172.023.000)."],
+  [1, "Select the native scene catalogue for patterned borders (LLP 1172.023.000)."],
 ]
 
 [[piece]]
@@ -1740,6 +1743,8 @@ grow = [
   [14, "Place AppKit split entries at their physical column origin. LLP 1212.003 D1."],
   [30, "Omit plain passive boxes from display metadata and detect opacity changes across missing rows (LLP 1211 D3)."],
   [107, "Reserve only retained keyed bindings and omit blank ordinary properties from section records (LLP 1190 C3 and C4)."],
+  [16, "Publish a native border pattern row only for a box with a dotted or dashed side (LLP 1172.023.000)."],
+  [33, "Select the patterned border reader for open styles and plans that draw dots or dashes."],
 ]
 
 [[piece]]

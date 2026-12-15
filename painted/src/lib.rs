@@ -40,6 +40,8 @@ pub struct Drawing {
     pub node: u32,
     pub rectangle: Frame,
     pub paint: Option<Paint>,
+    #[cfg(exact_native)]
+    pub border_pattern: Option<exact_scene::BorderPattern>,
     pub text: Option<String>,
     /// None leaves the font metric or colour to the platform, as the scene specifies.
     pub font: Option<Font>,
@@ -160,6 +162,8 @@ pub fn read(s: &Snapshot) -> Result<Read, String> {
             node,
             rectangle,
             paint: s.row::<Paint>(node).map(|(r, _)| *r),
+            #[cfg(exact_native)]
+            border_pattern: s.row::<exact_scene::BorderPattern>(node).map(|(r, _)| *r),
             text,
             font: s
                 .row::<Font>(node)

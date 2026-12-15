@@ -4233,6 +4233,28 @@
       }
     },
     {
+      "name": "BorderPattern",
+      "rows": "border_patterns",
+      "feature": "native",
+      "presented": true,
+      "key": [
+        "node"
+      ],
+      "fields": [
+        [
+          "node",
+          "u32"
+        ],
+        [
+          "patterns",
+          "u32"
+        ]
+      ],
+      "rules": {
+        "patterns": "Top, right, bottom and left occupy successive bytes starting at the low byte. Each holds the kernel dotted or dashed tag, or zero for any other or zero-width side."
+      }
+    },
+    {
       "name": "ColourRoles",
       "rows": "colour_roles",
       "sparse_extension": true,
@@ -4945,8 +4967,8 @@
       "strikethroughStyle"
     ]
   },
-  "native_version": 115,
-  "admission_version": 116,
+  "native_version": 117,
+  "admission_version": 118,
   "field_traits": {
     "content": [
       [
@@ -5572,8 +5594,8 @@
   },
   "vector_version": 202,
   "typography_vector_version": 203,
-  "native_vector_version": 204,
-  "admission_vector_version": 205,
+  "native_vector_version": 208,
+  "admission_vector_version": 209,
   "vector_kinds": [
     {
       "name": "Svg",
