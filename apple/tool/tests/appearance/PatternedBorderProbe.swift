@@ -108,5 +108,27 @@ struct PatternedBorderProbe {
       let ink = tight.filter { $0 > 127 }.count
       precondition(abs(ink - (scale == 2 ? 2706 : 6056)) <= 20, "collapsed border dropped dashes")
     }
+
+    for scale in [2, 3] {
+      corners(5)
+      (p.top, p.right, p.bottom, p.left) = (5, 1, 5, 1)
+      pattern.styles = SceneKernelBorderStyle.dashed.rawValue * 0x0101_0101
+      let half: UInt32 = 0xffff_ff80
+      (p.top_light, p.right_light, p.bottom_light, p.left_light) = (half, half, half, half)
+      (p.top_dark, p.right_dark, p.bottom_dark, p.left_dark) = (half, half, half, half)
+      let touching = render(100, 10, scale: scale)
+      precondition(touching.max() == 128, "opposing dashes must not paint the same band twice")
+
+      (p.top_light, p.right_light, p.bottom_light, p.left_light) = (0, 0, .max, 0)
+      (p.top_dark, p.right_dark, p.bottom_dark, p.left_dark) = (0, 0, .max, 0)
+      pattern.styles = SceneKernelBorderStyle.dashed.rawValue << 16
+      let bottom = render(100, 10, scale: scale)
+      precondition(bottom.contains(255) && bottom.prefix(bottom.count / 2).allSatisfy { $0 == 0 })
+
+      (p.top, p.right, p.bottom, p.left) = (2, 2, 2, 12)
+      (p.right_light, p.right_dark, p.bottom_light, p.bottom_dark) = (.max, .max, 0, 0)
+      pattern.styles = SceneKernelBorderStyle.dashed.rawValue << 8
+      precondition(render(10, 40, scale: scale).allSatisfy { $0 == 0 }, "covered edge leaked ink")
+    }
   }
 }

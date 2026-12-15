@@ -38,7 +38,8 @@ private func midline(_ p: ExactScenePaint, _ size: CGSize, _ widths: [CGFloat], 
     x: widths[3] / 2, y: widths[0] / 2, width: max(0, w - dx / 2), height: max(0, h - dy / 2))
   let scale = radiusScale(radii, w, h)
   let inner = insetRadii(radii, p, scale)
-  let fit = radiusScale(inner, max(0, w - dx), max(0, h - dy))
+  let (insideW, insideH) = (max(0, w - dx), max(0, h - dy))
+  let fit = radiusScale(inner, insideW, insideH)
   let corners = radii.indices.map { i -> (CGFloat, CGFloat) in
     ((radii[i].0 * scale + inner[i].0 * fit) / 2, (radii[i].1 * scale + inner[i].1 * fit) / 2)
   }
@@ -50,11 +51,11 @@ private func midline(_ p: ExactScenePaint, _ size: CGSize, _ widths: [CGFloat], 
     length -= x + y
     length += .pi / 4 * (3 * (x + y) - sqrt((3 * x + y) * (x + 3 * y)))
   }
-  // Extend the clip one point past both ends of the diagonal so it cannot cut into the ring.
+  let (l, t) = (min(w, widths[3]), min(h, widths[0]))
+  let (r, bottom) = (min(widths[1], w - l), min(widths[2], h - t))
   let joins = radii.indices.map { i -> (CGPoint, CGPoint) in
     let (left, top) = (i == 0 || i == 3, i < 2)
-    let x = left ? widths[3] : min(widths[1], w - widths[3])
-    let y = top ? widths[0] : min(widths[2], h - widths[0])
+    let (x, y) = (left ? l : r, top ? t : bottom)
     let (a, b) = (inner[i].0 * fit, inner[i].1 * fit)
     let divisor = x * b + y * a
     let chord = divisor > 0 ? 1 + a * b / divisor : 1
@@ -63,7 +64,14 @@ private func midline(_ p: ExactScenePaint, _ size: CGSize, _ widths: [CGFloat], 
     func point(_ t: CGFloat) -> CGPoint {
       CGPoint(x: left ? t * x : w - t * x, y: top ? t * y : h - t * y)
     }
-    return (point(-pad), point(chord + pad))
+    // Pad the diagonal past the inner curve, but stop halfway to the next corner.
+    // Otherwise one side can paint over the opposite side when the inner box collapses.
+    let across = (insideW + a - inner[i ^ 1].0 * fit) / 2
+    let down = (insideH + b - inner[3 - i].1 * fit) / 2
+    var end = chord + pad
+    if x > 0 { end = min(end, 1 + across / x) }
+    if y > 0 { end = min(end, 1 + down / y) }
+    return (point(-pad), point(end))
   }
   return (roundedBoxPath(mid.minX, mid.minY, mid.width, mid.height, corners), length, joins)
 }
