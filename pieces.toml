@@ -348,7 +348,9 @@ grow = [
   [19, "Correlate game send refusals and wake the current Contract canvas once when input capacity returns (LLP 1183.011 B9)."],
   [3, "Watch the web TypeScript entry and its relative imports through publication (LLP 1199 D4)."],
   [19, "Keep date and time values in the native control session from the first edit through publication (LLP 1172.011.000 D2)."],
-  [2905, "Emit client-routed shells with mounted actions, checked live sources, list reorder and Markdown fields, without a second browser host."],
+  [2907, "Emit client-routed shells with mounted actions, checked live sources, list reorder and Markdown fields, without a second browser host."],
+  [63, "Distinguish live Markdown rows from precomputed rows and validate the selected text, wrapper and plain neighbors (LLP 1264.002 D4)."],
+  [88, "Check publication inputs against Contract declarations and report skipped checks (LLP 1172.011 E10)."],
 ]
 
 [[piece]]
@@ -1088,6 +1090,7 @@ grow = [
   [16, "Keep UIKit paragraph ink at the content start in tall text boxes (LLP 1172.004 E8)."],
   [-41, "Share UIKit label updates and recycling while retaining tracking history for projected text (LLP 1172.004 E8)."],
   [10, "Fit detached native views to the scene before UIKit window attachment. LLP 1172.001 E5."],
+  [18, "Keep the shared UIKit split stable until compact layout settles. LLP 1263.001 D1 and LLP 1212.003 D2."],
 ]
 
 [[piece]]
@@ -3280,6 +3283,7 @@ grow = [
   [-24, "Share the Mac field and box border renderer with labels, images and video (LLP 1252 D3)."],
   [56, "Keep measured document sizes and report inset-only horizontal travel without changing a virtual list’s axis. LLP 1252 D3."],
   [18, "Place detached native containers and fit their children before AppKit window attachment. LLP 1252 D1."],
+  [15, "Keep editor keys in order through focus changes in the active AppKit route sheet. LLP 1252 D3 and LLP 1258.001 D2.1."],
 ]
 
 [[piece]]

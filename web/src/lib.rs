@@ -414,6 +414,7 @@ fn prepare_inner(
         census.additional_refusals = addresses;
         return Err(last.into());
     }
+    let authored = compiled;
     let mut compiled = compiled.clone();
     admission::auth::lower(&mut compiled, manifest);
     admission::authored_data(manifest)?;
@@ -511,15 +512,20 @@ fn prepare_inner(
     })?;
     let mut readers = markup::row::Readers::inspect(&readers_plan, map, &app, &mut replies)?;
     let mut app_module = app_data::esm::AppModule::default();
+    let mut type_warning = None;
     let app_data_wasm_sha256 =
         match resource::sources::preserve_viewport_rows(&mut compiled, |plan| {
             app_data::specialize(plan, map, &app, manifest, resolve)
         })? {
-            Some(app_data::Input::TypeScript(bytes)) => {
-                inputs.insert(app_data::MODULE.into(), bytes);
+            Some(app_data::Input::Owned(module)) => {
+                app_module = module;
                 None
             }
-            Some(app_data::Input::TypeScriptEsm(modules, module)) => {
+            Some(app_data::Input::TypeScript(modules, module)) => {
+                // bundle_local_esm already checks against the generated local module interfaces.
+                if !module.local_imports {
+                    type_warning = app_data::types::check(authored, map, &modules)?;
+                }
                 inputs.extend(modules);
                 app_module = module;
                 None
@@ -1405,6 +1411,7 @@ fn prepare_inner(
         .into_iter()
         .map(|site| control::readonly_diagnostic(site, map, &app))
         .collect();
+    warnings.extend(type_warning);
     if census.emitted_live && (options.development || routes::enabled(&plan)) {
         warnings.extend(routes::kept_values_note(&plan, map, &app));
     }
