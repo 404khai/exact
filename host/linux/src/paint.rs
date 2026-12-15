@@ -346,13 +346,13 @@ fn node(
             });
             below.origin.1 -= offset.round();
         }
-        let mut children = item.children.clone();
-        children.sort_by_key(|&c| {
-            snapshot
-                .row::<PaintOrder>(c)
-                .map_or(0, |(order, _)| order.rank)
-        });
-        for child in children {
+        let order = snapshot.rows::<PaintOrder>();
+        let rank = |&c: &u32| order.get(&u64::from(c)).map_or(0, |(row, _)| row.rank);
+        let mut children = std::borrow::Cow::from(item.children.as_slice());
+        if children.len() > 1 && !order.is_empty() && !children.iter().map(rank).is_sorted() {
+            children.to_mut().sort_by_key(rank);
+        }
+        for &child in children.iter() {
             node(view, out, child, below, in_dialog, native, batch, effect);
         }
     }

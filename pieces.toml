@@ -1718,6 +1718,7 @@ grow = [
   [27, "Keep AppKit sizing keywords independent of theme names and apply them before initial text in static and keyed editors (LLP 1245.001 D1)."],
   [30, "Keep matching padding sources at zero through layout and publication. LLP 1245.000."],
   [80, "Route AppKit keys across live handlers until a committed action stops propagation (LLP 1190 C10)."],
+  [61, "Keep symbols out of dynamic steps and check jump resolution, numeric operands and read failures (LLP 1190)."],
 ]
 
 [[piece]]
@@ -3100,6 +3101,7 @@ grow = [
   [43, "Apply sampled translation and background in the paint and input walk (LLP 1231 D3)."],
   [14, "Reuse fixed companion metadata while presenting passive row offsets (LLP 1231 D3)."],
   [63, "Defer the uniform ground until the first CPU draw and preserve frame reads and replay (LLP 1231 D3)."],
+  [22, "Borrow ordered siblings and check the fill order of tied and reordered ranks (LLP 1231 D3)."],
 ]
 
 [[piece]]
