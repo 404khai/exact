@@ -1089,6 +1089,7 @@ grow = [
   [16, "Keep UIKit paragraph ink at the content start in tall text boxes (LLP 1172.004 E8)."],
   [-41, "Share UIKit label updates and recycling while retaining tracking history for projected text (LLP 1172.004 E8)."],
   [10, "Fit detached native views to the scene before UIKit window attachment. LLP 1172.001 E5."],
+  [18, "Keep the shared UIKit split stable until compact layout settles. LLP 1263.001 D1 and LLP 1212.003 D2."],
 ]
 
 [[piece]]
@@ -3281,6 +3282,7 @@ grow = [
   [-24, "Share the Mac field and box border renderer with labels, images and video (LLP 1252 D3)."],
   [56, "Keep measured document sizes and report inset-only horizontal travel without changing a virtual list’s axis. LLP 1252 D3."],
   [18, "Place detached native containers and fit their children before AppKit window attachment. LLP 1252 D1."],
+  [15, "Keep editor keys in order through focus changes in the active AppKit route sheet. LLP 1252 D3 and LLP 1258.001 D2.1."],
 ]
 
 [[piece]]

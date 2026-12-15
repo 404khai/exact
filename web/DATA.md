@@ -54,6 +54,25 @@ For an offline web editor with thousands of records, store rows in IndexedDB fro
 
 Open a database with a stable app-specific name and create an object store with `keyPath: "id"` during its version upgrade. Read an entry with `get(id)`. Save an insert or edit with `put(record)` in a `readwrite` transaction, keeping the same ID on edits. Report success when the transaction completes, surface open or transaction failures to the editor, and close the database when the view is destroyed. The same browser profile and serving origin can reopen those rows after publication. The view owns schema upgrades. If it syncs edits, store each pending edit with its retry ID and reuse that ID on retry. Local writes work offline once the page has loaded. An offline launch also needs a cached page and assets.
 
+#### Notebook web implementation tracker
+
+**Blocked on web support for one local collection.** The first milestone is to run [Notebook](../apps/notebook/app.contract) unchanged while signed out. The storage backend is still open. Account storage, multiple collections and aggregate queries are separate work.
+
+In a clean copy of `apps/notebook`, run both commands with a fresh output path.
+
+```sh
+exact check web app.contract --json
+exact --static-web build . --out ../site
+```
+
+Today both commands report `web.input-invalid` at the `notes` declaration and the build writes no site. Use the following checks to track the port.
+
+- [ ] Both commands succeed. Serve the published site in a fresh browser profile.
+- [ ] Add two notes with distinct titles. Verify that the newer note appears first and record both IDs.
+- [ ] Edit and save the older note. Verify that it moves to the top by `updatedAt desc`, retains its ID and leaves exactly two notes.
+- [ ] Reload on the same origin. Verify both IDs, the edited title and the order.
+- [ ] Serve a second publication with a changed plan digest on the same origin. Reopen it in the same profile without clearing storage and verify the same two notes and order.
+
 ### Reads and saves in a routed form
 
 Use the declarative `outlet` when a screen owns the request. A fixed child of a route can declare a resource with arguments supplied by that route. In [the visits example](tests/routes/visits.contract) two copies of the section own different reads. Back restores the surviving visit's values. A conditional section, a hand-written loop or a child-local state key needs a different owner. Put that read on a stable ancestor and pass its result down.
