@@ -1094,6 +1094,7 @@ grow = [
   [-41, "Share UIKit label updates and recycling while retaining tracking history for projected text (LLP 1172.004 E8)."],
   [10, "Fit detached native views to the scene before UIKit window attachment. LLP 1172.001 E5."],
   [18, "Keep the shared UIKit split stable until compact layout settles. LLP 1263.001 D1 and LLP 1212.003 D2."],
+  [1, "Encode the resolved Mac field selection in the ordered host command stream. LLP 1258.001 D3."],
   [355, "Apply captured UIKit list placement requests once per mounted list and retire deferred work across gestures and node reuse (LLP 1172.002.001 D2 and D3)."],
   [-15, "Cast UIKit inset shadows without painting their source layers (LLP 1258.003 D2)."],
   [-91, "Share UIKit pop validation, deferred bar changes and button cleanup across modal and outlet stacks (LLP 1172.007 E6)."],
@@ -1656,6 +1657,7 @@ grow = [
   [41, "Select the built-in or package clipboard admission check only for products that declare it."],
   [13, "Keep measured rows through accelerating returns in dense AppKit lists and split the next refill (LLP 1190 C10)."],
   [-4, "Let placement styles invalidate the containing block on controller updates. LLP 1245.000 S3."],
+  [22, "Resolve the Mac selectText command with the scene used for focus. LLP 1258.001 D3."],
   [415, "Publish placement requests from the surviving row shift and match host replies to the active windowed list (LLP 1172.002.001 D1 to D3)."],
 ]
 
@@ -3295,6 +3297,7 @@ grow = [
   [56, "Keep measured document sizes and report inset-only horizontal travel without changing a virtual list’s axis. LLP 1252 D3."],
   [18, "Place detached native containers and fit their children before AppKit window attachment. LLP 1252 D1."],
   [15, "Keep editor keys in order through focus changes in the active AppKit route sheet. LLP 1252 D3 and LLP 1258.001 D2.1."],
+  [28, "Select text in an active or newly focused Mac editor and preserve marked text. LLP 1258.001 D3."],
 ]
 
 [[piece]]
