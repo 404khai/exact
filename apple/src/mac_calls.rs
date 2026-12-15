@@ -11,6 +11,8 @@ use std::{
 
 #[cfg(exact_mac_store)]
 mod app_store {
+    // Invalidate this crate when an app library changes at the same path.
+    const _: Option<&str> = option_env!("EXACT_MAC_STORE_REVISION");
     include!(env!("EXACT_MAC_STORE"));
 }
 

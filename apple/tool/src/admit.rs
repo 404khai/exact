@@ -44,7 +44,7 @@ pub fn format_refusal_guidance(raw: &str) -> (Option<String>, Option<String>) {
         ("value.style.rotate_axis", ROTATION_HINT),
         ("value.style.rotate", ROTATION_HINT),
         ("value.style.transform_origin", SCALE_ORIGIN_HINT),
-        ("value.style.control_size", "use a literal small, regular or large size on a native plain, bordered, bordered-prominent or glass button"),
+        ("value.style.control_size", "choose among small, regular and large on a native plain, bordered, bordered-prominent or glass button"),
         ("value.style.field_sizing", "use literal `field-sizing=\"content\"` on a textarea with `value` and an `input` handler that updates it, or use fixed sizing"),
         ("style.backdrop_filter", "use `backgroundMaterial=\"thin\"` (or `\"regular\"` / `\"thick\"` / `\"ultra-thin\"`) for a system material or its translucent fallback"),
         ("list.window-insets", "put padding and gap on the row wrapper inside the virtualized `<list>` rather than `padding`/`gap` directly on `<list>`"),

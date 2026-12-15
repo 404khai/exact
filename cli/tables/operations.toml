@@ -79,7 +79,7 @@ refusals = [
 # Raised by the hostless verify (LLP 1172.025 A8): one verb, `verify`, its page, its two
 # bounded arguments and its line in the list, inside the help-byte budget's reserve.
 [budget]
-verbs = 52 # Create a local package with module new (LLP 1172.008.003 D1).
+verbs = 53 # Inspect signing and export approved products (LLP 1265.000 D2).
 # +1428 buys scroll and clock: two input pages, arguments, named refusals and list entries.
 # +1000 reserves the provenance page and inspection fields.
 # +36 buys `requests` saying it lists app calls (LLP 1172.005 E20).
@@ -105,7 +105,8 @@ verbs = 52 # Create a local package with module new (LLP 1172.008.003 D1).
 # +668 covers module new and native receipt admission (LLP 1172.008.003 D1, D6).
 # +280 covers inspecting a target and exporting a native update candidate (LLP 1172.008.003 D6).
 # +100 covers store input and the approved digest (LLP 1265.000 D2).
-help_bytes = 46427
+# +1129 covers release diagnostics, approval and local export (LLP 1265.000 D2).
+help_bytes = 47556
 
 [[flag]]
 name = "json"
@@ -2186,19 +2187,62 @@ output = '''
 '''
 
 [[operation]]
+verb = "release"
+summary = "Inspect mobile signing or export a locally approved package."
+description = """
+Show publisher prerequisites and remedies without exporting.
+Add --store-input and --expect to inspect approved bytes. Only a fresh
+--out requests signing and export. Nothing is submitted to a service."""
+handler = "crate::ops::release::publish"
+hosts = ["ios", "android"]
+args = [
+  { name = "store-input", type = "string", required = false, help = "Worker directory for Play or the App Store." },
+  { name = "expect", type = "string", required = false, help = "Independently approved SHA-256 of input.json." },
+  { name = "out", type = "string", required = false, help = "Sign and export into this new directory." },
+  { name = "version", type = "string", required = false, help = "Require this version." },
+  { name = "build-number", type = "string", required = false, help = "Require this build number." },
+]
+side_effects = ["writes-files", "spawns"]
+progress = "events"
+cancellation = "per-file"
+refusals = ["build.producer-unavailable", "check.finding"]
+output = '''
+{
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["target", "profile", "state", "signed", "store"],
+  "properties": {
+    "target": { "enum": ["ios", "android"] },
+    "profile": { "enum": ["app-store", "play"] },
+    "state": { "enum": ["inspection", "exported"] },
+    "store": { "type": "object" },
+    "signed": { "type": "boolean" },
+    "release": { "type": "boolean" },
+    "format": { "enum": ["ipa", "aab"] },
+    "build_mode": { "type": "string" },
+    "privacy_manifest": { "type": "null" },
+    "permits_native_code_ota": { "type": "boolean" },
+    "plan_digest": { "type": ["string", "null"] },
+    "bundle": { "type": ["string", "null"] },
+    "symbol_archive": { "type": ["string", "null"] }
+  }
+}
+'''
+
+[[operation]]
 verb = "build"
 summary = "Build Web or Mac, stamp iOS, or export mobile packages."
 description = """
 Use --release with play or app-store, --store-input, --expect and a fresh
 --out. --plan checks inputs offline without signing. A blocked plan exits zero.
-Use ios-dev-host or ios-sim-host for development."""
+Xcode links local Swift modules. Use --profile app-drop for a device IPA."""
 handler = "crate::ops::release::build"
 hosts = ["web", "ios", "android", "macos", "windows"]
 host_optional = true
 flags = [
-  { name = "release", help = "Request release packaging. Use --plan to inspect mobile blockers." },
-  { name = "plan", help = "Show stampability, host template and blockers without a build or download." },
-  { name = "unsigned", help = "Emit an unsigned .app bundle and entitlements.plist without running codesign." },
+  { name = "release", help = "Request release packaging." },
+  { name = "plan", help = "Show the host and blockers without building or downloading." },
+  { name = "unsigned", help = "Emit an unsigned .app and entitlements.plist." },
   { name = "allow-unpinned-host-pack", help = "Allow an iOS --host-pack whose commit differs from core.commit (ABI and digest checks still apply)." },
   { name = "export-host-pack", help = "Save this macOS release Core archive and manifest in MacHostPack." },
   { name = "dmg", help = "Package a macOS --release .app bundle into a UDZO .dmg image." },
@@ -2247,6 +2291,8 @@ output = '''
     "blockers": { "type": "array", "items": { "type": "string" } },
     "distributable": { "type": ["boolean", "null"] },
     "stampable": { "type": ["boolean", "null"] },
+    "module_link": { "type": "boolean" },
+    "ipa": { "type": ["string", "null"] },
     "plan_digest": { "type": ["string", "null"] },
     "host": { "type": ["object", "null"] },
     "native_reasons": { "type": "array" },
@@ -2453,5 +2499,5 @@ progress = "none"
 cancellation = "instant"
 refusals = []
 output = '''
-{"type":"object","additionalProperties":false,"required":["files"],"properties":{"package":{"type":"string"},"target":{"type":"string"},"link":{"type":"array","items":{"type":"string"}},"surface":{"type":"object"},"files":{"type":"array","items":{"type":"string"}}}}
+{"type":"object","additionalProperties":false,"required":["files"],"properties":{"package":{"type":"string"},"target":{"type":"string"},"link":{"type":"array","items":{"type":"string"}},"surface":{"type":"object"},"linked_capabilities":{"type":"array","items":{"type":"string"}},"files":{"type":"array","items":{"type":"string"}}}}
 '''

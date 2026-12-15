@@ -33,6 +33,7 @@
 | `1252/appkit-safe-area` | A cover window reports the content view’s safe area when the toolbar changes at fixed size (D3). | `cargo test -p exact-macos --test appkit_hardware appkit_reports_title_and_toolbar_bands_at_fixed_size` | holds |
 | `1252/appkit-work-laws-and-input-safety` | The AppKit presenter enforces four structural performance and input invariants: (1) lazy `nextKeyView` rebuild hooked at AppKit's native traversal entry points (`NSWindow.selectKeyView(following:/preceding:)` / `selectNextKeyView` / `selectPreviousKeyView` with `autorecalculatesKeyViewLoop = false` and explicit `initialFirstResponder`, O(N) top-down inert propagation, zero rebuilds on non-Tab key turns); (2) zero per-node `NSTrackingArea`s and zero per-node `resetCursorRects()` overrides (one viewport-level tracking area with `.cursorUpdate` + published-snapshot hit-testing refreshed on mouse move, revision apply, and scroll rest); (3) synchronous owed-`focusout` flush at the single session input funnel before any subsequent key/pointer/IME/paste/shortcut input, plus AppKit field-editor (`currentEditor() as? NSTextView`) `hasMarkedText()` composition & selection fencing; and (4) layer-backed views (`wantsUpdateLayer = true`, zero `draw(_:)` bitmaps on uniform painted boxes) paired with `Revision::replaces` subtree recycling on both scroll and full-dataset swaps, verified by counted work laws at 8× size ratio (`W10`) and W1 seeded negative controls (D3). | `cargo test -p exact-macos --test hostless seeded_macos_swift_source_contract_enforces_perf_and_ownership_laws` | holds |
 | `1252/slice1a-real-macos-bundle-and-floor` | `exact build macos` (preserving `--plan` side-effect-free classification and `operations.toml` output schema) produces an atomic, ad-hoc-signed `aarch64-apple-darwin` `.app` bundle for `apps/hello` (including `no_std` release link proof) and interactive Slice 1a apps (`apps/apple-appearance`, `apps/apple-text`), verified outside the process on macOS (`P16`), with packaged zip size, cold/warm launch (`exact_process_start` to first frame), and memory at rest recorded alongside a minimal AppKit floor binary (`host/macos/bench/floor.swift`, `LLP 1158.003`) before Slice 1b opens (D4, D5). | `cargo test -p exact-macos --test hostless seeded_manifest_and_plist_validation_refuses_bad_bounds_and_escapes_xml` | holds |
+| `1252/mac-store-library` | The store may use a local Cargo library. Changing its code replaces the reply in a rebuilt window. | `cargo test -p exact-macos --test appkit_hardware mail::mac_store_relinks_its_cargo_library -- --ignored` | holds |
 | `1252/mac-app-calls` | Each window owns one worker for TypeScript or a native store. Plans with neither require no application worker. | `cargo test -p exact-macos --test ibex` | holds |
 | `1252/mac-worker-replies` | Only the window's engine owner can deliver a reply to Core. Bad bytecode signals launch failure. | `cargo test -p exact-apple-session --features ibex-carrier --test ibex_carrier mac_worker_wakes_the_owner_and_delivers_a_typed_reply` | holds |
 | `1252/mac-list-worker` | Eligible release lists route input, publication and HTTP, Ibex3 or native store replies through one engine worker by default (§8). | `cargo test -p exact-macos --test worker` | holds |
@@ -878,6 +879,17 @@ subset of the app's sources. These names are fixed in the archive. All
 remaining app sources must have exactly one TypeScript export. An error
 never retries through the other provider. Origin collections use a separate
 archive. A standalone `rust.module` does not provide a Mac call handler.
+
+With both `host.macos.store` and `rust.module.package`, the store can import
+the named package's Rust library by its crate name. Declare the package
+in the app's Cargo workspace beside `store.rs` and include the lockfile.
+Admission reads local target metadata without running build scripts.
+The local build uses the locked offline graph, the archive's Rust
+toolchain, target and deployment floor. Cargo identifies the library
+and dependency paths, including host macros. A change to their contents
+invalidates the session even if Cargo reused the filenames. Build this
+configuration locally because the host pack records only the adapter.
+A store without a named package keeps its existing build path.
 
 A single reply can carry a full page of long previews. Mac inputs
 archives that handle app calls use the SIMD UTF-8 validator, compiled

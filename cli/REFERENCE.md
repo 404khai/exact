@@ -56,6 +56,7 @@ Verbs:
   fmt              Format a Contract source file without changing literal spelling.
   check            Check Contract files and host admission or emit editor grammars.
   setup            Check host prerequisites.
+  release          Inspect mobile signing or export a locally approved package.
   build            Build Web or Mac, stamp iOS, or export mobile packages.
   push             Check or stage one mobile update locally.
   symbolicate      Resolve a release fault record offline against a sidecar symbol archive.
@@ -4313,6 +4314,110 @@ Its result, when it passes:
 }
 ```
 
+## `release`
+
+```text
+exact release: Inspect mobile signing or export a locally approved package.
+
+Usage: exact release <host> [--store-input <string>] [--expect <string>] [--out <string>] [--version <string>] [--build-number <string>]
+
+Show publisher prerequisites and remedies without exporting.
+Add --store-input and --expect to inspect approved bytes. Only a fresh
+--out requests signing and export. Nothing is submitted to a service.
+
+Hosts: ios, android; it needs one.
+Target: none.
+Arguments:
+  --store-input <string>  optional. Worker directory for Play or the App Store.
+  --expect <string>  optional. Independently approved SHA-256 of input.json.
+  --out <string>  optional. Sign and export into this new directory.
+  --version <string>  optional. Require this version.
+  --build-number <string>  optional. Require this build number.
+Global flags: --json, --strict, --help.
+Side effects: writes-files, spawns.
+Progress: events. Cancellation: per-file.
+Refusals: build.producer-unavailable, check.finding, and the parser's.
+`exact explain <id>` explains a refusal.
+```
+
+Its result, when it passes:
+
+```json
+{
+  "additionalProperties": false,
+  "properties": {
+    "build_mode": {
+      "type": "string"
+    },
+    "bundle": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "format": {
+      "enum": [
+        "ipa",
+        "aab"
+      ]
+    },
+    "permits_native_code_ota": {
+      "type": "boolean"
+    },
+    "plan_digest": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "privacy_manifest": {
+      "type": "null"
+    },
+    "profile": {
+      "enum": [
+        "app-store",
+        "play"
+      ]
+    },
+    "release": {
+      "type": "boolean"
+    },
+    "signed": {
+      "type": "boolean"
+    },
+    "state": {
+      "enum": [
+        "inspection",
+        "exported"
+      ]
+    },
+    "store": {
+      "type": "object"
+    },
+    "symbol_archive": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "target": {
+      "enum": [
+        "ios",
+        "android"
+      ]
+    }
+  },
+  "required": [
+    "target",
+    "profile",
+    "state",
+    "signed",
+    "store"
+  ],
+  "type": "object"
+}
+```
+
 ## `build`
 
 ```text
@@ -4322,7 +4427,7 @@ Usage: exact build [host] [--store-input <string>] [--expect <string>] [--profil
 
 Use --release with play or app-store, --store-input, --expect and a fresh
 --out. --plan checks inputs offline without signing. A blocked plan exits zero.
-Use ios-dev-host or ios-sim-host for development.
+Xcode links local Swift modules. Use --profile app-drop for a device IPA.
 
 Hosts: web, ios, android, macos, windows; optional (with none, serves the app interactively).
 Target: none.
@@ -4339,9 +4444,9 @@ Arguments:
   --notary-profile <string>  optional. Submit a direct macOS release to Apple with this Keychain profile, then staple and verify tickets.
   --sign-identity <string>  optional. Codesign identity for macOS --release hardened-runtime signing.
 Flags:
-  --release                   Request release packaging. Use --plan to inspect mobile blockers.
-  --plan                      Show stampability, host template and blockers without a build or download.
-  --unsigned                  Emit an unsigned .app bundle and entitlements.plist without running codesign.
+  --release                   Request release packaging.
+  --plan                      Show the host and blockers without building or downloading.
+  --unsigned                  Emit an unsigned .app and entitlements.plist.
   --allow-unpinned-host-pack  Allow an iOS --host-pack whose commit differs from core.commit (ABI and digest checks still apply).
   --export-host-pack          Save this macOS release Core archive and manifest in MacHostPack.
   --dmg                       Package a macOS --release .app bundle into a UDZO .dmg image.
@@ -4452,11 +4557,20 @@ Its result, when it passes:
         "null"
       ]
     },
+    "ipa": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
     "macos_host_pack": {
       "type": [
         "string",
         "null"
       ]
+    },
+    "module_link": {
+      "type": "boolean"
     },
     "native_reasons": {
       "type": "array"
@@ -4872,6 +4986,12 @@ Its result, when it passes:
       "type": "array"
     },
     "link": {
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "linked_capabilities": {
       "items": {
         "type": "string"
       },
