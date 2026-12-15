@@ -1,7 +1,12 @@
 routes nav:
   home "/":
+    preview "/preview" fullscreen:
+      tools "/preview/tools" modal
     sent "/sent" modal
     compose "/compose" modal:
+      proof "/compose/proof" fullscreen:
+        page "/compose/proof/page":
+          options "/compose/proof/page/options" modal
       address "/compose/address":
         confirm "/compose/address/confirm" modal
   detail "/detail"
@@ -76,6 +81,30 @@ component App:
               text "Map"
             link href="/compose" testId="compose":
               text "Compose"
+            link href="/preview" testId="open-preview":
+              text "Preview"
+        if e.name == "preview":
+          column navigationKey=`${e.id}` position="absolute" inset=0 testId="preview":
+            header:
+              h1 "Preview"
+              button press=previous testId="finish-preview":
+                text "Finish"
+            link href="/preview/tools" testId="open-tools":
+              text "Tools"
+            button commandfor="finish-dialog" command="show-modal" testId="ask-finish":
+              text "Review"
+            dialog id="finish-dialog" role="dialog" aria-label="Finish preview?":
+              button commandfor="finish-dialog" command="close" press=previous testId="confirm-finish":
+                text "Finish"
+              button commandfor="finish-dialog" command="close":
+                text "Cancel"
+        if e.name == "tools":
+          column navigationKey=`${e.id}` position="absolute" inset=0 testId="tools":
+            header:
+              h1 "Tools"
+              button press=previous testId="close-tools":
+                text "Close"
+            column width=4 height="var(--exact-safe-area-inset-top, 0px)" testId="tool-top"
         if e.name == "compose":
           column navigationKey=`${e.id}` position="absolute" inset=0 testId="editor" keydown=editorKey:
             header:
@@ -84,6 +113,8 @@ component App:
                 text "Save"
             column testId="local-top" position="absolute" top=0 left=0 width=4 height="var(--exact-safe-area-inset-top, 0px)" pointer-events="none"
             column testId="window-top" position="absolute" top=0 left=5 width=4 height="env(safe-area-inset-top)" pointer-events="none"
+            link href="/compose/proof" testId="open-proof":
+              text "Proof"
             link href="/compose/address" testId="choose":
               text "Choose address"
             button commandfor="send-review" command="show-modal" testId="review-send":
@@ -95,6 +126,29 @@ component App:
                 text "Send"
               button commandfor="send-review" command="close" testId="cancel-send":
                 text "Cancel"
+        if e.name == "proof":
+          column navigationKey=`${e.id}` position="absolute" inset=0 testId="proof":
+            header:
+              h1 "Proof"
+              button press=previous testId="finish-proof":
+                text "Finish"
+            column width=4 height="var(--exact-safe-area-inset-top, 0px)" testId="proof-top"
+            link href="/compose/proof/page" testId="open-page":
+              text "Page"
+        if e.name == "page":
+          column navigationKey=`${e.id}` position="absolute" inset=0 testId="page":
+            header:
+              button id="back" press=previous testId="proof-back":
+                text "Proof"
+              h1 "Page"
+            link href="/compose/proof/page/options" testId="open-options":
+              text "Options"
+        if e.name == "options":
+          column navigationKey=`${e.id}` position="absolute" inset=0 testId="options":
+            header:
+              h1 "Options"
+              button press=previous testId="close-options":
+                text "Close"
         if e.name == "sent":
           column navigationKey=`${e.id}` position="absolute" inset=0 testId="receipt":
             header:

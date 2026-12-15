@@ -3173,6 +3173,7 @@ grow = [
   [8, "Wait for AppKit sheet allocation before the next probe step. LLP 1252 D3."],
   [29, "Hide covered AppKit headers and restore actions when they return to the page. LLP 1252 D3."],
   [12, "Deliver unhandled keys to the foreground AppKit route sheet. LLP 1252 D3."],
+  [66, "Keep full-screen route groups in the presenting AppKit pane and restore their invoking control. LLP 1252 D3."],
 ]
 
 [[piece]]
