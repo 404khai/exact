@@ -309,9 +309,13 @@ After scene acknowledgement, reconcile the selected modal groups with
 the attached sheets. The root visit identifies the window. The page's
 generation identifies its mounted view. A changed page generation requires
 a fresh attachment and measurement in the same window, even when the
-entry table stays unchanged. Keep a common prefix, dismiss
-obsolete windows deepest first and consult the latest selection when
-each dismissal completes. A nested sheet can open on a live parent
+entry table stays unchanged. An incremental revision must remove the
+previous generation before replacing it. Check those removals against
+the retained route roots. An ordinary layout update with no removals
+or entry changes needs no further scan of the changed nodes.
+
+Keep a common prefix, dismiss obsolete windows deepest first and
+consult the latest selection when each dismissal completes. A nested sheet can open on a live parent
 immediately. A replacement at the same level waits for the old sheet
 to finish. A chain containing a full-screen presentation stays together
 in the document. Tear down retired sessions without waiting for callbacks.
@@ -335,6 +339,10 @@ The direct and worker `mail::list_navigation` exercises open Compose
 through a route, push an address picker and open a nested confirmation.
 Check actual AppKit windows, independent sizes and insets, toolbar
 buttons, enabled and disabled Back, focus on return and reopening.
+Switch the picker between all and recent addresses on the same visit.
+The page and actions change while the sheet retains its window and
+responds to local inset and size changes. Exercise a generation-only
+removal separately at the host boundary.
 These offscreen checks do not establish frontmost VoiceOver behavior.
 
 #### Opacity keyframes

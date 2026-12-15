@@ -16,10 +16,23 @@ final class AppRouteRoots {
   @MainActor func update(
     _ host: SessionView, _ snapshot: Snapshot, _ revision: Revision
   ) -> Set<UInt32> {
+    update(
+      host, snapshot, entriesChanged: revision.header.whole != 0 || !revision.entries.isEmpty,
+      removals: revision.removals)
+  }
+
+  @MainActor func update(
+    _ host: SessionView, _ snapshot: Snapshot, entriesChanged: Bool,
+    removals: UnsafeBufferPointer<ExactSceneRemoval>
+  ) -> Set<UInt32> {
+    // A delta replacing a generation must remove the old node, even if its entry is unchanged.
     guard
-      revision.header.whole != 0 || !revision.entries.isEmpty
-        || revision.removals.contains(where: { $0.table == SceneTable.entry.rawValue })
-        || host.routeOwners.replacedMount(in: revision)
+      entriesChanged
+        || removals.contains(where: { row in
+          row.table == SceneTable.entry.rawValue
+            || (row.table == SceneTable.node.rawValue
+              && nodes.contains(UInt32(truncatingIfNeeded: row.key)))
+        })
     else { return [] }
     let entries = snapshot.entries
     select(entries, sheets: host.routeSheets.prepare(entries))
