@@ -189,6 +189,7 @@ class Products(unittest.TestCase):
 
     def test_pinned_apple_profile_has_exact_grants_and_one_identity(self):
         _, meta = self.prepared("ios")
+        meta["product"] = "ios"
         grants = {"application-identifier": "T.dev.exact.shop",
                   "com.apple.developer.team-identifier": "T", "get-task-allow": False}
         future = release.datetime.datetime(2099, 1, 1)
@@ -215,6 +216,15 @@ class Products(unittest.TestCase):
                 other = dict(profile, Entitlements={**grants, key: value})
                 with self.assertRaises(ValueError):
                     release.profile_grants(other, meta)
+            shared = {**grants, "keychain-access-groups": ["T.shared"]}
+            profile["Entitlements"] = shared
+            imported = dict(meta, product="ios-archive")
+            with patch.object(release.shutil, "which", return_value="installed"):
+                self.assertFalse(release.readiness("ios", meta)["ready"])
+                self.assertTrue(release.readiness("ios", imported)["ready"])
+                shared["get-task-allow"] = True
+                self.assertFalse(release.readiness("ios", imported)["ready"])
+            profile["Entitlements"] = grants
             run.return_value = ""
             with self.assertRaisesRegex(ValueError, "private key"):
                 release.apple_identity(meta)

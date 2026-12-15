@@ -312,6 +312,9 @@ def profile_grants(profile, meta):
     check(permissions["application-identifier"] == identifier and
           permissions["com.apple.developer.team-identifier"] == team and
           not permissions.get("get-task-allow"), "unexpected team, identifier or debug grants")
+    if meta["product"] == "ios-archive":
+        # The imported app already carries its own signed entitlements.
+        return None
     grants = {"application-identifier": identifier,
               "com.apple.developer.team-identifier": team, "get-task-allow": False}
     if permissions.get("beta-reports-active"):
