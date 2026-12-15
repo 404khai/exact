@@ -507,12 +507,30 @@ fn scan_dir(
     Ok(())
 }
 
+/// An initial end position requires a host that answers placement requests
+/// (LLP 1172.002.001). Following later appends is independent.
+pub fn unlinked_list_placement(plan: &Plan) -> Option<(&'static str, &'static str)> {
+    exact_core_plan::lists::starts_at_end(plan).then_some((
+        "list.window-policy",
+        r#"Opening a list with scroll-start="end" requires a per-app UIKit link with list placement. Use scroll-start="start" on this host."#,
+    ))
+}
+
 fn classify_plan(
     plan: &Plan,
     app_dir: &Path,
     template: &HostTemplate,
     reasons: &mut Vec<NativeReason>,
 ) -> Result<(), StampError> {
+    if let Some((_, message)) = unlinked_list_placement(plan) {
+        push(
+            reasons,
+            "list_placement_unlinked",
+            message,
+            Some("app.contract"),
+            None,
+        );
+    }
     if crate::gesture::needs_gesture_bridge(plan) {
         push(
             reasons,

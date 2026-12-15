@@ -289,6 +289,56 @@ fn plan_grants_include_only_reachable_clipboard_writes() {
 }
 
 #[test]
+fn seeded_end_placement_requires_a_per_app_host() {
+    let app = TempDir::new().unwrap();
+    write_hello_app(
+        app.path(),
+        serde_json::json!({"app":{"id":"com.example.list","name":"List"}}),
+    );
+    for sdk in [SdkTarget::Device, SdkTarget::Simulator] {
+        let manifest = HostPackManifest::default_for(sdk);
+        let request = ClassifyRequest {
+            app_dir: app.path(),
+            overrides: Default::default(),
+            sdk,
+            host_target: Target::LinuxX64,
+            host_env: HostEnvironment::default(),
+            development_host: Some(DevelopmentHost {
+                manifest: &manifest,
+                part_pin: None,
+            }),
+        };
+        for (start, stampable) in [("start", true), ("end", false)] {
+            let source = format!(
+                r#"component App
+  view
+    list virtualized=true listStyle="none" height=200 scroll-start="{start}" scrollFollowEnd=true
+      for i in range(40) key=i
+        row height=40
+          text `Row ${{i}}`
+"#
+            );
+            fs::write(app.path().join("app.contract"), source).unwrap();
+            let result = classify(&request).unwrap();
+            assert_eq!(
+                result.stampable, stampable,
+                "{sdk:?} {:?}",
+                result.native_reasons
+            );
+            assert_eq!(
+                result
+                    .native_reasons
+                    .iter()
+                    .any(|r| r.kind == "list_placement_unlinked"),
+                !stampable,
+                "{sdk:?} {:?}",
+                result.native_reasons
+            );
+        }
+    }
+}
+
+#[test]
 fn seeded_gesture_feedback_needs_a_per_app_host() {
     let app = TempDir::new().unwrap();
     write_hello_app(

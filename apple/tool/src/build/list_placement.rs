@@ -11,9 +11,7 @@ pub(super) const HOOKS: &str = "\
 @MainActor @inline(__always) func resumeListPlacementsHook(_ view: SessionView, _ scroll: UIScrollView) { view.resumeListPlacements(scroll) }
 ";
 
-/// Whether the product links the consumer. Only a captured session answers a
-/// request: a product with images or the image worker does not yet, and refuses
-/// a list that starts at its end. The resident host opens it at its start.
+/// Only a captured session without an image companion can answer a placement request.
 pub(super) fn select(
     plan: &exact_plan::Plan,
     captured: bool,
@@ -21,17 +19,17 @@ pub(super) fn select(
     resident: bool,
     sources: &mut Vec<PathBuf>,
 ) -> crate::Result<bool> {
-    if !exact_core_plan::lists::places(plan) {
+    if !captured || companion || resident {
+        if let Some((key, message)) = exact_apple_stamp::classify::unlinked_list_placement(plan) {
+            return Err(format!("{key}: {message}").into());
+        }
         return Ok(false);
     }
-    let consumer = captured && !companion && !resident;
-    if !consumer && !resident && exact_core_plan::lists::starts_at_end(plan) {
-        return Err("list.window-policy: a product with images does not yet place a list at its end; use scroll-start=\"start\" and scrollFollowEnd=true".into());
-    }
-    if consumer {
+    let selected = exact_core_plan::lists::places(plan);
+    if selected {
         sources.push(root().join("apple/list-placement/ListPlacement.swift"));
     }
-    Ok(consumer)
+    Ok(selected)
 }
 
 /// The session entries the consumer calls, under the captured family's prefix.
@@ -47,11 +45,14 @@ pub(super) fn emit(prefix: &str, header: &mut String, swift: &mut String) {
 
 #[cfg(test)]
 mod tests {
-    fn plan(list: &str) -> exact_plan::Plan {
-        contract::compile(&format!(
+    fn source(list: &str) -> String {
+        format!(
             "component App\n  view\n    list virtualized=true listStyle=\"none\" height=200 {list}\n      for i in range(40) key=i\n        row height=40\n          text `Row ${{i}}`\n"
-        ))
-        .unwrap()
+        )
+    }
+
+    fn plan(list: &str) -> exact_plan::Plan {
+        contract::compile(&source(list)).unwrap()
     }
 
     #[test]
@@ -83,14 +84,52 @@ mod tests {
     #[test]
     fn a_product_without_the_consumer_refuses_a_list_that_starts_at_its_end() {
         let end = plan("scroll-start=\"end\"");
-        let refused = super::select(&end, true, true, false, &mut Vec::new()).unwrap_err();
-        assert!(
-            refused.to_string().contains("list.window-policy"),
-            "{refused}"
-        );
         let follow = plan("scrollFollowEnd=true");
-        assert!(!super::select(&follow, true, true, false, &mut Vec::new()).unwrap());
-        assert!(!super::select(&end, true, false, true, &mut Vec::new()).unwrap());
+        for (captured, companion, resident) in [
+            (true, false, true),
+            (true, true, false),
+            (false, false, false),
+        ] {
+            let mut sources = Vec::new();
+            let refused =
+                super::select(&end, captured, companion, resident, &mut sources).unwrap_err();
+            assert!(
+                refused.to_string().contains("list.window-policy"),
+                "{refused}"
+            );
+            assert!(!super::select(&follow, captured, companion, resident, &mut sources).unwrap());
+            assert!(sources.is_empty());
+        }
+    }
+
+    #[test]
+    fn resident_and_origin_lists_can_follow_but_cannot_open_at_the_end() {
+        let dir = tempfile::tempdir().unwrap();
+        let app = dir.path();
+        std::fs::write(
+            app.join("app.json"),
+            r#"{"app":{"id":"com.example.list","name":"List"}}"#,
+        )
+        .unwrap();
+        for (attr, end) in [
+            ("scrollFollowEnd=true", false),
+            ("scroll-start=\"end\"", true),
+        ] {
+            std::fs::write(app.join("app.contract"), source(attr)).unwrap();
+            let resident = super::super::resident::Resident::preflight("list", app);
+            let origin = crate::admit_ios_plan(&plan(attr), app, true);
+            if end {
+                let error = resident.unwrap_err();
+                assert!(error.to_string().contains("scroll-start"), "{error}");
+                assert!(origin
+                    .unwrap_err()
+                    .iter()
+                    .any(|r| r.key.as_deref() == Some("list.window-policy")));
+            } else {
+                resident.unwrap();
+                origin.unwrap();
+            }
+        }
     }
 
     #[cfg(target_os = "macos")]
