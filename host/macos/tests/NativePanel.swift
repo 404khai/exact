@@ -8,6 +8,7 @@ final class PanelModule: ExactModule {
   var scrolled = false
   var removed = false
   var updated = false
+  var auxiliary = false
 
   override class var views: [String: ExactNativeFactory] {
     [
@@ -18,6 +19,11 @@ final class PanelModule: ExactModule {
   }
 
   override func destroy() {
+    if auxiliary {
+      precondition(live.isEmpty && !updated)
+      print("auxiliary module closed")
+      return
+    }
     precondition(updated, "expected updated props")
     precondition(removed, "expected temporary view retirement")
     precondition(scrolled, "expected to scroll beyond the first row")
@@ -37,6 +43,7 @@ final class Panel: ExactNativeInstance {
     self.phase = phase
     super.init(events: events)
     precondition(owner.live.insert(ObjectIdentifier(self)).inserted)
+    if phase == "auxiliary" { owner.auxiliary = true }
     if phase == "row-28" {
       precondition(owner.firstRowRetired, "first row must be retired before its replacement mounts")
       owner.scrolled = true

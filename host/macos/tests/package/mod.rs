@@ -263,7 +263,10 @@ enum GateLaunch: ExactLaunchPart {
         if refuse {
             cmd.arg("--refuse");
         } else {
-            cmd.args(["--exact-script", "scroll:rows:900;scroll-settle:rows"]);
+            cmd.args([
+                "--exact-script",
+                "scroll:rows:900;scroll-settle:rows;press:other",
+            ]);
         }
         let status = run_probe_command(&host.executable, &mut cmd);
         let events = fs::read_to_string(&log).unwrap();
@@ -273,11 +276,16 @@ enum GateLaunch: ExactLaunchPart {
         } else {
             assert!(status.success());
             let scene = serde_json::from_slice(&fs::read(report).unwrap()).unwrap();
-            assert_eq!(probe_texts(&scene), ["mounted"]);
-            assert_eq!(scene["script"]["steps"], 2, "{scene}");
+            let labels = probe_texts(&scene);
+            assert!(
+                labels.contains(&"mounted") && !labels.contains(&"stale"),
+                "{scene}"
+            );
+            assert_eq!(scene["script"]["steps"], 3, "{scene}");
+            assert_eq!(scene["window_count"], 2, "{scene}");
             assert_eq!(
                 events,
-                "sample data\ngate open\npanel module closed\ngate closed\nreader closed\n"
+                "sample data\ngate open\npanel module closed\nauxiliary module closed\ngate closed\nreader closed\n"
             );
         }
     }

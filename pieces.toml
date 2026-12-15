@@ -2923,7 +2923,7 @@ seeded = "cargo test -p exact-macos seeded_"
 interface = "host/macos/src/lib.rs"
 ceiling = 3500
 grow = [
-  [641, "Link app-owned views and launch parts, stage declared resources and select navigation cover hooks on AppKit (LLP 1252 D1)."],
+  [654, "Link app-owned views and launch parts, stage declared resources and select navigation cover hooks on AppKit (LLP 1252 D1)."],
   [1600, "Implement Slice 1b (Scroll.swift quiet-band/knob-drag/rounded-clip, RowRecycle.swift, Field.swift IME/TextKit 2, GlyphText.swift Tier-2 EXGL, and cached CoreText CGImage rendering; LLP 1252)."],
   [12, "Resolve a single Cargo and Swift work directory across aliased macOS output paths (LLP 1258.002 D2)."],
   [2100, "Implement Slice 1c (links.rs split, Images.swift CGImage+EXIC/SF Symbols, Vectors.swift CAShapeLayer, TransportHost.swift URLCarrier, Wake.swift, Fonts.swift, Router.swift, and stampable dynamic-core dev host; LLP 1252)."],

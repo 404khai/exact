@@ -60,7 +60,7 @@ final class ExactMacAppDelegate: NSObject, NSApplicationDelegate {
     }
     self.planData = planData
     guard launchParts.start() else {
-      closeMacUpdates(self)
+      macDeliveryRefused()
       exit(EXIT_FAILURE)
     }
     if macosHasMultiWindow && !macosUsesOrigin {
@@ -167,6 +167,7 @@ final class ExactMacAppDelegate: NSObject, NSApplicationDelegate {
     // `NSApp.terminate(nil)` exits without running `SessionView.deinit`; stop background hosts
     // and unlink `--exact-control-socket` explicitly here (`Wave 5d Bug #2`).
     sessionView?.teardownForTermination()
+    closeAuxiliarySessions(self)
     closeMacUpdates(self)
     if let app = appHandle {
       destroyMacExactApp(app)
