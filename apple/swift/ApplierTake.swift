@@ -79,6 +79,7 @@ extension SessionView {
     #endif
     drainHapticCommands(self)
     drainClipboardWrites(self)
+    syncWakelock(self)
     guard let raw = taken else {
       let error = sessionError()
       if !error.isEmpty { refuse(error) }
@@ -455,3 +456,4 @@ private func beginRefreshPostedTurnHook<T: UIView>(_: T) -> UInt64 { 0 }
 private func reconcileRefreshHost<T: UIView>(_: T, _: UInt64) {}
 
 @inline(__always) private func drainClipboardWrites<T: UIView>(_: T) {}
+@MainActor @inline(__always) private func syncWakelock<T: UIView>(_: T) {}

@@ -53,6 +53,9 @@ pub(super) struct Selected {
     ibex_carrier: bool,
     worker_haptics: bool,
     pub(super) clipboard_writer: bool,
+    /// The plan binds `wakelock`: the archive compiles its holders (`exact_wakelock`) and
+    /// the app links `Wakelock.swift`.
+    pub(super) wakelock: bool,
     pub(super) bar_menus: bool,
     pub(super) date_picker: bool,
     select_control: bool,
@@ -175,6 +178,7 @@ impl Selected {
             ibex_carrier: false,
             worker_haptics: false,
             clipboard_writer: false,
+            wakelock: false,
             bar_menus: false,
             date_picker: false,
             select_control: false,
@@ -209,6 +213,30 @@ impl Selected {
             }
         }
         self.clipboard_writer = true;
+        Ok(())
+    }
+
+    /// Selects the wake holders for a plan that binds `wakelock` (LLP 1172.008.001 D1). They
+    /// are linked into a per-app core archive, so a plan that binds none pays nothing.
+    pub(super) fn select_wakelock(
+        &mut self,
+        plan: &exact_plan::Plan,
+        standalone: bool,
+    ) -> std::result::Result<(), String> {
+        if !exact_core_plan::wakelock_required(plan) {
+            return Ok(());
+        }
+        if !standalone {
+            return Err(super::wakelock::NOT_STANDALONE.into());
+        }
+        match self.own {
+            None => self.own = Some(Own::Core),
+            Some(Own::Core | Own::Tier2) => {}
+            Some(Own::Seed | Own::DynamicCore) => {
+                return Err("wakelock requires a per-app core or Tier-2 UIKit archive".into());
+            }
+        }
+        self.wakelock = true;
         Ok(())
     }
 
@@ -436,6 +464,7 @@ impl Selected {
             ibex_carrier: self.ibex_carrier,
             worker_haptics: self.worker_haptics,
             clipboard_writer: self.clipboard_writer,
+            wakelock: self.wakelock,
             bar_menus: self.bar_menus,
             date_picker: self.date_picker,
             select_control: self.select_control,
@@ -690,6 +719,9 @@ fn recipe_for_plan(directory: &str, plan: &CoreArchivePlan, links: Option<&str>)
         if plan.date_picker {
             flags.extend(["--cfg", "exact_date_input"]);
         }
+        if plan.wakelock {
+            flags.extend(["--cfg", "exact_wakelock"]);
+        }
         if plan.uses_no_std() {
             flags.extend(["--cfg", NO_STD]);
         }
@@ -811,6 +843,7 @@ pub struct CoreArchivePlan {
     pub ibex_carrier: bool,
     pub worker_haptics: bool,
     pub clipboard_writer: bool,
+    pub wakelock: bool,
     pub bar_menus: bool,
     pub date_picker: bool,
     pub select_control: bool,

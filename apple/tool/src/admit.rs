@@ -242,6 +242,33 @@ pub fn check_ios_plan(
             guidance: None,
         });
     }
+    // The build links the wake reader only into a standalone product (LLP 1172.008.001).
+    if exact_core_plan::wakelock_required(plan) && (is_origin || canvas || has_world) {
+        refusals.push(IosAdmissionRefusal {
+            nodes: Vec::new(),
+            key: Some("prop.wakelock".into()),
+            message: crate::build::wakelock::NOT_STANDALONE.into(),
+            guidance: Some(
+                "Omit `wakelock`, or keep the display awake from an app of its own.".into(),
+            ),
+        });
+    }
+    // An account-origin product skips the core admission that refuses `orientationlock`
+    // everywhere until a target has a consumer (LLP 1172.008.001 D3).
+    let orientation = exact_schema::PropId::Orientationlock as u16;
+    if is_origin
+        && plan
+            .bindings
+            .iter()
+            .any(|b| b.kind == exact_plan::BindingKind::Prop && b.id == orientation)
+    {
+        refusals.push(IosAdmissionRefusal {
+            nodes: Vec::new(),
+            key: Some("prop.orientationlock".into()),
+            message: "Omit `orientationlock`. This target cannot change the orientation policy for a mounted view.".into(),
+            guidance: None,
+        });
+    }
     if let Some((key, message)) = crate::build::sharing::command_refusal(plan, canvas, is_origin) {
         refusals.push(IosAdmissionRefusal {
             nodes: Vec::new(),
