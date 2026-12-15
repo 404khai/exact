@@ -1098,6 +1098,8 @@ grow = [
   [-15, "Cast UIKit inset shadows without painting their source layers (LLP 1258.003 D2)."],
   [-91, "Share UIKit pop validation, deferred bar changes and button cleanup across modal and outlet stacks (LLP 1172.007 E6)."],
   [47, "Check initial end placement against the UIKit consumer in resident, standalone and origin builds while preserving follow-only lists (LLP 1172.002.001)."],
+  [-11, "Share the catalogue recipe for standalone UIKit select sizing and optional session features."],
+  [-20, "Choose the Apple session archive once and prepare the default catalogue only when linking against it (LLP 1172.008.002 D1)."],
 ]
 
 [[piece]]
