@@ -364,9 +364,23 @@ fn registry(
     required: &RequiredLinks,
     registry: Registry,
 ) -> Result<((String, String), bool)> {
+    use exact_schema::StyleId::{
+        BorderWidthBottom, BorderWidthLeft, BorderWidthRight, BorderWidthTop,
+    };
+    let edges = [
+        BorderWidthTop,
+        BorderWidthRight,
+        BorderWidthBottom,
+        BorderWidthLeft,
+    ];
+    let borders = matches!(registry, Registry::Ordinary)
+        && plan.bindings.iter().any(|b| {
+            b.kind == exact_plan::BindingKind::Style
+                && edges.iter().any(|edge| *edge as u16 == b.id)
+        });
     let selected = required_rows(required);
     Ok((
-        emit_registry(&selected, accessibility(plan), registry)?,
+        emit_registry(&selected, accessibility(plan), registry, borders)?,
         required.router.is_some(),
     ))
 }
@@ -380,12 +394,19 @@ fn required_rows(required: &RequiredLinks) -> Vec<&'static str> {
 }
 #[cfg(test)]
 fn emit(selected: &[&str], accessible: bool) -> Result<(String, String)> {
-    emit_registry(selected, accessible, Registry::Ordinary)
+    emit_registry(selected, accessible, Registry::Ordinary, false)
+}
+pub(crate) fn link_border_grid(header: &mut String, swift: &mut String) {
+    header.push_str("void exact_links_border_grid(void *, float);\n");
+    swift.push_str(
+        "    exact_links_border_grid(links, Float(UITraitCollection.current.displayScale))\n",
+    );
 }
 fn emit_registry(
     selected: &[&str],
     accessible: bool,
     registry: Registry,
+    borders: bool,
 ) -> Result<(String, String)> {
     let (mut header, mut swift) = match registry {
         Registry::Ordinary => (
@@ -402,6 +423,9 @@ fn emit_registry(
             )
         }
     };
+    if borders {
+        link_border_grid(&mut header, &mut swift);
+    }
     if let Registry::Origin {
         collection,
         account,
@@ -1358,3 +1382,7 @@ pub(crate) fn sdui(plan: &exact_plan::Plan) -> bool {
             && names_role(plan, binding.expr, &surfaces)
     })
 }
+
+#[cfg(test)]
+#[path = "selection_border_tests.rs"]
+mod border_tests;

@@ -1031,6 +1031,7 @@ grow = [
   [11, "Select option measurement with the UIKit pop-up in generated and reloadable products."],
   [26, "Bind the name to each AppKit session before its worker starts. LLP 1252 section 8."],
   [45, "Refresh UIKit paint when a route inherits a new scheme and apply selected window scheme commands (LLP 1258.001 D3 and 1258.003 D4)."],
+  [54, "Select and test the display grid for UIKit plans with border widths (LLP 1115.000)."],
 ]
 
 [[piece]]
@@ -1571,6 +1572,7 @@ grow = [
   [4, "Publish the range control row when the bounds and step are implicit."],
   [117, "Measure the widest option in the native pop-up font and invalidate its flex width when labels change."],
   [49, "Resolve internal named links and the Settings shortcut on AppKit and publish the page name. LLP 1212.002 D3."],
+  [13, "Carry the selected grid into sibling windows and link typed hairlines (LLP 1115.000)."],
 ]
 
 [[piece]]
@@ -2593,6 +2595,7 @@ grow = [
   [18, "Share space between live values and free links and verify pool growth, refusal and reuse across the full slot range (LLP 1190 C1)."],
   [63, "Resolve Mac inline spaces across runs for Tier 1 measurement while retaining source offsets (LLP 1186.005 D1)."],
   [12, "Resolve UIKit line pitch at the body size only for named styles (LLP 1115 D3)."],
+  [54, "Preserve hairlines and compute border widths in physical pixels for opted-in hosts (LLP 1115.000)."],
 ]
 
 [[piece]]

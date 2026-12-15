@@ -225,6 +225,7 @@ pub(super) struct HostConfig {
     #[cfg(not(exact_core_no_std))]
     pub(super) platform_dark: bool,
     pub(super) native_button_sizing: bool,
+    pub(super) border_grid: Option<exact_core::style_ir::BorderGrid>,
 }
 
 impl HostConfig {
@@ -244,6 +245,7 @@ impl HostConfig {
             #[cfg(not(exact_core_no_std))]
             platform_dark: false,
             native_button_sizing: false,
+            border_grid: None,
         }
     }
 
@@ -262,6 +264,7 @@ impl HostConfig {
             image_intrinsics: Default::default(),
             platform_dark: self.platform_dark,
             native_button_sizing: self.native_button_sizing,
+            border_grid: self.border_grid,
         }
     }
 
@@ -299,6 +302,7 @@ impl HostConfig {
         inputs.layout_env = window.env.as_deref().map(|b| b.env);
         inputs.viewport_preferences = window.preferences();
         inputs.native_button_sizing = self.native_button_sizing;
+        inputs.border_grid = self.border_grid;
         #[cfg(exact_tier2_text)]
         if let Some(hook) = self.tier2_driver.as_mut() {
             hook.apply(&mut inputs);

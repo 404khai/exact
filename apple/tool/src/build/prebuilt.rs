@@ -15,6 +15,7 @@ pub(super) fn links(lists: bool) -> (String, String) {
         ($($name:ident => $field:ident [$catalogue:ident $($selection:tt)*]),*) => {{
             let mut header = "void *exact_links_create(void);\nvoid *exact_links_create_deferred(void);\n".to_string();
             let mut swift = "import UIKit\nfunc appLinks(_ openAtCreation: Bool = true) -> UnsafeMutableRawPointer {\n let links = (openAtCreation ? exact_links_create() : exact_links_create_deferred())!\n".to_string();
+            crate::selection::link_border_grid(&mut header, &mut swift);
             $(if lists || !matches!(stringify!($name), "lists" | "list_seek") {
                 header += concat!("void exact_links_", stringify!($name), "(void *);\n");
                 swift += concat!(" exact_links_", stringify!($name), "(links)\n");
@@ -50,6 +51,7 @@ pub(super) fn registry(
 #[test]
 fn list_seek_registry_resident_selects_both_rows_in_order() {
     let (header, swift) = links(true);
+    assert!(swift.contains("exact_links_border_grid(links,"));
     assert!(header.contains("void exact_links_lists(void *);\nvoid exact_links_list_seek(void *);"));
     assert!(swift.contains(" exact_links_lists(links)\n exact_links_list_seek(links)"));
     assert!(swift.ends_with(" exact_links_accessibility_row_pairs(links)\n return links\n}\n"));
