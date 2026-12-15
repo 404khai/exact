@@ -347,6 +347,31 @@ test('product links and departing visits use the opening query', async () => {
       expect(page.url()).toBe(new URL(entry, server.url).href);
       expect(await link.getAttribute('href')).toBe(list);
     }
+    // Hold the first navigation until Back interrupts it. Forward must
+    // finish that same visit with the original cart.
+    const fresh = await browser.newPage();
+    await fresh.addInitScript(countDoors);
+    await fresh.goto(new URL('/products/fold-box?category=storage', server.url).href);
+    await fresh.waitForFunction(() => self.doors > 0, null, {timeout: 5000});
+    await fresh.getByTestId('cart-add').click();
+    const held = Promise.withResolvers();
+    await fresh.route('**/regions/*.js', async route => {
+      await held.promise;
+      await route.continue();
+    });
+    try {
+      await fresh.evaluate(async () => {
+        const link = document.querySelector('[data-testid=product-return]');
+        await navigation.navigate(link.href).committed;
+        await navigation.back().finished;
+      });
+      expect(await fresh.getByTestId('product-detail').count()).toBe(1);
+      await fresh.evaluate(() => { navigation.forward(); });
+    } finally {
+      held.resolve();
+    }
+    await fresh.getByTestId('product-list').waitFor({state: 'attached', timeout: 5000});
+    expect(await fresh.getByTestId('cart-badge').textContent()).toBe('Cart: 1');
   } finally {
     await browser?.close();
     server?.stop(true);
