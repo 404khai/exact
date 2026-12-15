@@ -364,6 +364,7 @@ extension SessionView {
     content.formUnion(revision.roles.map { $0.node })
     content.formUnion(revision.colours.map { $0.node })
     content.formUnion(revision.paints.map { $0.node })
+    content.formUnion(revision.border_patterns.map { $0.node })
     content.formUnion(revision.clips.map { $0.node })
     content.formUnion(revision.stacking.map { $0.node })
     content.formUnion(

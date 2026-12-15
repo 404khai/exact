@@ -284,7 +284,7 @@ impl<const DATA: bool, const SELECT: u32> super::Session<DATA, SELECT> {
             consumed |= self
                 .core
                 .layout_extended(id)
-                .is_some_and(|e| e.scroll.is_some());
+                .is_some_and(|e| e.scroll().is_some());
         }
     }
 }

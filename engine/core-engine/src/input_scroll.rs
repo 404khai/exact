@@ -336,7 +336,7 @@ where
         // use the reachable overflow and end padding in the published document.
         let maximum = if let Some(maximum) = native_maximum {
             maximum
-        } else if extended.and_then(|e| e.scroll).is_some() {
+        } else if extended.and_then(|e| e.scroll()).is_some() {
             if horizontal {
                 port.horizontal_maximum
             } else {

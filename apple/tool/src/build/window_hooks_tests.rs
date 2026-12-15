@@ -138,6 +138,20 @@ component Huge
 }
 
 #[test]
+fn notes_acceptance_links_one_pattern_reader_for_fixture_revisions() {
+    let root = crate::root();
+    let reader = root.join("apple/border/BorderPatterns.swift");
+    for (notes, selected, expected) in [(false, false, 0), (true, false, 1), (true, true, 1)] {
+        let mut sources = Vec::new();
+        if selected {
+            sources.push(reader.clone());
+        }
+        attach_development_sources(false, false, true, notes, "notes", &root, &mut sources);
+        assert_eq!(sources.iter().filter(|p| **p == reader).count(), expected);
+    }
+}
+
+#[test]
 fn development_templates_link_the_native_effects_a_stamped_plan_can_use() {
     let plain = contract::compile("component App:\n  view:\n    text \"Hello\"\n").unwrap();
     let selectable =
@@ -149,7 +163,7 @@ fn development_templates_link_the_native_effects_a_stamped_plan_can_use() {
     .unwrap();
     let painted = contract::compile(r#"component App:
   view:
-    column rotate="45deg" background-image="linear-gradient(to top, #000000 0%, #ffffff 100%)" box-shadow="0px 2px 3px #000000":
+    column border-top-style="dashed" rotate="45deg" background-image="linear-gradient(to top, #000000 0%, #ffffff 100%)" box-shadow="0px 2px 3px #000000":
       text "Entry"
 "#).unwrap();
     let files = [
@@ -158,6 +172,7 @@ fn development_templates_link_the_native_effects_a_stamped_plan_can_use() {
         "TextSelectionLayout.swift",
         "NativeGradient.swift",
         "UIKitGradient.swift",
+        "BorderPatterns.swift",
         "BoxShadowHost.swift",
         "TransformHost.swift",
         "TransitionTiming.swift",
@@ -177,6 +192,23 @@ fn development_templates_link_the_native_effects_a_stamped_plan_can_use() {
             .filter(|file| sources.iter().any(|p| p.ends_with(file)))
             .collect::<Vec<_>>()
     };
+    for (edge, expected) in [
+        (r#"border-style="solid""#, false),
+        (r#"border-left-style="inset""#, false),
+        (r#"border-top-style="dashed""#, true),
+        (r#"border-right-style="dotted""#, true),
+        (r#"border-bottom-style=(on ? "dashed" : "none")"#, true),
+    ] {
+        let plan = contract::compile(&format!(
+            "component App:\n  state on = false\n  view:\n    view {edge}\n"
+        ))
+        .unwrap();
+        assert_eq!(
+            readers(&plan, false, false, false).contains(&"BorderPatterns.swift"),
+            expected,
+            "{edge}"
+        );
+    }
     assert!(readers(&plain, false, false, false).is_empty());
     assert_eq!(
         readers(&selectable, false, false, false),
@@ -187,7 +219,28 @@ fn development_templates_link_the_native_effects_a_stamped_plan_can_use() {
     assert_eq!(readers(&painted, false, false, false), files[3..]);
     assert_eq!(readers(&plain, false, true, false), files);
     assert_eq!(readers(&plain, false, false, true), files);
-    assert!(readers(&painted, true, false, false).is_empty());
+    let inset = contract::compile(
+        "component App:\n  view:\n    list listStyle=\"inset-grouped\":\n      section:\n        text \"Entry\"\n",
+    )
+    .unwrap();
+    assert!(!readers(&inset, false, false, false).contains(&"BorderPatterns.swift"));
+    let mixed = contract::compile(
+        r##"component App:
+  view:
+    column:
+      canvas surface=world() width=100 height=40
+      view width=100 height=1 border-top="1px dashed #112233"
+"##,
+    )
+    .unwrap();
+    assert!(crate::selection::style_refusals_for_product(&mixed, false, true).is_empty());
+    assert_eq!(
+        readers(&mixed, true, false, false),
+        ["BorderPatterns.swift"]
+    );
+    assert_eq!(readers(&plain, true, true, false), ["BorderPatterns.swift"]);
+    assert_eq!(readers(&plain, true, false, true), ["BorderPatterns.swift"]);
+    assert!(readers(&plain, true, false, false).is_empty());
     assert!(readers(&selectable, true, false, false).is_empty());
 }
 

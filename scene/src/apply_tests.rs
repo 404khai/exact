@@ -149,8 +149,21 @@ pub(super) fn populate_all_sides_for_node(
     sides.sites.insert(key, (Site { node, site: node }, String::new()));
     sides.paints.insert(
         key,
-        (Paint { node, background_light: 0xff112233, ..Paint::default() }, String::new()),
+        (
+            Paint {
+                node,
+                background_light: 0xff112233,
+                top: 1.0,
+                top_light: u32::MAX,
+                top_dark: u32::MAX,
+                ..Paint::default()
+            },
+            String::new(),
+        ),
     );
+    sides
+        .border_patterns
+        .insert(key, (BorderPattern::new(node, KernelBorderStyle::Dashed as u32), String::new()));
     sides.stacking.insert(
         key,
         (PaintOrder { node, rank: i64::from(node), isolated: 0, policy: 0 }, String::new()),

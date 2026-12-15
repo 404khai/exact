@@ -142,6 +142,7 @@ impl Named {
 /// pointer: the link, and the boxes whose size starts from a named style.
 pub struct Held {
     link: NamedStyles,
+    pub(crate) paint: Option<Box<dyn Fn(u32, Option<u32>) -> bool>>,
     /// A bit a slot and a word a page of slots.
     marks: Vec<u64>,
     /// The pages that hold a mark, in order: what a body change reads, so its work is
@@ -192,6 +193,7 @@ impl Held {
 fn hold(link: NamedStyles) -> Box<Held> {
     Box::new(Held {
         link,
+        paint: None,
         marks: Vec::new(),
         pages: Vec::new(),
     })
