@@ -89,7 +89,7 @@ This RFC resolves all nine gaps through six decisions (**D1–D6**) sequenced in
 
 ### D2. Prebuilt development host templates, SpringBoard boot fix, and `engine/core` alignment (`apple/`)
 
-The device and simulator development templates link the UIKit readers for selectable paragraphs, linear gradients, box shadows and transforms. A stamped plan can request these after the template is built. A per-app link selects each reader from its own plan.
+The device and simulator development templates link the UIKit readers for file, date and time inputs, selectable paragraphs, linear gradients, box shadows and transforms. A stamped plan can request these after the template is built. A per-app link selects each reader from its own plan. AppKit omits the file input reader because it has no document picker for that control.
 
 1. **Bounded host template set (2 templates; temporary `dev-sim` retired with `engine/interim`):**
 
@@ -163,6 +163,10 @@ The device and simulator development templates link the UIKit readers for select
 For local Swift providers, `--plan` reports `module_link` separately from `stampable`. On a Mac with Xcode, `exact build ios` may satisfy provider, vector and clipboard requirements with the selected development part's module SDK. Use a fresh staging directory. Compile only selected providers and registration, link the prebuilt objects and record the linked executable's digest, resources and module receipt. Refuse unsupported host features, a missing SDK or a mismatched part. A failed build preserves the previous output. No Rust toolchain or checkout is required at the app.
 
 The direct and AppDrop development profiles support local linking. A device build with `--profile app-drop` also wraps the same bundle in `Payload/<name>.app` in a sibling IPA, before publishing the output directory. AppDrop supplies distribution signing. This path neither submits a store release nor publishes an update.
+
+A development plan with no runtime packages can still use the template when `packages` lists only valid local declarations. Check the interfaces without loading their SDKs. Account for every entry in `modules/` as a declared package directory or the optional `Package.resolved` file. An explicit link, an unrelated native input or another unsupported feature still blocks stamping.
+
+The linked module host opens `vectors.bin` at launch. When the application has no drawings, write a four-byte zero record count before signing. Templates without a vector reader still omit the file.
 
 ### D4. Single schema-generated `P15` manifest-key impact table and zero-subprocess `--plan` (`LLP 1172.010` Q1)
 

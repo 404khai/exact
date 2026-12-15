@@ -562,6 +562,12 @@ component App:
                     exact_core::style_ir::StylePropId::FIELD_SIZING
                 ))
             ));
+            assert!(matches!(
+                lookup("style.control_size"),
+                Some(Lower::Style(
+                    exact_core::style_ir::StylePropId::CONTROL_SIZE
+                ))
+            ));
         }
         if host != AdmissionHost::AppKit {
             assert!(expected.remove("style.caret_color"));

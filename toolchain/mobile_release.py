@@ -178,8 +178,10 @@ def elf(data, symbols):
 def android_input(root):
     base = root / "base.zip"
     names = members(base)
-    required = {"manifest/AndroidManifest.xml", "resources.pb", LIB, "assets/app.plan",
-                "assets/launch.exls", "dex/classes.dex"}
+    required = {"manifest/AndroidManifest.xml", "resources.pb", LIB, "assets/app.plan", "dex/classes.dex"}
+    # The compiler omits the launch manifest for plans without launch requests.
+    if "assets/launch.exls" in names:
+        required.add("assets/launch.exls")
     check(required <= names and all(n in required or n.startswith(("assets/", "res/"))
           or re.fullmatch(r"dex/classes[0-9]+\.dex", n) for n in names), "invalid base module")
     check("assets/exact-origin.txt" not in names, "origin override in bundle")
@@ -300,6 +302,14 @@ def uuid(path):
     return ids[0]
 
 
+def check_app_grants(grants, team, bundle):
+    identifier = team + "." + bundle
+    check(grants["application-identifier"] == identifier and
+          grants["com.apple.developer.team-identifier"] == team and
+          not grants.get("get-task-allow"), "unexpected team, identifier or debug grants")
+    return identifier
+
+
 def profile_grants(profile, meta):
     team = require("EXACT_APPLE_TEAM")
     check(team in profile["TeamIdentifier"] and "ProvisionedDevices" not in profile
@@ -308,10 +318,7 @@ def profile_grants(profile, meta):
     check(require("EXACT_APPLE_PROFILE") in (profile["UUID"], profile["Name"]),
           "unexpected App Store profile")
     permissions = profile["Entitlements"]
-    identifier = team + "." + meta["id"]
-    check(permissions["application-identifier"] == identifier and
-          permissions["com.apple.developer.team-identifier"] == team and
-          not permissions.get("get-task-allow"), "unexpected team, identifier or debug grants")
+    identifier = check_app_grants(permissions, team, meta["id"])
     if meta["product"] == "ios-archive":
         # The imported app already carries its own signed entitlements.
         return None
@@ -328,6 +335,19 @@ def profile_grants(profile, meta):
 
 def read_profile(path):
     return plistlib.loads(run("security", "cms", "-D", "-i", path, binary=True))
+
+
+def distribution_name(names):
+    check(len(names) == 1 and names[0].startswith(("Apple Distribution: ", "iPhone Distribution: ")),
+          "expected one Apple Distribution or iPhone Distribution identity")
+    return names[0]
+
+
+def check_distribution_leaf(leaf):
+    subject = run("openssl", "x509", "-inform", "der", "-in", leaf, "-subject", "-noout",
+                  "-nameopt", "sep_multiline,esc_ctrl")
+    distribution_name(re.findall(r"^[ \t]*CN=(.*)$", subject, re.M))
+    run("openssl", "x509", "-inform", "der", "-in", leaf, "-checkend", "0", "-noout")
 
 
 def apple_identity(meta):
@@ -350,9 +370,9 @@ def apple_identity(meta):
     # Apple tools use the SHA-1 identifier to select the already SHA-256-pinned keychain leaf.
     selector = hashlib.sha1(certs[0]).hexdigest().upper()
     identities = run("security", "find-identity", "-v", "-p", "codesigning")
-    names = re.findall(r'^\s*\d+\)\s+' + selector + r'\s+"(Apple Distribution:[^"]+)"', identities, re.M)
-    check(len(names) == 1, "install the selected Apple Distribution identity with its private key")
-    return path, profile, grants, selector, names[0]
+    names = re.findall(r'^\s*\d+\)\s+' + selector + r'\s+"([^"\n]+)"', identities, re.M)
+    check(names, "install the selected distribution identity with its private key")
+    return path, profile, grants, selector, distribution_name(names)
 
 
 def sign_archive(archive, meta, work):
@@ -377,26 +397,18 @@ def distribution(app, meta):
     run("codesign", "--verify", "--deep", "--strict", app)
     ent = plistlib.loads(run("codesign", "-d", "--entitlements", ":-", app, binary=True))
     profile = read_profile(app / "embedded.mobileprovision")
-    if meta["product"] == "ios":
-        allowed = profile_grants(profile, meta)
+    allowed = profile_grants(profile, meta)
+    check_app_grants(ent, team, meta["id"])
+    if allowed is not None:
         check(all(k in allowed and value == allowed[k] for k, value in ent.items()),
               "unexpected entitlement on signed application")
-    check(team in profile["TeamIdentifier"] and "ProvisionedDevices" not in profile
-          and not profile.get("ProvisionsAllDevices") and
-          profile["ExpirationDate"] > datetime.datetime.utcnow(), "invalid App Store profile")
-    for grants in [ent, profile["Entitlements"]]:
-        check(grants["application-identifier"] == team + "." + meta["id"] and
-              grants["com.apple.developer.team-identifier"] == team and
-              not grants.get("get-task-allow"), "unexpected team, identifier or debug grants")
     with tempfile.TemporaryDirectory() as tmp:
         prefix = str(Path(tmp) / "identity")
         run("codesign", "-d", "--extract-certificates=" + prefix, app)
         leaf = Path(prefix + "0")
         check(leaf.read_bytes() in profile["DeveloperCertificates"] and
               sha(leaf) == require("EXACT_STORE_CERT_SHA256").lower(), "unexpected distribution signer")
-        subject = run("openssl", "x509", "-inform", "der", "-in", leaf, "-subject", "-noout")
-        check("Apple Distribution:" in subject, "expected Apple Distribution certificate")
-        run("openssl", "x509", "-inform", "der", "-in", leaf, "-checkend", "0", "-noout")
+        check_distribution_leaf(leaf)
 
 
 def nonempty(path):
@@ -427,8 +439,11 @@ def apple_files(app, meta, signed):
     check(executable and executable == Path(executable).name, "invalid bundle executable")
     binary = app / executable
     plan = app / "hello.plan"
-    for path in (binary, plan, app / "launch.exls"):
-        nonempty(path)
+    nonempty(binary)
+    nonempty(plan)
+    launch = app / "launch.exls"
+    if launch.exists():
+        nonempty(launch)
     if meta.get("product") == "ios":
         require_simple_app(info, signed, inventory(app))
     if signed or meta.get("product") == "ios":
@@ -488,6 +503,11 @@ def apple_archive(archive, meta, signed=True):
     return native, plan
 
 
+def apple_resources(app):
+    launch = app / "launch.exls"
+    return sha(app / "PrivacyInfo.xcprivacy"), sha(launch) if launch.exists() else None
+
+
 def sign_apple(root, meta, work, out):
     check(not meta["rehearsal"], "cannot distribute a rehearsal archive")
     archive = root / "App.xcarchive"
@@ -495,12 +515,13 @@ def sign_apple(root, meta, work, out):
     unsigned = meta["product"] == "ios"
     check(apple_archive(archive, meta, signed=not unsigned) == expected, "device archive mismatch")
     original = only(archive / "Products/Applications", "*.app")
-    approved = {name: sha(original / name) for name in ("launch.exls", "PrivacyInfo.xcprivacy")}
+    approved = apple_resources(original)
     if unsigned:
         identity, profile = sign_archive(archive, meta, work)
         check(apple_archive(archive, meta) == expected, "signing changed the archive")
     else:
-        identity, profile = "Apple Distribution", require("EXACT_APPLE_PROFILE")
+        _, selected, _, identity, _ = apple_identity(meta)
+        profile = selected["UUID"]
     team = require("EXACT_APPLE_TEAM")
     options = dict(method="app-store-connect", destination="export", teamID=team, signingStyle="manual",
                    provisioningProfiles={meta["id"]: profile},
@@ -522,7 +543,7 @@ def sign_apple(root, meta, work, out):
     check(binary == Path(binary).name, "invalid app executable")
     (app / binary).chmod(0o755)
     check(apple_product(app, meta, True) == expected, "export changed native identity or plan")
-    check(all(sha(app / name) == value for name, value in approved.items()),
+    check(apple_resources(app) == approved,
           "export changed approved launch or privacy resources")
     if unsigned:
         shutil.make_archive(str(out / "signed.xcarchive"), "zip", root, archive.name)

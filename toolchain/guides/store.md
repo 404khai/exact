@@ -135,9 +135,10 @@ Inspect `App.xcarchive` and the matching dSYM before approving the input.
 Use `--rehearsal` for example IDs. Such an archive can be inspected only.
 
 For additional capabilities, supply an existing distribution-signed
-device `.xcarchive` from your trusted build instead. Include one signed application, its Exact `hello.plan` and
-`launch.exls`, a compiled app icon, a reviewed privacy manifest and its
-matching dSYM. Check the compiled plan against the known source revision.
+device `.xcarchive` from your trusted build instead. Include one signed
+application, its Exact `hello.plan`, a compiled app icon, a reviewed
+privacy manifest and its matching dSYM. Include `launch.exls` when the
+compiler emits it. Check the compiled plan against the known source revision.
 The importer records your approval of the archive. It cannot infer the
 source of an arbitrary binary.
 
@@ -147,14 +148,20 @@ python3 -B toolchain/mobile_worker.py ios-archive "$app" \
   --version 1.0.1 --build-number 1 --out /tmp/device-input
 ```
 
-For the import only, the worker checks the existing signature. Use the
-same signing settings on that worker and the publisher. Keep the worker
-for unsigned source builds free of distribution credentials.
+For the import only, the worker checks the existing signature. Select the
+embedded profile on both the importing worker and the publisher. Keep
+distribution credentials off the worker that builds unsigned archives.
 
 ## Export on the Mac publisher
 
-Install an Apple Distribution identity with its private key and one
-matching App Store profile. Set `EXACT_APPLE_TEAM`, `EXACT_APPLE_PROFILE`
+Install one matching App Store profile and its distribution identity
+with the private key. Both `Apple Distribution` and `iPhone Distribution`
+are supported. If the identity is missing from
+`security find-identity -v -p codesigning`, check that the keychain is
+unlocked and the [Apple WWDR G3 intermediate](https://developer.apple.com/help/account/certificates/wwdr-intermediate-certificates/)
+is available.
+
+Set `EXACT_APPLE_TEAM`, `EXACT_APPLE_PROFILE`
 (prefer its UUID) and `EXACT_STORE_CERT_SHA256` (DER certificate digest
 in hex). Use a team-based app ID prefix. Use the approval for the chosen
 archive input and run from the matching app directory.
@@ -168,8 +175,9 @@ exact release ios --store-input /tmp/device-input --expect "$approval" \
 
 For unsigned inputs the publisher signs a private copy first. Xcode exports
 locally with manual signing. Keep the IPA, symbols, receipt and, for a
-source archive, `signed.xcarchive.zip`. Distribution signing and installation
-through a test channel still need qualification.
+source archive, `signed.xcarchive.zip`. Use the IPA named in the receipt.
+Exporting the archive again can produce a different digest. Check store
+processing, installation and an upgrade that preserves a write separately.
 
 ## Choose a service
 
