@@ -55,6 +55,12 @@ macro_rules! admission {
                 };
                 writeln!(out, "(\"prop.{}\", {rule}),", prop.name()).unwrap();
             }
+            let field = if env::var_os("CARGO_CFG_EXACT_CORE_PRODUCT").is_none()
+                || env::var_os("CARGO_CFG_EXACT_VECTORS").is_some() {
+                paint_field::field::<true>
+            } else {
+                paint_field::field::<false>
+            };
             for id in StyleId::ALL {
                 let name = id.name();
                 let text = match id {
@@ -66,7 +72,7 @@ macro_rules! admission {
                 };
                 if let Some(prop) = text {
                     writeln!(out, "(\"style.{name}\", Style(P::{prop})),").unwrap();
-                } else if paint_field::field(name).is_some() {
+                } else if field(name).is_some() {
                     writeln!(out, "(\"style.{name}\", Paint({})),", id as u16).unwrap();
                 }
             }

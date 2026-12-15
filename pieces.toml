@@ -1719,6 +1719,7 @@ grow = [
   [30, "Keep matching padding sources at zero through layout and publication. LLP 1245.000."],
   [80, "Route AppKit keys across live handlers until a committed action stops propagation (LLP 1190 C10)."],
   [61, "Keep symbols out of dynamic steps and check jump resolution, numeric operands and read failures (LLP 1190)."],
+  [17, "Remove shape metrics from paint inputs, companion rows and admission in products without vectors (LLP 1177.019)."],
 ]
 
 [[piece]]
