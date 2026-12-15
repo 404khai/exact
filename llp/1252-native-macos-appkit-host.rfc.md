@@ -1278,6 +1278,17 @@ mail window turns on selection mode, checks rows at opposite ends of
 the list and switches mailboxes. It archives a checked row distinct from
 the cursor and checks the pop-up value, switch state and slider step.
 
+Archive removes the checked messages or, with no selection, the active
+message. Earlier removals stay out of the local inbox. After removing
+the last row, keep the cursor on the last surviving message. One undo
+restores the previous membership, cursor and checkboxes. The hidden
+exercise records the first 24 consecutive removals in `archive_first_ms`
+through the expected count and layout, then verifies the message IDs
+outside the timed interval. It runs the page down to zero rows and
+undoes the final removal. On a separate archive and undo, twelve
+surviving views must shift by one row and keep their identity. Only
+the one whose selection changes should request a repaint.
+
 External links can share the list worker. AppKit resolves them from the
 displayed frame without borrowing Core. The mail test substitutes a
 window-local opener and checks mail and web destinations by accessibility,

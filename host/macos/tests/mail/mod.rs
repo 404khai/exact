@@ -690,6 +690,9 @@ fn exercise_mail(ibex: bool) {
     assert_eq!(report["key_loop_rebuilds"], 0);
     assert_eq!(report["tracking_areas"], 1);
     assert_eq!(report["tab_rows_ms"].as_array().unwrap().len(), 50);
+    if !visible {
+        assert_eq!(report["archive_first_ms"].as_array().unwrap().len(), 24);
+    }
     let actions = &report["actions"];
     if worker {
         // Most one-row advances stay inside the already mounted band.
