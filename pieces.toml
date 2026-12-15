@@ -1700,6 +1700,7 @@ grow = [
   [-1, "Share the edge predicate and select the painted scalar binding when a border depends on a runtime value (LLP 1190)."],
   [100, "Publish file filter and multiplicity, validate selections and build typed Picked arrays for native controls (LLP 1258.001 D1)."],
   [4, "Move row operands directly into shared storage and cache sizes only for reusable subtrees (LLP 1190 C7)."],
+  [144, "Bind one theme table per dynamic admission or mount, with nested colour and construction-count checks (LLP 1190)."],
 ]
 
 [[piece]]
