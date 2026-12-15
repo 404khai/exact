@@ -575,7 +575,7 @@ pub(crate) const fn disposition(id: StyleId) -> Disposition {
         S::OutlineColor => Print(Color),
         S::VerticalAlign | S::BaselineShift => NotYet("inline image and atom paint rows need the paragraph atom projection"),
         S::PlaceholderColor => Behaviour("the field paints its hint through ::placeholder"),
-        S::FontSmoothing => NotYet("-webkit-font-smoothing affects macOS rasterization; this browser comparison cannot qualify it on Linux"),
+        S::FontSmoothing => Print(Keyword),
         S::Rotate => Print(Text),
         S::RotateAxis => MergedInto(S::Rotate),
         S::Translate | S::TranslatePercent | S::TranslateZ => NotYet("translation needs its pixel and percentage rows combined"),
