@@ -168,9 +168,7 @@ mod tests {
         }
     }
 
-    /// iOS's and the web's columns are the grouped sheet's numbers as they
-    /// stood before they were data (LLP 1115.002 D6: neither moves), and the
-    /// Mac's are the measured form's.
+    /// The grouped sheet draws from each host's column (LLP 1115.002 D6).
     #[test]
     fn the_columns_hold_each_platforms_grouped_form() {
         use MetricValue::{Number, Text};
@@ -212,8 +210,8 @@ mod tests {
         assert_eq!(card.resolve(false), crate::style::Color(0xf9f9_f9ff));
         assert_eq!(card.resolve(true), crate::style::Color(0x2727_27ff));
         assert!(matches!(card, crate::ColorValue::Platform(_)));
-        // The first web look keeps iOS's metrics except title-heading
-        // emphasis, which native text styles supply themselves.
+        // The web shares iOS metrics except for heading emphasis and the
+        // grouped header's font, which uses the weighted face on iOS.
         for m in METRICS {
             let emphasis = match m.name {
                 "heading-title-weight" => Some(700.0),
@@ -232,6 +230,12 @@ mod tests {
                     [Number(weight); 3],
                     "{}",
                     m.name
+                );
+            } else if m.name == "grouped-header-font" {
+                assert_eq!(m.ios, Text("1rem"));
+                assert_eq!(
+                    [m.macos, m.web, m.neutral, m.material, m.terminal],
+                    [Text("-exact-body"); 5]
                 );
             } else {
                 assert_eq!(m.web, m.ios, "{}", m.name);
@@ -343,7 +347,7 @@ mod tests {
             n if n.ends_with("-tint") => &[TintColor],
             "grouped-section-width" => &[Width],
             "grouped-section-max-width" => &[MaxWidth],
-            "grouped-footer-font" => &[FontSize],
+            "grouped-header-font" | "grouped-footer-font" => &[FontSize],
             n if n.ends_with("-weight") => &[FontWeight],
             n if n.ends_with("-radius") => &[BorderRadiusTopLeft],
             "grouped-edge-width" | "grouped-card-edge-width" => &[BorderWidthTop],

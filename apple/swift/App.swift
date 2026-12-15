@@ -95,6 +95,9 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
     controller.isPrimaryScene = !rooted && UIApplication.shared.connectedScenes.count <= 1
     if restorable, incoming == nil || location == nil {
       controller.restorationActivity = session.stateRestorationActivity
+      if incoming == nil, controller.restorationActivity == nil {
+        controller.location = freshWindowLocation(controller)
+      }
     }
     prepareAppTransport(controller)
     #if FIELD_KEYS
@@ -584,4 +587,8 @@ private func observedKeyboardOverlap<V: UIView>(_: V) -> CGRect? { nil }
 @inline(__always) private func isSystemPicker<T: UIView>(_: T, _: UIView) -> Bool { false }
 @inline(__always) private func supportsWindowRestoration<T: UIViewController>(_: T) -> Bool {
   false
+}
+
+@inline(__always) private func freshWindowLocation<T: UIViewController>(_: T) -> String {
+  "exact3:///"
 }

@@ -512,7 +512,7 @@ grow = [
   [7, "Generate typography edge and trim cases from the kernel enums (LLP 1172.001 E11)."],
   [62, "Keep only the active projected header eligible for document titles and test competing covers. LLP 1172.023.000 R8."],
   [115, "Resolve physical edges once per display with incremental parent fractions (LLP 1172.001 E12)."],
-  [3, "Generate the kernel border style enum only for catalogues with a pattern row (LLP 1172.023.000)."],
+  [8, "Generate the kernel border style enum and reject malformed packed side styles before applying a revision (LLP 1172.023.000)."],
 ]
 
 [[piece]]
@@ -562,6 +562,7 @@ grow = [
   [15, "Write manifest orientation sets for iPhone and iPad in linked and stamped bundles (LLP 1172.008.001 D3)."],
   [15, "Require a per-app link for initial list end placement on both prebuilt iOS templates (LLP 1242 D4 and LLP 1172.002.001)."],
   [7, "Require a per-app archive for measured UIKit buttons (LLP 1258.004)."],
+  [9, "Require a linked host for nonroot entries in routed apps. LLP 1242 D3."],
 ]
 
 [[piece]]
@@ -1158,10 +1159,10 @@ grow = [
   [2, "Keep unmatched select values visible and check action ownership when the menu changes (LLP 1258.003)."],
   [10, "Keep displayed subtree shadows in the exit image and discard partial hierarchy captures."],
   [18, "Share safe-area style selection between UIKit and AppKit. LLP 1252 D3."],
-  [146, "Draw fitted dashes and dots on UIKit paint layers selected by the plan (LLP 1172.023.000)."],
-  [1, "Select the native scene catalogue for patterned borders (LLP 1172.023.000)."],
-  [16, "Refresh the UIKit paint cache when only a border pattern changes or disappears (LLP 1172.023.000)."],
+  [47, "Validate and select the declared route for fresh UIKit windows. LLP 1212.003."],
+  [14, "Notify AppKit of changed worker deadlines even without a new revision (LLP 1250.001 D3)."],
   [20, "Link displayed subtree capture only for UIKit products with motion and box shadows (LLP 1258.003 D2)."],
+  [174, "Cache and draw fitted UIKit dashes and dots for selected plans and scene fixtures (LLP 1172.023.000)."],
 ]
 
 [[piece]]
@@ -1749,8 +1750,10 @@ grow = [
   [30, "Omit plain passive boxes from display metadata and detect opacity changes across missing rows (LLP 1211 D3)."],
   [107, "Reserve only retained keyed bindings and omit blank ordinary properties from section records (LLP 1190 C3 and C4)."],
   [17, "Select computed z-index and read signed paint levels or auto in generated products (LLP 1190 C7)."],
-  [16, "Publish a native border pattern row only for a box with a dotted or dashed side (LLP 1172.023.000)."],
-  [33, "Select the patterned border reader for open styles and plans that draw dots or dashes."],
+  [12, "Accept body-relative header sizes in platform font metrics (LLP 1263.004 D1)."],
+  [21, "Select eligible live timers across deadline, batch and replay while preserving seek timing (LLP 1258.003 D3)."],
+  [8, "Publish a border pattern row only for sides that draw dots or dashes (LLP 1172.023.000)."],
+  [19, "Expand implied style metrics before selecting the border painter for open, dotted or dashed styles."],
 ]
 
 [[piece]]
@@ -2058,6 +2061,7 @@ grow = [
   [76, "Share Android SDK discovery and platform selection with build planning and APK packaging."],
   [17, "Check tar and gzip sizes against the install limit before publication (LLP 1172.025.001)."],
   [5, "Compile packed Windows web modules against the evaluator's Wasm sysroot and check the compiler argument."],
+  [4, "Carry a changed border pattern through the painted display list without altering solid paint rows."],
 ]
 
 [[piece]]
@@ -2787,6 +2791,7 @@ grow = [
   [161, "Cache native button measurements by face, title, symbol, width and environment (LLP 1258.004)."],
   [77, "Reuse the computed style for replacements of explicit inline offset lengths (LLP 1190 C4)."],
   [1, "Distinguish a matching zero inset from fixed padding. LLP 1245.000."],
+  [3, "Expose pending and in-flight scene changes for update waits (LLP 1258.003 D3)."],
 ]
 
 [[piece]]
@@ -3116,6 +3121,7 @@ grow = [
   [107, "Use the hardware clear for complete fill batches and verify the transition to a CPU upload (LLP 1197 D4)."],
   [81, "Borrow consecutive displacements and test missing, repeated, reordered and wrapping node numbers (LLP 1197 D4)."],
   [11, "Select the swap chain alpha mode once from the window’s animation and initial timer (LLP 1197 D4)."],
+  [37, "Sample a bounded run of queued wheel input and keep the next distinct event for dispatch (LLP 1197 D1)."],
 ]
 
 [[piece]]
@@ -3144,6 +3150,7 @@ grow = [
   [44, "Check plain box opacity changes and retain tagged boxes through display companion revisions (LLP 1231 D3)."],
   [39, "Skip line breaking far above the clip while preserving visible wrapped overflow (LLP 1231 D3)."],
   [24, "Prepare windowed list viewports before publishing the first or resized frame (LLP 1231 D2)."],
+  [22, "Resolve consecutive turns on one displayed scrollport before reporting its position (LLP 1231 D11)."],
 ]
 
 [[piece]]

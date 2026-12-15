@@ -218,11 +218,20 @@ fn binding_in<const SELECT: u32>(
             }
             let original =
                 resolve_theme_literal(plan, links.theme, crate::literal_value(plan, binding)?);
-            // What the session's metric column decides: a metric the compiler named, or
-            // a base length an author did.
+            // UIKit products share box metrics with the web. Compiler-supplied
+            // font sizes belong to the same platform as the text measurer.
+            let column = if id == StylePropId::FONT_SIZE
+                && !binding.written
+                && links.style_column == Some(crate::StyleColumn::Web)
+                && links.admission_host() == crate::AdmissionHost::UIKit
+            {
+                Some(crate::StyleColumn::Ios)
+            } else {
+                links.style_column
+            };
             let decl = links
                 .styles
-                .and_then(|s| s.metric?(plan, binding, &original, links.style_column?))
+                .and_then(|s| s.metric?(plan, binding, &original, column?))
                 .or_else(|| styles?(plan, binding, &original))?;
             match decl {
                 crate::Declaration::Set(v)

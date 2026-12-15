@@ -594,10 +594,11 @@ pub(crate) struct Controls {
 }
 
 /// The controls of library component `c` (`lower-library-control`, D6).
-pub(crate) fn control(c: &Component) -> Controls {
+pub(crate) fn control(c: &Component, types: &[contract_types::Ty]) -> Controls {
+    use contract_types::Ty;
     let mut out = Controls::default();
     walk_controls(&c.view, &c.name, &mut out);
-    let states: Vec<&str> = c
+    let mut states: Vec<&str> = c
         .props
         .iter()
         .filter(|p| STATES.contains(&p.name.as_str()))
@@ -610,6 +611,25 @@ pub(crate) fn control(c: &Component) -> Controls {
         })
         .map(|p| p.name.as_str())
         .collect();
+    // A derived choice can be the only state a grouped button exposes. A direct alias
+    // already reads its original state, which the control may announce by that name.
+    let derived: Vec<_> = c
+        .derives
+        .iter()
+        .zip(types)
+        .filter(|(d, t)| {
+            STATES.contains(&d.name.as_str())
+                && (matches!(t, Ty::Bool) || matches!(t, Ty::Option(inner) if **inner == Ty::Bool))
+        })
+        .map(|(d, _)| d)
+        .collect();
+    for d in &derived {
+        if matches!(&d.expr, Expr::Ident(n, _) if states.contains(&n.as_str()) || derived.iter().any(|other| other.name == *n))
+        {
+            continue;
+        }
+        states.push(&d.name);
+    }
     let mut labels = std::collections::HashMap::new();
     texts_by_id(&c.view, &mut Vec::new(), &mut labels);
     let cx = Buttons {
@@ -622,7 +642,7 @@ pub(crate) fn control(c: &Component) -> Controls {
     out
 }
 
-/// The bool props a pressable's look may show as a state a person needs said: a button whose
+/// The bool props and derives a pressable's look may show as a state a person needs said: a button whose
 /// look reads one must say it aloud (`walk_buttons`). Others (a size, an ink) are
 /// presentation.
 pub(crate) const STATES: [&str; 7] = [
@@ -669,7 +689,7 @@ fn texts_by_id<'a>(nodes: &'a [Node], bound: &mut Vec<String>, out: &mut Labels<
     }
 }
 
-/// What the button rules read of a component: its name, its state props,
+/// What the button rules read of a component: its name, its state names,
 /// and its derives, through which a look or a label may read a state.
 struct Buttons<'a> {
     comp: &'a str,

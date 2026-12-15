@@ -419,6 +419,12 @@ fn check_node(n: &Node, scope: &Scope, view: &View<'_>, errors: &mut Vec<Analyze
                                 if tag.contains('-') && matches!(e.id, "analyze-handler-shape" | "analyze-unknown-action") {
                                     e.message.push_str(&format!("; on `{tag}` `{}` is an event, so give the module prop another name", a.name));
                                 }
+                                if matches!(a.name.as_str(), "key" | "keydown")
+                                    && matches!(e.id, "analyze-handler-shape" | "analyze-unknown-action")
+                                    && !matches!(a.value, Expr::Ternary(..))
+                                {
+                                    e.message.push_str(". Put a list key on the `for` clause. On an element, `keydown` takes a keyboard action.");
+                                }
                                 e
                             },
                         ).err());

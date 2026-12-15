@@ -676,6 +676,12 @@ impl<const DATA: bool, const SELECT: u32> Session<DATA, SELECT> {
         Some(&state.graph.slots[cell(&self.plan, index, ResourcePart::Value)].value)
     }
     pub fn due(&self) -> Option<(f64, crate::Due)> {
+        self.due_for_clock(false)
+    }
+
+    /// A live update wait joins an outstanding publication. A virtual clock
+    /// has no presenter and observes the timer's nominal beat.
+    pub fn due_for_clock(&self, live: bool) -> Option<(f64, crate::Due)> {
         let state = self.state.as_ref()?;
         let data = if DATA {
             state.data.as_ref().and_then(|d| d.due())
@@ -683,7 +689,12 @@ impl<const DATA: bool, const SELECT: u32> Session<DATA, SELECT> {
             None
         };
         let timer = if const { SELECT & crate::TIMERS != 0 } {
-            timers::due(&state.timers, &self.plan).map(|(at, i)| (at, crate::Due::Timer(i)))
+            timers::due(
+                &state.timers,
+                &self.plan,
+                live && self.core.awaiting_presentation(),
+            )
+            .map(|(at, i)| (at, crate::Due::Timer(i)))
         } else {
             None
         };
@@ -714,13 +725,25 @@ impl<const DATA: bool, const SELECT: u32> Session<DATA, SELECT> {
         &mut self,
         through: f64,
         limit_total: bool,
+        visit: impl FnMut(&mut Self, f64, crate::Due) -> bool,
+    ) -> bool {
+        self.visit_clock_due(through, limit_total, false, visit)
+    }
+
+    /// Recheck publication after each action. Even a timer in this batch
+    /// can create a new update before the next timer is considered.
+    pub fn visit_clock_due(
+        &mut self,
+        through: f64,
+        limit_total: bool,
+        live: bool,
         mut visit: impl FnMut(&mut Self, f64, crate::Due) -> bool,
     ) -> bool {
         let mut deferred = Vec::new();
         let mut fires = 0usize;
         let mut last_at = None;
         let mut exhausted = false;
-        while let Some((at, due)) = self.due().filter(|(at, _)| *at <= through) {
+        while let Some((at, due)) = self.due_for_clock(live).filter(|(at, _)| *at <= through) {
             if !limit_total && last_at != Some(at.to_bits()) {
                 fires = 0;
                 last_at = Some(at.to_bits());
@@ -806,7 +829,7 @@ impl<const DATA: bool, const SELECT: u32> Session<DATA, SELECT> {
 
     /// Run the first due action, queue head, or timer with explicit live-clock parameters.
     pub fn run_due_at(&mut self, live: bool, cutoff: f64) -> Result<Vec<SlotsId>, ActionError> {
-        let Some((at, due)) = self.due() else {
+        let Some((at, due)) = self.due_for_clock(live) else {
             return Ok(vec![]);
         };
         match due {

@@ -90,6 +90,8 @@ pub(crate) fn attach_navigation_hosts(
     }
 }
 
+const BORDER_PATTERNS: &str = "apple/border/BorderPatterns.swift";
+
 /// Attaches development and acceptance Swift sources (`Visibility`, `Input`, `Listener`, `Notes`).
 pub(crate) fn attach_development_sources(
     resident: bool,
@@ -112,6 +114,10 @@ pub(crate) fn attach_development_sources(
         sources.push(root.join("apple/development/Input.swift"));
     }
     if notes_checks {
+        let patterns = root.join(BORDER_PATTERNS);
+        if !sources.contains(&patterns) {
+            sources.push(patterns);
+        }
         sources.push(root.join("apple/development/Input.swift"));
         sources.extend(
             [
@@ -701,8 +707,8 @@ pub(crate) fn attach_effect_hosts(
         sources.push(crate::root().join("apple/gradient/NativeGradient.swift"));
         sources.push(crate::root().join("apple/gradient/UIKitGradient.swift"));
     }
-    if !canvas && (reloadable || exact_core_link::plan_uses_border_patterns(plan)) {
-        sources.push(crate::root().join("apple/border/BorderPatterns.swift"));
+    if reloadable || exact_core_link::plan_uses_border_patterns(plan) {
+        sources.push(crate::root().join(BORDER_PATTERNS));
     }
     let box_shadow = !canvas && (reloadable || exact_core_link::plan_uses_box_shadow(plan));
     let transform = !canvas && (reloadable || uses_transform);

@@ -3,6 +3,56 @@
 use super::*;
 use std::borrow::Cow;
 
+#[cold]
+fn refuse_missing_injects<'a>(
+    c: &'a Component,
+    span: crate::Span,
+    ctx: &mut Ctx<'a>,
+    missing: Vec<usize>,
+) {
+    let (at, absent) = ctx
+        .missing_injects
+        .entry((span, c.name.as_str()))
+        .or_insert_with(|| {
+            let at = ctx.errors.len();
+            ctx.errors.push(SyntaxError {
+                id: "syntax-missing-provide",
+                message: String::new(),
+                span,
+            });
+            (at, BTreeSet::new())
+        });
+    let previous = absent.len();
+    absent.extend(missing);
+    if previous == absent.len() {
+        return;
+    }
+    let list = |suffix: &str| {
+        absent
+            .iter()
+            .map(|&i| format!("`{}{suffix}`", c.injects[i].name))
+            .collect::<Vec<_>>()
+            .join(", ")
+    };
+    let names = list("");
+    let bindings = list(" = …");
+    if previous > 0 {
+        ctx.errors[*at].message = format!(
+            "`{}` injects {names}. Each is missing on at least one path to this use. \
+             Supply {bindings} in a `provide` section on every path.",
+            c.name
+        );
+        return;
+    }
+    let them = if absent.len() == 1 { "it" } else { "them" };
+    ctx.errors[*at].message = format!(
+        "`{}` injects {names}, and no component above this use provides {them}: \
+         in this component or one that uses it, write a `provide` section with \
+         {bindings} indented under it",
+        c.name,
+    );
+}
+
 /// The component's names that a read takes as a value: its states, derives,
 /// resources, mutations, and props and injects that are not actions.
 fn value_names(c: &Component) -> BTreeSet<String> {
@@ -258,30 +308,10 @@ fn prepare_use<'a>(
         };
         child_subst.insert(p.name.clone(), value);
     }
-    for p in &c.injects {
+    let mut missing = Vec::new();
+    for (index, p) in c.injects.iter().enumerate() {
         let Some((_, e)) = ctx.provides.iter().rev().find(|(n, _)| n == &p.name) else {
-            let missing: Vec<_> = c
-                .injects
-                .iter()
-                .filter(|inject| !ctx.provides.iter().any(|(n, _)| n == &inject.name))
-                .collect();
-            let names = missing
-                .iter()
-                .map(|p| format!("`{}`", p.name))
-                .collect::<Vec<_>>()
-                .join(", ");
-            let bindings = missing
-                .iter()
-                .map(|p| format!("`{} = …`", p.name))
-                .collect::<Vec<_>>()
-                .join(", ");
-            let them = if missing.len() == 1 { "it" } else { "them" };
-            let message = format!(
-                "`{name}` injects {names}, and no component above this use provides {them}: \
-                             in this component or one that uses it, write a `provide` section with \
-                             {bindings} indented under it"
-            );
-            ctx.refuse("syntax-missing-provide", message, *span);
+            missing.push(index);
             child_subst.insert(p.name.clone(), absent(*span));
             continue;
         };
@@ -292,6 +322,9 @@ fn prepare_use<'a>(
             _ => e.clone(),
         };
         child_subst.insert(p.name.clone(), e);
+    }
+    if !missing.is_empty() {
+        refuse_missing_injects(c, *span, ctx, missing);
     }
     // The child's own `state`, `derive`, and `action` (LLP 1017 P4c):
     // renamed apart with this use's number and lifted into the

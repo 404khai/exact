@@ -4,7 +4,7 @@
 //! viewport wherever the package carries it: an alias (a derive, a state
 //! an action assigns, a `let` in its own scope), a choice, an action's or a
 //! `fn`'s parameter (a `fn` that returns its argument, or passes it on, as
-//! well), and an inject whose nearest provider in the package provides it.
+//! well), and an inject whose nearest package provider provides it.
 //! A prop's `displayMode` is the app's data, never the host's; an inject
 //! the package doesn't provide is a deferred limit.
 
@@ -14,11 +14,20 @@ use contract_syntax::{Component, Expr, File, Node, Span, Stmt};
 /// The host sources a library may not read (D6).
 const HOST: [&str; 3] = ["exactDelivery", "exactSurface", "exactCanvasPerformance"];
 
-/// Each host read in the components of `file` that are a library
-/// package's, each with its package (`lower-library-platform`).
-pub(crate) fn check(file: &File, components: &[(&Component, &str)]) -> Vec<LowerError> {
+/// Trace providers across packages. Only library components (marked true)
+/// can emit a `lower-library-platform` diagnostic.
+pub(crate) fn check(file: &File, components: &[(&Component, bool)]) -> Vec<LowerError> {
     let fns = summaries(file);
     let scan = Scan { fns: &fns };
+    // Index the callers once, since each inject can cross several package boundaries.
+    let mut callers = std::collections::HashMap::<&str, Vec<usize>>::new();
+    for (i, (c, _)) in components.iter().enumerate() {
+        for node in Node::walk(&c.view) {
+            if let Node::Use { name, .. } = node {
+                callers.entry(name).or_default().push(i);
+            }
+        }
+    }
     // Which injects hold the viewport, to a fixed point: a provide may
     // pass on an injected one.
     let mut injected: Vec<(usize, String)> = Vec::new();
@@ -31,7 +40,7 @@ pub(crate) fn check(file: &File, components: &[(&Component, &str)]) -> Vec<Lower
         let mut next = Vec::new();
         for (i, (c, _)) in components.iter().enumerate() {
             for p in &c.injects {
-                if provided(&scan, components, &helds, i, &p.name, &mut Vec::new()) {
+                if provided(&scan, components, &helds, &callers, i, &p.name) {
                     next.push((i, p.name.clone()));
                 }
             }
@@ -42,7 +51,10 @@ pub(crate) fn check(file: &File, components: &[(&Component, &str)]) -> Vec<Lower
         injected = next;
     };
     let mut out = Vec::new();
-    for (i, (c, _)) in components.iter().enumerate() {
+    for (i, (c, library)) in components.iter().enumerate() {
+        if !library {
+            continue;
+        }
         let comp = &c.name;
         let refuse = |what: String, span: Span| {
             LowerError {
@@ -189,40 +201,36 @@ fn held(scan: &Scan, c: &Component, injected: &[(usize, String)], i: usize) -> H
 type Held = (Vec<String>, Vec<(String, usize)>);
 
 /// Whether inject `name` of component `i` holds the viewport: its nearest
-/// provider in its package, on any path a use of it takes, provides one.
+/// provider in a package, on any path a use of it takes, provides one.
 /// A slot's fill keeps its writer's providers, so the path is the
 /// components whose views write the use (`seen` ends a cycle).
 fn provided(
     scan: &Scan,
-    components: &[(&Component, &str)],
+    components: &[(&Component, bool)],
     helds: &[Held],
+    callers: &std::collections::HashMap<&str, Vec<usize>>,
     i: usize,
     name: &str,
-    seen: &mut Vec<usize>,
 ) -> bool {
-    if seen.contains(&i) {
-        return false;
-    }
-    seen.push(i);
-    let (me, package) = components[i];
-    for (j, (p, theirs)) in components.iter().enumerate() {
-        if *theirs != package || !uses(&p.view, &me.name) {
+    let mut pending = vec![i];
+    let mut seen = vec![false; components.len()];
+    while let Some(index) = pending.pop() {
+        if seen[index] {
             continue;
         }
-        let tainted = match p.provides.iter().find(|b| b.name == name) {
-            Some(b) => scan.viewport(&b.expr, &helds[j].0),
-            None => provided(scan, components, helds, j, name, seen),
+        seen[index] = true;
+        let Some(parents) = callers.get(components[index].0.name.as_str()) else {
+            continue;
         };
-        if tainted {
-            return true;
+        for &j in parents {
+            match components[j].0.provides.iter().find(|b| b.name == name) {
+                Some(b) if scan.viewport(&b.expr, &helds[j].0) => return true,
+                Some(_) => {}
+                None => pending.push(j),
+            }
         }
     }
     false
-}
-
-/// Whether `nodes` use component `name`, a fill's too.
-fn uses(nodes: &[Node], name: &str) -> bool {
-    Node::walk(nodes).any(|n| matches!(n, Node::Use { name: used, .. } if used == name))
 }
 
 /// A `fn`: which parameters' `displayMode` it reads, itself or through a

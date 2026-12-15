@@ -1245,6 +1245,11 @@ impl crate::CoreSession {
         self.scene.flight.is_none() && self.scene.pending.any()
     }
 
+    /// A live timer can join either the next delta or a publication awaiting its receipt.
+    pub fn awaiting_presentation(&self) -> bool {
+        self.scene.flight.is_some() || self.scene.pending.any()
+    }
+
     /// The nodes the pending delta updates in place, each read once, or `None` when it
     /// creates, removes or moves a node, which only a walk of the head can publish.
     pub fn pending_updates(&self) -> Option<alloc::vec::Vec<TextNode>> {

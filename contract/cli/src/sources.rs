@@ -53,6 +53,8 @@ thread_local! {
 #[derive(Clone)]
 pub(crate) struct Sources {
     pub(crate) allow_web_options: bool,
+    /// Watch plans share GUI lowering but have their own root and tools.
+    pub(crate) watch_entry: bool,
     paths: Vec<PathBuf>,
     /// Where each source came from, by source id (LLP 1091 D10).
     pub(crate) origins: Vec<Origin>,
@@ -715,6 +717,7 @@ impl<'a, 'b> Loader<'a, 'b> {
             root_given: path.to_path_buf(),
             sources: Sources {
                 allow_web_options: false,
+                watch_entry: false,
                 paths: vec![first],
                 origins: vec![Origin::App],
                 digests: vec![digest(src)],

@@ -6,6 +6,7 @@
 use crate::no_std_prelude::*;
 use exact_core::style_ir::{BorderPaint, ComputedStyle};
 use exact_core_plan::paint::PaintInputs;
+use exact_scene::KernelBorderStyle;
 
 #[derive(Clone, Copy)]
 struct Color(u32);
@@ -89,10 +90,6 @@ fn inset_color(color: Option<Color>, shadowed: bool) -> Color {
 
 #[inline(never)]
 pub(super) fn paint<const BORDERS: bool>(
-    #[cfg_attr(
-        any(target_os = "ios", exact_no_scene_colours),
-        allow(unused_variables)
-    )]
     sides: &mut exact_scene::Sides,
     node: u32,
     border: BorderPaint,
@@ -126,7 +123,6 @@ pub(super) fn paint<const BORDERS: bool>(
         return Ok(None);
     }
     let mut colours = [[0; 2]; 4];
-    #[cfg(exact_native)]
     let mut patterns = [0; 4];
     #[cfg(not(any(target_os = "ios", exact_no_scene_colours)))]
     let mut inset = 0;
@@ -135,10 +131,9 @@ pub(super) fn paint<const BORDERS: bool>(
             roles[i + 1] = 0;
             continue;
         }
-        #[cfg(exact_native)]
         if matches!(
-            exact_scene::KernelBorderStyle::of(style.border_style[i].into()),
-            Some(exact_scene::KernelBorderStyle::Dotted | exact_scene::KernelBorderStyle::Dashed)
+            KernelBorderStyle::of(style.border_style[i].into()),
+            Some(KernelBorderStyle::Dotted | KernelBorderStyle::Dashed)
         ) {
             patterns[i] = style.border_style[i];
         }
@@ -197,16 +192,13 @@ pub(super) fn paint<const BORDERS: bool>(
     if !drawn {
         return Ok(None);
     }
-    #[cfg(exact_native)]
-    if patterns != [0; 4] {
-        super::publication::side(
-            sides,
-            exact_scene::BorderPattern::new(node, u32::from_le_bytes(patterns)),
-        );
-    }
     let [t, r, b, l] = widths;
     let [[tl, td], [rl, rd], [bl, bd], [ll, ld]] = colours;
     let [[tlx, tly], [trx, try_], [brx, bry], [blx, bly]] = corners;
+    let styles = u32::from_le_bytes(patterns);
+    if styles != 0 {
+        super::publication::side(sides, exact_scene::BorderPattern::new(node, styles));
+    }
     Ok(Some(exact_scene::Paint::new(
         node, light, dark, t, tl, td, r, rl, rd, b, bl, bd, l, ll, ld, tlx, tly, trx, try_, brx,
         bry, blx, bly,

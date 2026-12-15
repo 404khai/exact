@@ -104,7 +104,7 @@ final class SessionView: UIView {
   #endif
   #if APPEARANCE
     var layers: [UInt32: CALayer] = [:]
-    var paintCache: [ObjectIdentifier: (ExactScenePaint, CGSize, Int)] = [:]
+    var paintCache: [ObjectIdentifier: LayerPaint] = [:]
   #endif
   #if COLOUR_SCOPES
     var installedColourScopes = Set<UInt32>()

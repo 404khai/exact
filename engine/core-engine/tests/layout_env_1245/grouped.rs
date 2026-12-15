@@ -861,3 +861,69 @@ fn named_route_scroll_leaves_explicit_sides_and_overflow_to_the_app() {
         }
     }
 }
+
+#[test]
+fn grouped_headers_leave_ios_leading_to_the_host() {
+    use std::{cell::Cell, rc::Rc};
+
+    #[derive(Default, Clone)]
+    struct Label(Rc<Cell<Option<(f32, Option<f32>)>>>);
+    impl exact_engine_api::StyledPlatform for Label {
+        fn measure(&self, r: &exact_scene::text::Measurement<'_>) -> exact_engine_api::Metrics {
+            let run = &r.runs[0];
+            if run.text == "Heading" {
+                self.0
+                    .set(Some((run.style.font_size, run.style.line_height)));
+            }
+            exact_engine_api::Metrics::new(60., 20., 16.)
+        }
+    }
+
+    for (outer, local, height) in [
+        ("", "", None),
+        (r#"line-height="36px""#, "", Some(36.)),
+        (r#"line-height="36px""#, r#"line-height="38px""#, Some(38.)),
+        ("", r#"font-size="-exact-body""#, Some(22.)),
+    ] {
+        let plan = compile(&format!(
+            r#"
+component App:
+  view:
+    column flex=1 {outer}:
+      list listStyle="inset-grouped" height=300:
+        section:
+          header position="sticky" top=0 {local}:
+            text "Heading"
+          row:
+            text "Row"
+"#
+        ));
+        let label = Label::default();
+        let at = |font| Viewport {
+            width: 360.,
+            height: 600.,
+            font,
+        };
+        let mut inputs = host(at(17.));
+        inputs.column = Column::Ios;
+        inputs.platform = Box::new(label.clone());
+        // The device uses shared layout metrics and UIKit typography.
+        let links = exact_core_plan::Links {
+            native: Some(&exact_core_plan::native_tables::NativeTables::UIKIT_TEST),
+            ..exact_core_link::DYNAMIC.in_column(Column::Web)
+        };
+        let mut engine = CoreEngine::product(&plan, 1, inputs, links).unwrap();
+        engine.open("/").unwrap();
+        let mut scene = Snapshot::default();
+        sync_snapshot(&mut engine, &mut scene);
+        assert_eq!(label.0.take(), Some((17., height)), "{outer} / {local}");
+        assert_eq!(engine.resize(at(33.)), Verdict::Accepted);
+        sync_snapshot(&mut engine, &mut scene);
+        let larger = if local.contains("font-size") {
+            Some(40.)
+        } else {
+            height
+        };
+        assert_eq!(label.0.take(), Some((33., larger)), "{outer} / {local}");
+    }
+}

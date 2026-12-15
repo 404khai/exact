@@ -788,3 +788,68 @@ fn a_library_button_is_named_and_says_the_state_its_look_shows() {
     );
     assert!(all.is_empty(), "{all:?}");
 }
+
+fn relay_errors(extra: &str) -> Vec<CompileError> {
+    let dir = Dir::new("reader-hop");
+    let lib = "app/node_modules/@example/readout";
+    dir.write(&format!("{lib}/package.json"), r#"{"name":"@example/readout","private":true,"version":"1.0.0","exports":{".":"./panel.contract","./line":"./line.contract"}}"#);
+    dir.write(
+        &format!("{lib}/readout.forma"),
+        "forma readout\n\ntheme\n  readout.ink = #112233\n",
+    );
+    dir.write(&format!("{lib}/line.contract"), "type SizeInfo = {\n  displayMode: string,\n}\ncomponent Line\n  inject\n    info: SizeInfo\n  view\n    text info.displayMode\n");
+    dir.write(&format!("{lib}/panel.contract"), "use SizeInfo from \"./line.contract\"\nuse Relay from \"@example/relay\"\ncomponent Panel\n  resource current = exactViewport() as shape SizeInfo\n  provide\n    info = current\n  view\n    Relay()\n");
+    let relay = "app/node_modules/@example/relay";
+    dir.write(
+        &format!("{relay}/package.json"),
+        r#"{"name":"@example/relay","version":"1.0.0","exports":{".":"./main.contract"}}"#,
+    );
+    dir.write(&format!("{relay}/main.contract"), &format!("use Line, SizeInfo from \"@example/readout/line\"\ncomponent Relay\n{extra}  view\n    Line()\n"));
+    dir.write("app/app.forma", PLAIN);
+    let src = "use Panel from \"@example/readout\"\ncomponent App\n  view\n    Panel()\n";
+    let path = dir.write("app/app.contract", src);
+    contract::compile_path_source_all(&path, src, false)
+        .err()
+        .unwrap_or_default()
+}
+
+#[test]
+fn viewport_read_survives_a_relay_until_a_nearer_provider_replaces_it() {
+    let id = "lower-library-platform";
+    let errors = relay_errors("");
+    assert!(
+        ids(&errors, id)
+            .iter()
+            .any(|e| e.message.contains("displayMode")),
+        "{errors:?}"
+    );
+    let shadowed = relay_errors("  provide\n    info = SizeInfo(displayMode=\"preview\")\n");
+    assert!(shadowed.is_empty(), "{shadowed:?}");
+}
+
+#[test]
+fn a_button_that_shows_a_derived_state_also_announces_it() {
+    let app = "use Card from \"@acme/lib\"\ncomponent App\n  view\n    Card(currentId=1)\n";
+    let check = |expr: &str, label: &str| {
+        let index = format!("component Card\n  props\n    currentId: number\n  derive on = {expr}\n  view\n    button \"Track\" opacity=(on ? 1 : 0.4){label}\n");
+        build("derived-button", &index, app, PLAIN)
+    };
+    let silent = check("currentId == 2", "");
+    assert!(
+        ids(&silent, "lower-library-control")
+            .iter()
+            .any(|e| e.message.contains("reads `on`")),
+        "{silent:?}"
+    );
+    let announced = check("currentId == 2", " aria-pressed=on");
+    assert!(announced.is_empty(), "{announced:?}");
+
+    let alias = "component Card\n  props\n    selected: bool\n  derive on = selected\n  view\n    button \"Track\" opacity=(on ? 1 : 0.4) aria-pressed=selected\n";
+    let errors = build(
+        "derived-alias",
+        alias,
+        &app.replace("currentId=1", "selected=true"),
+        PLAIN,
+    );
+    assert!(errors.is_empty(), "{errors:?}");
+}

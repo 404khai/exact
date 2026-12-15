@@ -102,3 +102,121 @@ fn a_gui_source_builds_for_the_terminal_with_its_refusals_as_warnings() {
         assert_eq!(app.run(refused).status.code(), Some(2), "{refused:?}");
     }
 }
+
+#[test]
+fn terminal_admission_follows_arguments_and_ignores_discarded_fills() {
+    let make = |size: &str| {
+        format!("component App\n  view\n    Box(size=\"{size}\")\ncomponent Box\n  props\n    size: string\n  view\n    column width=size\n      text \"x\"\n")
+    };
+    let src = make("12px");
+    assert_eq!(
+        contract::compile_terminal(&src).unwrap_err().id,
+        "terminal-length"
+    );
+    contract::compile_terminal(&make("4ch")).unwrap();
+    let app = crate::diagnostics::App::new("terminal-props");
+    let path = app.write("app.contract", &src);
+    let errors = contract::compile_path_terminal(&path).unwrap_err();
+    assert_eq!(errors.len(), 1);
+    assert_eq!(errors[0].id, "terminal-length");
+    let built = app.run(&[
+        "app.contract",
+        "--surface",
+        "terminal",
+        "--json",
+        "-o",
+        "t.plan",
+    ]);
+    let shown = crate::diagnostics::diagnostics(&built, 0);
+    assert!(
+        shown
+            .iter()
+            .any(|d| d["id"] == "terminal-length" && d["severity"] == "warning"),
+        "{shown:?}"
+    );
+    let dropped = "component App\n  view\n    Static()\n      column width=12\n        text \"unused\"\ncomponent Static\n  slot\n  view\n    text \"used\"\n";
+    contract::compile_terminal(dropped).unwrap();
+    let unused = "component App\n  view\n    text \"used\"\ncomponent Extra\n  view\n    text \"other\" width=12\n";
+    assert_eq!(
+        contract::compile_terminal(unused).unwrap_err().id,
+        "terminal-length"
+    );
+}
+
+#[test]
+fn surface_only_errors_respect_the_normal_limit() {
+    let app = crate::diagnostics::App::new("limit-surface");
+    app.write(
+        ".shells/surfaces.json",
+        r#"{"playfield":[{"name":"level"}]}"#,
+    );
+    let mut src = "component App\n  view\n    column\n".to_owned();
+    for n in 0..contract::MAX_DIAGNOSTICS + 9 {
+        src.push_str(&format!("      canvas surface=playfield(item{n}=1)\n"));
+    }
+    let path = app.write("app.contract", &src);
+    let errors = contract::compile_path_all(&path, false).err().unwrap();
+    assert_eq!(errors.len(), contract::MAX_DIAGNOSTICS);
+    let json = crate::diagnostics::diagnostics(&app.run(&["app.contract", "--json"]), 1);
+    assert_eq!(json.len(), contract::MAX_DIAGNOSTICS);
+    for (n, row) in json.iter().enumerate() {
+        assert_eq!(row["id"], "analyze-surface-arguments");
+        assert_eq!(row["line"], n + 4);
+        assert_eq!(row["message"], errors[n].message);
+    }
+    let human = app.run(&["app.contract"]);
+    let text = String::from_utf8(human.stderr).unwrap();
+    assert_eq!(
+        text.matches("[analyze-surface-arguments]").count(),
+        contract::MAX_DIAGNOSTICS
+    );
+    app.write(
+        "app.json",
+        r#"{"app":{"id":"com.example.playfield","name":"Playfield"}}"#,
+    );
+    app.write(
+        "with-data.contract",
+        &src.replace("column", "column data-mode=\"active\""),
+    );
+    let with_data = crate::diagnostics::diagnostics(&app.run(&["with-data.contract", "--json"]), 1);
+    assert_eq!(with_data[0]["id"], "bake-undeclared-data");
+    assert_eq!(with_data.len(), 1 + contract::MAX_DIAGNOSTICS);
+    for (error, plain) in with_data[1..].iter().zip(json) {
+        assert_eq!(error["message"], plain["message"]);
+    }
+}
+
+#[test]
+fn shortcuts_and_tool_faces_belong_to_the_main_entry() {
+    let app = crate::diagnostics::App::new("entry-launch-settings");
+    app.write(
+        "time.contract",
+        "component Timepiece\n  view\n    text \"time\"\n",
+    );
+    let console = app.write("console.contract", SOURCE);
+    let main = app.write("app.contract", SOURCE);
+    for (section, error) in [
+        (
+            r#""shortcuts":[{"name":"Tasks","url":"/tasks"}]"#,
+            "quick-actions-root",
+        ),
+        (
+            r#""intents":{"tools":{"begin":{"title":"Begin","doors":["apple"]}}}"#,
+            "intents-tool",
+        ),
+    ] {
+        app.write("app.json", &format!(r#"{{"app":{{"id":"com.example.demo","name":"Demo"}},"watch":{{"source":"time.contract","component":"Timepiece"}},{section}}}"#));
+        let entry = contract::Manifest::read(&app.0)
+            .unwrap()
+            .watch()
+            .unwrap()
+            .unwrap();
+        assert_eq!(contract::compile_path(&main).unwrap_err().id, error);
+        for plan in [
+            contract::compile_path_terminal(&console),
+            contract::compile_watch(&app.0, &entry),
+        ] {
+            assert_eq!(plan.unwrap().app_id, "com.example.demo");
+        }
+    }
+}
