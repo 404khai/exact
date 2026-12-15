@@ -168,6 +168,7 @@ extension SessionView {
 @MainActor final class MacRowImages {
   private struct Key: Hashable {
     let label: MacLabel
+    let inlineDark: Bool
     let ink: CGColor
     let size: CGSize
     let scale: CGFloat
@@ -208,9 +209,10 @@ extension SessionView {
 
   func image(
     _ label: MacLabel, _ ink: CGColor, _ size: CGSize, _ scale: CGFloat, _ space: CGColorSpace,
-    admitLarge: @autoclosure () -> Bool = true, _ draw: () -> CGImage?
+    inlineDark: Bool = false, admitLarge: @autoclosure () -> Bool = true, _ draw: () -> CGImage?
   ) -> CGImage? {
-    let key = Key(label: label, ink: ink, size: size, scale: scale, space: space)
+    let key = Key(
+      label: label, inlineDark: inlineDark, ink: ink, size: size, scale: scale, space: space)
     if let index = indices[key] {
       slots[index]!.reused = true
       return slots[index]!.image

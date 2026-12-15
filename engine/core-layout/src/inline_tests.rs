@@ -379,6 +379,7 @@ fn tier2_multi_run_inline_spans_and_env_revision_invalidation() {
             text,
             Some(Box::from([
                 OwnedTextRun {
+                    whitespace: 0,
                     text: String::from("Bold "),
                     size: 22.0,
                     weight: 700,
@@ -393,6 +394,7 @@ fn tier2_multi_run_inline_spans_and_env_revision_invalidation() {
                     decorations: 1, // underline
                 },
                 OwnedTextRun {
+                    whitespace: 0,
                     text: String::from("regular"),
                     size: 14.0,
                     weight: 400,
@@ -1031,6 +1033,7 @@ fn tier2_multi_run_survives_display_none_clears_on_set_text_and_set_kind_and_syn
     let make_runs = || -> alloc::boxed::Box<[OwnedTextRun]> {
         vec![
             OwnedTextRun {
+                whitespace: 0,
                 text: String::from("Hello "),
                 size: 16.,
                 weight: 400,
@@ -1041,6 +1044,7 @@ fn tier2_multi_run_survives_display_none_clears_on_set_text_and_set_kind_and_syn
                 decorations: 0,
             },
             OwnedTextRun {
+                whitespace: 0,
                 text: String::from("beautiful world"),
                 size: 16.,
                 weight: 700,

@@ -404,6 +404,7 @@ fn emit_scroll_and_recycle_links(selected: &SelectedPlan, swift: &mut String) {
   if list.rowImages == nil { list.rowImages = images }
   return images.image(
     label, ink, view.bounds.size, scale, space,
+    inlineDark: label.runs.joined != nil && macViewIsDark(view),
     admitLarge: list.isLiveScrolling
       || list.contentView.bounds.intersects(view.convert(view.bounds, to: list.contentView)), draw)
 }

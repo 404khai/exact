@@ -1463,6 +1463,16 @@ text only when drawing a new image. The accessibility label comes from the
 string even before the first draw. Recycling clears the old string, layer
 contents and accessibility identifier.
 
+For a Tier 1 paragraph with text children, read the leaves in document
+order from the same snapshot on every descendant edit. Resolve the
+whitespace of each run across boundaries (LLP 1186.005 D1). A single
+attributed string carries the fonts, spacing, decorations and colors
+through drawing, selection and tail truncation. Its plain text supplies
+the accessible label. Key shared images by the run ranges and styles
+and by the active appearance, since a child can change color while the
+parent keeps the same ink. The two system label width tests check
+advances and pixels across edits, appearance changes and scale changes.
+
 Track whether the view drew a background, border or rounded corners.
 AppKit can coalesce updates, so the next label configuration alone cannot
 tell whether the layer still carries the previous paint. Clear that paint

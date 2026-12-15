@@ -19,6 +19,19 @@ pub(crate) fn emit_desktop_links(selected: &SelectedPlan, header: &mut String, s
     emit_video_and_world_links(selected, swift);
     emit_form_control_links(selected, swift);
     emit_box_shadow_links(selected, swift);
+    if selected.inline_paragraphs || selected.origin {
+        swift.push_str(include_str!("../swift/InlineRuns.swift"));
+    } else {
+        swift.push_str(r#"
+struct MacInlineRuns: Hashable {
+  static let enabled = false
+  var joined: String? { nil }
+  init() {}
+  init(_ host: SessionView, _ snapshot: Snapshot, _ id: UInt32, _ fonts: inout MacUpdateFonts) {}
+  func attributed(_ style: NSParagraphStyle, _ fallback: Any, _ dark: Bool) -> NSAttributedString? { nil }
+}
+"#);
+    }
     if selected.text_selection && selected.native_hints {
         swift.push_str(include_str!("../swift/SelectableParagraph.swift"));
     } else {
