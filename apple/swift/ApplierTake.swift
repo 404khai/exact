@@ -79,6 +79,7 @@ extension SessionView {
     #endif
     drainHapticCommands(self)
     drainClipboardWrites(self)
+    syncWakelock(self)
     guard let raw = taken else {
       let error = sessionError()
       completeModuleCommands(self, error.isEmpty)
@@ -470,3 +471,5 @@ private func reconcileRefreshHost<T: UIView>(_: T, _: UInt64) {}
 @inline(__always) private func completeModuleCommands<T: UIView>(_: T, _: Bool) {}
 
 @inline(__always) private func activateNativeModules<T: UIView>(_: T) {}
+
+@MainActor @inline(__always) private func syncWakelock<T: UIView>(_: T) {}

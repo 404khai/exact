@@ -125,6 +125,7 @@ pub use swift_hooks::{
 pub mod resident;
 pub mod seed_patches;
 mod vectors;
+mod wakelock;
 const SWIFT_OPTIMIZATION: &str = "-Osize";
 const SWIFT_FRAMEWORKS: &[&str] = &[
     "-framework",
@@ -825,6 +826,7 @@ fn build_at(
             && !gestures
             && !video
             && !own.packages.selected()
+            && !own.wakelock
             && !image_events.any()
             && !select_control
             && !slider
@@ -1237,6 +1239,13 @@ fn build_at(
         if own.clipboard_writer {
             clipboard::link(prefix, &mut header, &mut registry, &mut sources);
         }
+        wakelock::link(
+            own.wakelock,
+            prefix,
+            &mut header,
+            &mut registry,
+            &mut sources,
+        )?;
         let press_feedback = haptics::link_press(&plan, reloadable, &mut registry, &mut sources);
         haptics.link(
             haptic_commands.then_some(prefix),

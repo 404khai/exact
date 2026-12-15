@@ -516,20 +516,27 @@ pub fn unlinked_list_placement(plan: &Plan) -> Option<(&'static str, &'static st
     ))
 }
 
+/// A shared host has no session wake reader (LLP 1172.008.001 D2).
+pub fn unlinked_wakelock(plan: &Plan) -> Option<(&'static str, &'static str)> {
+    exact_core_plan::wakelock_required(plan).then_some((
+        "prop.wakelock",
+        "Omit `wakelock` or build a standalone UIKit app with a wake reader.",
+    ))
+}
+
 fn classify_plan(
     plan: &Plan,
     app_dir: &Path,
     template: &HostTemplate,
     reasons: &mut Vec<NativeReason>,
 ) -> Result<(), StampError> {
-    if let Some((_, message)) = unlinked_list_placement(plan) {
-        push(
-            reasons,
-            "list_placement_unlinked",
-            message,
-            Some("app.contract"),
-            None,
-        );
+    for (kind, unsupported) in [
+        ("list_placement_unlinked", unlinked_list_placement(plan)),
+        ("wakelock_unlinked", unlinked_wakelock(plan)),
+    ] {
+        if let Some((_, message)) = unsupported {
+            push(reasons, kind, message, Some("app.contract"), None);
+        }
     }
     if crate::gesture::needs_gesture_bridge(plan) {
         push(

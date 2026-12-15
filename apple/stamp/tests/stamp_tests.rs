@@ -289,7 +289,7 @@ fn plan_grants_include_only_reachable_clipboard_writes() {
 }
 
 #[test]
-fn seeded_end_placement_requires_a_per_app_host() {
+fn seeded_end_placement_and_wakelock_require_a_per_app_host() {
     let app = TempDir::new().unwrap();
     write_hello_app(
         app.path(),
@@ -308,11 +308,15 @@ fn seeded_end_placement_requires_a_per_app_host() {
                 part_pin: None,
             }),
         };
-        for (start, stampable) in [("start", true), ("end", false)] {
+        for (start, wake, refusal) in [
+            ("start", "", None),
+            ("end", "", Some("list_placement_unlinked")),
+            ("start", r#"wakelock="screen""#, Some("wakelock_unlinked")),
+        ] {
             let source = format!(
                 r#"component App
   view
-    list virtualized=true listStyle="none" height=200 scroll-start="{start}" scrollFollowEnd=true
+    list virtualized=true listStyle="none" height=200 scroll-start="{start}" scrollFollowEnd=true {wake}
       for i in range(40) key=i
         row height=40
           text `Row ${{i}}`
@@ -321,19 +325,18 @@ fn seeded_end_placement_requires_a_per_app_host() {
             fs::write(app.path().join("app.contract"), source).unwrap();
             let result = classify(&request).unwrap();
             assert_eq!(
-                result.stampable, stampable,
+                result.stampable,
+                refusal.is_none(),
                 "{sdk:?} {:?}",
                 result.native_reasons
             );
-            assert_eq!(
-                result
-                    .native_reasons
-                    .iter()
-                    .any(|r| r.kind == "list_placement_unlinked"),
-                !stampable,
-                "{sdk:?} {:?}",
-                result.native_reasons
-            );
+            if let Some(expected) = refusal {
+                assert!(
+                    result.native_reasons.iter().any(|r| r.kind == expected),
+                    "{sdk:?} {:?}",
+                    result.native_reasons
+                );
+            }
         }
     }
 }
