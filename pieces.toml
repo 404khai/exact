@@ -1682,6 +1682,7 @@ grow = [
   [274, "Admit sized buttons and retain each face receipt throughout layout and environment changes (LLP 1258.004)."],
   [8, "Round fractional native button titles out to a whole point before adding control chrome."],
   [3, "Check every reachable control size before preparing native button measurements (LLP 1258.004)."],
+  [-13, "Use the scene mount generation for Canvas draws and read layout directly for each live drawing (LLP 1172.018 E8)."],
 ]
 
 [[piece]]
