@@ -746,7 +746,7 @@ test('only explicitly stepper-free number inputs hide the native spin buttons', 
     await page.goto(url.href);
     for (const name of ['Default','Count','Custom']) {
       const field = page.getByRole('spinbutton', {name});
-      expect((await field.boundingBox()).width).toBe(64);
+      expect(await field.evaluate(n=>getComputedStyle(n).width)).toBe('64px');
       expect(await field.getAttribute('data-exact-control') === null).toBe(name === 'Default');
       await field.hover({position:{x:56,y:15}});
       await page.keyboard.press('Tab');
