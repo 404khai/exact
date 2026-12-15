@@ -334,7 +334,7 @@ where
     // A single shown event keeps password masking and worker completion tied to
     // the focused field, even when only its parent listens.
     #[cfg(all(exact_native, exact_host_appkit))]
-    pub(super) fn dispatch_captured_key(
+    pub(super) fn dispatch_routed_key(
         &mut self,
         target: Target,
         id: exact_core::SlotId,
@@ -343,12 +343,26 @@ where
     ) -> Verdict {
         let session = self.session.as_ref().expect("mounted key target");
         let reader = session.reader();
-        let mut path = Vec::new();
+        let mut capture = Vec::new();
+        let mut bubble = Vec::new();
+        let mut listen = true;
         reader.ancestor(id, |slot| {
-            if session.handler(slot, EventKind::Keycapture).is_some()
+            if self.view.sites.key_capture
+                && session.handler(slot, EventKind::Keycapture).is_some()
                 && !self.view.slot_disabled(&reader, slot)
             {
-                path.push(slot);
+                capture.push((slot, EventKind::Keycapture));
+            }
+            if listen {
+                if let Some(action) = session.handler(slot, EventKind::Key) {
+                    if !self.view.slot_disabled(&reader, slot) {
+                        bubble.push((slot, EventKind::Key));
+                        listen = self.view.sites.bubbling_keys.contains(&action);
+                        if !listen && !self.view.sites.key_capture {
+                            return true;
+                        }
+                    }
+                }
             }
             #[cfg(not(exact_core_no_std))]
             if self
@@ -361,28 +375,26 @@ where
             }
             self.view.is_active_modal_slot(Some(&reader), slot)
         });
-        if path.is_empty() {
-            return self.deliver_key(id, EventKind::Key, event, writes);
+        if capture.is_empty() && bubble.first().map(|entry| entry.0) != Some(id) {
+            return Verdict::Dropped;
         }
-        for slot in path.into_iter().rev() {
-            let verdict = self.deliver_key(slot, EventKind::Keycapture, event.clone(), writes);
+        let mut route = capture.into_iter().rev().chain(bubble).peekable();
+        while let Some((slot, kind)) = route.next() {
+            if route.peek().is_none() {
+                return self.deliver_key(slot, kind, event, writes);
+            }
+            let verdict = self.deliver_key(slot, kind, event.clone(), writes);
             if verdict != Verdict::Accepted {
                 return verdict;
             }
             // Closing a palette can retire or disable the original field.
-            if self.live_native_slot(target, true) != Some(id) {
+            if self.live_native_slot(target, true) != Some(id)
+                || self.session.as_ref().is_some_and(|s| s.stopped_key())
+            {
                 return Verdict::Accepted;
             }
         }
-        if self
-            .session
-            .as_ref()
-            .is_some_and(|s| s.handler(id, EventKind::Key).is_some())
-        {
-            self.deliver_key(id, EventKind::Key, event, writes)
-        } else {
-            Verdict::Accepted
-        }
+        Verdict::Accepted
     }
 
     /// Sync any pending auth fence, validate `target` against live session state (including
