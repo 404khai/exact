@@ -7,12 +7,30 @@ import AppKit
 
 @MainActor func configureMacNativeView(
   _ view: NSView, _ host: SessionView, _ node: ExactSceneNode, _ blocked: Bool
-) -> Bool {
+) throws -> Bool {
   guard let container = view as? SceneNativeViewContainer else { return false }
   container.blocked = blocked
   container.setAccessibilityIdentifier(host.testIds[node.node] ?? "")
-  host.syncNativeViewFace(node.node, moduleType: exactModule)
+  if let snapshot = host.snapshot {
+    container.applyNativeClip(snapshot.row(node.node, .cliprect), snapshot.row(node.node, .paint))
+  }
+  try host.syncNativeViewFace(node.node, moduleType: exactModule)
   return true
+}
+
+extension SceneNativeViewContainer {
+  func applyNativeClip(_ clip: ExactSceneClipRect?, _ paint: ExactScenePaint?) {
+    if clipsToBounds != (clip != nil) { clipsToBounds = clip != nil }
+    guard let clip else {
+      if layer?.mask != nil { layer?.mask = nil }
+      return
+    }
+    let mask = layer?.mask as? CAShapeLayer ?? CAShapeLayer()
+    mask.frame = bounds
+    mask.path = SceneBoxView.clipPath(clip, paint: paint)
+    if let scale = window?.backingScaleFactor { mask.contentsScale = scale }
+    if layer?.mask !== mask { layer?.mask = mask }
+  }
 }
 
 @MainActor func retireMacNativeView(_ view: NSView) {
@@ -24,6 +42,21 @@ import AppKit
 }
 
 extension SessionView {
+  // A newer revision can replace the node before the first apply unwinds.
+  func deferNativeView(_ container: SceneNativeViewContainer, _ id: UInt32) {
+    let nonce = container.nonce
+    DispatchQueue.main.async { [weak self, weak container] in
+      guard let self, !retired, firstFrameTime != nil, let container,
+        container.nonce == nonce, views[id] === container
+      else { return }
+      do {
+        try syncNativeViewFace(id, moduleType: exactModule)
+      } catch {
+        presentRefusal(String(describing: error))
+      }
+    }
+  }
+
   // A factory or setProps can emit before the current revision is acknowledged.
   // Recheck the mount when the main queue delivers it, including on row reuse.
   func deliverNativeViewEvent(nodeId: UInt32, kind: SceneNativeEvent, value: String) {

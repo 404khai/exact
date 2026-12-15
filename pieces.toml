@@ -513,6 +513,7 @@ interface = "engine/api/src/lib.rs"
 ceiling = 34750
 grow = [
   [97, "Share native view lifetimes and Swift source discovery with AppKit (LLP 1252 D1)."],
+  [22, "Recover rejected native view updates and keep pointer hits inside the view (LLP 1172.008 E4)."],
   [122, "Add opt-in Apple Swift IbexCarrierHost and Links.swift hooks per LLP 1208 S1."],
   [2, "Mirror UIView semanticContentAttribute from SceneFlag.layoutRtl (LLP 1209.006 D1)."],
   [449, "Enable core-admitted Apple apps and no_std core Hello runtime (LLP 1190 C8)."],
@@ -2924,6 +2925,7 @@ interface = "host/macos/src/lib.rs"
 ceiling = 3500
 grow = [
   [654, "Link app-owned views and launch parts, stage declared resources and select navigation cover hooks on AppKit (LLP 1252 D1)."],
+  [46, "Apply scene clips, defer ordinary factories and recover refused native view revisions (LLP 1252 D1)."],
   [1600, "Implement Slice 1b (Scroll.swift quiet-band/knob-drag/rounded-clip, RowRecycle.swift, Field.swift IME/TextKit 2, GlyphText.swift Tier-2 EXGL, and cached CoreText CGImage rendering; LLP 1252)."],
   [12, "Resolve a single Cargo and Swift work directory across aliased macOS output paths (LLP 1258.002 D2)."],
   [2100, "Implement Slice 1c (links.rs split, Images.swift CGImage+EXIC/SF Symbols, Vectors.swift CAShapeLayer, TransportHost.swift URLCarrier, Wake.swift, Fonts.swift, Router.swift, and stampable dynamic-core dev host; LLP 1252)."],

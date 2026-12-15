@@ -4,7 +4,7 @@ use std::{fs, path::Path};
 fn panel(app: &Path) -> exact_plan::Plan {
     fs::write(
         app.join("app.json"),
-        r#"{"name":"Panel","app":{"id":"test.native.panel","name":"Panel"},"modules":["sample-panel"]}"#,
+        r#"{"name":"Panel","app":{"id":"test.native.panel","name":"Panel"},"modules":["sample-panel","later-panel"]}"#,
     )
     .unwrap();
     fs::write(

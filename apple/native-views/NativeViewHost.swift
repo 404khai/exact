@@ -325,6 +325,10 @@ open class ExactModule {
   }
 #endif
 
+struct NativeViewRefusal: Error, CustomStringConvertible {
+  let description: String
+}
+
 /// The scene owns the container. The module owns its single child.
 @MainActor
 final class SceneNativeViewContainer: ExactNativeView {
@@ -343,7 +347,7 @@ final class SceneNativeViewContainer: ExactNativeView {
       isOpaque = false
     #else
       wantsLayer = true
-      clipsToBounds = true
+      clipsToBounds = false
     #endif
   }
 
@@ -361,10 +365,19 @@ final class SceneNativeViewContainer: ExactNativeView {
     var blocked = false
     override var isFlipped: Bool { true }
     override func hitTest(_ point: NSPoint) -> NSView? {
-      blocked ? nil : super.hitTest(point)
+      guard !blocked, !isHidden else { return nil }
+      let local = convert(point, from: superview)
+      guard bounds.contains(local) else { return nil }
+      if let mask = layer?.mask as? CAShapeLayer, let path = mask.path,
+        !path.contains(local)
+      {
+        return nil
+      }
+      return super.hitTest(point)
     }
     override func layout() {
       super.layout()
+      if let mask = layer?.mask, mask.frame != bounds { mask.frame = bounds }
       fitChild()
     }
   #endif
@@ -381,33 +394,39 @@ final class SceneNativeViewContainer: ExactNativeView {
     propsJson: String,
     host: NativeViewHost,
     sessionView: SessionView
-  ) {
+  ) throws {
     // A rebind can change the event target without changing the tag or props.
     let generation = sessionView.snapshot?.node(nodeId)?.generation
     if let existing = instance, self.tagName == tagName, mountedNode == nodeId,
       mountedGeneration == generation
     {
       guard lastPropsJson != propsJson else { return }
-      lastPropsJson = propsJson
-      let props = Self.decodeProps(propsJson)
-      #if canImport(UIKit)
-        try? existing.setProps(props)
-      #else
-        do {
-          try existing.setProps(props)
-        } catch {
-          sessionView.presentRefusal("Cannot update \(tagName): \(error)")
-        }
-      #endif
-      return
+      do {
+        try existing.setProps(Self.decodeProps(propsJson))
+        lastPropsJson = propsJson
+        return
+      } catch {
+        #if canImport(UIKit)
+          // UIKit acknowledges this scene. Rebuild the control with its new props below.
+          NSLog(
+            "Exact is recreating %@ after setProps failed: %@", tagName, String(describing: error))
+        #else
+          teardown()
+          throw NativeViewRefusal(description: "Cannot update \(tagName): \(error)")
+        #endif
+      }
     }
     teardown()
-    guard let factory = host.factory(for: tagName), let module = host.ensureModule() else {
-      #if os(macOS)
-        sessionView.presentRefusal("Register \(tagName) in ExactModule.views")
-      #endif
-      return
+    guard let factory = host.factory(for: tagName) else {
+      throw NativeViewRefusal(description: "Register \(tagName) in ExactModule.views")
     }
+    #if os(macOS)
+      if !factory.firstFrame && sessionView.firstFrameTime == nil {
+        sessionView.deferNativeView(self, nodeId)
+        return
+      }
+    #endif
+    let module = host.ensureModule()
     mountedNode = nodeId
     mountedGeneration = generation
     let props = Self.decodeProps(propsJson)
@@ -578,7 +597,7 @@ final class NativeViewHost {
     factories[tag]
   }
 
-  func ensureModule() -> ExactModule? {
+  func ensureModule() -> ExactModule {
     if let existing = module { return existing }
     let created = moduleType.init(context: context)
     module = created
@@ -593,7 +612,7 @@ final class NativeViewHost {
 }
 
 extension SessionView {
-  func syncNativeViewFace(_ id: UInt32, moduleType: ExactModule.Type) {
+  func syncNativeViewFace(_ id: UInt32, moduleType: ExactModule.Type) throws {
     guard let snapshot = snapshot,
       let container = views[id] as? SceneNativeViewContainer
     else { return }
@@ -632,7 +651,7 @@ extension SessionView {
       container.setAccessibilityRole(.group)
       container.setAccessibilityElement(element && !snapshot.isAccessibilityHidden(id))
     #endif
-    container.configure(
+    try container.configure(
       nodeId: id,
       tagName: tagName,
       propsJson: propsJson,

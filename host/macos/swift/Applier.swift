@@ -250,7 +250,7 @@ extension SessionView {
       let prevZ = previous?.layer?.zPosition ?? 0
       let view = ensureView(for: id, node: node, focusChanged: &focusTopologyChanged)
       if previous == nil { newlyMountedIds.append(id) }
-      configureView(view, id: id, node: node, snapshot: snapshot, fonts: &fonts)
+      try configureView(view, id: id, node: node, snapshot: snapshot, fonts: &fonts)
       if !whole && (previous !== view || (checkGlass && glass !== macGlassContent(view))) {
         movedParents.insert(id)
       }
@@ -575,7 +575,7 @@ extension SessionView {
   private func configureView(
     _ view: NSView, id: UInt32, node: ExactSceneNode, snapshot: Snapshot,
     fonts: inout MacUpdateFonts
-  ) {
+  ) throws {
     let disabled = (node.flags & SceneFlag.disabled) != 0
     let inert = snapshot.inert(id)
     // AppKit can draw a button bezel beyond a zero-size projected header.
@@ -616,7 +616,7 @@ extension SessionView {
       return
     }
 
-    if configureMacNativeView(view, self, node, disabled || inert || pointerNone) {
+    if try configureMacNativeView(view, self, node, disabled || inert || pointerNone) {
       return
     }
 
@@ -972,10 +972,17 @@ extension SessionView {
     guard let snapshot else { return }
     let ap = window?.appearance ?? appearance
     var fonts = MacUpdateFonts()
+    func refresh(_ view: NSView, _ node: ExactSceneNode) {
+      do {
+        try configureView(view, id: node.node, node: node, snapshot: snapshot, fonts: &fonts)
+      } catch {
+        presentRefusal(String(describing: error))
+      }
+    }
     for id in ids {
       guard let view = views[id] else { continue }
       if let linkText = view as? SceneLinkTextView, let node = snapshot.node(id) {
-        configureView(linkText, id: id, node: node, snapshot: snapshot, fonts: &fonts)
+        refresh(linkText, node)
         linkText.textView.needsDisplay = true
         linkText.needsDisplay = true
       } else if let box = view as? SceneBoxView {
@@ -984,7 +991,7 @@ extension SessionView {
         refreshAppMaterialAppearance(box, ap)
       } else if let textView = view as? SceneTextView {
         if textView.label?.runs.joined != nil, let node = snapshot.node(id) {
-          configureView(view, id: id, node: node, snapshot: snapshot, fonts: &fonts)
+          refresh(view, node)
           textView.needsDisplay = true
           continue
         }
@@ -994,7 +1001,7 @@ extension SessionView {
         textView.refreshAppearance(
           font: font, decoration: style?.decoration ?? 0, spacing: style?.spacing ?? 0)
       } else if let node = snapshot.node(id) {
-        configureView(view, id: id, node: node, snapshot: snapshot, fonts: &fonts)
+        refresh(view, node)
         view.needsDisplay = true
       }
     }

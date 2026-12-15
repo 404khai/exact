@@ -452,6 +452,29 @@ class SceneBoxView: SceneIdentifiedView {
     }
   }
 
+  static func clipPath(_ c: ExactSceneClipRect, paint: ExactScenePaint?) -> CGPath {
+    if let p = paint,
+      p.top_left_x > 0 || p.top_right_x > 0 || p.bottom_right_x > 0 || p.bottom_left_x > 0
+    {
+      let radii: [(CGFloat, CGFloat)] = [
+        (CGFloat(max(0, p.top_left_x - p.left)), CGFloat(max(0, p.top_left_y - p.top))),
+        (CGFloat(max(0, p.top_right_x - p.right)), CGFloat(max(0, p.top_right_y - p.top))),
+        (
+          CGFloat(max(0, p.bottom_right_x - p.right)),
+          CGFloat(max(0, p.bottom_right_y - p.bottom))
+        ),
+        (CGFloat(max(0, p.bottom_left_x - p.left)), CGFloat(max(0, p.bottom_left_y - p.bottom))),
+      ]
+      return Self.roundedBoxPath(
+        CGFloat(c.x), CGFloat(c.y), CGFloat(c.width), CGFloat(c.height), radii)
+    } else {
+      return CGPath(
+        rect: CGRect(
+          x: CGFloat(c.x), y: CGFloat(c.y), width: CGFloat(c.width), height: CGFloat(c.height)),
+        transform: nil)
+    }
+  }
+
   func applyClip(_ clip: ExactSceneClipRect?) {
     guard let layer else { return }
     if let c = clip {
@@ -459,26 +482,7 @@ class SceneBoxView: SceneIdentifiedView {
       let mask = clipMaskLayer ?? CAShapeLayer()
       suppress(mask)
       mask.frame = bounds
-      if let p = paint,
-        p.top_left_x > 0 || p.top_right_x > 0 || p.bottom_right_x > 0 || p.bottom_left_x > 0
-      {
-        let radii: [(CGFloat, CGFloat)] = [
-          (CGFloat(max(0, p.top_left_x - p.left)), CGFloat(max(0, p.top_left_y - p.top))),
-          (CGFloat(max(0, p.top_right_x - p.right)), CGFloat(max(0, p.top_right_y - p.top))),
-          (
-            CGFloat(max(0, p.bottom_right_x - p.right)),
-            CGFloat(max(0, p.bottom_right_y - p.bottom))
-          ),
-          (CGFloat(max(0, p.bottom_left_x - p.left)), CGFloat(max(0, p.bottom_left_y - p.bottom))),
-        ]
-        mask.path = Self.roundedBoxPath(
-          CGFloat(c.x), CGFloat(c.y), CGFloat(c.width), CGFloat(c.height), radii)
-      } else {
-        mask.path = CGPath(
-          rect: CGRect(
-            x: CGFloat(c.x), y: CGFloat(c.y), width: CGFloat(c.width), height: CGFloat(c.height)),
-          transform: nil)
-      }
+      mask.path = Self.clipPath(c, paint: paint)
       if let scale = window?.backingScaleFactor { mask.contentsScale = scale }
       layer.mask = mask
       clipMaskLayer = mask

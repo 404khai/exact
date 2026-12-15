@@ -442,6 +442,8 @@ final class SessionView: NSView {
         }
       }
     } catch {
+      // Other factories in this revision may already have queued events.
+      for view in views.values { retireMacNativeView(view) }
       let refused = exact_session_refuse(session, &ack)
       if revision.header.whole == 0 && refused {
         take()

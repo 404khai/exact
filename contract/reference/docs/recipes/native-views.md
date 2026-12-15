@@ -47,7 +47,10 @@ Set `let exactModule: ExactModule.Type = GalleryModule.self`. In that subclass o
 The factory returns an `ExactNativeInstance` whose `view` is an `NSView`. Use
 `setProps` to update it, `events.message(text)` to call the Contract `message`
 action, and `destroy()` to cancel any ongoing work. A scrolled-out row can retire
-while the window stays open.
+while the window stays open. On macOS the factory normally runs after the first
+scene is acknowledged. Pass `firstFrame: true` to `ExactNativeFactory` for a
+lightweight control that must appear in that scene. If `setProps` throws, the
+host can destroy the instance and recreate it with the latest props.
 
 The example links `modules/catalog/apple/launch/*.swift`. Name the entry type
 by capitalizing the first letter of the module name and appending `Launch`.

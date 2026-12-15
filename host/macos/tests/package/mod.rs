@@ -210,7 +210,7 @@ fn check_app_modules(cache: &Path) {
         app.join("app.json"),
         r#"{
         "app":{"id":"org.example.launchparts","name":"LaunchParts"},
-        "modules":["sample-panel"],
+        "modules":["sample-panel","later-panel"],
         "launch":["reader","gate"],
         "host":{"macos":{"resources":[{"from":"sample","to":"Resources/Example/data.txt"}]}}
     }"#,
@@ -248,8 +248,8 @@ enum GateLaunch: ExactLaunchPart {
     let host = exact_macos::build::build_or_stamp_dev_host_generation(app, cache, Some(3)).unwrap();
     assert!(host.bundle.starts_with(cache.join("app-gen-3")));
     let log = app.join("events");
-    for refuse in [true, false] {
-        let report = app.join("report");
+    for mode in ["--refuse", "--refuse-props", "normal"] {
+        let report = app.join(format!("{mode}.json"));
         let mut cmd = Command::new(&host.executable);
         cmd.current_dir(app)
             .env("CFFIXED_USER_HOME", app)
@@ -260,9 +260,10 @@ enum GateLaunch: ExactLaunchPart {
             ])
             .arg(&report)
             .stdout(fs::File::create(&log).unwrap());
-        if refuse {
-            cmd.arg("--refuse");
-        } else {
+        if mode != "normal" {
+            cmd.arg(mode);
+        }
+        if mode != "--refuse" {
             cmd.args([
                 "--exact-script",
                 "scroll:rows:900;scroll-settle:rows;press:other",
@@ -270,7 +271,7 @@ enum GateLaunch: ExactLaunchPart {
         }
         let status = run_probe_command(&host.executable, &mut cmd);
         let events = fs::read_to_string(&log).unwrap();
-        if refuse {
+        if mode == "--refuse" {
             assert!(!status.success() && !report.exists());
             assert_eq!(events, "sample data\ngate open\nreader closed\n");
         } else {
@@ -283,9 +284,14 @@ enum GateLaunch: ExactLaunchPart {
             );
             assert_eq!(scene["script"]["steps"], 3, "{scene}");
             assert_eq!(scene["window_count"], 2, "{scene}");
+            let recovery = if mode == "--refuse-props" {
+                "panel recovered\n"
+            } else {
+                ""
+            };
             assert_eq!(
                 events,
-                "sample data\ngate open\npanel module closed\nauxiliary module closed\ngate closed\nreader closed\n"
+                format!("sample data\ngate open\n{recovery}panel module closed\nauxiliary module closed\ngate closed\nreader closed\n")
             );
         }
     }

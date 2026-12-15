@@ -17,7 +17,7 @@
 | `1252/single-archive-shared-selector` | One shared Apple Core-product selector (reused by both `apple/tool` and `host/macos/`, `P11`) resolves `(target_triple, sdk, piece, catalogue, cfgs, scene_headers, links_bridge)` and links strictly **one** primary staticlib archive (`session`, `shown`, `inputs`, or `transport` — never two copies of `exact-apple-session`), wiring captured `exact_clock_shown_scroll_quiet` (`apple/inputs/captured.rs`) directly to `CoreEngine::scroll_quiet_interval` under `exact_core_product` (D1, D2). | `cargo test -p exact-macos --test hostless single_archive_recipe_selector_matches_plan_capabilities_and_no_std_hello` | holds |
 | `1252/app-modules` | AppKit admits declared launch parts and app-owned native views with local Swift sources (D1). | `cargo test -p exact-macos --test app_modules` | holds |
 | `1252/bundle-resources` | Bundle resources stay inside the app and cannot replace host files (D1). | `cargo test -p exact-macos --lib resources::tests` | holds |
-| `1252/module-lifetime` | A new development generation starts modules in order, retires views on scroll and unwinds on launch failure (D1). | `cargo test -p exact-macos --test appkit_hardware dev_host_keeps_build_products -- --ignored` | holds |
+| `1252/module-lifetime` | AppKit respects first-frame selection and scene clips, recovers a refused update, retires views on scroll and unwinds launch parts in reverse order (D1). | `cargo test -p exact-macos --test appkit_hardware dev_host_keeps_build_products -- --ignored` | holds |
 | `1252/macos-sdk` | The CLI recognizes a versioned Xcode installation and its developer directory (D1). | `cargo test -p exact-cli --lib macos_sdk_accepts_a_versioned_xcode_bundle` | holds |
 | `1252/package-target` | The builder and checker use the macOS package target (D2). | `cargo test -p exact-cli --test table macos_checks_keyboard_overlay_support_for_the_window_host` | holds |
 | `1252/check-scroll` | The checker accepts AppKit scroll padding and margins (D2). | `cargo test -p exact-cli --test table macos_check_recognizes_native_scroll_padding_and_margins` | holds |
@@ -100,9 +100,15 @@ While AppKit installs a toolbar, its content layout rectangle bounds pointer hit
 
 The [native view recipe](../contract/reference/docs/recipes/native-views.md) describes the
 manifest and Swift entry points. A plan with a custom element selects the Apple module
-host and an AppKit adapter. Each session owns its module. The host checks the mounted
-instance and node generation again when it delivers a queued event. A removal invalidates
-the instance before calling its destructor.
+host and an AppKit adapter. Each session owns its module. A factory marked `firstFrame`
+can create its view during the first apply. Other factories wait until the first scene
+has been acknowledged. The container follows the scene's padding-edge clip. Visible
+overflow never expands its hit area (LLP 1172.008 E4).
+
+The host checks the mounted instance and node generation again when it delivers a
+queued event. A removal invalidates the instance before calling its destructor.
+If `setProps` throws, AppKit refuses the revision. Queued callbacks from that revision
+expire before a whole scene can restore the views.
 
 Launch parts belong to the application delegate. They start once on the main actor
 before any window, session or store opens. A thrown error unwinds earlier parts in reverse

@@ -20,7 +20,7 @@ pub(crate) fn emit(enabled: bool, swift: &mut String) {
         swift.push_str(
             r#"
 @inline(__always) func macNativeView(_ kind: UInt32, _ old: NSView?) -> NSView? { nil }
-@inline(__always) func configureMacNativeView(_ view: NSView, _ host: SessionView, _ node: ExactSceneNode, _ blocked: Bool) -> Bool { false }
+@inline(__always) func configureMacNativeView(_ view: NSView, _ host: SessionView, _ node: ExactSceneNode, _ blocked: Bool) throws -> Bool { false }
 @inline(__always) func retireMacNativeView(_ view: NSView) {}
 @inline(__always) func closeMacNativeViews(_ host: SessionView) {}
 "#,

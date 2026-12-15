@@ -8,13 +8,19 @@ final class PanelModule: ExactModule {
   var scrolled = false
   var removed = false
   var updated = false
+  var refused = false
+  var deferred = false
   var auxiliary = false
 
   override class var views: [String: ExactNativeFactory] {
     [
-      "sample-panel": ExactNativeFactory(for: PanelModule.self) { owner, props, events in
+      "sample-panel": ExactNativeFactory(for: PanelModule.self, firstFrame: true) {
+        owner, props, events in
         Panel(owner, props["phase"]!, events)
-      }
+      },
+      "later-panel": ExactNativeFactory(for: PanelModule.self) { owner, _, events in
+        Panel(owner, "later", events)
+      },
     ]
   }
 
@@ -25,6 +31,7 @@ final class PanelModule: ExactModule {
       return
     }
     precondition(updated, "expected updated props")
+    precondition(deferred, "expected the ordinary panel after first frame")
     precondition(removed, "expected temporary view retirement")
     precondition(scrolled, "expected to scroll beyond the first row")
     precondition(live.isEmpty, "expected all instances to be released")
@@ -49,34 +56,60 @@ final class Panel: ExactNativeInstance {
       owner.scrolled = true
     }
     if phase == "first" {
+      precondition(primaryWindow.firstFrameTime == nil)
       events.intrinsicSize(CGSize(width: 200, height: 120))
       events.message("mounted")
     }
+    if phase == "later" {
+      precondition(primaryWindow.firstFrameTime != nil)
+      owner.deferred = true
+    }
+    if phase == "mounted" {
+      precondition(owner.refused && !owner.updated)
+      owner.updated = true
+      print("panel recovered")
+    }
+  }
+
+  private var primaryWindow: SessionView {
+    NSApp.windows.compactMap { $0.contentView as? SessionView }.first(where: \.isPrimaryWindow)!
   }
 
   override func setProps(_ props: [String: String]) throws {
     precondition(phase == "first" && props["phase"] == "mounted" && !owner.updated)
     precondition(box.window != nil && box.frame.size == CGSize(width: 200, height: 120))
+    let container = box.superview!
+    precondition(!container.clipsToBounds && container.layer?.mask == nil)
+    box.frame = container.bounds.insetBy(dx: -8, dy: -8)
+    precondition(
+      container.hitTest(NSPoint(x: container.frame.minX - 4, y: container.frame.midY)) == nil)
+    box.frame = container.bounds
+    if CommandLine.arguments.contains("--refuse-props") {
+      precondition(!owner.refused)
+      owner.refused = true
+      events.message("stale")
+      throw CocoaError(.userCancelled)
+    }
     owner.updated = true
-    checkRebinding()
+    try checkRebinding()
   }
 
   // Scene row pairing currently excludes native subtrees. Exercise a same-tag,
   // same-props rebind explicitly as well as scroll retirement in the real list.
-  private func checkRebinding() {
+  private func checkRebinding() throws {
     var parent = box.superview
     while let view = parent, !(view is SessionView) { parent = view.superview }
     let session = parent as! SessionView
     let host = NativeViewHost.attached(to: session)!
     let container = SceneNativeViewContainer(frame: .zero)
-    func bind(_ id: UInt32) {
-      container.configure(
+    func bind(_ id: UInt32) throws {
+      try container.configure(
         nodeId: id, tagName: "sample-panel", propsJson: #"{"phase":"reuse"}"#, host: host,
         sessionView: session)
     }
-    bind(1)
+    try bind(1)
     let old = container.instance!
-    bind(2)
+    try bind(2)
     precondition(container.instance !== old && old.view.superview == nil)
     precondition(!owner.live.contains(ObjectIdentifier(old)))
     old.events.message("stale")
@@ -85,7 +118,16 @@ final class Panel: ExactNativeInstance {
 
   override func destroy() {
     precondition(owner.live.remove(ObjectIdentifier(self)) != nil)
-    if phase == "temporary" { owner.removed = true }
+    if phase == "temporary" {
+      let container = box.superview!
+      let mask = container.layer?.mask as? CAShapeLayer
+      precondition(mask?.path?.boundingBox == container.bounds.insetBy(dx: 4, dy: 4))
+      precondition(
+        container.hitTest(NSPoint(x: container.frame.minX + 2, y: container.frame.midY)) == nil)
+      precondition(
+        container.hitTest(NSPoint(x: container.frame.midX, y: container.frame.midY)) != nil)
+      owner.removed = true
+    }
     if phase == "first" { precondition(owner.removed) }
     if phase == "row-0" { owner.firstRowRetired = true }
     events.message("stale")
