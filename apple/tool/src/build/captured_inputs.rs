@@ -315,24 +315,15 @@ impl CapturedInputs {
             "size_t",
             "void *, ExactColumnRect *, size_t",
         );
-        emit(
-            native,
-            "scroll_terms",
-            "bool",
-            "void *, uint64_t, uint32_t, ExactScrollTerms *",
-        );
-        emit(
-            native,
-            "scroll_padding",
-            "bool",
-            "void *, uint64_t, uint32_t, ExactSafeAreaInsets *",
-        );
-        emit(
-            native,
-            "scroll_clearance",
-            "bool",
-            "void *, uint64_t, uint32_t, ExactScrollClearance *",
-        );
+        for (name, output) in [
+            ("scroll_terms", "ExactScrollTerms"),
+            ("scroll_padding", "ExactSafeAreaInsets"),
+            ("scroll_clearance", "ExactScrollClearance"),
+            ("navigation_clearance", "ExactNavigationClearance"),
+        ] {
+            let args = format!("void *, uint64_t, uint32_t, {output} *");
+            emit(native, name, "bool", &args);
+        }
         emit(native, "viewport_cover", "bool", "void *");
         emit(native, "viewport_layout_pass", "uint64_t", "void *");
         emit(self.clock, "live_clock", "bool", "void *, ExactNow");
@@ -1466,6 +1457,7 @@ mod turn_record_selection {
             "exact_session_scroll_terms",
             "exact_session_scroll_padding",
             "exact_session_scroll_clearance",
+            "exact_session_navigation_clearance",
             "exact_session_take_window_intent",
             "exact_session_sync_auth_fence",
             "exact_session_export_nav",

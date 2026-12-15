@@ -155,6 +155,16 @@ apple_scroll_query!(
         any(not(feature = "captured-archive"), exact_apple_canvas),
         no_mangle
     ),
+    exact_session_navigation_clearance,
+    Session,
+    navigation_clearance,
+    NavigationClearance
+);
+apple_scroll_query!(
+    cfg_attr(
+        any(not(feature = "captured-archive"), exact_apple_canvas),
+        no_mangle
+    ),
     exact_session_scroll_clearance,
     Session,
     scroll_clearance,
@@ -308,6 +318,13 @@ macro_rules! viewport_entries {
             $crate::captured_session::Session<$engine>,
             scroll_clearance,
             $crate::ScrollClearance
+        );
+        $crate::apple_scroll_query!(
+            export_name = concat!($prefix, "navigation_clearance"),
+            exact_session_navigation_clearance,
+            $crate::captured_session::Session<$engine>,
+            navigation_clearance,
+            $crate::NavigationClearance
         );
 
         /// # Safety

@@ -205,16 +205,26 @@ final class MacRouteSheet: NSWindow {
         self.sheetParent != nil
       else { return }
       let cover = host.window?.styleMask.contains(.fullSizeContentView) == true
-      let status = host.routeOwners.update(host, id, content: self.pane, cover: cover)
-      if status > 0 && !macCoreOffMain { host.take() }
+      self.report(host, id, content: self.pane, cover: cover)
+    }
+  }
+
+  private func report(
+    _ host: SessionView, _ id: ExactContentOwnerId, content: NSView?, cover: Bool
+  ) {
+    guard let status = host.routeOwners.update(host, id, content: content, cover: cover),
+      !macCoreOffMain
+    else { return }
+    if status > 0 {
+      host.take()
+    } else if status == 0 {
+      refreshNavigationInsets(host, route: id.node)
     }
   }
 
   private func releasePage(_ host: SessionView, _ id: ExactContentOwnerId) {
     if host.detachRoute(id, from: pane) {
-      if host.routeOwners.update(host, id, content: nil, cover: false) > 0 && !macCoreOffMain {
-        host.take()
-      }
+      report(host, id, content: nil, cover: false)
     }
   }
 

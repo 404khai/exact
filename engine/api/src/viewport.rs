@@ -42,6 +42,16 @@ pub struct ScrollClearance {
     pub credit: SafeAreaInsets,
 }
 
+/// Matching inset reads in physical top, right, bottom, left bit order.
+/// A zero measurement still identifies the source of the padding.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct NavigationClearance {
+    pub padding: SafeAreaInsets,
+    pub credit: SafeAreaInsets,
+    pub edges: u8,
+}
+
 /// One viewport segment in CSS points (preserving fractional widths such as `455.5`).
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq)]

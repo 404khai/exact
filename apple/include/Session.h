@@ -145,6 +145,12 @@ typedef struct {
   ExactSafeAreaInsets padding, credit;
 } ExactScrollClearance;
 bool exact_session_scroll_clearance(void *, uint64_t, uint32_t, ExactScrollClearance *);
+// Matching padding reads, in top, right, bottom, left bit order.
+typedef struct {
+  ExactSafeAreaInsets padding, credit;
+  uint8_t edges;
+} ExactNavigationClearance;
+bool exact_session_navigation_clearance(void *, uint64_t, uint32_t, ExactNavigationClearance *);
 
 #ifdef NATIVE_HINTS
 typedef struct { float x, y, width, height; } ExactSegmentRect;

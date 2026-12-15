@@ -1341,7 +1341,7 @@ impl LayoutDriver for CoreLayoutDriver {
         self.update_env(env)
     }
 
-    fn scroll_padding(&self, id: SlotId) -> ([i32; 4], [i32; 4]) {
+    fn scroll_padding(&self, id: SlotId) -> ([i32; 4], [Option<i32>; 4]) {
         self.settled_padding(id).unwrap_or_default()
     }
 
