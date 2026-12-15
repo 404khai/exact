@@ -295,7 +295,9 @@ scaled frame and keeps the original layout size in its bounds. The same
 coordinate conversion then applies to descendants, drawing and hit testing.
 Changing the safe area can resize the card. Apply its new transform in the
 same placement pass without measuring the contents again. In a split
-outlet, add the horizontal transform to the column origin. Read the
+outlet the scene already includes the column origin (LLP 1212.003 D1).
+Apply the transform once during ordinary placement. Route visibility
+only hides or reveals the placed view. Read the
 logical width from the bounds so repeated updates never accumulate
 a previous offset.
 
@@ -771,6 +773,8 @@ A worker has no presented viewport row before open. When the first unconditional
 `worker_opens_only_a_literal_cover_root_before_the_first_frame` checks link selection. The `mail::spring_loaded_drop` tests require a full-size content view at launch and compare the first collection link with AppKit’s safe edge before starting the drag. A later toolbar can change that edge. Read the window again after the toolbar changes. AppKit can lay out the window synchronously while the host applies a scene. Coalesce those viewport requests until the host acknowledges or refuses that scene. A button caption measurement can take a second scene during acknowledgement. Keep the pending request until the outermost application returns. Ask AppKit for layout then, so the host reads the settled edges and can take the resulting revision. A resize during application can otherwise leave the new field under the toolbar even after the session accepts the new inset.
 
 The session view supplies all four edges from `NSView.safeAreaInsets`. Observe changes to schedule layout even when the bounds stay fixed. At startup and during layout, send size, font and edges together through the session’s `resize_with_insets` entry point. Skip a sample equal to the last accepted one. A refused sample remains eligible for retry. Open once the first report succeeds. Resample before leaving layout if opening first reveals cover. This lets content such as the shop header use `env(safe-area-inset-top)` without measuring a title bar or toolbar.
+
+A style that reads a local or window safe-area inset also selects this observer. A window can have additional insets at a fixed size with its ordinary title bar. Leave the window style alone unless the fit requests cover. Inspect the style expression’s string operands, including conditional branches. Text labels and keyboard-only reads do not select the observer. A name supplied entirely at runtime requires an explicit fit to select reporting. Check selection in `inset_reads_select_appkit_samples_without_changing_window_style` and vary the insets in both `header_search` window tests.
 
 Plans without viewport support and the size-only local origin archive retain the size callback. They install no observer.
 

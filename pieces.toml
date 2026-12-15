@@ -361,6 +361,7 @@ grow = [
   [1935, "Map numeric ranges into their results, update selected rows by key and share fixed text across accepted turns (LLP 1172.011 E4, E10)."],
   [1, "Keep the projection API for HTML escaping after moving it to the web sanitizer (LLP 1191 D2.4)."],
   [165, "Publish independent viewport size choices as media rules and keep mixed reads in one turn (LLP 1172.011 E3)."],
+  [42, "Select the app-owned file picker independently of resources and deliver file changes to the surviving input after the module loads."],
 ]
 
 [[piece]]
@@ -1150,6 +1151,7 @@ grow = [
   [14, "Expose the navigation padding sources with their measured clearance. LLP 1245.000."],
   [2, "Keep unmatched select values visible and check action ownership when the menu changes (LLP 1258.003)."],
   [10, "Keep displayed subtree shadows in the exit image and discard partial hierarchy captures."],
+  [18, "Share safe-area style selection between UIKit and AppKit. LLP 1252 D3."],
 ]
 
 [[piece]]
@@ -1732,6 +1734,7 @@ grow = [
   [80, "Route AppKit keys across live handlers until a committed action stops propagation (LLP 1190 C10)."],
   [61, "Keep symbols out of dynamic steps and check jump resolution, numeric operands and read failures (LLP 1190)."],
   [17, "Remove shape metrics from paint inputs, companion rows and admission in products without vectors (LLP 1177.019)."],
+  [14, "Place AppKit split entries at their physical column origin. LLP 1212.003 D1."],
 ]
 
 [[piece]]
@@ -3413,6 +3416,7 @@ grow = [
   [23, "Refresh the measured sheet scroll clearance without a scene. LLP 1252 D3."],
   [16, "Allow a focused multiline editor to paste plain text with Shift-Command-V (LLP 1253.001 D1)."],
   [224, "Bind a routed header search to its AppKit toolbar editor. LLP 1252 D3."],
+  [-29, "Use scene positions for split entries and remove the second placement. LLP 1252 D3."],
 ]
 
 [[piece]]

@@ -62,5 +62,8 @@ component App:
                   text "Hide"
             button press=toggle testId="neighbor":
               text "Toggle"
-            button press=swap testId="swap":
-              text "Swap"
+            column position="absolute" inset=0 pointer-events="none"
+              padding-left="var(--exact-safe-area-inset-left)" padding-right="var(--exact-safe-area-inset-right)"
+              column flex=1 position="relative" pointer-events="none" testId="safe-detail":
+                button press=swap testId="swap" aria-label="Swap" position="absolute" right=16 bottom=16 width=74 height=46 pointer-events="auto":
+                  text "Swap"

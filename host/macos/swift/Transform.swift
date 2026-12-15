@@ -19,11 +19,9 @@ extension ExactSceneTransform {
   }
 }
 
-func macRouteTransform(_ snapshot: Snapshot, _ id: UInt32, _ size: CGSize) -> (
-  hidden: Bool, x: CGFloat
-) {
-  guard let row: ExactSceneTransform = snapshot.row(id, .transform) else { return (false, 0) }
-  return (row.scale == 0, row.offset(size).x)
+func macRouteCollapsed(_ snapshot: Snapshot, _ id: UInt32) -> Bool {
+  let row: ExactSceneTransform? = snapshot.row(id, .transform)
+  return row?.scale == 0
 }
 
 // Consult the old snapshot before replacing it. Only a collapsed subtree
