@@ -20,6 +20,20 @@ pub struct IosAdmissionRefusal {
     pub binding: Option<exact_plan::BindingsId>,
 }
 
+impl IosAdmissionRefusal {
+    /// Preserve a compiler-selected operand while mapping the other refusals to their nodes.
+    pub fn sites(&self) -> BTreeSet<exact_core_plan::AdmissionSite> {
+        use exact_core_plan::AdmissionSite::{Node, NodeBinding};
+        self.nodes
+            .iter()
+            .map(|&node| match self.binding {
+                Some(id) => NodeBinding(node, id),
+                None => Node(node),
+            })
+            .collect()
+    }
+}
+
 /// Maps well-known refused admission keys to concrete author guidance (`LLP 1258.003` D4.3).
 pub fn format_refusal_guidance(raw: &str) -> (Option<String>, Option<String>) {
     for (key, hint) in [
