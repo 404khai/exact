@@ -19,6 +19,7 @@ pub(crate) struct Readers {
 }
 
 struct Reader {
+    live_only: bool,
     region: RegionsId,
     key: Vec<usize>,
     field: Vec<usize>,
@@ -133,6 +134,18 @@ impl Readers {
         map: &contract::SourceMap,
         app: &Path,
     ) -> Result<(), Box<exact_diag::Diagnostic>> {
+        // Baked rows replace the entire item with [key, children]. A sibling,
+        // guard or test ID still needs the original item.
+        for (&site, reader) in &self.readers {
+            if reader.live_only && answer(plan, reader).is_some() {
+                return Err(refusal(
+                    site,
+                    "extended row needs a live resource",
+                    map,
+                    app,
+                ));
+            }
+        }
         // Keep baked rows on the parser-free path, even with the opt-in.
         let live = replies.live && !crate::static_pages::has_static_pages(plan);
         for (site, reader) in self
@@ -182,7 +195,7 @@ impl Authored<'_> {
             })
     }
 
-    fn check(&mut self, site: usize, region: RegionsId, resource: bool) -> Result<(), String> {
+    fn check(&mut self, site: usize, region: RegionsId, resource: bool) -> Result<bool, String> {
         let (node_file, (node_span, _)) =
             self.map.node(site).ok_or("text is not a row field path")?;
         let (file, (span, _)) = self
@@ -225,6 +238,12 @@ impl Authored<'_> {
         if written_path(key) != Some(var) {
             return Err(KEY.into());
         }
+        if live
+            && file == node_file
+            && !matches!(body.as_slice(), [Node::Element { span, .. }] if *span == node_span)
+        {
+            return live_row(body, node_span, var).map(|()| true);
+        }
         let [node] = body.as_slice() else {
             return Err(SECOND.into());
         };
@@ -253,8 +272,61 @@ impl Authored<'_> {
         {
             return Err("text is not a row field path".into());
         }
-        Ok(())
+        Ok(false)
     }
+}
+
+// The normal live renderer handles the layout, condition and plain text.
+// Only the one direct field at the selected site gets the Markdown reader.
+fn live_row(body: &[Node], site: Span, var: &str) -> Result<(), String> {
+    let body = match body {
+        [Node::Element {
+            tag,
+            attrs,
+            children,
+            ..
+        }] if matches!(tag.as_str(), "column" | "row")
+            && attrs.iter().all(|attr| {
+                matches!(attr.name.as_str(), "gap" | "padding")
+                    && matches!(attr.value, Expr::Number(..))
+            }) =>
+        {
+            children
+        }
+        _ => body,
+    };
+    let plain = |node: &Node| {
+        matches!(node,
+            Node::Element { tag, positional, attrs, children, .. }
+            if tag == "text" && attrs.is_empty() && children.is_empty()
+                && matches!(positional.as_slice(), [expr] if matches!(expr, Expr::Str(..)) || written_path(expr) == Some(var))
+        )
+    };
+    let mut found = false;
+    for node in body {
+        if plain(node) {
+            continue;
+        }
+        let selected = match node {
+            Node::When {
+                then, otherwise, ..
+            } if otherwise.iter().all(plain) => {
+                let [text] = then.as_slice() else {
+                    return Err(SECOND.into());
+                };
+                text
+            }
+            _ => node,
+        };
+        if !matches!(selected, Node::Element { span, tag, positional, children, .. }
+            if *span == site && tag == "text" && children.is_empty()
+                && positional.first().and_then(written_path) == Some(var))
+        {
+            return Err(SECOND.into());
+        }
+        found = true;
+    }
+    found.then_some(()).ok_or_else(|| SECOND.into())
 }
 
 fn derive_refusal(name: &str) -> String {
@@ -319,21 +391,28 @@ fn inspect(
         }
         .into());
     };
-    authored.check(site, region, base.op == Opcode::LoadResource)?;
+    let mut live_only = authored.check(site, region, base.op == Opcode::LoadResource)?;
     let node = plan.node(NodesId(site as u32));
     if !node.handlers.is_empty() {
         return Err("row has a handler; attach the handler outside the Markdown loop".into());
     }
-    if node
-        .bindings
-        .iter()
-        .map(|id| plan.binding(id))
-        .any(|binding| {
-            !source_binding(true, &binding)
-                && crate::expr::constant(plan, binding.expr, &Scope::default()).is_none()
-        })
-    {
-        return Err("row has a bound property; give the Markdown text constant properties".into());
+    for id in node.bindings.iter() {
+        let binding = plan.binding(id);
+        if source_binding(true, &binding)
+            || crate::expr::constant(plan, binding.expr, &Scope::default()).is_some()
+        {
+            continue;
+        }
+        if authored.live
+            && binding.kind == exact_plan::BindingKind::Prop
+            && binding.id == exact_kernel_style::PropId::TestId as u16
+        {
+            live_only = true;
+        } else {
+            return Err(
+                "row has a bound property; give the Markdown text constant properties".into(),
+            );
+        }
     }
     let (item, key) = path(plan, loop_row.key).ok_or(KEY)?;
     if item.op != Opcode::LoadItem || item.args[0] != 0 || key.is_empty() {
@@ -344,10 +423,11 @@ fn inspect(
         Opcode::LoadSlot => Err("list comes from state".into()),
         Opcode::LoadDerive => Err(derive_refusal(plan.str(plan.derives[index].name))),
         Opcode::LoadBound => Err("list comes from a match binding".into()),
-        Opcode::LoadResource if !plan.resources[index].gate.is_empty() => {
+        Opcode::LoadResource if !authored.live && !plan.resources[index].gate.is_empty() => {
             Err("resource has a gate".into())
         }
         Opcode::LoadResource if !list.is_empty() => Ok(Reader {
+            live_only: live_only || !plan.resources[index].gate.is_empty(),
             region,
             key,
             field,
