@@ -515,6 +515,37 @@ fn mac_full_speed_return_keeps_the_fast_window_across_a_quiet_turn() {
 
 #[cfg(exact_host_appkit)]
 #[test]
+fn mac_quiet_turn_preserves_loaded_rows_past_a_viewport_from_the_edge() {
+    let mut s = dense_mac_list();
+    let id = s.target("window").unwrap();
+    settle(&mut s, id, 0.);
+    for (edge, direction) in [(0., 1.), (904., -1.)] {
+        let at = |distance: f64| edge + direction * distance;
+        for distance in [707., 587., 467., 347., 227., 107.] {
+            settle(&mut s, id, at(distance));
+        }
+        let before = mounted_rows(&s, id);
+        let (lo, hi) = s.window_quiet_interval(id).unwrap();
+        assert!(lo <= edge && edge <= hi);
+        // The edge was quiet. The first full step back looks like four
+        // points, and two more steps can arrive before the next reply.
+        settle(&mut s, id, at(111.));
+        let rows = mounted_rows(&s, id);
+        for distance in [222., 333.] {
+            let start = at(distance) as usize;
+            for i in start / 5..(start + 96).div_ceil(5) {
+                assert!(before.contains(&i), "approach missed row {i}");
+                assert!(rows.contains(&i), "dropped row {i} on departure");
+            }
+        }
+        assert!(rows.iter().all(|i| before.contains(i)), "mounted new rows");
+        settle(&mut s, id, at(121.));
+        assert!(mounted_rows(&s, id).len() <= 59, "release on a slow step");
+    }
+}
+
+#[cfg(exact_host_appkit)]
+#[test]
 fn mac_second_turn_keeps_the_edge_ready_in_both_directions() {
     let mut s = dense_mac_list();
     let id = s.target("window").unwrap();
