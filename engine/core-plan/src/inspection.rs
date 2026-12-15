@@ -1016,6 +1016,12 @@ pub(super) fn inspect_selected<const DATA: bool, const SELECT: u32>(
             {
                 mapped("handlers.submit-target".into(), 1);
             }
+            if h.event == exact_plan::EventKind::Error
+                && lookup("handlers.event.error").is_some()
+                && name != Some("Image")
+            {
+                mapped("handlers.error-target".into(), 1);
+            }
             if h.event == exact_plan::EventKind::Refresh
                 && lookup("handlers.event.refresh").is_some()
                 && !is_refresh_owner(n.node_type)

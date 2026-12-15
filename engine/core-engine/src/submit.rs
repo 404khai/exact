@@ -666,6 +666,7 @@ where
                         | exact_scene::NativeEvent::ControlInput
                         | exact_scene::NativeEvent::ControlChange
                         | exact_scene::NativeEvent::Load
+                        | exact_scene::NativeEvent::ImageError
                         | exact_scene::NativeEvent::Message
                         | exact_scene::NativeEvent::Submit
                         | exact_scene::NativeEvent::Refresh
