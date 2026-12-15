@@ -502,7 +502,7 @@ grow = [
   [7, "Generate typography edge and trim cases from the kernel enums (LLP 1172.001 E11)."],
   [62, "Keep only the active projected header eligible for document titles and test competing covers. LLP 1172.023.000 R8."],
   [115, "Resolve physical edges once per display with incremental parent fractions (LLP 1172.001 E12)."],
-  [1, "Generate the kernel border style enum alongside the scene records for patterned sides (LLP 1172.023.000)."],
+  [3, "Generate the kernel border style enum only for catalogues with a pattern row (LLP 1172.023.000)."],
 ]
 
 [[piece]]
