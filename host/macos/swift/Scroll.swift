@@ -362,6 +362,12 @@ final class SceneScrollView: NSScrollView {
   private var creditLimit = NSEdgeInsets()
   private var documentPadding = NSEdgeInsets()
   private var navigationGeneration: UInt32?
+  private var navigationRows = 0
+
+  private var atVerticalEnd: Bool {
+    let range = contentView.scrollRange
+    return range.height > 0 && contentView.bounds.minY >= range.maxY - 1e-7
+  }
 
   // AppKit can lay out a resized document before its new padding arrives.
   // Keep the original clip coordinates independent of intermediate insets.
@@ -393,6 +399,7 @@ final class SceneScrollView: NSScrollView {
     defer {
       beforeResize = nil
       navigationGeneration = primary ? listAnchor?.generation : nil
+      navigationRows = listRowCount
     }
     guard
       self.primary != primary || !NSEdgeInsetsEqual(self.creditLimit, creditLimit)
@@ -448,10 +455,16 @@ final class SceneScrollView: NSScrollView {
     let policy = automaticallyAdjustsContentInsets != automatic
     let topChanged = credit.top != scrollerInsets.top || inset.top != contentView.contentInsets.top
     if topChanged, isLiveScrolling, let previous, let anchor = listAnchor,
-      anchor.generation == navigationGeneration, anchor.liveStart == nil
+      anchor.generation == navigationGeneration
     {
-      let start = readingStart(previous.top)
-      listAnchor?.liveStart = start
+      if anchor.liveStart == nil {
+        let start = readingStart(previous.top)
+        listAnchor?.liveStart = start
+      }
+      // A taller native inset can extend the range at fixed document height.
+      if inset.top > contentView.contentInsets.top, navigationRows == listRowCount, atVerticalEnd {
+        pendingEndGeneration = anchor.generation
+      }
     }
     let restore =
       !isLiveScrolling
@@ -756,8 +769,7 @@ final class SceneScrollView: NSScrollView {
     if prev != target || correction != 0 || paddingChanged {
       let position = contentView.scrollPosition
       if primary && !isLiveScrolling { beforeResize = ClipPosition(self) }
-      let end = contentView.scrollRange
-      let reached = end.height > 0 && contentView.bounds.minY >= end.maxY - 1e-7
+      let reached = atVerticalEnd
       if prev != target { flippedDoc.frame = CGRect(origin: .zero, size: target) }
       if correction != 0 {
         pendingShift = 0

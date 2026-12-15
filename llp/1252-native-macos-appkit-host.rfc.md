@@ -449,6 +449,12 @@ values. When both match, follow the keyed edit even if the toolbar
 moved temporarily. Otherwise keep the end pinned unless the reader
 moved away.
 
+An increase in the clip’s top inset can extend the scroll range without
+changing the document height. Check the end before applying the inset.
+For the same list and row count, settle at the new end on release. A
+move away, an append or a replacement cancels this adjustment. Exercise
+each case at fixed height in the navigation inset test.
+
 The two Mac scroll action tests swap 24 points of padding between the
 ends, reveal a distant key and remove the padding. Check the position
 and signed offset in every scroll callback. The navigation inset test

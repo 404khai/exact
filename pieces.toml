@@ -3110,6 +3110,7 @@ grow = [
   [10, "Report the size of a retained image to each new generation without redrawing matching pixels (LLP 1252 section 8)."],
   [10, "Reserve larger label cache entries for text inside the stationary Mac scroll clip (LLP 1252 section 9)."],
   [75, "Keep a virtual list at its AppKit reading position through toolbar clearance and live padding changes. LLP 1252 D3."],
+  [12, "Keep a pinned list at the end of an inset change at fixed document height. LLP 1252 D3."],
 ]
 
 [[piece]]
