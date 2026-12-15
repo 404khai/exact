@@ -1644,6 +1644,7 @@ grow = [
   [11, "Spread growth of the dense AppKit list buffer across two fast refills (LLP 1190 C10)."],
   [41, "Select the built-in or package clipboard admission check only for products that declare it."],
   [13, "Keep measured rows through accelerating returns in dense AppKit lists and split the next refill (LLP 1190 C10)."],
+  [258, "Drive each windowed list's placement planner before publication, publish its requests and read host answers (LLP 1172.002.001 D1, D2, D3)."],
 ]
 
 [[piece]]
@@ -3381,3 +3382,10 @@ check = "cargo test --manifest-path game/Cargo.toml -p chronobounce"
 seeded = "cargo test --manifest-path game/Cargo.toml -p chronobounce seeded_"
 interface = "game/fixtures/chronobounce/src/lib.rs"
 ceiling = 2000
+
+[[piece]]
+path = "engine/scroll-placement"
+check = "cargo test -p exact-scroll-placement"
+seeded = "cargo test -p exact-scroll-placement seeded_"
+interface = "engine/scroll-placement/src/lib.rs"
+ceiling = 320

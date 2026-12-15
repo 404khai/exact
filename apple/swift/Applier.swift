@@ -384,6 +384,7 @@ final class SessionView: UIView {
         }
         var committed = false
         defer { if !committed { exact_session_free(raw) } }
+        enableListPlacement(raw)
         func rawError() -> String { stringBytes { exact_session_error(raw, $0) } }
         #if DEVELOPMENT
           guard let table = Bundle.main.url(forResource: "hello", withExtension: "sites") else {
@@ -815,6 +816,7 @@ private func closeAuthHost<T: UIView>(_: T) {}
   content
 }
 @inline(__always) private func closeScrollEdgeHost<T: UIView>(_: T) {}
+@inline(__always) private func enableListPlacement<T>(_: T) {}
 @inline(__always) private func closeRefreshHost<T: UIView>(_: T) {}
 @inline(__always) private func closeMotionHost<T: UIView>(_: T) {}
 @inline(__always) private func closeTabBarHost<T: UIView>(_: T) {}

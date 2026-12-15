@@ -72,6 +72,9 @@ pub use sites::{
     ancestor_nodes, bound_overflow, bound_overflows, button_box, clock_minutes, needs_clips, Site,
 };
 pub mod visibility;
+pub use exact_scroll_placement::{
+    Ack as PlacementAck, Payload as PlacementPayload, Request as PlacementRequest,
+};
 #[cfg(not(exact_core_no_std))]
 pub use state::hooks::{ActionHook, CanonicalPlanOptions, RootSettings};
 pub use state::{
@@ -79,6 +82,7 @@ pub use state::{
     Admitted, CarryReport, OwnerBlock, Session, TabGuardVerdict, TerminalCarry, WindowFeedback,
     MAX_CLOCK,
 };
+pub use state::{PLACEMENT_PIXEL, PLACES};
 pub use vocab::Column as StyleColumn;
 
 /// A single observation of a mounted list, shared by direct and worker presentation.

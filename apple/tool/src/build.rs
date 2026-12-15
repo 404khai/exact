@@ -84,6 +84,7 @@ pub(crate) mod images;
 pub use images::plan_uses_image_load;
 mod origin;
 pub use origin::{admit_ios_collection, collection_declaration_range};
+mod list_placement;
 mod origin_product;
 pub use origin_product::{
     build as build_origin_product, build_probe as build_origin_probe, build_target_origin_archive,
@@ -863,6 +864,9 @@ fn build_at(
             &mut registry,
         );
         input_catalogue = selected_inputs.is_some();
+        let captured = selected_inputs.is_some() && origin.is_none();
+        let placement =
+            list_placement::select(&plan, captured, companion, resident.is_some(), &mut sources)?;
         if let Some(selected) = selected_inputs.filter(|_| origin.is_none()) {
             if !app_worlds.is_empty() {
                 selected.emit_worlds(&mut header, &mut registry);
@@ -883,6 +887,9 @@ fn build_at(
                     worker: worker_engine,
                 },
             );
+            if placement {
+                list_placement::emit(selected.prefix(), &mut header, &mut registry);
+            }
         }
         if authored_inert && !accessibility {
             sources.push(root().join("apple/swift/Accessibility.swift"));

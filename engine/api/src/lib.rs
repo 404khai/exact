@@ -55,6 +55,39 @@ pub fn scroll_observation(
     (record, value)
 }
 
+/// A host's answer to a list's placement request, or with sequence 0 the input
+/// epoch a gesture began (LLP 1172.002.001 D2). `applied` is the run's total the
+/// host has applied, and `offset` its observed position.
+#[cfg(exact_native)]
+#[allow(clippy::too_many_arguments)]
+pub fn placement_observation(
+    session: u64,
+    generation: u32,
+    target: exact_scene::Target,
+    [sequence, epoch, run]: [u32; 3],
+    applied: f64,
+    offset: f64,
+    cancelled: bool,
+) -> (Observation, Vec<u8>) {
+    let value = format!(
+        "{sequence} {epoch} {run} {applied} {offset} {}",
+        u8::from(cancelled)
+    )
+    .into_bytes();
+    let record = Observation {
+        session,
+        generation,
+        revision: target.revision,
+        node: target.node,
+        node_generation: target.generation,
+        kind: Observed::Placement as u32,
+        phase: Phase::Completed as u32,
+        value_count: value.len() as u32,
+        ..Observation::default()
+    };
+    (record, value)
+}
+
 /// Slice and validate the UTF-8 text payload addressed by a scene [`Observation`].
 #[inline(always)]
 pub fn observation_text(record: Observation, value: &[u8]) -> Result<&str, Verdict> {

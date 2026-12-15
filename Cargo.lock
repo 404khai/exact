@@ -1680,6 +1680,7 @@ dependencies = [
  "exact-plan",
  "exact-scene",
  "exact-schema",
+ "exact-scroll-placement",
  "libm",
  "serde_json",
 ]
@@ -2920,6 +2921,10 @@ dependencies = [
  "serde_json",
  "sha2 0.10.9",
 ]
+
+[[package]]
+name = "exact-scroll-placement"
+version = "0.1.0"
 
 [[package]]
 name = "exact-sdui-host"

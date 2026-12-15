@@ -16,6 +16,7 @@ exact-core-data = { path = "../core-data" }
 exact-plan = { path = "../../plan" }
 exact-num = { path = "../../num" }
 exact-schema = { path = "../../kernel/schema" }
+exact-scroll-placement = { path = "../scroll-placement" }
 
 [target.'cfg(not(exact_core_no_std))'.dependencies]
 exact-motion = { path = "../../motion" }
