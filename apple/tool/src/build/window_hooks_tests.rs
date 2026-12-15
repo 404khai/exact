@@ -205,6 +205,11 @@ fn development_templates_link_the_native_effects_a_stamped_plan_can_use() {
     assert_eq!(readers(&painted, false, false, false), files[3..]);
     assert_eq!(readers(&plain, false, true, false), files);
     assert_eq!(readers(&plain, false, false, true), files);
+    let inset = contract::compile(
+        "component App:\n  view:\n    list listStyle=\"inset-grouped\":\n      section:\n        text \"Entry\"\n",
+    )
+    .unwrap();
+    assert!(!readers(&inset, false, false, false).contains(&"BorderPatterns.swift"));
     let mixed = contract::compile(
         r##"component App:
   view:

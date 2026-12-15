@@ -1737,7 +1737,7 @@ grow = [
   [17, "Remove shape metrics from paint inputs, companion rows and admission in products without vectors (LLP 1177.019)."],
   [14, "Place AppKit split entries at their physical column origin. LLP 1212.003 D1."],
   [8, "Publish a border pattern row only for sides that draw dots or dashes (LLP 1172.023.000)."],
-  [33, "Select the patterned border reader for open styles and plans that draw dots or dashes."],
+  [19, "Expand implied style metrics before selecting the border painter for open, dotted or dashed styles."],
 ]
 
 [[piece]]
