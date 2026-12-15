@@ -339,6 +339,7 @@ grow = [
   [5, "Expose the game send refusal code on its world resource and the original error on the canvas (LLP 1183.011 B9)."],
   [19, "Correlate game send refusals and wake the current Contract canvas once when input capacity returns (LLP 1183.011 B9)."],
   [3, "Watch the web TypeScript entry and its relative imports through publication (LLP 1199 D4)."],
+  [15, "Keep date and time values in the native control session from the first edit through publication (LLP 1172.011.000 D2)."],
 ]
 
 [[piece]]
