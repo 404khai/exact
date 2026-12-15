@@ -16,6 +16,7 @@ func suppressLayerActions(_ layer: CALayer) {
 final class SceneScroll: SceneScrollBase {
   weak var host: SessionView?
   var hasClipMask = false
+  var topPaintRank: CGFloat = 0
   var hasFocusableChildren = false
   override var bounds: CGRect {
     didSet {
@@ -105,8 +106,7 @@ func sceneHit(_ view: UIView, _ point: CGPoint, _ event: UIEvent?) -> UIView? {
   var scrollSurface: UIView?
   if !clipped {
     let subviews = view.subviews
-    let firstZ = subviews.first?.layer.zPosition ?? 0
-    if subviews.count > 1 && subviews.contains(where: { $0.layer.zPosition != firstZ }) {
+    if subviews.count > 1 && subviews.contains(where: { $0.layer.zPosition != 0 }) {
       let ordered = subviews.enumerated().sorted { a, b in
         let (za, zb) = (a.element.layer.zPosition, b.element.layer.zPosition)
         return za == zb ? a.offset > b.offset : za > zb
@@ -292,10 +292,43 @@ extension SessionView {
     inkCache[k] = c
     return c
   }
+  // UIKit samples the front content at zero for its scroll edges. Positive
+  // depths cover the edge, and moving the entire stack below zero changes
+  // its material. Translate each scroll's ranks by the highest positive one.
+  func preparePaintOrder(_ snapshot: Snapshot, changed: Set<Int64>?) -> Set<Int64> {
+    var stacked = Set<Int64>()
+    if #available(iOS 26.0, *) {
+      if let changed {
+        for id in changed where id >= 0 {
+          if let scroll = views[UInt32(id)] as? SceneScroll, scroll.topPaintRank != 0 {
+            // Reset all siblings even when the last positioned child left.
+            stacked.insert(id)
+            scroll.topPaintRank = 0
+          }
+        }
+      } else {
+        for case let scroll as SceneScroll in views.values { scroll.topPaintRank = 0 }
+      }
+    }
+    for id in paintOrderNodes {
+      var at = snapshot.parent(id)
+      while at >= 0 && views[UInt32(at)] == nil { at = snapshot.parent(UInt32(at)) }
+      if let changed, !changed.contains(at) { continue }
+      stacked.insert(at >= 0 ? at : -1)
+      if #available(iOS 26.0, *), at >= 0, let scroll = views[UInt32(at)] as? SceneScroll,
+        let order: ExactScenePaintOrder = snapshot.row(id, .paintorder)
+      {
+        scroll.topPaintRank = max(scroll.topPaintRank, CGFloat(order.rank))
+      }
+    }
+    return stacked
+  }
+
   // A transparent positioned wrapper can share its parent's UIKit container.
   // Follow only the same viewless chain as placement. Its first rank applies
   // to an unranked child. A mounted parent starts a new sibling list.
   func mountedRank(_ id: UInt32, _ snapshot: Snapshot) -> CGFloat {
+    guard !paintOrderNodes.isEmpty else { return 0 }
     var node = id
     var rank: CGFloat?
     while true {
@@ -305,10 +338,8 @@ extension SessionView {
       guard let parent = UInt32(exactly: snapshot.parent(node)) else { return rank ?? 0 }
       if let owner = views[parent] {
         let z = rank ?? 0
-        guard #available(iOS 26.0, *), owner is SceneScroll else { return z }
-        // UIKit composites its edge at zero. Keep all content behind it,
-        // with positive ranks above ordinary siblings and ties in mount order.
-        return z <= 0 ? z - 1 : -1 / (z + 1)
+        guard let scroll = owner as? SceneScroll else { return z }
+        return z - scroll.topPaintRank
       }
       node = parent
     }

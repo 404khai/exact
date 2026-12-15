@@ -295,23 +295,29 @@ struct StyleHitTestMain {
       host.views[5] = scroll
       host.layers[2] = backing
       scene.parents = [1: 5, 2: 3, 3: 4, 4: 5]
-      host.applyPaintOrder(1, scene)
-      let plain = elevated.layer.zPosition
+      check(host.applyPaintOrder(1, scene) == 0, "ordinary content changed native edge sampling")
       scene.ranks[4] = .init(node: 4, rank: 1)
       host.paintOrderNodes.insert(4)
-      host.applyPaintOrder(2, scene)
-      let positioned = lower.layer.zPosition
-      check(positioned < 0, "positioned content obscures the native scroll edge")
+      _ = host.preparePaintOrder(scene, changed: nil)
+      let plain = host.applyPaintOrder(1, scene)
+      let positioned = host.applyPaintOrder(2, scene)
+      check(positioned == 0, "positioned content obscures the native scroll edge")
       check(plain < positioned && backing.zPosition == positioned, "scroll order lost a layer")
       check(scroll.hitTest(CGPoint(x: 60, y: 60), with: nil) === lower, "scroll content lost its tap")
       scene.ranks[1] = .init(node: 1, rank: -2)
       host.paintOrderNodes.insert(1)
       check(host.applyPaintOrder(1, scene) < plain, "negative scroll rank moved forward")
       scene.ranks[1]?.rank = 200
+      _ = host.preparePaintOrder(scene, changed: [5])
       let front = host.applyPaintOrder(1, scene)
-      check(front > positioned && front < 0, "authored elevation escaped the scroll content")
+      check(front == 0 && host.applyPaintOrder(2, scene) < front, "scroll order did not follow a new maximum")
+      check(scroll.hitTest(CGPoint(x: 60, y: 60), with: nil) === elevated, "tap ignored the new maximum")
       host.views[3] = UIView()
       check(host.applyPaintOrder(2, scene) == 0, "scroll rank crossed a mounted parent")
+      host.paintOrderNodes.removeAll()
+      scene.ranks.removeAll()
+      check(host.preparePaintOrder(scene, changed: [5]).contains(5), "unchanged siblings skipped after removal")
+      check(host.applyPaintOrder(1, scene) == 0, "removed elevation shifted ordinary content")
       print("STYLE_SCROLL_EDGE_CHECKED")
     }
 
@@ -361,7 +367,7 @@ fn style_hittest_respects_layer_zposition_and_refuses_unsorted_seed() {
     let tmp = tempfile::tempdir().unwrap();
     let bin = compile(tmp.path(), &style_src, "style_hit");
     let seeded_src = style_src.replacen(
-        "if subviews.count > 1 && subviews.contains(where: { $0.layer.zPosition != firstZ })",
+        "if subviews.count > 1 && subviews.contains(where: { $0.layer.zPosition != 0 })",
         "if false",
         1,
     );
@@ -373,7 +379,7 @@ fn style_hittest_respects_layer_zposition_and_refuses_unsorted_seed() {
     let lost = style_src.replacen("node = parent", "return 0", 1);
     assert_ne!(lost, style_src);
     let flattened = compile(tmp.path(), &lost, "style_flattened");
-    let unbounded = style_src.replacen("return z <= 0 ? z - 1 : -1 / (z + 1)", "return z", 1);
+    let unbounded = style_src.replacen("return z - scroll.topPaintRank", "return z", 1);
     assert_ne!(unbounded, style_src);
     let over_edge = compile(tmp.path(), &unbounded, "style_over_edge");
 

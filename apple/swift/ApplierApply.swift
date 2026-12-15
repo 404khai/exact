@@ -389,8 +389,14 @@ extension SessionView {
     }
     var (ordered, tailOrdered) = (whole ? frames : [UInt32](), [UInt32]())
     let skipOrder = false
+    var stacked = Set<Int64>()
+    #if APPEARANCE
+      if whole || !containers.isEmpty {
+        stacked = preparePaintOrder(snapshot, changed: whole ? nil : containers)
+      }
+    #endif
     if !whole && !containers.isEmpty {
-      var (dirtyDirect, stacked) = ([UInt32: Set<UInt32>](), Set<Int64>())
+      var dirtyDirect = [UInt32: Set<UInt32>]()
       if !skipOrder {
         for id in replaced + movedChildren + viewlessReordered {
           var (cur, at) = (id, snapshot.parent(id))
@@ -401,11 +407,6 @@ extension SessionView {
             }
             (cur, at) = (UInt32(at), snapshot.parent(at))
           }
-        }
-        for id in paintOrderNodes {
-          var at = snapshot.parent(id)
-          while at >= 0 && views[UInt32(at)] == nil { at = snapshot.parent(at) }
-          stacked.insert(at >= 0 ? at : -1)
         }
       }
       func expand(_ roots: [UInt32], into out: inout [UInt32]) {
