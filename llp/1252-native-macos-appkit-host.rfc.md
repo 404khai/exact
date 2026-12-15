@@ -295,7 +295,9 @@ scaled frame and keeps the original layout size in its bounds. The same
 coordinate conversion then applies to descendants, drawing and hit testing.
 Changing the safe area can resize the card. Apply its new transform in the
 same placement pass without measuring the contents again. In a split
-outlet, add the horizontal transform to the column origin. Read the
+outlet the scene already includes the column origin (LLP 1212.003 D1).
+Apply the transform once during ordinary placement. Route visibility
+only hides or reveals the placed view. Read the
 logical width from the bounds so repeated updates never accumulate
 a previous offset.
 
