@@ -88,6 +88,7 @@ pub(super) fn swift(
         args.extend(strings(&["-Xfrontend", "-disable-reflection-metadata"]));
     }
     source_paths(&mut args, out, sdk);
+    super::paths::link_paths(&mut args);
     args.extend(["VectorRecord", "VectorView"].map(|n| {
         root()
             .join(format!("apple/vectors/swift/{n}.swift"))

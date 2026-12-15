@@ -1156,6 +1156,7 @@ dependencies = [
  "exact-js-api",
  "exact-js-ibex",
  "exact-js-ibex-compile",
+ "exact-js-value",
  "exact-layout",
  "exact-loader",
  "exact-markdown",
@@ -1235,6 +1236,7 @@ dependencies = [
  "exact-engine-origin",
  "exact-engine-slice",
  "exact-image-api",
+ "exact-js-ts-build",
  "exact-kernel-style",
  "exact-loader",
  "exact-module-schema",
@@ -1401,6 +1403,7 @@ dependencies = [
  "exact-governs",
  "exact-location",
  "exact-macos",
+ "exact-module-schema",
  "exact-op",
  "exact-plan",
  "exact-schema",
@@ -1706,8 +1709,10 @@ version = "0.1.0"
 dependencies = [
  "exact-core",
  "exact-core-eval",
+ "exact-js-value",
  "exact-num",
  "exact-plan",
+ "serde_json",
 ]
 
 [[package]]
@@ -2209,6 +2214,7 @@ dependencies = [
  "exact-js-admit",
  "exact-js-ibex-compile",
  "exact-js-prelude",
+ "exact-module-schema",
  "exact-plan",
  "oxc_allocator",
  "oxc_ast",
@@ -2537,6 +2543,8 @@ dependencies = [
 name = "exact-module-schema"
 version = "0.1.0"
 dependencies = [
+ "contract-syntax",
+ "exact-plan",
  "serde",
  "serde_json",
  "sha2 0.10.9",
@@ -3172,9 +3180,11 @@ dependencies = [
  "exact-engine-slice",
  "exact-filesystem",
  "exact-forma",
+ "exact-js-ts-build",
  "exact-kernel-style",
  "exact-location",
  "exact-markdown",
+ "exact-module-schema",
  "exact-motion",
  "exact-op",
  "exact-pkg-clipboard",

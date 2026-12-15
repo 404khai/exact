@@ -121,6 +121,7 @@ pub struct PlistOptions {
     pub category: Option<String>,
     pub query_schemes: Vec<String>,
     pub url_schemes: Vec<String>,
+    pub authentication_schemes: Vec<String>,
     pub allows_local_networking: bool,
     pub allows_arbitrary_loads: bool,
     pub local_network_usage: Option<String>,
@@ -218,6 +219,7 @@ impl PlistOptions {
             category: None,
             query_schemes: Vec::new(),
             url_schemes: vec!["exact3".into()],
+            authentication_schemes: Vec::new(),
             allows_local_networking: false,
             allows_arbitrary_loads: false,
             local_network_usage: None,
@@ -300,6 +302,7 @@ pub fn render_info_plist(opts: &PlistOptions) -> String {
         w.bool_entry("UIViewControllerBasedStatusBarAppearance", false);
     }
     w.nl();
+    w.str_array("ExactAuthenticationSchemes", &opts.authentication_schemes);
     if !opts.url_schemes.is_empty() {
         w.0.push_str(
             "<key>CFBundleURLTypes</key><array><dict><key>CFBundleURLSchemes</key><array>",
@@ -692,6 +695,7 @@ pub(crate) fn options_from_manifest(
         category,
         query_schemes: Vec::new(),
         url_schemes: vec!["exact3".into()],
+        authentication_schemes: Vec::new(),
         allows_local_networking,
         allows_arbitrary_loads,
         local_network_usage,
