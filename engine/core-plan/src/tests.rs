@@ -92,6 +92,34 @@ fn hello() -> Plan {
 }
 
 #[test]
+fn android_controls_cannot_present_motion_on_an_overlay() {
+    for (node, leaf) in [("view", true), (r#"input aria-label="Title""#, false)] {
+        let plan = contract::compile(&format!(
+            "component App:\n  view:\n    {node} rotate=\"30deg\" -exact-layout-transition=\"1s linear\"\n"
+        ))
+        .unwrap();
+        for controls in [0, CONTROLS] {
+            let mut links = DYNAMIC;
+            links.property_mask |= controls;
+            let report = links
+                .admit_on(AdmissionHost::AndroidCanvas, &plan, |_, _| {})
+                .unwrap();
+            for key in [
+                "value.style.rotate",
+                "value.style.rotate_axis",
+                "value.style.layout_transition",
+            ] {
+                assert_eq!(
+                    report.missing.contains_key(key),
+                    !leaf,
+                    "{node} {controls} {key}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
 fn list_seeks_leave_element_reveals_in_order_with_field_commands() {
     let plan = contract::compile(
         "component App:\n  state count = 0\n  view:\n    text `Count ${count}`\n",

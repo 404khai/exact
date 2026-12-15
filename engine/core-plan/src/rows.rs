@@ -24,6 +24,7 @@ impl crate::Links {
                 | "style.value-unlinked"
                 | "style.rotate"
                 | "style.rotate_axis"
+                | "value.style.layout_transition"
                 | "value.style.rotate"
                 | "value.style.rotate_axis"
                 | "value.style.transform_origin"
