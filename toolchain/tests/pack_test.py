@@ -685,9 +685,19 @@ class ExternalParts(unittest.TestCase):
             compiler = prepared / "rust/bin/rustc"
             compiler.parent.mkdir(parents=True)
             compiler.write_bytes(b"compiler")
-            target = "x86_64-unknown-linux-gnu"
 
-            for mode in ["without", "with", "refused"]:
+            wasm = Path("lib/rustlib") / pack.WASM_TARGET
+            for mode in ["without", "with", "refused", "windows"]:
+                target = pack.WINDOWS_X64 if mode == "windows" else "x86_64-unknown-linux-gnu"
+                evaluator = None
+                if mode == "windows":
+                    std = prepared / "rust" / wasm / "lib/libstd-pin.rlib"
+                    std.parent.mkdir(parents=True)
+                    std.write_bytes(b"wasm")
+                    host = Path("rust/lib/rustlib") / target / "lib/libstd-pin.rlib"
+                    (prepared / host).parent.mkdir(parents=True)
+                    (prepared / host).write_bytes(b"host")
+                    evaluator = (tool, [])
                 stage, origin = root / mode, root / mode / "origin"
                 origin.mkdir(parents=True)
                 previous = origin / tool.name
@@ -700,7 +710,12 @@ class ExternalParts(unittest.TestCase):
                     directory, name = Path(argv[2]), argv[6]
                     self.assertEqual(argv[4], "any" if name == "web-motion" else target)
                     self.assertIn("--verify-payload", argv)
+                    if name == "web-bake":
+                        self.assertEqual((directory / wasm / "lib/libstd-pin.rlib").read_bytes(), b"wasm")
                     if name == "managed-rust":
+                        if mode == "windows":
+                            self.assertFalse((directory / "rust" / wasm).exists())
+                            self.assertEqual((directory / host).read_bytes(), b"host")
                         self.assertEqual((directory / "rust/bin/rustc").read_bytes(), b"compiler")
                         if mode == "refused":
                             raise subprocess.CalledProcessError(1, argv)
@@ -721,9 +736,13 @@ class ExternalParts(unittest.TestCase):
                         self.assertEqual(previous.read_bytes(), b"previous bootstrap")
                         self.assertFalse((origin / "pack.json").exists())
                         continue
-                    record = pack.pack_staged(origin, stage, "c" * 40, target, tool, tool, tool, managed_rust=selected)
+                    record = pack.pack_staged(origin, stage, "c" * 40, target, tool, tool, tool,
+                                              managed_rust=selected, web_bake=evaluator)
+                if mode == "windows":
+                    self.assertEqual(std.read_bytes(), b"wasm")
+                    self.assertIn("web-bake", pins)
                 self.assertEqual(pins.keys(), record["parts"].keys())
-                self.assertEqual("managed-rust" in pins, mode == "with")
+                self.assertEqual("managed-rust" in pins, mode in ("with", "windows"))
                 if selected:
                     part = record["parts"]["managed-rust"]
                     self.assertEqual(pins["managed-rust"], {"sha256": part["hash"], "archive_bytes": part["archive_bytes"]})
