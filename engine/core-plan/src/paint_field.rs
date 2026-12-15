@@ -46,6 +46,7 @@ impl PaintField {
             self,
             Self::Corner(_)
                 | Self::VectorMetric(_)
+                | Self::ZIndex
                 | Self::Opacity
                 | Self::Scale
                 | Self::Translate
