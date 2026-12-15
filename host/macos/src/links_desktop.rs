@@ -5,10 +5,33 @@
 use crate::build::SelectedPlan;
 
 pub(crate) fn emit_desktop_links(selected: &SelectedPlan, header: &mut String, swift: &mut String) {
+    if selected.archive_plan.clipboard_writer {
+        let prefix = if selected.worker_engine {
+            "exact_worker_"
+        } else {
+            selected.captured.map_or("exact_session_", |c| c.prefix())
+        };
+        exact_apple_tool::build::clipboard::register(prefix, header, swift);
+    } else {
+        swift.push_str("@inline(__always) func drainClipboardWrites(_: SessionView) {}\n@inline(__always) func closeClipboardWriter(_: SessionView) {}\n");
+    }
     emit_window_page(selected, header, swift);
     emit_video_and_world_links(selected, swift);
     emit_form_control_links(selected, swift);
     emit_box_shadow_links(selected, swift);
+    if selected.inline_paragraphs || selected.origin {
+        swift.push_str(include_str!("../swift/InlineRuns.swift"));
+    } else {
+        swift.push_str(r#"
+struct MacInlineRuns: Hashable {
+  static let enabled = false
+  var joined: String? { nil }
+  init() {}
+  init(_ host: SessionView, _ snapshot: Snapshot, _ id: UInt32, _ fonts: inout MacUpdateFonts) {}
+  func attributed(_ style: NSParagraphStyle, _ fallback: Any, _ dark: Bool) -> NSAttributedString? { nil }
+}
+"#);
+    }
     if selected.text_selection && selected.native_hints {
         swift.push_str(include_str!("../swift/SelectableParagraph.swift"));
     } else {
@@ -913,11 +936,6 @@ final class MacEditorWait {
       for key in keys {
         guard !host.retired, host.isWindowKey, host.window === window else { return }
         if replayMacEdit(host, window, key) { continue }
-        if key.type == .keyDown, !key.modifierFlags.isDisjoint(with: [.command, .control, .option]),
-          dispatchAppMenuKeyEquivalent(host, key)
-        {
-          continue
-        }
         window.sendEvent(key)
       }
     }
@@ -1021,7 +1039,7 @@ struct MacPointerInput {
 "#,
         );
     }
-    if selected.opening_keys || selected.editor_keys || selected.pointer {
+    if selected.opening_keys || selected.editor_keys || selected.pointer || selected.shortcuts {
         swift.push_str(
             r#"extension ExactWindow {
   override func sendEvent(_ event: NSEvent) {
@@ -1030,6 +1048,18 @@ struct MacPointerInput {
         );
         if selected.opening_keys {
             swift.push_str("      if host.openingKeys.hold(event, host) { return }\n");
+        }
+        if selected.shortcuts {
+            swift.push_str(
+                r#"      // Window delivery bypasses the menu bar. Queue a matched command by identity
+      // before a pending worker action can change which button owns the chord.
+      if event.type == .keyDown, !event.modifierFlags.isDisjoint(with: [.command, .control, .option]),
+        dispatchAppMenuKeyEquivalent(host, event)
+      {
+        return
+      }
+"#,
+            );
         }
         swift.push_str(
             r#"      if host.shortcutInput.hold(event, session) { return }

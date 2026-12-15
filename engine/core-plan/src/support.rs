@@ -93,13 +93,21 @@ pub(crate) fn lookup_for(key: &str, uikit: bool, host: crate::AdmissionHost) -> 
         _ if rotation(key)
             && !matches!(
                 host,
-                crate::AdmissionHost::UIKit | crate::AdmissionHost::AppKit
+                crate::AdmissionHost::UIKit
+                    | crate::AdmissionHost::AppKit
+                    | crate::AdmissionHost::AndroidCanvas
             ) =>
         {
             None
         }
+        "style.press_haptic" if host != crate::AdmissionHost::UIKit => Some(Metadata),
         "style.transition" if !uikit && !appkit => Some(Metadata),
-        "style.layout_transition" | "style.background_image" if !uikit && !appkit => None,
+        "style.layout_transition"
+            if !uikit && !appkit && host != crate::AdmissionHost::AndroidCanvas =>
+        {
+            None
+        }
+        "style.background_image" if !uikit && !appkit => None,
         _ => lookup(key),
     }
 }

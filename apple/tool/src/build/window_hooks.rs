@@ -315,8 +315,8 @@ pub(crate) struct OwnerPolicy {
     pub search_detail: bool,
     pub inset_padding: bool,
     pub dynamic_inset_padding: bool,
-    pub safe_padding: bool,
-    pub reorder_padding: bool,
+    pub scroll_credit: bool,
+    pub reorder_credit: bool,
     pub element_scroll: bool,
     pub scroll_indicators: bool,
     pub scroll_completion: bool,
@@ -356,13 +356,32 @@ pub(crate) fn owner_policy(plan: &exact_plan::Plan) -> OwnerPolicy {
     let safe_padding = inset_padding
         && (dynamic_inset_padding
             || crate::selection::style_reads(plan, |id, _, s| reads_padding(id, s)));
-    let reorder_padding = safe_padding
-        && crate::selection::native_property(plan, &[exact_schema::PropId::ReorderFor]);
     let routed = plan.router.is_some()
         && plan.bindings.iter().any(|b| {
             b.kind == exact_plan::BindingKind::Prop
                 && b.id == exact_schema::PropId::NavigationBack as u16
         });
+    // A clear bar needs the controller's top edge even without a CSS inset read.
+    let clear_scroll = routed
+        && plan.nodes.iter().any(|node| {
+            let mut clear = false;
+            let mut scroll = false;
+            for id in node.bindings.iter() {
+                let b = plan.binding(id);
+                if b.kind != exact_plan::BindingKind::Prop {
+                    continue;
+                }
+                if b.id == exact_schema::PropId::NavigationBar as u16 {
+                    clear = crate::selection::literal_string(plan, b.expr)
+                        .is_none_or(|s| s == "transparent");
+                }
+                scroll |= b.id == exact_schema::PropId::NavigationScroll as u16;
+            }
+            clear && scroll
+        });
+    let scroll_credit = clear_scroll || safe_padding;
+    let reorder_credit = scroll_credit
+        && crate::selection::native_property(plan, &[exact_schema::PropId::ReorderFor]);
     let inspector = !plan.route_inspectors.is_empty();
     let owner_keyboard = inspector
         || routed
@@ -372,7 +391,7 @@ pub(crate) fn owner_policy(plan: &exact_plan::Plan) -> OwnerPolicy {
                         && b.id == exact_schema::StyleId::SafeArea as u16
                 }));
     OwnerPolicy {
-        enabled: widget.is_some() || local || owner_keyboard,
+        enabled: widget.is_some() || local || owner_keyboard || clear_scroll,
         regions,
         routed,
         owner_keyboard,
@@ -389,8 +408,8 @@ pub(crate) fn owner_policy(plan: &exact_plan::Plan) -> OwnerPolicy {
             .any(|h| h.event == exact_plan::EventKind::Scrollend),
         inset_padding,
         dynamic_inset_padding,
-        safe_padding,
-        reorder_padding,
+        scroll_credit,
+        reorder_credit,
         element_scroll: exact_core_link::plan_uses_element_scroll(plan),
         keep_height: owner_keyboard
             || matches!(widget, Some("overlays-content" | "resizes-visual")),
@@ -471,9 +490,9 @@ pub(super) fn emit_owner_hooks(out: &mut String, hooks: &super::SwiftHooks) {
     if hooks.snap {
         out.push_str(include_str!("../../../swift/SnapAreas.swift"));
     }
-    let needs_credit = (hooks.gestures && hooks.owner.reorder_padding)
-        || (hooks.snap && hooks.owner.safe_padding)
-        || (hooks.owner.element_scroll && hooks.owner.inset_padding);
+    let needs_credit = (hooks.gestures && hooks.owner.reorder_credit)
+        || (hooks.snap && hooks.owner.scroll_credit)
+        || (hooks.owner.element_scroll && (hooks.owner.inset_padding || hooks.owner.scroll_credit));
     if needs_credit && hooks.scroll && hooks.viewport {
         out.push_str(
             r#"struct ReorderClearance: Equatable { let edges: UIEdgeInsets }

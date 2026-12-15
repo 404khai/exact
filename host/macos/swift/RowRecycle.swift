@@ -168,6 +168,7 @@ extension SessionView {
 @MainActor final class MacRowImages {
   private struct Key: Hashable {
     let label: MacLabel
+    let inlineDark: Bool
     let ink: CGColor
     let size: CGSize
     let scale: CGFloat
@@ -183,6 +184,8 @@ extension SessionView {
   private var indices: [Key: Int] = [:]
   private var slots: [Slot?] = []
   private var vacant: [Int] = []
+  private static let entryLimit = 128
+  private static let smallCapacity = 2 * 1024 * 1024
   private static let smallLimit = 64 * 1024
   private var bytes = 0
   private var smallBytes = 0
@@ -206,15 +209,19 @@ extension SessionView {
 
   func image(
     _ label: MacLabel, _ ink: CGColor, _ size: CGSize, _ scale: CGFloat, _ space: CGColorSpace,
-    _ draw: () -> CGImage?
+    inlineDark: Bool = false, admitLarge: @autoclosure () -> Bool = true, _ draw: () -> CGImage?
   ) -> CGImage? {
-    let key = Key(label: label, ink: ink, size: size, scale: scale, space: space)
+    let key = Key(
+      label: label, inlineDark: inlineDark, ink: ink, size: size, scale: scale, space: space)
     if let index = indices[key] {
       slots[index]!.reused = true
       return slots[index]!.image
     }
     guard let image = draw() else { return nil }
     let cost = image.bytesPerRow * image.height
+    // Keep prefetched labels that fit an average slot. Reserve larger
+    // entries for the clip unless a live scroll can reveal them at once.
+    if cost > Self.smallCapacity / Self.entryLimit && !admitLarge() { return image }
     let small = cost <= Self.smallLimit
     if !small {
       guard scale >= 2, cost <= 128 * 1024, seenRecently(key) else { return image }
@@ -223,8 +230,10 @@ extension SessionView {
 
     // A larger image may need several smaller slots to leave. Keep the
     // clock moving across vacant slots and give repeated labels one pass.
-    let smallBudget = 2 * 1024 * 1024 - smallCost
-    while smallBytes > smallBudget || bytes + cost > 5 * 1024 * 1024 || indices.count >= 128 {
+    let smallBudget = Self.smallCapacity - smallCost
+    while smallBytes > smallBudget || bytes + cost > 5 * 1024 * 1024
+      || indices.count >= Self.entryLimit
+    {
       let index = next
       next = (next + 1) % slots.count
       guard let old = slots[index] else { continue }

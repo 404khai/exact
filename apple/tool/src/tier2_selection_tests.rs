@@ -625,6 +625,7 @@ fn uikit_carries_literal_rotation_and_rejects_unresolved_angles() {
     };
     let planar = gesture("0 0 -1 30deg");
     assert!(style_refusals(&planar).is_empty());
+    assert!(exact_core_link::emit_appkit(&planar, false, false, true, true).is_ok());
     assert_eq!(
         presentation::resolve(&planar)[0].1.planar_rotation(),
         Some(-30.)

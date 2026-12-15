@@ -369,6 +369,9 @@ fn map_overlay(fixture: &str, routes: &str, root: &str) -> exact_apple_tool::Res
             button press=toggle width=152 height=46:
               image (open ? "symbol:sf/exact.unavailable" : "symbol:sf/map.fill") font-size=24 font-weight=700
               text "Park" font-size=14 font-weight=400
+          column position="absolute" left=32 top=300 align-items="flex-start":
+            button press=toggle buttonStyle="prominent-glass":
+              text (open ? "View Directions" : "Learn More")
           column position="absolute" inset=0 pointer-events="none" padding-bottom="var(--exact-safe-area-inset-bottom, 0px)":
             column flex=1 position="relative" pointer-events="none":
               column position="absolute" right=16 bottom=16 width=74 align-items="center" glassGroup=16 pointer-events="auto":
@@ -444,6 +447,20 @@ final class MapSurface: ExactNativeInstance {
         || (open ? park.currentImage != nil : !shows("map.fill", on: park)) {
       failures.append("unavailable symbol changed the title at step \(step)")
     }
+    guard let more = window.hitTest(CGPoint(x: 56, y: 316), with: nil) as? UIButton,
+        let title = more.titleLabel, more !== surface else {
+      finish("automatic caption hit")
+      return
+    }
+    let expected = open ? "View Directions" : "Learn More"
+    let preferred = more.intrinsicContentSize
+    let text = title.intrinsicContentSize
+    if more.configuration?.title != expected || abs(more.bounds.width - preferred.width) > 1
+        || abs(more.bounds.height - preferred.height) > 1
+        || title.bounds.width + 1 < text.width || abs(title.bounds.height - text.height) > 1 {
+      failures.append("caption \(expected) frame \(more.bounds.size) preferred \(preferred) label \(title.bounds.size) text \(text)")
+    }
+    if trail.bounds.size != CGSize(width: 152, height: 46) { failures.append("fixed frame") }
     let safe = window.safeAreaLayoutGuide.layoutFrame
     let point = CGPoint(x: safe.maxX - 53, y: safe.maxY - 39)
     guard let button = window.hitTest(point, with: nil) as? UIButton, button !== surface else {

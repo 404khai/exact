@@ -31,6 +31,8 @@ pub mod http;
 #[cfg(target_os = "android")]
 mod jni;
 mod jni_measure;
+#[cfg(any(test, exact_layout_motion))]
+mod layout_motion;
 #[cfg(exact_native)]
 mod material;
 mod measure;
@@ -120,6 +122,9 @@ pub const AX_VALUE_TAIL_MAGIC: u32 = 0x4C56_5841;
 /// Maximum normalized accessibility range value in millionths (`1.0 == 1_000_000`).
 pub const AX_VALUE_MAX: u32 = 1_000_000;
 
+#[cfg(any(test, all(target_os = "android", feature = "clipboard-writer")))]
+mod clipboard;
+
 type ActiveEngine = core_engine::CoreEngine;
 
 /// One owner-thread Android session holding the engine, loader, and retained scene snapshot.
@@ -129,6 +134,8 @@ pub struct Session {
     shown_identity: exact_engine_api::ShownIdentity,
     loader: Loader<<ActiveEngine as Engine>::Capability>,
     transport: QueueTransport,
+    #[cfg(all(target_os = "android", feature = "clipboard-writer"))]
+    clipboard: clipboard::Writes,
     pub(crate) snapshot: Snapshot,
     pub(crate) roots: Vec<u32>,
     pub(crate) cover_roots: BTreeSet<u32>,
@@ -322,6 +329,8 @@ impl Session {
             shown_identity,
             loader: Loader::new(BODY_CEILING),
             transport: QueueTransport::new(),
+            #[cfg(all(target_os = "android", feature = "clipboard-writer"))]
+            clipboard: Default::default(),
             snapshot: Snapshot::default(),
             roots: Vec::new(),
             cover_roots: BTreeSet::new(),
@@ -516,12 +525,43 @@ impl Session {
         if let Some(handled) = self.try_press_dialog(revision, node, generation, now_ms) {
             return handled;
         }
-        if self.engine_mut().post(Event::Press { node }) != Verdict::Queued {
+        let event = Event::Press { node };
+        #[cfg(exact_native)]
+        {
+            self.run_displayed(revision, generation, event.into(), now_ms)
+        }
+        #[cfg(not(exact_native))]
+        {
+            if self.engine_mut().post(event) != Verdict::Queued {
+                return false;
+            }
+            let v = self.run_engine();
+            self.pump_loader(now_ms);
+            matches!(v, Verdict::Accepted | Verdict::Idle | Verdict::Dropped)
+        }
+    }
+
+    #[cfg(exact_native)]
+    fn run_displayed(
+        &mut self,
+        revision: u64,
+        generation: u32,
+        input: exact_engine_api::ShownInput,
+        now_ms: u64,
+    ) -> bool {
+        if exact_engine_api::ShownInputs::post_shown(
+            &mut self.engine,
+            self.shown_identity,
+            revision,
+            generation,
+            input,
+        ) != Verdict::Queued
+        {
             return false;
         }
-        let v = self.run_engine();
+        let v = self.drain_engine();
         self.pump_loader(now_ms);
-        matches!(v, Verdict::Accepted | Verdict::Idle | Verdict::Dropped)
+        matches!(v, Verdict::Accepted | Verdict::Idle)
     }
 
     /// Post and run a text edit against a displayed input node.
@@ -561,21 +601,8 @@ impl Session {
         }
         #[cfg(exact_native)]
         {
-            let identity = self.shown_identity;
             let input = exact_engine_api::ShownInput::text(node, value, secure_at_capture);
-            if exact_engine_api::ShownInputs::post_shown(
-                &mut self.engine,
-                identity,
-                revision,
-                generation,
-                input,
-            ) != Verdict::Queued
-            {
-                return false;
-            }
-            let v = self.drain_engine();
-            self.pump_loader(now_ms);
-            matches!(v, Verdict::Accepted | Verdict::Idle)
+            self.run_displayed(revision, generation, input, now_ms)
         }
         #[cfg(not(exact_native))]
         {

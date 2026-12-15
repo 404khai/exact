@@ -158,7 +158,7 @@ import UIKit
       _ positions: [UInt32: ViewportScrollInsets.Position] = [:], within owner: UIView? = nil
     ) {
       guard let revision = snapshot?.header.revision, revision != 0 else { return }
-      for id in scrollInsets.routes.keys {
+      for (id, route) in scrollInsets.routes {
         guard let scroll = views[id] as? UIScrollView, !(scroll is UITextView) else { continue }
         // A pane can move a mounted group without remounting its scroll views.
         if let owner, !scroll.isDescendant(of: owner) { continue }
@@ -209,6 +209,16 @@ import UIKit
           content.bottom -= deducted.bottom
           content.right -= deducted.right
         }
+        #if NAV_CHROME
+          // The named scroller starts under a clear bar. Count its top band
+          // once, even when document padding has already paid part of it.
+          if let route, let bar = chrome(route),
+            bar.mode == 2, bar.scroll == id, bar.bar != 2
+          {
+            deducted.top = max(CGFloat(overlap.top), native.top)
+            content.top = -max(0, native.top)
+          }
+        #endif
         let indicators =
           scroll.automaticallyAdjustsScrollIndicatorInsets
           ? remainder(safe.top, safe.left, safe.bottom, safe.right)

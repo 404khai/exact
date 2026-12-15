@@ -309,3 +309,23 @@ fn selectable_paragraph_only_links_the_native_reader_when_needed() {
         }
     }
 }
+
+#[test]
+fn mac_inline_runs_link_only_for_text_containers() {
+    let config = MacosAppConfig::defaults_for("Inline");
+    for (view, expected) in [
+        ("column:\n      text \"A\"\n      text \"B\"", false),
+        ("text:\n      text \"A\"\n      text \"B\"", true),
+    ] {
+        let plan = contract::compile(&format!("component App:\n  view:\n    {view}\n")).unwrap();
+        for release in [false, true] {
+            let features = select_for_plan(&plan, &config, release);
+            assert_eq!(features.inline_paragraphs, expected);
+            let (_, links) = emit_links(&features);
+            assert_eq!(
+                links.contains(include_str!("../swift/InlineRuns.swift")),
+                expected
+            );
+        }
+    }
+}

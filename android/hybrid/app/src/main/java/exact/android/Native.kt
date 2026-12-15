@@ -107,7 +107,7 @@ object Native {
     @JvmStatic external fun gestureRegisterDsl(handle: Long, nodeId: Long, dsl: String, heightHandle: Boolean): Int
     @JvmStatic external fun gestureSetScale(
         handle: Long, nodeId: Long, scale: Double, curve: Int, duration: Double,
-        delay: Double, stiffness: Double, damping: Double, mass: Double, nowS: Double,
+        delay: Double, p1: Double, p2: Double, p3: Double, p4: Double, nowS: Double,
     ): Boolean
     @JvmStatic external fun gestureScrollArbitration(handle: Long, gestureId: Int, scrollerAxes: Int): Int
     @JvmStatic external fun gestureStepPointer(
@@ -195,6 +195,23 @@ interface AuthFenceWaker {
     fun onAuthFenceWake()
 }
 
+internal inline fun plainLineWidth(
+    text: String,
+    buffer: CharArray,
+    full: (String) -> Float,
+    advance: (CharArray, Int) -> Float,
+): Float {
+    if (text.isEmpty() || text.length > buffer.size) return full(text)
+    for (i in text.indices) {
+        val c = text[i]
+        if (c !in ' '..'~') return full(text)
+        buffer[i] = c
+    }
+    // Keep kerning and ligatures across the whole left-to-right run.
+    // Round once in pixels, as measureText does, before testing the wrap.
+    return ceil(advance(buffer, text.length))
+}
+
 /**
  * Synchronous Android text measurer called from the owner thread during layout.
  * Caches Typeface and TextPaint instances per session so repeated measurements avoid allocation.
@@ -206,7 +223,13 @@ open class TextMeasurer(
 ) {
     // Separate caches per thread: owner thread calls measure()/paintFor(); UI thread calls drawPaintFor().
     private val typefaces = HashMap<Long, Typeface>(16)
-    private val paints = HashMap<Long, TextPaint>(32)
+    private class MeasuredPaint(val key: Long, val paint: TextPaint) {
+        val metrics = paint.fontMetrics
+    }
+
+    private val paints = HashMap<Long, MeasuredPaint>(32)
+    private var lastPaint: MeasuredPaint? = null
+    private val shortLine = CharArray(64)
     private val drawTypefaces = HashMap<Long, Typeface>(16)
     private val drawPaints = HashMap<Long, TextPaint>(64)
 
@@ -239,18 +262,30 @@ open class TextMeasurer(
         fontFamily: Int,
         italic: Boolean,
         tabularNums: Boolean,
-    ): TextPaint {
+    ): TextPaint = measuredPaint(fontSizeDp, fontWeight, fontFamily, italic, tabularNums).paint
+
+    private fun measuredPaint(
+        fontSizeDp: Float,
+        fontWeight: Int,
+        fontFamily: Int,
+        italic: Boolean,
+        tabularNums: Boolean,
+    ): MeasuredPaint {
         val size = if (fontSizeDp > 0f) fontSizeDp else 14f
         val weight = if (fontWeight > 0) fontWeight else 400
         val scale = this.density
         val key = paintKey(size, weight, fontFamily, italic, tabularNums)
-        return paints.getOrPut(key) {
-            TextPaint(TextPaint.ANTI_ALIAS_FLAG).apply {
+        lastPaint?.let { if (it.key == key) return it }
+        val entry = paints.getOrPut(key) {
+            val paint = TextPaint(TextPaint.ANTI_ALIAS_FLAG).apply {
                 textSize = size * scale
                 typeface = typefaceFor(typefaces, fontFamily, weight, italic)
                 if (tabularNums) fontFeatureSettings = "tnum"
             }
+            MeasuredPaint(key, paint)
         }
+        lastPaint = entry
+        return entry
     }
 
     fun drawPaintFor(
@@ -290,12 +325,15 @@ open class TextMeasurer(
         maxWidth: Float,
         out: FloatArray,
     ) {
-        val paint = paintFor(fontSize, fontWeight, fontFamily, italic, tabularNums)
+        val entry = measuredPaint(fontSize, fontWeight, fontFamily, italic, tabularNums)
+        val paint = entry.paint
         val width = if (maxWidth.isFinite() && maxWidth <= 1e6f) ceil(maxWidth.coerceAtLeast(0f) * density).toInt() else Int.MAX_VALUE
         if (text.indexOf('\n') < 0) {
-            val natural = paint.measureText(text)
+            val natural = plainLineWidth(text, shortLine, paint::measureText) { chars, n ->
+                paint.getRunAdvance(chars, 0, n, 0, n, false, n)
+            }
             if (natural <= width) {
-                val fm = paint.fontMetrics
+                val fm = entry.metrics
                 out[0] = ceil(natural / density)
                 val height = if (lineHeight > 0f) lineHeight * density else fm.descent - fm.ascent
                 out[1] = ceil(height / density)

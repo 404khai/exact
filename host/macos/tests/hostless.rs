@@ -1006,8 +1006,8 @@ fn macos_1253_incremental_apply_and_o1_key_dispatch_hold() {
     assert!(applier.contains("for id in placementIds {"));
     assert!(applier.contains("touched: Set<UInt32>"));
     assert!(applier.contains("reorderSubviews(in: snapshot, onlyParents: dirtyParentViews)"));
-    assert!(applier.contains("dirtyScrollIds.insert(aid)"));
-    assert!(applier.contains("placementSet.formUnion(dirtyScrollIds)"));
+    assert!(applier.contains("includeMacOwners(&set, &placementSet, parent: snapshot.parent,"));
+    assert!(applier.contains("placement.insert(aid)"));
     assert!(applier.contains("deferAppScrollOrder(parent, fullDesired)"));
     let order = applier
         .split("private func orderedDirectChildren")

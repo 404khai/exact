@@ -37,7 +37,7 @@ private struct BarFace: Equatable {
     radius = min(Self.edge / 2, CGFloat(max(0, r)))
     scale = max(1, traits.displayScale)
     if let image = view as? UIImageView {
-      picture = image.image
+      picture = resolvedSceneImage(image)
       mode = image.contentMode
       ink = image.tintColor.resolvedColor(with: traits)
       text = ""
@@ -162,3 +162,6 @@ func refreshChromeImage(_ host: SessionView, _ id: UInt32, _ generation: UInt32)
   else { return }
   projectChromeBadge(host, button, item)
 }
+
+@MainActor @inline(__always)
+private func resolvedSceneImage<T: UIImageView>(_ view: T) -> UIImage? { view.image }

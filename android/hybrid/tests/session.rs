@@ -524,3 +524,67 @@ printf '%s' "$out_apk"
         "expected 3 isolated run_locked_cdylib_build subshell blocks in android/hybrid/build.sh"
     );
 }
+
+#[cfg(exact_native)]
+#[test]
+fn closing_press_checks_the_live_button_and_publishes_the_edits() {
+    let plan = compile_plan(
+        r#"component App
+  state edits = 0
+  state value = ""
+  state marked = 0
+  action edit(next: string)
+    value = next
+    edits = edits + 1
+  action mark
+    marked = edits
+  view
+    main
+      input value=value input=edit aria-label="Field"
+      if value != "gone"
+        button press=mark disabled=(value == "off")
+          text "Mark"
+      text `${edits}:${marked}:${value}`
+"#,
+    );
+    let viewport = Viewport {
+        width: 390.,
+        height: 844.,
+        font: 16.,
+    };
+    for (last, accepted, expected) in [
+        ("off", false, "3:0:off"),
+        ("gone", false, "3:0:gone"),
+        ("on", true, "3:3:on"),
+    ] {
+        let mut session =
+            Session::boot(&plan, 1, viewport, SafeAreaInsets::default(), FixedMeasure).unwrap();
+        session.take_and_acknowledge_delta().unwrap();
+        let scene = session.snapshot();
+        let revision = scene.header.revision;
+        let field = scene
+            .reading_order()
+            .into_iter()
+            .find(|&id| scene.item(id).unwrap().node.flags & flag::EDITABLE != 0)
+            .unwrap();
+        let field_gen = scene.item(field).unwrap().node.generation;
+        let button = scene
+            .parent(find_text_node(&session, "Mark").unwrap())
+            .unwrap();
+        let button_gen = scene.item(button).unwrap().node.generation;
+        for text in ["a", "ab", last] {
+            assert!(session.text(revision, field, field_gen, text.into(), 10));
+        }
+        assert_eq!(
+            session.press(revision, button, button_gen, 11),
+            accepted,
+            "{last}"
+        );
+        assert_eq!(session.snapshot().header.revision, revision);
+        session
+            .take_and_acknowledge_delta()
+            .expect("publish the edits even after a refused press");
+        assert!(find_text_node(&session, expected).is_some(), "{expected}");
+        assert!(session.take_and_acknowledge_delta().is_none());
+    }
+}

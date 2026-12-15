@@ -18,11 +18,15 @@ pub use catalog::IMAGE_NODES;
 /// The suffix of the census and ledger recorded for the selected admission catalogue.
 pub use catalog::{AdmissionHost, CATALOGUE};
 pub mod baked;
-pub use code::{clipboard_writer_required, derive_evaluation_order, resource_evaluation_order};
+pub use code::{
+    clipboard_writer_required, derive_evaluation_order, native_action_entries,
+    resource_evaluation_order,
+};
 mod code;
 pub use code::{
-    binding_closed_values, binding_literal_value, closed_string_words, closed_values, closed_words,
-    display_toggles, literal_numbers, optional_displays,
+    active_press_cue, binding_closed_values, binding_literal_value, closed_string_words,
+    closed_values, closed_words, display_toggles, has_press_action, literal_numbers,
+    optional_displays,
 };
 mod computed;
 pub mod paint;
@@ -235,12 +239,12 @@ impl Links {
         move |key| {
             support::lookup_for(key, uikit, host)
                 .filter(|rule| {
-                    (host == AdmissionHost::UIKit || !matches!(rule, Lower::Paint(id) if matches!(exact_schema::StyleId::from_bit(u32::from(*id)), Some(exact_schema::StyleId::PressHaptic | exact_schema::StyleId::Filter))))
+                    (host == AdmissionHost::UIKit || !matches!(rule, Lower::Paint(id) if *id == crate::vocab::StyleId::Filter as u16))
                         && (appkit || uikit || !matches!(rule, Lower::Style(p) if p.scroll_spacing()))
                         && (appkit || !matches!(rule, Lower::Paint(id) if *id == crate::vocab::StyleId::CaretColor as u16))
                 })
                 .or_else(|| {
-                    (host == AdmissionHost::UIKit && key == "command.copyText" && self.property_mask & CLIPBOARD_WRITER != 0)
+                    (matches!(host, AdmissionHost::AppKit | AdmissionHost::UIKit | AdmissionHost::AndroidCanvas) && key == "command.copyText" && self.property_mask & CLIPBOARD_WRITER != 0)
                         .then_some(Lower::Metadata)
                 })
                 .or_else(|| ((uikit || appkit) && matches!(key, "handlers.event.pan" | "handlers.event.pancancel")).then_some(Lower::Metadata))
@@ -251,7 +255,7 @@ impl Links {
                 })
                 .or_else(|| {
                     (SELECT & self.property_mask & HOST_COMMANDS != 0
-                        && ((host != AdmissionHost::Portable && key == "command.share")
+                        && ((matches!(host, AdmissionHost::UIKit | AdmissionHost::AppKit) && key == "command.share")
                             || ((appkit || uikit) && key == "command.scrollIntoView")
                             || (uikit && key == "command.scrollBy")
                             || (appkit && key.strip_prefix("command.").is_some_and(appkit_command))))

@@ -76,11 +76,9 @@ struct MacHeaderFace: Equatable {
     }
   }
 
-  func position(_ list: NSScrollView) {
+  func position(_ list: SceneScrollView) {
     guard !headers.isEmpty else { return }
-    // The clip accounts for the content inset. The scroller also clears the
-    // part of the toolbar paid by padding that has since scrolled away.
-    let edge = list.contentView.scrollPosition.y + list.scrollerInsets.top
+    let edge = list.visibleDocumentTop
     var lo = 0
     var hi = headers.count
     while lo < hi {

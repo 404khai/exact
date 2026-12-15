@@ -52,6 +52,9 @@ pub struct SelectedPlan {
     pub dock: bool,
     pub status_items: bool,
     pub tooltips: bool,
+    pub tab_indices: bool,
+    pub return_presses: bool,
+    pub retain_focus: bool,
     pub dialogs: bool,
     pub dialog_commands: bool,
     pub shortcuts: bool,
@@ -73,6 +76,7 @@ pub struct SelectedPlan {
     pub box_shadow: bool,
     pub gradient: bool,
     pub text_selection: bool,
+    pub inline_paragraphs: bool,
     pub transform: bool,
     pub fades: bool,
     pub transitions: bool,
@@ -306,6 +310,9 @@ pub fn select_for_plan(plan: &Plan, config: &MacosAppConfig, release: bool) -> S
             .iter()
             .any(|h| h.event == exact_plan::EventKind::Contextmenu);
     let tooltips = plan_uses_prop(plan, PropId::Title);
+    let tab_indices = plan_uses_prop(plan, PropId::TabIndex);
+    let return_presses = plan_uses_prop(plan, PropId::ReturnPresses);
+    let retain_focus = plan_uses_prop(plan, PropId::RetainFocus);
     let menus = plan_uses_prop(plan, PropId::MenuPlacement)
         || plan_uses_prop(plan, PropId::MenuRemove)
         || plan_uses_prop(plan, PropId::MenuKeys)
@@ -388,6 +395,9 @@ pub fn select_for_plan(plan: &Plan, config: &MacosAppConfig, release: bool) -> S
         || text_input_has(PropId::Type)
         || menus
         || tooltips
+        || tab_indices
+        || return_presses
+        || retain_focus
         || scene_admission
         || dialogs
         || form_controls
@@ -460,7 +470,7 @@ pub fn select_for_plan(plan: &Plan, config: &MacosAppConfig, release: bool) -> S
             || test_identifiers,
         ibex_carrier,
         worker_haptics: false,
-        clipboard_writer: false,
+        clipboard_writer: exact_core_plan::clipboard_writer_required(plan),
         bar_menus: false,
         mac_store: config.store.then(|| "store.rs".into()),
         mac_store_sources: if config.store && config.store_sources.is_empty() {
@@ -588,6 +598,9 @@ pub fn select_for_plan(plan: &Plan, config: &MacosAppConfig, release: bool) -> S
         dock: menus && plan_uses_menu_placement(plan, "dock"),
         status_items: menus && plan_uses_menu_placement(plan, "status"),
         tooltips,
+        tab_indices,
+        return_presses,
+        retain_focus,
         dialogs,
         dialog_commands,
         shortcuts,
@@ -609,6 +622,7 @@ pub fn select_for_plan(plan: &Plan, config: &MacosAppConfig, release: bool) -> S
         box_shadow,
         gradient: exact_core_link::plan_uses_gradient(plan),
         text_selection: exact_core_plan::uses_text_selection(plan),
+        inline_paragraphs: selection::inline_paragraphs(plan),
         transform,
         fades,
         transitions,
@@ -698,6 +712,9 @@ pub(crate) fn dynamic_dev_selection(minimum_os: &str) -> SelectedPlan {
         dock: true,
         status_items: true,
         tooltips: true,
+        tab_indices: true,
+        return_presses: true,
+        retain_focus: true,
         dialogs: true,
         dialog_commands: true,
         shortcuts: true,
@@ -719,6 +736,7 @@ pub(crate) fn dynamic_dev_selection(minimum_os: &str) -> SelectedPlan {
         box_shadow: true,
         gradient: true,
         text_selection: true,
+        inline_paragraphs: true,
         transform: true,
         fades: true,
         transitions: true,

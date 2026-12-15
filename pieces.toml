@@ -329,6 +329,8 @@ grow = [
   [109, "Deliver layout pan movement and release through DOM pointer events and share velocity sampling with height drags."],
   [3, "Select the authored cancellation handler for an interrupted browser layout pan."],
   [285, "Admit sandboxed web previews and deliver frame-scoped load and readiness events from the declared origin (LLP 1241)."],
+  [52, "Follow resized tooltip anchors and resolve declared shortcuts for collapsed controls (LLP 1172.011)."],
+  [63, "Publish and resolve a late game delivery through its declared app-local manifest (LLP 1183.011 B4)."],
 ]
 
 [[piece]]
@@ -390,6 +392,12 @@ grow = [
   [1, "Preview typed record-copy repairs with the project import policy (LLP 1249)."],
   [42, "Serve live web edits on Windows, report unavailable session commands and normalize source paths across developer hosts (LLP 1209.002 D1)."],
   [3, "Include authored manifest diagnostics in the Exact 2 migration checklist (LLP 1209.008 D4)."],
+  [10, "Locate Android clipboard grant refusals at the Contract call site."],
+  [13, "Locate clipboard grant failures at the native action entries that require the writer."],
+  [21, "Locate unsupported translation calls and locale catalogs in host admission findings."],
+  [14, "Report unavailable build hosts as environment findings with the setup reason."],
+  [1, "Report the rejected distribution profile on build and push."],
+  [7, "Locate rejected Contract tools at their declared names."],
 ]
 
 [[piece]]
@@ -488,6 +496,7 @@ grow = [
   [7, "Limit authored overflow wrapping and suppressed hyphenation to native labels (LLP 1258.003 D4)."],
   [10, "Validate the deployment requirement once for stamped and linked iOS bundles. LLP 1242 D3."],
   [31, "Limit text box trimming to paragraphs drawn by a single label (LLP 1172.001 E11)."],
+  [9, "Honor the iOS status bar preference for both stamped and linked apps. LLP 1242."],
 ]
 
 [[piece]]
@@ -994,6 +1003,13 @@ grow = [
   [80, "Share snap selection, index the active targets, and read the current visible bounds. LLP 1172.002 E7."],
   [13, "Publish the logical list count and keyed displacement together to AppKit (LLP 1252 D3)."],
   [2, "Apply authored snap padding inside current visible bounds. LLP 1172.002 E7."],
+  [-8, "Share caption sizing across Apple session constructors. LLP 1258.003 D1."],
+  [29, "Select controller reporting and clear the primary scroll under transparent bars. LLP 1245.000 S3."],
+  [4, "Keep Mac draft review pending while AppKit has unread window commands (LLP 1250.001 D3)."],
+  [95, "Give UIKit adjacent sidebar and inspector columns and confine extended image paint to the requested bands. LLP 1263.001."],
+  [3, "Publish native controls once when two columns share a split view. LLP 1263.002."],
+  [15, "Use the mounted detail page to size search results across split changes. LLP 1263.002."],
+  [4, "Apply the committed selection to UIKit buttons. LLP 1172.015 E3."],
 ]
 
 [[piece]]
@@ -1522,6 +1538,10 @@ grow = [
   [40, "Track the reading row across keyed edits and report the resulting Mac page position (LLP 1172.002 E7)."],
   [39, "Share spacing resolution for reveal and snap, and publish resolved target margins and port padding. LLP 1172.002 E7."],
   [8, "Admit Mac vertical list padding and keep scroll reports in document coordinates (LLP 1172.002 E7 and LLP 1258.003 D4)."],
+  [5, "Publish signed Tab ranks with the AppKit scene (LLP 1172.015 E11)."],
+  [23, "Publish Return policy alongside the signed Tab rank in the AppKit scene (LLP 1172.015 E11)."],
+  [2, "Mark explicit Tab ranks and retained focus in native keyboard hints (LLP 1172.015 E11)."],
+  [128, "Recheck an isolated window row style and keep the mounted subtree when its value and inputs stand (LLP 1190 C9.2)."],
 ]
 
 [[piece]]
@@ -1823,6 +1843,7 @@ grow = [[64, "Enroll a distributor root through the bootstrap, preserve trust fl
   [19, "Lock the generated Wasm artifact on Windows and Unix and check contention and release (LLP 1209.002 D1)."],
   [20, "Keep the generated Cargo manifest argument stable when a packed web app moves (LLP 1209.002 D1)."],
   [13, "Check the Cargo working directory and manifest argument at both relocated and external targets (LLP 1209.002 D1)."],
+  [76, "Share Android SDK discovery and platform selection with build planning and APK packaging."],
 ]
 
 [[piece]]
@@ -2219,6 +2240,7 @@ grow = [
     [1, "Share the timestamp-ordered input iterator and clear pending releases only after a successful load (LLP 1183.008 F5)."],
     [-6, "Queue the device callback with its captured input so delivery needs no payload downcast (LLP 1183.008 F5)."],
     [22, "Expose pipeline hints after first frame commit and omit warmup from games without the export."],
+  [1, "Expose available development frame reports on the mounted game handle (LLP 1183.011 B4)."],
 ]
 
 [[piece]]
@@ -2536,6 +2558,7 @@ grow = [
   [106, "Share sorted pages of host numbers and scroll offsets across staged revisions (LLP 1190 C9.2)."],
   [34, "Compute the paragraph trim and edge in the existing typography row (LLP 1186.000)."],
   [18, "Share space between live values and free links and verify pool growth, refusal and reuse across the full slot range (LLP 1190 C1)."],
+  [63, "Resolve Mac inline spaces across runs for Tier 1 measurement while retaining source offsets (LLP 1186.005 D1)."],
 ]
 
 [[piece]]
@@ -2716,6 +2739,12 @@ grow = [
   [274, "Harden Android dynamic colour invalidation, top-down AccentColorText/field/Glass/platform-accent contrast, in-place scope replacement, button-symbol tinting, and literal-only fail-closed guards (LLP 1095, LLP 1115.001)."],
   [192, "Project incoming visits and captured column bounds into the Android Back preview and fence commits (LLP 1212.003 D3)."],
   [-38, "Read coverage from the scene entry index without building synthetic revisions (LLP 1212.003 D3)."],
+  [17, "Validate displayed Android presses after preceding edits through the shared native input path (LLP 1246.000 D3)."],
+  [6, "Preserve planar angles through Android paint, hit testing and press feedback (LLP 1258.003)."],
+  [6, "Carry both control points of a cubic scale transition to Android motion (LLP 1215.005.001)."],
+  [44, "Borrow Android text on measurement hits and retain recent labels in the bounded session table (LLP 1172.001 E13)."],
+  [294, "Sample committed layout boxes for painting, touch and accessibility in apps that select Android layout motion (LLP 1172.012 E4)."],
+  [181, "Deliver committed clipboard writes in order and discard requests from a previous foreground session."],
 ]
 
 [[piece]]
@@ -2749,6 +2778,7 @@ grow = [
   [76, "Add Format-7 PlanFormatContract / PlanTableRequirements fail-closed OTA table-set and optional-table-digest admission in delivery/src/{evolution,lib}.rs (LLP 1248 Wave 4)."],
   [30, "Preserve closed boot stage across HostSession suspend/resume without mutating state before crash-marker checks."],
   [108, "Fail closed on removed/added game_save and outbox_ops in OTA evolution checks, cap bundle JSON size, enforce lowercase unique hex digests, and harden origin URL validation."],
+  [-53, "Move the Android SDK platform resolver into the toolchain API for use by setup and build."],
 ]
 
 [[piece]]
@@ -3076,6 +3106,21 @@ grow = [
   [-49, "Use shared snap selection with the current clip range and clearance. LLP 1172.002 E7."],
   [41, "Preserve the reading row as earlier messages load and settle live gestures (LLP 1252 D3)."],
   [14, "Keep the reading row when padding moves the rows at the same document height (LLP 1252 D3)."],
+  [9, "Share modified key dispatch across AppKit window delivery and replay and recognize keypad Enter (LLP 1253.001 D1, LLP 1258.001 D2.1)."],
+  [63, "Select the signed Tab rank reader and invalidate and order the Mac key-view loop (LLP 1252 D3)."],
+  [28, "Select and resolve the nearest Return policy for Mac buttons (LLP 1252 D3)."],
+  [15, "Keep the Mac editor focused and commit a changed draft before a press (LLP 1253.000 D3)."],
+  [38, "Separate click focus from keyboard traversal and respect explicit Tab stops and retaining groups (LLP 1252 D3)."],
+  [7, "Share Tab traversal across buttons and custom focus targets and let a click reach a focusable box (LLP 1252 D3)."],
+  [29, "Separate symbol measurement from pixel placement and bound native material backdrops during capture. LLP 1252."],
+  [27, "Start Tab traversal from the Mac window and content view while preserving app key handlers (LLP 1252 D3)."],
+  [16, "Visit shared ancestors once per button search state in Mac view updates (LLP 1253.000 D1)."],
+  [26, "Fit native button bezels to large titles and symbols and reserve the full symbol height (LLP 1258.003 D1)."],
+  [10, "Report the size of a retained image to each new generation without redrawing matching pixels (LLP 1252 section 8)."],
+  [10, "Reserve larger label cache entries for text inside the stationary Mac scroll clip (LLP 1252 section 9)."],
+  [75, "Keep a virtual list at its AppKit reading position through toolbar clearance and live padding changes. LLP 1252 D3."],
+  [12, "Keep a pinned list at the end of an inset change at fixed document height. LLP 1252 D3."],
+  [137, "Keep Mac inline fonts, spacing and ink through edits, truncation and row image reuse (LLP 1252 section 9)."],
 ]
 
 [[piece]]

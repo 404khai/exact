@@ -4115,6 +4115,35 @@
       }
     },
     {
+      "name": "KeyboardHints",
+      "rows": "keyboard_hints",
+      "feature": "native",
+      "key": [
+        "node"
+      ],
+      "fields": [
+        [
+          "node",
+          "u32"
+        ],
+        [
+          "flags",
+          "u32",
+          [
+            0,
+            11
+          ]
+        ],
+        [
+          "rank",
+          "i64"
+        ]
+      ],
+      "rules": {
+        "flags": "Bit 0 marks an explicit Tab rank, including zero. Bit 1 retains focus on a click. Bits 2 and 3 govern Return on descendants, with 0 for inheritance, 1 for platform handling and 2 for activation as with Space."
+      }
+    },
+    {
       "name": "ColourRoles",
       "rows": "colour_roles",
       "sparse_extension": true,
@@ -4813,7 +4842,7 @@
     }
   ],
   "core_version": 61,
-  "typography_version": 100,
+  "typography_version": 106,
   "uikit_decoration": {
     "none": [],
     "underline": [
@@ -4827,8 +4856,8 @@
       "strikethroughStyle"
     ]
   },
-  "native_version": 103,
-  "admission_version": 104,
+  "native_version": 107,
+  "admission_version": 108,
   "field_traits": {
     "content": [
       [
@@ -5443,9 +5472,9 @@
     ]
   },
   "vector_version": 147,
-  "typography_vector_version": 185,
-  "native_vector_version": 188,
-  "admission_vector_version": 189,
+  "typography_vector_version": 191,
+  "native_vector_version": 192,
+  "admission_vector_version": 193,
   "vector_kinds": [
     {
       "name": "Svg",

@@ -140,6 +140,63 @@ pub(crate) fn emit_optional_host_links(
 @inline(__always) func paintMacChoice(_ view: SceneControlView, _ layer: CALayer, _ pressed: Bool) {}
 "#);
     }
+    if selected.tab_indices {
+        swift.push_str(
+            r#"let macHasTabRanks = true
+func macTabRank(_ snapshot: Snapshot, _ id: UInt32) -> Int64? {
+  guard let row: ExactSceneKeyboardHints = snapshot.row(id, .keyboardhints), row.flags & 1 != 0 else { return nil }
+  return row.rank
+}
+func macTabRanksChanged(_ revision: Revision) -> Bool {
+  !revision.keyboard_hints.isEmpty || revision.removals.contains { $0.table == SceneTable.keyboardhints.rawValue }
+}
+"#,
+        );
+    } else {
+        swift.push_str(
+            r#"let macHasTabRanks = false
+@inline(__always) func macTabRank(_ snapshot: Snapshot, _ id: UInt32) -> Int64? { nil }
+@inline(__always) func macTabRanksChanged(_ revision: Revision) -> Bool { false }
+"#,
+        );
+    }
+    if selected.retain_focus {
+        swift.push_str(
+            r#"func macRetainsFocus(_ snapshot: Snapshot, _ id: UInt32) -> Bool {
+  var node: UInt32? = id
+  while let at = node {
+    if let row: ExactSceneKeyboardHints = snapshot.row(at, .keyboardhints), row.flags & 2 != 0 { return true }
+    node = UInt32(exactly: snapshot.parent(at))
+  }
+  return false
+}
+"#,
+        );
+    } else {
+        swift.push_str(
+            "@inline(__always) func macRetainsFocus(_ snapshot: Snapshot, _ id: UInt32) -> Bool { false }\n",
+        );
+    }
+    if selected.return_presses {
+        swift.push_str(
+            r#"func macReturnPresses(_ control: SceneControlView) -> Bool {
+  guard let snapshot = control.enclosingSessionView()?.snapshot else { return false }
+  var node = control.nodeId
+  while let parent = UInt32(exactly: snapshot.parent(node)) {
+    if let row: ExactSceneKeyboardHints = snapshot.row(parent, .keyboardhints), row.flags >> 2 != 0 {
+      return row.flags >> 2 == 2
+    }
+    node = parent
+  }
+  return false
+}
+"#,
+        );
+    } else {
+        swift.push_str(
+            "@inline(__always) func macReturnPresses(_ control: SceneControlView) -> Bool { false }\n",
+        );
+    }
     if selected.tooltips {
         swift.push_str(
             r#"func macHasTitle(_ snapshot: Snapshot, _ id: UInt32) -> Bool {
@@ -291,6 +348,7 @@ fn emit_host_init_and_window_links(selected: &SelectedPlan, swift: &mut String) 
             r#"@inline(__always) func addMacPlainPaste(to menu: NSMenu) {}
 @inline(__always) func macWorkspaceComposing(_ host: SessionView) -> Bool { false }
 @inline(__always) func finishAppFieldComposition(_ host: SessionView) -> Bool { false }
+@inline(__always) func prepareAppFieldPress(_ host: SessionView, _ valid: () -> Bool) -> Bool { true }
 "#,
         );
     }
@@ -344,7 +402,11 @@ fn emit_scroll_and_recycle_links(selected: &SelectedPlan, swift: &mut String) {
   guard label.text.utf8.count <= 64, let list = view.enclosingScrollView as? SceneScrollView else { return draw() }
   let images = list.rowImages ?? MacRowImages()
   if list.rowImages == nil { list.rowImages = images }
-  return images.image(label, ink, view.bounds.size, scale, space, draw)
+  return images.image(
+    label, ink, view.bounds.size, scale, space,
+    inlineDark: label.runs.joined != nil && macViewIsDark(view),
+    admitLarge: list.isLiveScrolling
+      || list.contentView.bounds.intersects(view.convert(view.bounds, to: list.contentView)), draw)
 }
 "#,
         );
@@ -1083,6 +1145,7 @@ func isAppToolbarChromeNode(_ snapshot: Snapshot, _ id: UInt32) -> Bool {
             "@inline(__always) func isAppBackdropSubview(_ view: NSView) -> Bool { false }\n\
              @inline(__always) func macGlassContent(_ view: NSView) -> NSView? { nil }\n\
              @inline(__always) func macGlassOwner(_ view: NSView) -> UInt32? { nil }\n\
+             struct MacMaterialCapture { mutating func prepare(_ view: NSView) {}\n func restore() {} }\n\
              struct MacGlassBackdrops {}\n\
              extension SessionView { @inline(__always) func prepareDialogGlass(_ opening: UInt32? = nil) {} }\n\
              @inline(__always) func removeAppMaterialFromBox(_ box: SceneBoxView, savingFor host: SessionView? = nil) {}\n\

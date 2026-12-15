@@ -148,7 +148,12 @@ final class SceneScrollView: NSScrollView {
   fileprivate var lastReportedOffset = 0.0
   var snapAxis: UInt32 = 0
   var isLiveScrolling = false {
-    didSet { if !isLiveScrolling { flippedDoc.finishOrder() } }
+    didSet {
+      if !isLiveScrolling {
+        listAnchor?.liveStart = nil
+        flippedDoc.finishOrder()
+      }
+    }
   }
   var isKnobDragging = false
   var knobShownOrigin: NSPoint = .zero
@@ -159,7 +164,18 @@ final class SceneScrollView: NSScrollView {
   private var measuredPort: CGSize = .zero
   private var pendingEndGeneration: UInt32?
   fileprivate var listRowCount = 0
-  private var listAnchor: (generation: UInt32, shift: Double, top: CGFloat)?
+  private struct ListInsets: Equatable {
+    let top, credit, inset: CGFloat
+    var gap: CGFloat { top - credit }
+    var firstRow: CGFloat { top + inset }
+  }
+  private struct ListAnchor {
+    let generation: UInt32
+    let shift: Double
+    let top: CGFloat
+    var liveStart: (insets: ListInsets, reading: Bool)?
+  }
+  private var listAnchor: ListAnchor?
   private var pendingShift = 0.0
   private var roundedClip: (mask: CAShapeLayer, radius: CGFloat, border: NSEdgeInsets)?
   private var observers: [NSObjectProtocol] = []
@@ -327,19 +343,45 @@ final class SceneScrollView: NSScrollView {
     return nil
   }
 
+  // The clip accounts for the content inset. The indicator also clears
+  // the part of the toolbar that document padding pays for.
+  var visibleDocumentTop: CGFloat { contentView.scrollPosition.y + scrollerInsets.top }
+
+  private func listInsets(_ top: CGFloat) -> ListInsets {
+    ListInsets(top: top, credit: scrollerInsets.top, inset: contentView.contentInsets.top)
+  }
+
+  private func readingStart(_ top: CGFloat) -> (insets: ListInsets, reading: Bool) {
+    let reading =
+      pendingEndGeneration == nil && visibleDocumentTop > top
+      && contentView.bounds.minY < contentView.scrollRange.maxY
+    return (listInsets(top), reading)
+  }
+
   private var primary = false
   private var creditLimit = NSEdgeInsets()
   private var documentPadding = NSEdgeInsets()
+  private var navigationGeneration: UInt32?
+  private var navigationRows = 0
+
+  private var atVerticalEnd: Bool {
+    let range = contentView.scrollRange
+    return range.height > 0 && contentView.bounds.minY >= range.maxY - 1e-7
+  }
 
   // AppKit can lay out a resized document before its new padding arrives.
   // Keep the original clip coordinates independent of intermediate insets.
   private struct ClipPosition {
-    let origin: CGPoint
+    var origin: CGPoint
+    let offsetY, visibleTop: CGFloat
     let left, right, top, bottom: Bool
 
-    @MainActor init(_ clip: NSClipView) {
+    @MainActor init(_ scroll: SceneScrollView) {
+      let clip = scroll.contentView
+      visibleTop = scroll.listAnchor == nil ? 0 : scroll.visibleDocumentTop
       origin = clip.bounds.origin
       let range = clip.scrollRange
+      offsetY = origin.y - range.minY
       left = origin.x <= range.minX + 0.5
       right = origin.x >= range.maxX - 0.5
       top = origin.y <= range.minY + 0.5
@@ -354,12 +396,17 @@ final class SceneScrollView: NSScrollView {
     let adjusting = adjustingGeometry
     adjustingGeometry = true
     defer { adjustingGeometry = adjusting }
-    defer { beforeResize = nil }
+    defer {
+      beforeResize = nil
+      navigationGeneration = primary ? listAnchor?.generation : nil
+      navigationRows = listRowCount
+    }
     guard
       self.primary != primary || !NSEdgeInsetsEqual(self.creditLimit, creditLimit)
         || !NSEdgeInsetsEqual(documentPadding, padding)
     else { return }
-    let previous = self.primary && primary ? documentPadding : nil
+    let continuing = self.primary && primary && navigationGeneration == listAnchor?.generation
+    let previous = continuing ? documentPadding : nil
     self.primary = primary
     self.creditLimit = creditLimit
     documentPadding = padding
@@ -406,18 +453,36 @@ final class SceneScrollView: NSScrollView {
       bottom: safe.bottom - credit.bottom, right: safe.right - credit.right)
     let update = !automatic && !NSEdgeInsetsEqual(contentInsets, inset)
     let policy = automaticallyAdjustsContentInsets != automatic
+    let topChanged = credit.top != scrollerInsets.top || inset.top != contentView.contentInsets.top
+    if topChanged, isLiveScrolling, let previous, let anchor = listAnchor,
+      anchor.generation == navigationGeneration
+    {
+      if anchor.liveStart == nil {
+        let start = readingStart(previous.top)
+        listAnchor?.liveStart = start
+      }
+      // A taller native inset can extend the range at fixed document height.
+      if inset.top > contentView.contentInsets.top, navigationRows == listRowCount, atVerticalEnd {
+        pendingEndGeneration = anchor.generation
+      }
+    }
+    let restore =
+      !isLiveScrolling
+      && previous.map {
+        beforeResize != nil || update || policy || !NSEdgeInsetsEqual($0, documentPadding)
+      } == true
+    let saved = restore ? beforeResize ?? ClipPosition(self) : nil
+    // A horizontal adjustment must not undo a vertical row edit.
+    let keepListY =
+      listAnchor != nil && !topChanged && previous?.top == documentPadding.top
+      && previous?.bottom == documentPadding.bottom
+      && inset.bottom == contentView.contentInsets.bottom
     // AppKit adds scrollerInsets to contentInsets. Moving the indicator
     // alone must leave the clip view's elastic position alone.
     if !NSEdgeInsetsEqual(scrollerInsets, credit) { scrollerInsets = credit }
-    if beforeResize == nil && !update && !policy, let previous,
-      NSEdgeInsetsEqual(previous, documentPadding)
-    {
-      return
-    }
-    let saved = beforeResize ?? ClipPosition(contentView)
     if policy { automaticallyAdjustsContentInsets = automatic }
     if update { contentInsets = inset }
-    guard let previous, !isLiveScrolling else { return }
+    guard let previous, let saved else { return }
     let range = contentView.scrollRange
     func resolve(_ value: CGFloat, _ start: Bool, _ end: Bool, _ low: CGFloat, _ high: CGFloat)
       -> CGFloat
@@ -426,13 +491,16 @@ final class SceneScrollView: NSScrollView {
       if end { return high }
       return min(max(low, value), high)
     }
+    // Keep the distance from rest in the gap and the row's screen position below it.
+    let y =
+      listAnchor != nil && saved.visibleTop <= previous.top
+      ? range.minY + saved.offsetY : saved.origin.y + (documentPadding.top - previous.top)
     let point = CGPoint(
       x: resolve(
         saved.origin.x + (documentPadding.left - previous.left),
         saved.left, saved.right, range.minX, range.maxX),
-      y: resolve(
-        saved.origin.y + (documentPadding.top - previous.top),
-        saved.top, saved.bottom, range.minY, range.maxY))
+      y: keepListY
+        ? contentView.bounds.minY : resolve(y, saved.top, saved.bottom, range.minY, range.maxY))
     if point != contentView.bounds.origin {
       contentView.scroll(to: point)
       reflectScrolledClipView(contentView)
@@ -537,6 +605,28 @@ final class SceneScrollView: NSScrollView {
       self, allowQuiet: isLiveScrolling || revealing, interactive: isLiveScrolling)
   }
 
+  // Classify the original gap and the pinned end before applying either
+  // movement. A row insertion can exactly cancel a change in padding.
+  private func takeReadingShift() -> CGFloat {
+    defer { pendingShift = 0 }
+    guard let listAnchor, pendingShift != 0 || listAnchor.liveStart != nil,
+      host?.snapshot?.node(nodeId)?.generation == listAnchor.generation
+    else { return 0 }
+    // Navigation can report a new toolbar inset after the extent grows.
+    // A keyed edit alone follows the row. A change in clearance keeps the pin.
+    let current = listInsets(listAnchor.top)
+    guard let start = listAnchor.liveStart, start.insets != current else {
+      if pendingShift != 0 { pendingEndGeneration = nil }
+      return pendingShift
+    }
+    guard pendingEndGeneration == nil, start.reading,
+      contentView.scrollPosition.y > start.insets.gap,
+      contentView.bounds.minY < contentView.scrollRange.maxY
+    else { return 0 }
+    // AppKit has already moved the clip by the change in content inset.
+    return pendingShift + (current.firstRow - start.insets.firstRow)
+  }
+
   private func handleDidEndLiveScroll() {
     guard isLiveScrolling else { return }
     let ownsView = host?.views[nodeId] === self
@@ -566,24 +656,18 @@ final class SceneScrollView: NSScrollView {
         reflectScrolledClipView(contentView)
       }
     }
-    if movedGeneration != nil || pendingShift != 0 {
-      finishScrollSettle()
-    } else {
-      isLiveScrolling = false
-      host?.flushMacScrollSettled(self)
-    }
+    finishScrollSettle(scripted: false)
   }
 
-  /// Apply CSS `scroll-snap-type` / `scroll-snap-align` alignment (matching iOS `Snap.swift`)
-  /// and flush the final settled scroll position to `CoreEngine` (`Wave 5d Bug #5`).
+  /// A scripted settlement can request alignment even without a live gesture.
   func finishScrollSettle() {
-    if pendingShift != 0 {
-      let shift = pendingShift
-      pendingShift = 0
-      if let listAnchor, host?.snapshot?.node(nodeId)?.generation == listAnchor.generation {
-        shiftReadingRow(contentView.scrollPosition, by: shift)
-      }
-    }
+    finishScrollSettle(scripted: true)
+  }
+
+  private func finishScrollSettle(scripted: Bool) {
+    let shift = takeReadingShift()
+    let align = scripted || movedGeneration != nil || shift != 0
+    if shift != 0 { shiftReadingRow(contentView.scrollPosition, by: shift) }
     if let generation = pendingEndGeneration {
       pendingEndGeneration = nil
       if let host, host.snapshot?.node(nodeId)?.generation == generation,
@@ -592,7 +676,7 @@ final class SceneScrollView: NSScrollView {
         moveToMeasuredEnd()
       }
     }
-    if macosHasSnap && snapAxis != 0, let host {
+    if align && macosHasSnap && snapAxis != 0, let host {
       let cur = contentView.scrollPosition
       let snapped = snapMacScrollTarget(host, nodeId, self, cur)
       if abs(snapped.x - cur.x) > 0.5 || abs(snapped.y - cur.y) > 0.5 {
@@ -635,7 +719,6 @@ final class SceneScrollView: NSScrollView {
     let y = max(0, min(contentView.scrollRange.height, position.y + shift))
     contentView.scrollToPosition(CGPoint(x: position.x, y: y))
     reflectScrolledClipView(contentView)
-    if primary { beforeResize = ClipPosition(contentView) }
   }
 
   func updateExtent(_ size: CGSize) {
@@ -655,39 +738,45 @@ final class SceneScrollView: NSScrollView {
       // start immediately after the list's resolved top padding.
       let first = snapshot.firstChild(nodeId).flatMap { snapshot.node($0) }
       let top = CGFloat(first?.y ?? 0)
+      var next = ListAnchor(generation: generation, shift: shift, top: top)
       if let listAnchor, listAnchor.generation == generation {
         pendingShift += shift - listAnchor.shift
         paddingChanged = top != listAnchor.top
-        // Navigation applies the primary view's padding with its safe
-        // area, except during a gesture when the clip belongs to AppKit.
-        if paddingChanged, !primary || isLiveScrolling,
-          contentView.scrollPosition.y > listAnchor.top,
-          contentView.bounds.minY < contentView.scrollRange.maxY
-        {
-          pendingShift += Double(top - listAnchor.top)
+        next.liveStart = listAnchor.liveStart
+        if paddingChanged, next.liveStart == nil, isLiveScrolling || !primary {
+          let start = readingStart(listAnchor.top)
+          if isLiveScrolling {
+            // A temporary change can expose a row beneath a stationary clip.
+            next.liveStart = start
+          } else if start.reading {
+            pendingShift += top - listAnchor.top
+          } else {
+            pendingShift = 0
+          }
         }
       } else {
         pendingShift = 0
       }
-      listAnchor = (generation, shift, top)
+      listAnchor = next
     } else {
       listAnchor = nil
       pendingShift = 0
     }
-    let sameList =
-      rows > 0 && rows == listRowCount && previous == listAnchor?.generation && pendingShift == 0
+    let sameList = rows > 0 && rows == listRowCount && previous == listAnchor?.generation
     listRowCount = rows
     if !sameList { pendingEndGeneration = nil }
     let correction = isLiveScrolling ? 0 : pendingShift
     if prev != target || correction != 0 || paddingChanged {
       let position = contentView.scrollPosition
-      if primary { beforeResize = ClipPosition(contentView) }
-      let end = contentView.scrollRange
-      let reached = end.height > 0 && contentView.bounds.minY >= end.maxY - 1e-7
+      if primary && !isLiveScrolling { beforeResize = ClipPosition(self) }
+      let reached = atVerticalEnd
       if prev != target { flippedDoc.frame = CGRect(origin: .zero, size: target) }
       if correction != 0 {
         pendingShift = 0
-        shiftReadingRow(position, by: correction)
+        // Credit can change even at fixed padding. Keep the unclamped
+        // destination and original edge flags until navigation settles.
+        beforeResize?.origin.y += correction
+        if !primary || !paddingChanged { shiftReadingRow(position, by: correction) }
       } else if target.height > prev.height, sameList, reached, let host {
         if isLiveScrolling {
           pendingEndGeneration = host.snapshot?.node(nodeId)?.generation

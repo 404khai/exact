@@ -13,9 +13,15 @@
 -keep class exact.android.ExactActivity {
     public *;
 }
+-keep class exact.android.ClipboardNative {
+    public static native <methods>;
+}
 -keep class exact.android.Native {
     public static native <methods>;
     public static <methods>;
+}
+-keep class exact.android.LayoutNative {
+    public static native <methods>;
 }
 -keep class exact.android.DialogNative {
     public static native <methods>;

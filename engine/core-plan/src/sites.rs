@@ -92,12 +92,6 @@ pub(super) fn native_paragraph(
     id: NodesId,
     glyph_sites: &mut Option<alloc::collections::BTreeSet<u32>>,
 ) -> bool {
-    if p.regions.iter().any(|r| r.parent == Some(id))
-        || p.component_uses.iter().any(|r| r.parent == Some(id))
-        || p.component_slots.iter().any(|r| r.parent == Some(id))
-    {
-        return false;
-    }
     let promoted = glyph_sites.get_or_insert_with(|| {
         crate::tier2_text_promotions(p, &Default::default())
             .into_iter()
@@ -141,10 +135,7 @@ pub(super) fn native_paragraph(
 pub(super) fn foreground_text(plan: &Plan, id: NodesId) -> bool {
     use crate::vocab::StyleId as S;
     let node = plan.node(id);
-    if node.node_type != NodeType::Text as u8
-        || !node.handlers.is_empty()
-        || plan.regions.iter().any(|r| r.parent == Some(id))
-    {
+    if node.node_type != NodeType::Text as u8 || !node.handlers.is_empty() {
         return false;
     }
     if node
@@ -153,6 +144,7 @@ pub(super) fn foreground_text(plan: &Plan, id: NodesId) -> bool {
         .map(|b| plan.binding(b))
         .any(|b| match b.kind {
             BindingKind::Prop => b.id == PropId::Href as u16,
+            BindingKind::Style if crate::plain_text_style(plan, &node, &b) == Some(true) => false,
             BindingKind::Style if b.written => !matches!(
                 S::from_bit(b.id.into()),
                 Some(
@@ -166,6 +158,15 @@ pub(super) fn foreground_text(plan: &Plan, id: NodesId) -> bool {
                         | S::LineHeight
                         | S::LetterSpacing
                         | S::Opacity
+                        | S::Rotate
+                        | S::RotateAxis
+                        | S::Scale
+                        | S::Translate
+                        | S::TranslatePercent
+                        | S::TranslateZ
+                        | S::TransformOrigin
+                        | S::Transition
+                        | S::LayoutTransition
                         | S::Width
                         | S::Height
                         | S::MaxWidth

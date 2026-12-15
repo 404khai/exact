@@ -11,6 +11,43 @@ use exact_motion::{
     Change, Engine, Property, TimingFunction, Transition, TransitionProperty, Transitions, Value,
 };
 
+pub(crate) fn android_transition(
+    property: TransitionProperty,
+    curve: i32,
+    duration: f64,
+    delay: f64,
+    parameters: [f64; 4],
+) -> Option<Transition> {
+    use exact_motion::{Easing, SpringConfig};
+    let timing = match curve {
+        -1 | 0 => TimingFunction::Easing(Easing::Linear),
+        1 => TimingFunction::Easing(Easing::Ease),
+        2 => TimingFunction::Easing(Easing::EaseIn),
+        3 => TimingFunction::Easing(Easing::EaseOut),
+        4 => TimingFunction::Easing(Easing::EaseInOut),
+        5 => TimingFunction::Spring(SpringConfig {
+            stiffness: parameters[0],
+            damping: parameters[1],
+            mass: parameters[2],
+        }),
+        6 => {
+            let [x1, y1, x2, y2] = parameters;
+            TimingFunction::Easing(Easing::CubicBezier { x1, y1, x2, y2 })
+        }
+        _ => return None,
+    };
+    Some(Transition {
+        property,
+        duration: if curve == 5 || curve < 0 {
+            0.0
+        } else {
+            duration
+        },
+        delay: if curve < 0 { 0.0 } else { delay },
+        timing,
+    })
+}
+
 /// Scroll arbitration bitmask constants shared with `GestureController.kt`.
 pub const SCROLL_ALLOW_SIMULTANEOUS: u32 = 1 << 0;
 pub const SCROLL_REQUIRE_FAILURE: u32 = 1 << 1;
@@ -126,34 +163,17 @@ impl HybridGestureSession {
         curve: i32,
         duration: f64,
         delay: f64,
-        stiffness: f64,
-        damping: f64,
-        mass: f64,
+        parameters: [f64; 4],
         now: f64,
     ) -> bool {
-        use exact_motion::{Easing, SpringConfig};
-        let timing = match curve {
-            -1 | 0 => TimingFunction::Easing(Easing::Linear),
-            1 => TimingFunction::Easing(Easing::Ease),
-            2 => TimingFunction::Easing(Easing::EaseIn),
-            3 => TimingFunction::Easing(Easing::EaseOut),
-            4 => TimingFunction::Easing(Easing::EaseInOut),
-            5 => TimingFunction::Spring(SpringConfig {
-                stiffness,
-                damping,
-                mass,
-            }),
-            _ => return false,
-        };
-        let transition = Transition {
-            property: TransitionProperty::Property(Property::Scale),
-            duration: if curve == 5 || curve < 0 {
-                0.0
-            } else {
-                duration
-            },
-            delay: if curve < 0 { 0.0 } else { delay },
-            timing,
+        let Some(transition) = android_transition(
+            TransitionProperty::Property(Property::Scale),
+            curve,
+            duration,
+            delay,
+            parameters,
+        ) else {
+            return false;
         };
         let ok = self.engine.advance(now.max(self.engine.now())).is_ok()
             && self
@@ -793,7 +813,7 @@ mod tests {
     fn ordinary_scale_interrupts_without_a_recognizer() {
         let mut s = HybridGestureSession::new(8.0);
         let set = |s: &mut HybridGestureSession, value, curve, now| {
-            assert!(s.set_scale(4, value, curve, 0.15, 0., 0., 0., 0., now))
+            assert!(s.set_scale(4, value, curve, 0.15, 0., [0.; 4], now))
         };
         set(&mut s, 1., 1, 0.);
         set(&mut s, 1.25, 1, 0.01);
@@ -803,8 +823,11 @@ mod tests {
         assert!((s.sample_transform(4, 0.08).0[2] - mid[2]).abs() < 1e-5);
         let (end, active) = s.sample_transform(4, 1.);
         assert!(!active && end[2] == 1.);
-        set(&mut s, 1.25, -1, 1.);
-        assert_eq!(s.sample_transform(4, 1.).0[2], 1.25);
+        assert!(s.set_scale(4, 2., 6, 1., 0., [0.25, 0., 0.75, 0.], 1.));
+        let (cubic, active) = s.sample_transform(4, 1.5);
+        assert!(active && (cubic[2] - 1.125).abs() < 1e-5);
+        set(&mut s, 1.25, -1, 1.5);
+        assert_eq!(s.sample_transform(4, 1.5).0[2], 1.25);
         s.detach_node(4);
         assert_eq!(s.sample_transform(4, 1.).0[2], 1.);
     }

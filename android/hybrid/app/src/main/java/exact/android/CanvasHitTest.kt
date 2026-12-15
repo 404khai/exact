@@ -8,12 +8,25 @@ internal data class CanvasHitResult(
     var pressableGen: Int = 0,
     var pressableX: Float = 0f,
     var pressableY: Float = 0f,
+    var pressableTouchX: Float = 0f,
+    var pressableTouchY: Float = 0f,
     var pressableW: Float = 0f,
     var pressableH: Float = 0f,
     var scrollId: Int = 0,
     val scrollables: ArrayList<Int> = ArrayList(4),
     val gestures: ArrayList<Int> = ArrayList(4),
 ) {
+    fun press(node: SceneNode, sx: Float, sy: Float, nx: Float, ny: Float, height: Float) {
+        pressableId = node.id
+        pressableGen = node.generation
+        pressableX = sx
+        pressableY = sy
+        pressableTouchX = sx + nx
+        pressableTouchY = sy + ny
+        pressableW = node.shownWidth
+        pressableH = height
+    }
+
     private var axes = 3
     private data class Candidate(val id: Int, val generation: Int, val axes: Int)
     private val candidates = ArrayList<Candidate>(2)
@@ -71,8 +84,8 @@ internal fun hitTestScene(
         val root = scene.nodes[renderRootOverride]
         if (root != null) {
             val colX = scene.columnOf(renderRootOverride)?.colX ?: 0f
-            val offX = root.x + colX + scene.transforms.dx(root)
-            val offY = root.y + scene.transforms.dy(root)
+            val offX = root.shownX + colX + scene.transforms.dx(root)
+            val offY = root.shownY + scene.transforms.dy(root)
             hitTestNode(
                 scene,
                 transformFor,
@@ -110,17 +123,17 @@ private fun hitTestNode(
     if (node.isCovered || (node.isDialogRoot && !allowDialogRoot) || node.opacity <= 0f) return false
     if (node.inert && !hasActiveModal) return false
     val gt = transformFor(node.id)
-    val effH = gt.heightOr(node.height)
+    val effH = gt.heightOr(node.shownHeight)
     val column = scene.columnOf(node.id)
     val colX = column?.colX ?: 0f
     val nx: Float
     val ny: Float
     val sx: Float
     val sy: Float
-    val dxNode = node.x + scene.transforms.dx(node)
-    val dyNode = node.y + scene.transforms.dy(node)
+    val dxNode = node.shownX + scene.transforms.dx(node)
+    val dyNode = node.shownY + scene.transforms.dy(node)
     if (gt != null && gt.hasNonIdentity()) {
-        val cx = node.width * 0.5f
+        val cx = node.shownWidth * 0.5f
         val cy = effH * 0.5f
         val dx = localX - (dxNode + colX + gt.tx + cx)
         val dy = localY - (dyNode + gt.ty + cy)
@@ -139,7 +152,7 @@ private fun hitTestNode(
         sy = screenOffsetY + dyNode
     }
     if (effH <= 0f) return false
-    val inside = nx >= 0f && ny >= 0f && nx <= node.width && ny <= effH
+    val inside = nx >= 0f && ny >= 0f && nx <= node.shownWidth && ny <= effH
     if (!inside && (node.isScrollable || node.clipEnabled || node.id !in scene.gestureAncestors)) return false
     if (column != null && nx > column.colW) return false
 
@@ -157,12 +170,7 @@ private fun hitTestNode(
             if (!node.inert) {
                 out.include(node)
                 if (inside && out.pressableId == 0 && node.isPressable && !node.isDisabled && !node.isPointerNone) {
-                    out.pressableId = node.id
-                    out.pressableGen = node.generation
-                    out.pressableX = sx
-                    out.pressableY = sy
-                    out.pressableW = node.width
-                    out.pressableH = effH
+                    out.press(node, sx, sy, nx, ny, effH)
                 }
             }
             return true
@@ -173,12 +181,7 @@ private fun hitTestNode(
         node.bgColor == 0 && (!node.isPressable || node.isDisabled) && (node.motion?.touch ?: 0) == 0) return false
     out.include(node)
     if (node.isPressable && !node.isDisabled && !node.isPointerNone && out.pressableId == 0) {
-        out.pressableId = node.id
-        out.pressableGen = node.generation
-        out.pressableX = sx
-        out.pressableY = sy
-        out.pressableW = node.width
-        out.pressableH = effH
+        out.press(node, sx, sy, nx, ny, effH)
         return true
     }
     return true

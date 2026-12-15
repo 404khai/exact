@@ -225,7 +225,7 @@ pub fn run(request: &Request) -> Outcome {
         findings.push(diagnostic);
     }
     if let Some((host, plan, map, is_origin)) = admission_plan {
-        let app_dir = path.parent().unwrap_or(&request.cwd);
+        let app_dir = map.compiled_app_root();
         let ctx = admit::AdmissionContext {
             plan: &plan,
             map: &map,
@@ -247,14 +247,13 @@ pub fn run(request: &Request) -> Outcome {
                     is_origin && plan.needs_account_classification(),
                 )
             } else {
-                exact_core_link::dynamic_images(column).with_clipboard_writer(
-                    host == "ios" && exact_core_plan::clipboard_writer_required(&plan),
-                )
+                exact_core_link::dynamic_images(column)
+                    .with_clipboard_writer(exact_core_plan::clipboard_writer_required(&plan))
             };
             let admission_host = match host {
                 "macos" => AdmissionHost::AppKit,
                 "ios" => AdmissionHost::UIKit,
-                "android" => AdmissionHost::Portable,
+                "android" => AdmissionHost::AndroidCanvas,
                 _ => AdmissionHost::CURRENT,
             };
             let admission = links.admit_on(admission_host, &plan, |id, key| {
@@ -304,7 +303,18 @@ pub fn run(request: &Request) -> Outcome {
                 &mut text_lines,
             ));
         };
-        if host == "macos" {
+        if host == "android" {
+            if let Err(message) =
+                exact_core_link::app_clipboard_writer(&plan, &app_dir.join("app.json"))
+            {
+                refuse(
+                    message,
+                    Some("command.copyText".into()),
+                    None,
+                    Default::default(),
+                );
+            }
+        } else if host == "macos" {
             if let Err(refusals) =
                 exact_macos::admit::check_macos_plan(&plan, app_dir, is_origin, engine_admitted)
             {

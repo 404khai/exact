@@ -211,8 +211,16 @@ class GestureController(
     fun hasGestures(): Boolean = registrations.isNotEmpty() || hasReorderLists() || reorderActive || liftedActive
 
     fun transformFor(nodeId: Int): TransformState? {
-        if (transforms.isEmpty() && scales.isEmpty() && reorderSiblingOffsets.isEmpty()) return null
+        if (transforms.isEmpty() && scales.isEmpty() && reorderSiblingOffsets.isEmpty()) {
+            return scene.transforms.visual(nodeId, null)
+        }
         val direct = registrations[nodeId]?.kind == 0
+        val sample = dynamicTransform(nodeId, direct)
+        // A direct gesture already observes the authored angle through the engine.
+        return if (direct && sample != null) sample else scene.transforms.visual(nodeId, sample)
+    }
+
+    private fun dynamicTransform(nodeId: Int, direct: Boolean): TransformState? {
         val photo = photos[nodeId]
         val sheet = sheets[nodeId]
         val base = when {
@@ -376,7 +384,7 @@ class GestureController(
             val m = node.motion ?: continue
             val old = scales[id]
             if (old?.style == m) continue
-            val start = priorScales[id] ?: if (old == null && node.mountedAt != scene.revision && m.curve >= 0) 1f else null
+            val start = priorScales[id] ?: if (old == null && node.mountedAt != scene.revision && m.timing != null) 1f else null
             start?.let { setScale(scaleKey(id), it, null, now) }
             setScale(scaleKey(id), m.scale, m, now)
             scales[id] = ScaleSlot(node.generation, m, old?.sample ?: TransformState())
@@ -393,9 +401,10 @@ class GestureController(
 
     private fun setScale(key: Long, scale: Float, m: CanvasMotion?, now: Double) {
         val animate = Build.VERSION.SDK_INT < 26 || android.animation.ValueAnimator.areAnimatorsEnabled()
-        check(Native.gestureSetScale(handle, key, scale.toDouble(), if (animate) m?.curve ?: -1 else -1,
-            m?.duration?.toDouble() ?: 0.0, m?.delay?.toDouble() ?: 0.0, m?.stiffness?.toDouble() ?: 0.0,
-            m?.damping?.toDouble() ?: 0.0, m?.mass?.toDouble() ?: 0.0, now))
+        val timing = m?.timing?.takeIf { animate }
+        check(Native.gestureSetScale(handle, key, scale.toDouble(), timing?.curve ?: -1,
+            timing?.duration?.toDouble() ?: 0.0, timing?.delay?.toDouble() ?: 0.0, timing?.p1?.toDouble() ?: 0.0,
+            timing?.p2?.toDouble() ?: 0.0, timing?.p3?.toDouble() ?: 0.0, timing?.p4?.toDouble() ?: 0.0, now))
     }
 
     private fun syncTarget(id: Int, binding: MotionBinding, now: Double) {
@@ -433,8 +442,11 @@ class GestureController(
         for ((id, slot) in scales) {
             if (Native.gestureSampleTransform(handle, scaleKey(id), now, tmp6)) active = true
             slot.sample.readSample(tmp6)
-            slot.sample.tx = slot.style.tx
-            slot.sample.ty = slot.style.ty
+            // The scene applies authored translation before the scale sample.
+            if (!scene.transforms.hasTransform(id)) {
+                slot.sample.tx = slot.style.tx
+                slot.sample.ty = slot.style.ty
+            }
         }
         return active
     }

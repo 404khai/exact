@@ -235,7 +235,14 @@ impl Mirror {
         if bytes[r.at..].starts_with(b"MOTN") {
             r.take(4);
             let count = r.u32() as usize;
-            r.take(count * 56);
+            for _ in 0..count {
+                r.take(28);
+                let timing = r.u32();
+                for _ in 0..(1 + (timing >> 1)) {
+                    let curve = r.u32();
+                    r.take(if curve == 6 { 24 } else { 20 });
+                }
+            }
         }
         let gestures = r.u32() as usize;
         for _ in 0..gestures {
@@ -373,7 +380,7 @@ impl Mirror {
             && u32::from_le_bytes(bytes[r.at..r.at + 4].try_into().unwrap()) == TRANSFORM_TAIL_MAGIC
         {
             let _ = r.u32();
-            let _whole_tf = r.u8();
+            let angles = r.u8() & 2 != 0;
             let rems = r.u32() as usize;
             for _ in 0..rems {
                 let _ = r.u32();
@@ -382,6 +389,9 @@ impl Mirror {
             for _ in 0..upserts {
                 let _id = r.u32();
                 let _ = (r.f32(), r.f32(), r.f32(), r.f32(), r.f32());
+                if angles {
+                    r.f32();
+                }
             }
         }
         #[cfg(all(exact_native, exact_dialogs))]

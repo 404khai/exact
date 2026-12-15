@@ -138,11 +138,47 @@ extension ExactMacAppDelegate {
     guard editor.string == "x", text("saved-subject") == "" else {
       fatalError("refresh replaced or committed the single-line draft: \(editor.string)")
     }
+    guard let preview = host.views[find("option")!] as? SceneControlView else {
+      fatalError("missing preview")
+    }
+    guard let finish = host.views[find("finish")!] as? SceneControlView,
+      [preview, finish].allSatisfy({ $0.acceptsFirstResponder && !$0.needsPanelToBecomeKey })
+    else { fatalError("button click would take the editor's focus") }
+    func clickPreview() {
+      window.layoutIfNeeded()
+      let point = preview.convert(NSPoint(x: preview.bounds.midX, y: preview.bounds.midY), to: nil)
+      precondition(preview.acceptsPointerPress(at: point))
+      func mouse(_ type: NSEvent.EventType) -> NSEvent {
+        NSEvent.mouseEvent(
+          with: type, location: point, modifierFlags: [],
+          timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
+          context: nil, eventNumber: 1, clickCount: 1, pressure: type == .leftMouseDown ? 1 : 0)!
+      }
+      preview.mouseDown(with: mouse(.leftMouseDown))
+      preview.mouseUp(with: mouse(.leftMouseUp))
+    }
+    let selection = NSRange(location: 0, length: 1)
+    editor.setSelectedRange(selection)
+    clickPreview()
+    until("read single-line draft") { text("preview") != "" }
+    guard text("preview") == "x|", field.activeEditor === editor,
+      editor.selectedRange() == selection
+    else {
+      fatalError("preview read \(text("preview") ?? "-") with \(text("events") ?? "-")")
+    }
+    expect("CP")
+    clickPreview()
+    expect("P")
+    editor.insertText("block", replacementRange: editor.selectedRange())
+    clickPreview()
+    until("commit disabled preview") { preview.isDisabled && text("saved-subject") == "block" }
+    expect("C")
+    editor.insertText("x", replacementRange: NSRange(location: 0, length: 5))
     press("finish")
     until("return to list") { window.firstResponder === host }
     key()
     expect("CBj")
-    precondition(text("saved-subject") == "x")
+    precondition(text("saved-subject") == "x" && text("preview") == "x|")
     guard window.makeFirstResponder(area) else { fatalError("focus note") }
     expect("F")
     guard area.focusRingType == .none,
@@ -166,8 +202,21 @@ extension ExactMacAppDelegate {
       fatalError("a text area refresh reset the user's replacement setting")
     }
     guard area.string == "海🌊", text("saved-note") == "" else { fatalError("lost multiline draft") }
+    let wave = NSRange(location: 1, length: 2)
+    area.setSelectedRange(wave)
+    let previewKey = NSEvent.keyEvent(
+      with: .keyDown, location: .zero, modifierFlags: .command,
+      timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
+      context: nil, characters: "y", charactersIgnoringModifiers: "y", isARepeat: false,
+      keyCode: 16)!
+    precondition(window.performKeyEquivalent(with: previewKey))
+    expect("CP")
+    guard text("preview") == "x|海🌊", window.firstResponder === area, area.selectedRange() == wave
+    else {
+      fatalError("shortcut lost the multiline draft or selection")
+    }
     guard window.makeFirstResponder(secure) else { fatalError("focus secure field") }
-    expect("CBF")
+    expect("BF")
     precondition(text("saved-note") == "海🌊")
     guard let hidden = secure.currentEditor() as? NSTextView else { fatalError("missing editor") }
     guard let cell = secure.cell as? NSSecureTextFieldCell, cell.echosBullets,
@@ -267,7 +316,7 @@ extension ExactMacAppDelegate {
       if phase != 3 && phase != 9 { expected.append(query) }
       if phase != 5 { expected.append(size) }
       expected.append(field)
-      if phase != 7 { expected.append(area) }
+      if phase != 6 && phase != 7 { expected.append(area) }
       expected.append(secure)
       for (index, pair) in zip(expected, expected.dropFirst()).enumerated() {
         guard pair.0.nextKeyView === pair.1, pair.1.previousKeyView === pair.0 else {
@@ -297,9 +346,20 @@ extension ExactMacAppDelegate {
         }
         guard findEditor === prepared, findEditor.insertionPointColor == .textInsertionPointColor
         else { fatalError("the shared editor retained another field's caret") }
-      } else if phase == 7 {
+      } else if phase == 6 || phase == 7 {
         window.selectKeyView(following: field)
         guard secure.currentEditor() != nil else { fatalError("Tab missed secure field") }
+        if phase == 6 {
+          window.selectKeyView(preceding: secure)
+          guard field.currentEditor() != nil else { fatalError("Shift-Tab entered the note") }
+          precondition(
+            window.makeFirstResponder(area), "cannot focus a negative tabindex explicitly")
+          window.selectKeyView(following: area)
+          guard secure.currentEditor() != nil else { fatalError("Tab stuck in note") }
+          precondition(window.makeFirstResponder(area))
+          window.selectKeyView(preceding: area)
+          guard field.currentEditor() != nil else { fatalError("Shift-Tab stuck in note") }
+        }
       } else {
         window.selectKeyView(following: field)
         guard window.firstResponder === area else { fatalError("Tab missed note") }
@@ -350,13 +410,24 @@ extension ExactMacAppDelegate {
       text("current") == "Step 1" && text("events")?.hasSuffix("ab") == true
     }
     if macCoreOffMain {
-      precondition(host.performKeyEquivalent(with: stroke("u", 32, .command)))
+      // Post without taking the new step. Otherwise a fast acknowledgement
+      // can deliver X before the window resigns and leave nothing to cancel.
+      until("prior keys settled") { macEditsSettled(host) }
+      guard let session = host.session, let snapshot = host.snapshot, let id = find("step"),
+        let node = snapshot.node(id)
+      else { fatalError("missing step command") }
+      let target = ExactSceneTarget(
+        revision: snapshot.header.revision, node: id, generation: node.generation)
+      precondition(host.shortcutInput.post(session, target, snapshot))
       window.sendEvent(stroke("x", 7))
       window.resignKey()
       window.becomeKey()
-      until("canceled shortcut") { text("current") == "Step 2" }
+      until("shortcut settled") { text("current") == "Step 2" && macEditsSettled(host) }
+      // J has already reached the handler when the window resigns again.
       window.sendEvent(stroke("j", 38))
-      until("discard keys on window change") { text("events")?.hasSuffix("abj") == true }
+      window.resignKey()
+      window.becomeKey()
+      until("discard only held keys on window change") { text("events")?.hasSuffix("abj") == true }
     }
     // The destination does not exist when AppKit receives the first key.
     precondition(find("filter") == nil)
@@ -634,7 +705,19 @@ extension ExactMacAppDelegate {
       area.isContinuousSpellCheckingEnabled == noteSpelling
     else { fatalError("text checking survived draft removal or changed another editor") }
     press("open-filter")
-    until("new draft") { find("draft") != nil }
+    if macCoreOffMain {
+      // Take the new frame without running the wake for its focus command.
+      let deadline = Date().addingTimeInterval(4)
+      while find("draft") == nil {
+        guard Date() < deadline else { fatalError("missing reopened draft") }
+        host.take()
+        Thread.sleep(forTimeInterval: 0.001)
+      }
+    }
+    until("reopened draft settled") { find("draft") != nil && macEditsSettled(host) }
+    guard let reopened = host.views[find("filter")!] as? SceneTextField,
+      reopened.activeEditor != nil
+    else { fatalError("draft settled before the filter received focus") }
     guard let fresh = (host.views[find("draft")!] as? SceneTextAreaScroll)?.textArea,
       fresh !== draft, fresh.isContinuousSpellCheckingEnabled, fresh.string == draft.string
     else { fatalError("reopened draft lost text or spelling") }
@@ -655,6 +738,8 @@ extension ExactMacAppDelegate {
     // The app replaces the recipients. Before AppKit takes that revision, the
     // user begins an address in the same field.
     if macCoreOffMain {
+      // Drain prior focus changes so the next publication belongs to the reset.
+      until("settle reopened draft") { macEditsSettled(host) }
       guard let session = host.session, let snapshot = host.snapshot, let id = find("reset"),
         let button = snapshot.node(id)
       else { fatalError("missing reset command") }
@@ -669,7 +754,9 @@ extension ExactMacAppDelegate {
           reset = Revision(raw)
           break
         }
-        precondition(Date() < deadline, "missing recipient reset")
+        guard Date() < deadline else {
+          fatalError("missing recipient reset \(host.sessionError())")
+        }
         Thread.sleep(forTimeInterval: 0.001)
       }
       entered.insertText(green, replacementRange: entered.selectedRange())

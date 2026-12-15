@@ -897,6 +897,36 @@ pub(super) fn uses_pointer(uses: &exact_core_plan::Counts) -> bool {
 }
 
 #[cfg(all(exact_native, exact_host_appkit))]
+pub(super) fn keyboard_hints(
+    carried: &dyn exact_core::scene_delta::columns::Set,
+    node: u32,
+    sides: &mut exact_scene::Sides,
+) {
+    use exact_core::scene_delta::columns::Value;
+    use exact_core_plan::vocab::PropId;
+    let (rank, explicit) = match carried.get(PropId::TabIndex as u16) {
+        Some(Value::Int(rank)) => (*rank, 1),
+        _ => (0, 0),
+    };
+    let retain = matches!(
+        carried.get(PropId::RetainFocus as u16),
+        Some(Value::Bool(true))
+    );
+    let activation = match carried.get(PropId::ReturnPresses as u16) {
+        Some(Value::Str(policy)) => policy.with_str(|word| match word {
+            "descendants" => 2,
+            "none" => 1,
+            _ => 0,
+        }),
+        _ => 0,
+    };
+    let flags = explicit | (u32::from(retain) << 1) | (activation << 2);
+    if flags != 0 {
+        crate::publication::side(sides, exact_scene::KeyboardHints::new(node, flags, rank));
+    }
+}
+
+#[cfg(all(exact_native, exact_host_appkit))]
 pub(super) fn pointer_target(
     plan: &exact_plan::Plan,
     site: exact_core_plan::Site,

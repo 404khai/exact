@@ -134,6 +134,16 @@ pub struct PlistOptions {
 }
 
 impl PlistOptions {
+    /// Apply the app's iOS preferences in both linked and stamped bundles.
+    pub fn with_app_preferences(mut self, manifest: &contract::Manifest) -> Self {
+        self.status_bar_hidden = manifest
+            .json
+            .pointer("/host/ios/statusBarHidden")
+            .and_then(serde_json::Value::as_bool)
+            .unwrap_or(false);
+        self.with_app_names(manifest)
+    }
+
     /// Include the spoken names from a schema-checked app manifest.
     pub fn with_app_names(mut self, manifest: &contract::Manifest) -> Self {
         self.alternative_names = manifest
@@ -166,7 +176,7 @@ impl PlistOptions {
             build_version: "1".into(),
             minimum_os: "16.0".into(),
             device_family: vec![1, 2],
-            status_bar_hidden: true,
+            status_bar_hidden: false,
             orientations: Vec::new(),
             user_interface_style: None,
             category: None,
@@ -249,8 +259,10 @@ pub fn render_info_plist(opts: &PlistOptions) -> String {
         let _ = write!(w.0, "<integer>{fam}</integer>");
     }
     w.0.push_str("</array>\n<key>UILaunchScreen</key><dict/>");
-    w.bool_entry("UIStatusBarHidden", opts.status_bar_hidden);
-    w.bool_entry("UIViewControllerBasedStatusBarAppearance", false);
+    if opts.status_bar_hidden {
+        w.bool_entry("UIStatusBarHidden", true);
+        w.bool_entry("UIViewControllerBasedStatusBarAppearance", false);
+    }
     w.nl();
     if !opts.url_schemes.is_empty() {
         w.0.push_str(
@@ -656,10 +668,7 @@ pub(crate) fn options_from_manifest(
         build_version,
         minimum_os,
         device_family,
-        status_bar_hidden: ios
-            .get("statusBarHidden")
-            .and_then(|v| v.as_bool())
-            .unwrap_or(false),
+        status_bar_hidden: false,
         orientations,
         user_interface_style,
         category,
@@ -676,7 +685,7 @@ pub(crate) fn options_from_manifest(
         sdk,
         usage_descriptions: BTreeMap::new(),
     }
-    .with_app_names(manifest);
+    .with_app_preferences(manifest);
     let entitlements = EntitlementsOptions {
         associated_domains,
         keychain_access_groups: Vec::new(),

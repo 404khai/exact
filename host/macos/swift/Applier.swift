@@ -25,6 +25,48 @@ struct PixelGrid {
   }
 }
 
+// Changes to a caption or option can affect its control. Refresh scroll
+// extents even when the container's own geometry did not change.
+func includeMacOwners(
+  _ set: inout Set<UInt32>, _ placement: inout Set<UInt32>,
+  parent: (UInt32) -> Int64, node: (UInt32) -> ExactSceneNode?
+) {
+  let shared = set.count > 1
+  var seekingButton = Set<UInt32>()
+  var aboveButton = Set<UInt32>()
+  for id in set {
+    var at = parent(id)
+    var foundButton = false
+    while at >= 0 {
+      let aid = UInt32(at)
+      // Each path needs only its nearest button but every enclosing scroll and select.
+      // A sibling can reach this ancestor without passing through the same button.
+      if shared {
+        if foundButton {
+          if !aboveButton.insert(aid).inserted { break }
+        } else if !seekingButton.insert(aid).inserted {
+          break
+        }
+      }
+      if let pn = node(aid) {
+        if MacInlineRuns.enabled && pn.kind == SceneKind.text.rawValue { set.insert(aid) }
+        // An option can change its title or availability without changing the select's value.
+        if isFormControlSceneKind(pn.kind) && pn.kind == SceneKind.select.rawValue {
+          set.insert(aid)
+        }
+        if !foundButton && pn.kind == SceneKind.button.rawValue {
+          set.insert(aid)
+          foundButton = true
+        }
+        if pn.kind == SceneKind.scroll.rawValue || (pn.flags & SceneFlag.scrolls) != 0 {
+          placement.insert(aid)
+        }
+      }
+      at = parent(aid)
+    }
+  }
+}
+
 extension SessionView {
   func apply(_ revision: Revision) throws {
     let whole = revision.header.whole != 0
@@ -56,7 +98,7 @@ extension SessionView {
       }
     }
     var transitions = MacTransitions(self, snapshot, revision)
-    var focusTopologyChanged = whole || !removed.isEmpty
+    var focusTopologyChanged = whole || !removed.isEmpty || macTabRanksChanged(revision)
     var inertRoots: [UInt32] = []
     var accessibilityRoots: [UInt32] = []
     var reorderedParents: [UInt32] = []
@@ -158,31 +200,7 @@ extension SessionView {
       }
       addGlyphTextTouched(&set, revision)
       addVectorTouched(&set, revision, snapshot)
-      // Also touch enclosing button views when a descendant text node updates (e.g. unstyled
-      // button title faces whose child text changed), and mark any enclosing scroll container
-      // so `updateAppScrollExtent` refreshes `flippedDoc.frame.size` when descendants grow/shrink.
-      var dirtyScrollIds = Set<UInt32>()
-      for id in Array(set) {
-        var at = snapshot.parent(id)
-        var foundButton = false
-        while at >= 0 {
-          let aid = UInt32(at)
-          if let pn = snapshot.node(aid) {
-            // An option can change its title or availability without changing the select's value.
-            if isFormControlSceneKind(pn.kind) && pn.kind == SceneKind.select.rawValue {
-              set.insert(aid)
-            }
-            if !foundButton && pn.kind == SceneKind.button.rawValue {
-              set.insert(aid)
-              foundButton = true
-            }
-            if pn.kind == SceneKind.scroll.rawValue || (pn.flags & SceneFlag.scrolls) != 0 {
-              dirtyScrollIds.insert(aid)
-            }
-          }
-          at = snapshot.parent(aid)
-        }
-      }
+      includeMacOwners(&set, &placementSet, parent: snapshot.parent, node: snapshot.node)
       // `O(changed)` incremental touched list — never scan `snapshot.all` (`LLP 1253.000` D1).
       // Inert is published on the ancestor, even when only its children have native views.
       if !inertRoots.isEmpty {
@@ -202,7 +220,6 @@ extension SessionView {
         placementSet.formUnion(snapshot.subtree(resnapRoots))
       }
       placementSet.formUnion(set)
-      placementSet.formUnion(dirtyScrollIds)
     }
 
     // A layout-only node can own keydown without mounting an AppKit view.
@@ -679,22 +696,13 @@ extension SessionView {
 
     if let textView = view as? SceneTextView {
       textView.backgroundTransition.configure(snapshot, node)
-      let fontSize = CGFloat(snapshot.font(id) ?? Float(NSFont.systemFontSize))
       let ts: ExactSceneTextStyle? = snapshot.row(id, .textstyle)
-      let headingRow: ExactSceneHeading? = snapshot.row(id, .heading)
-      let weight = ts?.weight ?? headingRow?.weight ?? 0
       let clampInfo =
         ts.map(snapshotTextStyleExtra)
         ?? MacTextStyleExtra(
           clamp: 0, overflow: 0, decoration: 0, numeric: 0, spacing: 0, lineHeightSet: 0,
           lineHeight: 0, slant: 0, whitespace: 0, family: 0)
-      let fontSizePt = headingRow.map { CGFloat($0.size) } ?? fontSize
-      let font =
-        resolveMacCustomFont(
-          self, clampInfo.family, fontSizePt, weight, clampInfo.slant, clampInfo.numeric)
-        ?? fonts.resolve(
-          size: fontSizePt, weight: weight, slant: clampInfo.slant, numeric: clampInfo.numeric,
-          family: clampInfo.family)
+      let font = fonts.textFont(self, snapshot, id, ts, clampInfo)
       let ink: ExactSceneTextColour? = snapshot.row(id, .textcolour)
       let alignRaw = ts?.alignment ?? 0
       let alignment: NSTextAlignment = alignRaw == 0 ? .natural : textAlignment(alignRaw - 1)
@@ -702,15 +710,7 @@ extension SessionView {
       let paint: ExactScenePaint? = snapshot.row(id, .paint)
       let effectiveClamp = macWhitespaceIsNowrap(clampInfo.whitespace) ? 1 : Int(clampInfo.clamp)
       let rawText = snapshot.text(id)
-      // When a multi-run `<text>` paragraph stays on Tier 1 (no `GlyphLines` row), `snapshot.text(id)`
-      // is empty because the run strings live on descendant child `text` nodes. Synthesize the
-      // joined child text so Tier-1 multi-run paragraphs never render blank (`Wave 5a B4`).
-      let resolvedText: String = {
-        if !rawText.isEmpty { return rawText }
-        let kids = snapshot.children(id)
-        guard !kids.isEmpty else { return "" }
-        return snapshot.subtree(kids).map { snapshot.text($0) }.filter { !$0.isEmpty }.joined()
-      }()
+      let runs = rawText.isEmpty ? MacInlineRuns(self, snapshot, id, &fonts) : MacInlineRuns()
       let isInsideLink: Bool = {
         var at = snapshot.parent(id)
         while at >= 0 {
@@ -723,13 +723,13 @@ extension SessionView {
       let defaultLinkDark: UInt32 = 0x409C_FFFF
       textView.axHidden = axHidden
       textView.configure(
-        text: resolvedText, font: font,
+        text: rawText, font: font,
         lightInk: ink?.light ?? (isInsideLink ? defaultLinkLight : 0),
         darkInk: ink?.dark ?? (isInsideLink ? defaultLinkDark : 0),
         hasInk: ink != nil || isInsideLink,
         alignment: alignment, decoration: clampInfo.decoration, spacing: clampInfo.spacing,
         lineHeight: lh, clamp: effectiveClamp, ellipsis: clampInfo.overflow == 1,
-        whitespace: clampInfo.whitespace, paint: paint)
+        whitespace: clampInfo.whitespace, paint: paint, runs: runs)
       textView.syncMacIdentifier(testIds[id] ?? "")
       MacParagraph.configure(textView, snapshot, id, !inert && !disabled, pointerNone)
       return
@@ -969,25 +969,16 @@ extension SessionView {
         applyAppBoxShadow(box, id, snapshot, self)
         refreshAppMaterialAppearance(box, ap)
       } else if let textView = view as? SceneTextView {
-        let fontSize = CGFloat(snapshot.font(id) ?? Float(NSFont.systemFontSize))
-        let ts: ExactSceneTextStyle? = snapshot.row(id, .textstyle)
-        let headingRow: ExactSceneHeading? = snapshot.row(id, .heading)
-        let clampInfo =
-          ts.map(snapshotTextStyleExtra)
-          ?? MacTextStyleExtra(
-            clamp: 0, overflow: 0, decoration: 0, numeric: 0, spacing: 0, lineHeightSet: 0,
-            lineHeight: 0, slant: 0, whitespace: 0, family: 0)
-        let fontSizePt = headingRow.map { CGFloat($0.size) } ?? fontSize
-        let font =
-          resolveMacCustomFont(
-            self, clampInfo.family, fontSizePt, ts?.weight ?? headingRow?.weight ?? 0,
-            clampInfo.slant, clampInfo.numeric)
-          ?? fonts.resolve(
-            size: fontSizePt,
-            weight: ts?.weight ?? headingRow?.weight ?? 0,
-            slant: clampInfo.slant, numeric: clampInfo.numeric, family: clampInfo.family)
+        if textView.label?.runs.joined != nil, let node = snapshot.node(id) {
+          configureView(view, id: id, node: node, snapshot: snapshot, fonts: &fonts)
+          textView.needsDisplay = true
+          continue
+        }
+        let row: ExactSceneTextStyle? = snapshot.row(id, .textstyle)
+        let style = row.map(snapshotTextStyleExtra)
+        let font = fonts.textFont(self, snapshot, id, row, style)
         textView.refreshAppearance(
-          font: font, decoration: clampInfo.decoration, spacing: clampInfo.spacing)
+          font: font, decoration: style?.decoration ?? 0, spacing: style?.spacing ?? 0)
       } else if let node = snapshot.node(id) {
         configureView(view, id: id, node: node, snapshot: snapshot, fonts: &fonts)
         view.needsDisplay = true
@@ -1021,6 +1012,20 @@ struct MacUpdateFonts {
   }
 
   private var faces: [Face] = []
+
+  @MainActor mutating func textFont(
+    _ host: SessionView, _ snapshot: Snapshot, _ id: UInt32,
+    _ row: ExactSceneTextStyle?, _ style: MacTextStyleExtra?
+  ) -> NSFont {
+    let heading: ExactSceneHeading? = snapshot.row(id, .heading)
+    let size = CGFloat(heading?.size ?? snapshot.font(id) ?? Float(NSFont.systemFontSize))
+    let weight = row?.weight ?? heading?.weight ?? 0
+    let family = style?.family ?? 0
+    let slant = style?.slant ?? 0
+    let numeric = style?.numeric ?? 0
+    return resolveMacCustomFont(host, family, size, weight, slant, numeric)
+      ?? resolve(size: size, weight: weight, slant: slant, numeric: numeric, family: family)
+  }
 
   mutating func resolve(
     size: CGFloat, weight: UInt32, slant: UInt32, numeric: UInt32, family: UInt32 = 0,

@@ -21,7 +21,10 @@ mod grid;
 mod native;
 use exact_core_plan::AdmissionHost;
 use native::NativeTarget;
-pub use native::{emit_appkit, emit_native, emit_native_with_colours, emit_uikit};
+pub use native::{
+    app_clipboard_writer, clipboard_writer, emit_appkit, emit_native, emit_native_with_colours,
+    emit_uikit,
+};
 mod predicates;
 mod style;
 pub mod tier2;
@@ -32,12 +35,12 @@ pub use fonts::{
     plan_uses_select, serialize_custom_font_stacks,
 };
 pub use predicates::{
-    plan_uses_accent_color, plan_uses_color_scheme, plan_uses_colour_roles, plan_uses_dialogs,
-    plan_uses_element_scroll, plan_uses_field_commands, plan_uses_host_commands, plan_uses_hrefs,
-    plan_uses_images, plan_uses_material, plan_uses_native_tab_bar, plan_uses_native_views,
-    plan_uses_open_window, plan_uses_paragraphs, plan_uses_refresh, plan_uses_scroll_edge,
-    plan_uses_set_scheme, plan_uses_standalone_translate, plan_uses_vectors, plan_uses_video,
-    plan_uses_window_commands, refresh_sites,
+    plan_uses_accent_color, plan_uses_android_transforms, plan_uses_color_scheme,
+    plan_uses_colour_roles, plan_uses_dialogs, plan_uses_element_scroll, plan_uses_field_commands,
+    plan_uses_host_commands, plan_uses_hrefs, plan_uses_images, plan_uses_material,
+    plan_uses_native_tab_bar, plan_uses_native_views, plan_uses_open_window, plan_uses_paragraphs,
+    plan_uses_refresh, plan_uses_scroll_edge, plan_uses_set_scheme, plan_uses_standalone_translate,
+    plan_uses_vectors, plan_uses_video, plan_uses_window_commands, refresh_sites,
 };
 pub use style::paint_values::{
     animation_bindings, plan_uses_animations, plan_uses_box_shadow, plan_uses_foreground_blur,
@@ -498,8 +501,10 @@ fn emit_for(
         base_links.property_mask |= exact_core_plan::IMAGES;
     }
     let host = native_target.map_or(AdmissionHost::CURRENT, |t| t.host);
-    let clipboard_writer =
-        host == AdmissionHost::UIKit && exact_core_plan::clipboard_writer_required(p);
+    let clipboard_writer = matches!(
+        host,
+        AdmissionHost::UIKit | AdmissionHost::AppKit | AdmissionHost::AndroidCanvas
+    ) && exact_core_plan::clipboard_writer_required(p);
     base_links = base_links.with_clipboard_writer(clipboard_writer);
     let admission = base_links.admit_on(host, p, |_, _| {})?;
     exact_core_plan::require_supported::<{ u32::MAX }>(&admission)?;
@@ -511,13 +516,16 @@ fn emit_for(
     if native_target.and_then(|t| t.scene_admission).is_none() && plan_uses_gradient(p) {
         return Err("linear backgrounds require a native LinearGradient presenter".into());
     }
-    if native_target.is_none() && plan_uses_refresh(p) {
+    let has_presenter = native_target.is_some_and(|target| {
+        target.scene_admission.is_some() || target.host == AdmissionHost::UIKit
+    });
+    if !has_presenter && plan_uses_refresh(p) {
         return Err(
             "pull-to-refresh (`refresh=` / `refreshing=`) requires a native Table::Refresh presenter"
                 .into(),
         );
     }
-    if native_target.is_none() {
+    if !has_presenter {
         if plan_uses_press_feedback(p) {
             return Err(
                 "press feedback (`-exact-press-opacity` / `:active` press styles) requires a native target with `Table::PressFeedback`; fix: target iOS or remove press-feedback styles"
@@ -819,7 +827,8 @@ fn emit_for(
     if plan_uses_host_commands(p)
         || (host == AdmissionHost::UIKit && plan_uses_element_scroll(p))
         || (host == AdmissionHost::AppKit && admission.used.contains_key("command.scrollIntoView"))
-        || (host != AdmissionHost::Portable && admission.used.contains_key("command.share"))
+        || (matches!(host, AdmissionHost::UIKit | AdmissionHost::AppKit)
+            && admission.used.contains_key("command.share"))
     {
         property_mask |= exact_core_plan::HOST_COMMANDS;
     }
