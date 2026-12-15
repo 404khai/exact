@@ -103,6 +103,19 @@ fn hello_links_core_and_notes_links_only_its_admitted_capabilities() {
     }
 }
 
+#[test]
+fn uikit_settings_link_follows_only_persisted_slots() {
+    for (marker, required) in [(" persist", true), ("", false)] {
+        let plan = contract::compile(&format!(
+            "component App\n  state size = 12{marker}\n  view\n    text `Size ${{size}}`\n"
+        ))
+        .unwrap();
+        let (header, source) = swift(&plan.encode()).unwrap();
+        assert_eq!(source.contains("exact_links_settings(links)"), required);
+        assert_eq!(header.contains("exact_links_settings("), required);
+    }
+}
+
 fn list_plan(command: &str) -> Vec<u8> {
     let source = format!(
         r#"component App

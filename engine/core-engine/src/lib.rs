@@ -502,6 +502,16 @@ where
         self.host.border_grid = Some(grid);
     }
 
+    /// Install a host preference store before the first open. A store is
+    /// scoped to this engine, never shared implicitly between applications.
+    #[cfg(not(exact_core_no_std))]
+    pub fn set_root_settings(
+        &mut self,
+        store: alloc::sync::Arc<dyn exact_core_plan::RootSettings>,
+    ) {
+        self.admitted.set_root_settings(store);
+    }
+
     /// Opt-in native button caption sizing policy (`LLP 1258.003` D1).
     pub fn set_native_button_sizing(&mut self, enabled: bool) {
         self.host.native_button_sizing = enabled;

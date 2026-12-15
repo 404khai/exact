@@ -1140,6 +1140,8 @@ name = "exact-apple-session"
 version = "0.1.0"
 dependencies = [
  "contract",
+ "core-foundation",
+ "core-foundation-sys",
  "exact-canvas",
  "exact-core",
  "exact-core-engine",
@@ -1160,6 +1162,7 @@ dependencies = [
  "exact-motion",
  "exact-pkg-clipboard",
  "exact-plan",
+ "exact-plan-observe",
  "exact-scene",
  "exact-schema",
  "exact-text",

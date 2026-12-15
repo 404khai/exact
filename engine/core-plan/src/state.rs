@@ -126,6 +126,8 @@ struct State {
     #[cfg(not(exact_core_no_std))]
     action_hook: Option<alloc::rc::Rc<core::cell::RefCell<dyn hooks::ActionHook>>>,
     #[cfg(not(exact_core_no_std))]
+    settings: Option<alloc::sync::Arc<dyn hooks::RootSettings>>,
+    #[cfg(not(exact_core_no_std))]
     pending_direct_slots: Vec<(SlotsId, Value)>,
     #[cfg(not(exact_core_no_std))]
     geometry_frames: BTreeMap<String, [f64; 4]>,
@@ -1452,3 +1454,6 @@ mod component_work_tests;
 mod landed_tests;
 #[cfg(test)]
 mod remount_tests;
+
+#[cfg(all(test, not(exact_core_no_std)))]
+mod settings_tests;

@@ -44,6 +44,12 @@ pub mod identifiers;
 #[doc(hidden)]
 pub mod links;
 mod revision;
+#[cfg(all(
+    target_vendor = "apple",
+    not(exact_core_product),
+    not(exact_core_no_std)
+))]
+mod settings;
 mod snapshot;
 #[cfg(not(exact_core_no_std))]
 pub mod window;

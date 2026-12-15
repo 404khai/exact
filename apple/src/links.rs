@@ -18,6 +18,8 @@ pub struct Registry {
     pub transport: bool,
     #[cfg(not(target_os = "android"))]
     pub border_grid: Option<exact_core::style_ir::BorderGrid>,
+    #[cfg(all(target_vendor = "apple", not(exact_core_no_std)))]
+    pub settings: Option<fn(&mut crate::CoreEngine)>,
     /// Opt-in row-pair matcher callback populated only by list registration (`LLP 1251.000`, P9).
     #[cfg(not(target_os = "android"))]
     pub row_pairs: Option<exact_core_engine::RowPairConfig>,
@@ -57,7 +59,7 @@ impl Registry {
     }
 
     /// Apply selected links before the first open. Image companions handle
-    /// row pairing themselves and still need the display grid.
+    /// row pairing themselves and still need the display grid and settings.
     #[cfg(not(target_os = "android"))]
     pub fn configure<const PAIR: bool>(&self, engine: &mut crate::CoreEngine) {
         if let Some(grid) = self.border_grid {
@@ -65,6 +67,10 @@ impl Registry {
         }
         if PAIR {
             engine.set_row_pairs(self.row_pairs);
+        }
+        #[cfg(all(target_vendor = "apple", not(exact_core_no_std)))]
+        if let Some(install) = self.settings {
+            install(engine);
         }
     }
 
@@ -230,6 +236,10 @@ macro_rules! exports {
                 let selection = &mut *raw.cast::<FixedRegistry>();
                 if stringify!($name) == "router" {
                     selection.router = true;
+                }
+                #[cfg(all(target_vendor = "apple", not(exact_core_no_std)))]
+                if stringify!($name) == "settings" {
+                    selection.settings = Some(crate::settings::install);
                 }
             }
         }
