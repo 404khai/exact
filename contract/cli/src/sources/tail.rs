@@ -74,7 +74,7 @@ impl GraphBase {
         let root = self.root_key.as_path();
         // (A package design that can't be read, a link out of its package with the same bytes, fails the load,
         // design or none: said first, in every case.)
-        let read = packages::read(None, &self.sources, false);
+        let read = packages::read(None, &self.sources, false, |_, _| {});
         let unread = read.as_ref().err().map(|e| format!("{e:?}"));
         let Some(path) = design_path(root) else {
             return format!("no design\npackages unread {unread:?}\n");
@@ -136,7 +136,7 @@ impl GraphBase {
         }));
         // A package design's components' too: an icon param's SVG is read by the build as the
         // app's own are.
-        let package_designs: Vec<_> = packages::read(None, &self.sources, false)
+        let package_designs: Vec<_> = packages::read(None, &self.sources, false, |_, _| {})
             .unwrap_or_default()
             .into_iter()
             .map(|(d, _)| d)

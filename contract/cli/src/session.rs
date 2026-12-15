@@ -9,7 +9,7 @@
 
 use crate::build_advice::Advised;
 use crate::cache::{CacheStats, SessionCache};
-use crate::cx::{canonical_or_raw, design_key, CompileCx};
+use crate::cx::{contract_key, design_key, CompileCx};
 use crate::edits::CheckReport;
 use crate::forma_params::AppParams;
 use crate::retained::{Check, Retained, Stop};
@@ -27,6 +27,7 @@ use std::sync::Arc;
 /// Explicit session-owned compiler state (`LLP 1243.003` D1–D3, `P12`).
 #[derive(Default)]
 pub struct CompileSession {
+    observed_paths: Option<Vec<PathBuf>>,
     contract_overlays: BTreeMap<PathBuf, Arc<str>>,
     design_overlay: Option<(PathBuf, Arc<str>)>,
     workspace_policy: Option<WorkspacePolicy>,
@@ -35,6 +36,31 @@ pub struct CompileSession {
 }
 
 impl CompileSession {
+    /// Collect the input paths visited during this build, including unsuccessful lookups.
+    /// Development hosts watch the returned paths alongside their ordinary directory walk.
+    pub fn observe_source_paths<T>(
+        &mut self,
+        compile: impl FnOnce(&mut Self) -> T,
+    ) -> (T, Vec<PathBuf>) {
+        let outer = self.observed_paths.replace(Vec::new());
+        let result = compile(self);
+        let mut paths = std::mem::replace(&mut self.observed_paths, outer).unwrap_or_default();
+        paths.sort_unstable();
+        paths.dedup();
+        if let Some(outer) = &mut self.observed_paths {
+            outer.extend_from_slice(&paths);
+        }
+        (result, paths)
+    }
+
+    /// Include a disk lookup made by the host while it builds from this session.
+    /// Keep the authored path so creating a missing file or retargeting a symlink is observable.
+    pub fn record_input_lookup(&mut self, path: &Path) {
+        if let Some(paths) = &mut self.observed_paths {
+            paths.push(path.to_owned());
+        }
+    }
+
     /// Creates an empty compiler session with no overlays, no workspace policy, and an empty cache.
     pub fn new() -> Self {
         Self::default()
@@ -61,7 +87,7 @@ impl CompileSession {
     /// Installs or updates an in-memory `.contract` overlay for `path`.
     pub fn set_contract_overlay(&mut self, path: impl Into<PathBuf>, text: impl Into<Arc<str>>) {
         let raw = path.into();
-        let canon = canonical_or_raw(&raw);
+        let canon = contract_key(&raw);
         let text: Arc<str> = text.into();
         if canon != raw {
             self.contract_overlays.insert(raw, text.clone());
@@ -101,7 +127,7 @@ impl CompileSession {
 
     /// Returns the current `.contract` overlay text for `path`, if set.
     pub fn contract_overlay(&self, path: &Path) -> Option<&str> {
-        let key = canonical_or_raw(path);
+        let key = contract_key(path);
         self.contract_overlays
             .get(&key)
             .or_else(|| self.contract_overlays.get(path))
@@ -154,6 +180,7 @@ impl CompileSession {
             retention: None,
             verification_entry: None,
             diagnostic_sources: None,
+            observed_paths: self.observed_paths.as_mut(),
         };
         let result = f(&mut cx);
         self.design_overlay = cx.design_overlay;

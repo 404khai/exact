@@ -303,3 +303,171 @@ fn collect_non_test_thread_locals(dir: &Path, violations: &mut Vec<String>) {
         }
     }
 }
+
+#[test]
+fn imported_diagnostic_fixes_follow_the_checked_buffer_revision() {
+    let tmp = TempDir::new("diagnostic-buffer");
+    let entry = tmp.path().join("app.contract");
+    let helper = tmp.path().join("helper.contract");
+    let app = "use Child from \"./helper.contract\"\nuse Mark from \"./mark.contract\"\ncomponent App\n  view\n    Child()\n";
+    let saved = "component Child\n  view\n    text \"saved\"\n";
+    fs::write(&entry, app).unwrap();
+    let mark = tmp.path().join("mark.contract");
+    let mark_source = "component Mark\n  view\n    text \"mark\"\n";
+    let policy = contract::WorkspacePolicy::new(tmp.path(), 16_384, 262_144).unwrap();
+    let mut session = CompileSession::with_workspace_policy(policy);
+    for (id, unsaved) in [
+        (
+            "syntax-method-form",
+            "component Child\n\n  derive label = trim(\"edited\")\n  view\n    text label\n",
+        ),
+        (
+            "contract-use-missing",
+            "component Child\n\n  view\n    Mark()\n",
+        ),
+    ] {
+        fs::write(&helper, unsaved).unwrap();
+        fs::write(&mark, mark_source).unwrap();
+        let reference = session.check_path_source(&entry, app);
+        assert!(
+            reference
+                .diagnostics
+                .iter()
+                .any(|d| d.error.id == id && !d.fixes.is_empty()),
+            "{reference:?}"
+        );
+        fs::write(&helper, saved).unwrap();
+        let overlays = [(helper.clone(), unsaved.to_string())];
+        let actual = session.check_path_source_with_overlays(&entry, app, &overlays);
+        assert_eq!(actual.files, reference.files);
+        assert_eq!(actual.to_json_value(), reference.to_json_value());
+        assert!(session.check_path_source(&entry, app).ok);
+        fs::remove_file(&helper).unwrap();
+        fs::remove_file(&mark).unwrap();
+        let never_saved = session.check_path_source_with_overlays(
+            &entry,
+            app,
+            &[overlays[0].clone(), (mark.clone(), mark_source.to_string())],
+        );
+        assert_eq!(never_saved.files, reference.files);
+        assert_eq!(never_saved.to_json_value(), reference.to_json_value());
+    }
+}
+
+#[test]
+fn loading_and_closing_an_unsaved_import_updates_the_session_graph() {
+    let tmp = TempDir::new("unsaved-import");
+    let entry = tmp.path().join("app.contract");
+    let helper = tmp.path().join("helper.contract");
+    let original = "component App\n  view\n    text \"original\"\n";
+    let edited = "use label from \"./helper.contract\"\ncomponent App\n  view\n    text label()\n";
+    let label = "fn label() -> string = \"extracted\"\n";
+    fs::write(&entry, original).unwrap();
+    let policy = contract::WorkspacePolicy::new(tmp.path(), 16_384, 262_144).unwrap();
+    let mut session = CompileSession::with_workspace_policy(policy);
+    let original_plan = session.compile_path(&entry).unwrap().encode();
+    fs::create_dir(tmp.path().join("editor")).unwrap();
+    let buffer = tmp.path().join("editor/../helper.contract");
+    session.set_contract_overlays([(entry.clone(), edited), (buffer, label)]);
+    let (plan, map) = session.compile_path_mapped(&entry).unwrap();
+    let bytes = plan.encode();
+    assert_ne!(bytes, original_plan);
+    assert!(!helper.exists());
+
+    fs::write(&entry, edited).unwrap();
+    fs::write(&helper, label).unwrap();
+    let (disk_plan, disk_map) = CompileSession::new().compile_path_mapped(&entry).unwrap();
+    assert_eq!(disk_plan.encode(), bytes);
+    assert_eq!(disk_map.json(&bytes), map.json(&bytes));
+    fs::remove_file(&helper).unwrap();
+    session.set_contract_overlays([(entry.clone(), edited)]);
+    let Err(error) = session.compile_path(&entry) else {
+        panic!("import survived closing the only buffer holding it");
+    };
+    assert_eq!(error.id, "contract-use-unreadable", "{error}");
+}
+
+#[cfg(unix)]
+#[test]
+fn unsaved_imports_refuse_dangling_links_and_paths_outside_the_app() {
+    use std::os::unix::fs::symlink;
+
+    let tmp = TempDir::new("unsaved-import-scope");
+    let app = tmp.path().join("app");
+    let outside = tmp.path().join("outside");
+    fs::create_dir(&app).unwrap();
+    fs::create_dir(&outside).unwrap();
+    let entry = app.join("app.contract");
+    fs::write(&entry, "component App\n  view\n    text \"original\"\n").unwrap();
+    symlink(
+        outside.join("dangling.contract"),
+        app.join("dangling.contract"),
+    )
+    .unwrap();
+    symlink(&outside, app.join("outside")).unwrap();
+    let policy = contract::WorkspacePolicy::new(tmp.path(), 16_384, 262_144).unwrap();
+    let mut session = CompileSession::with_workspace_policy(policy);
+    let label = "fn label() -> string = \"outside\"\n";
+    for (specifier, id) in [
+        ("./dangling.contract", "contract-use-unreadable"),
+        ("./outside/helper.contract", "contract-use-path"),
+        ("../outside/helper.contract", "contract-use-path"),
+    ] {
+        let edited =
+            format!("use label from \"{specifier}\"\ncomponent App\n  view\n    text label()\n");
+        session.set_contract_overlays([
+            (entry.clone(), edited.as_str()),
+            (app.join(specifier), label),
+        ]);
+        let Err(error) = session.compile_path(&entry) else {
+            panic!("an overlay admitted {specifier}");
+        };
+        assert_eq!(error.id, id, "{error}");
+    }
+}
+
+#[test]
+fn an_oversized_load_preserves_retained_parses_until_they_are_read() {
+    const CACHE_SIZE: u64 = 1_024;
+    let tmp = TempDir::new("over-cache-capacity");
+    write_multi_screen_app(tmp.path(), CACHE_SIZE as usize + 1);
+    let entry = tmp.path().join("app.contract");
+    let last_screen = tmp.path().join(format!("screen_{CACHE_SIZE}.contract"));
+    let mut session = CompileSession::new();
+    let original = session.compile_path(&entry).unwrap().encode();
+    session.set_contract_overlay(
+        &last_screen,
+        format!("component Screen{CACHE_SIZE}\n  view\n    text \"Edited\"\n"),
+    );
+    session.reset_cache_stats();
+    let (plan, map) = session.compile_path_mapped(&entry).unwrap();
+    let edited = plan.encode();
+    let stats = session.cache_stats();
+    assert_eq!(stats.file_hits, CACHE_SIZE - 1, "{stats:?}");
+    assert_eq!(stats.file_misses, 3, "{stats:?}");
+    assert_ne!(original, edited);
+    session.reset_cache_stats();
+    assert_eq!(session.compile_path(&entry).unwrap().encode(), edited);
+    let stats = session.cache_stats();
+    assert_eq!(stats.file_hits, CACHE_SIZE, "{stats:?}");
+    assert_eq!(stats.file_misses, 2, "{stats:?}");
+    session.clear_cache();
+    let (fresh, fresh_map) = session.compile_path_mapped(&entry).unwrap();
+    assert_eq!(fresh.encode(), edited);
+    assert_eq!(map.json(&edited), fresh_map.json(&edited));
+
+    session.set_contract_overlay(
+        &last_screen,
+        format!("component Screen{CACHE_SIZE}:\n  view:\n    when true:\n      text \"Broken\"\n"),
+    );
+    let diagnostics = |session: &mut CompileSession| match session.compile_path_all(&entry, false) {
+        Ok(_) => panic!("malformed overlay compiled"),
+        Err(errors) => errors
+            .iter()
+            .map(|error| error.to_json())
+            .collect::<Vec<_>>(),
+    };
+    let warm_diagnostics = diagnostics(&mut session);
+    session.clear_cache();
+    assert_eq!(diagnostics(&mut session), warm_diagnostics);
+}

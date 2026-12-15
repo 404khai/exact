@@ -470,6 +470,28 @@ pub(crate) fn read_for_diagnostics(
     std::fs::read_to_string(path).ok()
 }
 
+/// Attaching a checked source to a diagnostic observes the same root and byte
+/// bounds as reading it for a fix. The captured bytes may exist only in an editor.
+pub(crate) fn diagnostic_source(
+    policy: Option<&mut ActivePolicy>,
+    path: &Path,
+    captured: Option<&std::sync::Arc<str>>,
+) -> Option<String> {
+    let Some(text) = captured else {
+        return read_for_diagnostics(policy, path);
+    };
+    if let Some(active) = policy {
+        let remaining = active
+            .max_total_read_bytes
+            .saturating_sub(active.total_read_bytes);
+        if !path.starts_with(&active.root) || text.len() > active.max_file_bytes.min(remaining) {
+            return None;
+        }
+        active.total_read_bytes += text.len();
+    }
+    Some(text.to_string())
+}
+
 fn read_relative_bounded(
     mut directory: Directory,
     relative: &Path,

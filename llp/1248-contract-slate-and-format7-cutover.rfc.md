@@ -90,6 +90,8 @@ Migration and the lexer share the test for an attribute assignment. Preserve a c
 
 ### D3. Explicit Equivalence & Refusal Gates (`W1`, `W4`, `P11`, `P13`)
 
+When a style needs module scope, both formatting commands resolve imports before and after rewriting. They compare the authored syntax trees without expanding the imported declarations into the file. A missing or private style stops the rewrite.
+
 Every conversion is verified against the pre-cutover legacy parser **before** the legacy parser is deleted:
 
 1. **Thin slice first (`W4`):** Wave 1 lands `apps/hello` end-to-end through the Slate parser, formatter, `contract::compile`, `exact-static-web` (`286 B raw / 118 B Br / 0 JS`), and native `hello_core` before widening across construct families.

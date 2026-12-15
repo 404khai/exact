@@ -17,18 +17,20 @@ pub fn run(request: &Request) -> Outcome {
         }
     };
     let canonical = request.flag("canonical");
-    let formatted = if canonical {
-        contract_syntax::fmt::format_canonical(&src)
-    } else {
-        contract_syntax::fmt::format(&src)
-    };
+    let formatted = contract::format_source_at(&path, &src, canonical, |_| Ok(()));
     let formatted = match formatted {
         Ok(out) => out,
         Err(err) => {
             let mut diag =
                 Diagnostic::new(ids::CHECK_FINDING, format!("[{}] {}", err.id, err.message))
                     .actual(format!("[{}]", err.id));
-            if let Some((start, end)) = contract::edits::span_byte_range(&src, err.span) {
+            if let Some((start, end)) = err
+                .file
+                .as_deref()
+                .is_none_or(|source| source == path)
+                .then(|| contract::edits::span_byte_range(&src, err.span))
+                .flatten()
+            {
                 diag = diag.range(Range::in_text(target, &src, start, end));
             }
             let mut out = Outcome::new(

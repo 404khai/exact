@@ -29,11 +29,12 @@ pub(crate) use uses::{apply as apply_use_lines, use_fixes as collect_use_fixes, 
 pub(crate) use refused::Refused;
 
 use crate::cx::CompileCx;
-use crate::resolve::{resolve_reading_in, Origin, Unreadable};
+use crate::resolve::{resolve_reading_in, Origin, ResolveInputs, Unreadable};
 use crate::CompileError;
 use contract_syntax::scope::{rescope, Elsewhere, Kind, Scope, STATUS_CALLS};
 use contract_syntax::{File, NameSpans, Span, UseDecl};
 use load::digest;
+pub(crate) use load::{load_partial_in, load_partial_with_sources};
 use std::{
     collections::{HashMap, HashSet},
     path::{Path, PathBuf},
@@ -76,6 +77,7 @@ pub(crate) struct Sources {
     pub(crate) manifest: Option<crate::Manifest>,
     pub(crate) manifest_bytes: Vec<u8>,
     pub(crate) package_admission: Vec<crate::module_targets::SavedPackage>,
+    pub(crate) absent_package_designs: HashSet<PathBuf>,
     pub(crate) endorsed: HashMap<usize, Vec<crate::declaration::Endorsed>>,
     pub(crate) admission_importer: PathBuf,
     pub(crate) admission_root: PathBuf,
@@ -227,33 +229,6 @@ pub(crate) fn load_in(
     refused.join(loaded)
 }
 
-/// [`load`], going on past a file's syntax refusals to check what parsed:
-/// those refusals and what they hid are in `refused`, and the program is
-/// returned only to be checked, never to be compiled into a plan.
-pub(crate) fn load_partial_in(
-    cx: &mut CompileCx<'_>,
-    path: &Path,
-    src: &str,
-    app_root: &Path,
-    refused: &mut Refused,
-) -> Result<(File, Sources), Vec<CompileError>> {
-    #[cfg(test)]
-    LOADS.with(|loads| loads.set(loads.get() + 1));
-    let root_key = path.canonicalize().unwrap_or_else(|_| {
-        let parent = crate::entry_parent(path)
-            .ok()
-            .unwrap_or_else(|| app_root.to_path_buf());
-        path.file_name()
-            .map(|name| parent.join(name))
-            .unwrap_or(parent)
-    });
-    let mut loader = Loader::new(cx, app_root, path, path.to_path_buf(), src, &root_key);
-    let authored = loader.load_source(&root_key, src, 0);
-    let loaded = loader.finish(path, authored);
-    *refused = std::mem::take(&mut loader.refused);
-    loaded.map(|file| (file, loader.sources))
-}
-
 /// Every source [`load_partial`] would read, read on past a `use` or
 /// `members` line that refuses, and none of them scoped: what navigation
 /// reads file by file when the program does not load.
@@ -271,6 +246,13 @@ pub(crate) fn read_all_in(
 }
 
 impl Loader<'_, '_> {
+    fn observe_paths(&mut self) {
+        if let Some(paths) = &mut self.cx.observed_paths {
+            paths.extend_from_slice(&self.sources.paths);
+            paths.extend_from_slice(&self.sources.consulted);
+        }
+    }
+
     fn check_collection_count<'b>(
         &self,
         units: impl Iterator<Item = &'b Unit>,
@@ -348,9 +330,13 @@ impl Loader<'_, '_> {
             |manifest| code_beside_manifest(path, &manifest.json),
         );
         let design = design(self.cx, path, &mut self.sources, bindable).map_err(|e| vec![e])?;
-        let package_designs =
-            packages::designs(self.cx.policy.as_mut(), &mut self.sources, bindable)
-                .map_err(|e| vec![e])?;
+        let package_designs = packages::designs(
+            self.cx.policy.as_mut(),
+            &mut self.sources,
+            bindable,
+            self.cx.observed_paths.as_deref_mut(),
+        )
+        .map_err(|e| vec![e])?;
         // The design's components that aren't Contract, and its packages'
         // designs' (stage 12 B1), named and checked as Contract params are
         // (D15).
@@ -668,6 +654,7 @@ struct Unit {
 
 struct Loader<'a, 'b> {
     cx: &'a mut CompileCx<'b>,
+    file_load: crate::cache::FileLoad,
     app_root: &'a Path,
     /// The root file as it was named: one linked into the app's tree is
     /// named where the link sits ([`linked_home`]).
@@ -716,8 +703,13 @@ impl<'a, 'b> Loader<'a, 'b> {
         src: &str,
         root_key: &Path,
     ) -> Self {
+        let file_load = cx
+            .cache
+            .as_deref()
+            .map_or_else(Default::default, |cache| cache.file_load());
         Loader {
             cx,
+            file_load,
             app_root,
             root_given: path.to_path_buf(),
             sources: Sources {
@@ -730,6 +722,7 @@ impl<'a, 'b> Loader<'a, 'b> {
                 manifest: None,
                 manifest_bytes: Vec::new(),
                 package_admission: Vec::new(),
+                absent_package_designs: HashSet::new(),
                 endorsed: HashMap::new(),
                 admission_importer: PathBuf::new(),
                 admission_root: PathBuf::new(),
@@ -802,7 +795,9 @@ impl Loader<'_, '_> {
         // Every syntax refusal in this file, not only its first; what parsed
         // is still loaded and checked, unless the file's declarations
         // cannot be told apart.
-        let cached_parse = self.cx.try_parse_cached(path, src, source_id);
+        let cached_parse = self
+            .cx
+            .try_parse_cached(&mut self.file_load, path, src, source_id);
         let (mut file, cached_summary) = match cached_parse {
             Some(Ok((file, summary))) => (file, Some(summary)),
             Some(Err(partial)) => {
@@ -918,7 +913,10 @@ impl Loader<'_, '_> {
         let (root, consulted, mut unreadable) = (self.app_root, &mut self.sources.consulted, None);
         let bounded = self.declaration_files.boundary.is_some();
         let resolved = resolve_reading_in(
-            self.cx.policy.as_mut(),
+            ResolveInputs {
+                policy: self.cx.policy.as_mut(),
+                contract_overlays: Some(&self.cx.contract_overlays),
+            },
             &u.path,
             dir,
             from,

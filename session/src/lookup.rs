@@ -426,14 +426,7 @@ pub(super) fn inspection(
             .name_at(Path::new(path))
             .ok_or_else(|| failure("the component call has no public source name"))?);
     }
-    let params = contract::forma_params::params_of(&r.cwd.join("app.contract"));
-    let text = std::fs::read_to_string(r.cwd.join("app.forma")).ok();
-    let designs = contract::forma_levels::Designs::read(
-        "app.forma",
-        text.as_deref(),
-        &params,
-        &contract_lower::forma_vocab(),
-    );
+    let design = std::cell::OnceCell::new();
     let mut styles = vec![];
     for binding in node["bindings"].as_array().into_iter().flatten() {
         let property = binding["row"].as_str().unwrap_or_default();
@@ -473,16 +466,30 @@ pub(super) fn inspection(
         };
         let origin = match site.tokens.iter().find(|(p, _)| p == property) {
             Some((_, name)) => {
-                let token = designs
-                    .app
+                let selected = design.get_or_init(|| {
+                    let (path, text) = sources.app_design().ok()??;
+                    if mounted.map.compiled_design() != Some(path)
+                        || !mounted
+                            .map
+                            .compiled_sources()
+                            .any(|source| source == (path, text))
+                    {
+                        return None;
+                    }
+                    Some((sources.name_at(path)?, exact_forma::parse(text).ok()?))
+                });
+                let (file, token) = selected
                     .as_ref()
-                    .and_then(|d| d.tokens.iter().find(|t| t.name.value == *name))
+                    .and_then(|(file, design)| {
+                        let token = design.tokens.iter().find(|t| t.name.value == *name)?;
+                        Some((file, token))
+                    })
                     .ok_or_else(|| {
                         failure(format!(
                             "token `{name}` has no app design place; inspect its package design"
                         ))
                     })?;
-                json!({"kind":"token","name":name,"place":{"file":"app.forma","line":token.value.line,"col":token.value.col}})
+                json!({"kind":"token","name":name,"place":{"file":file,"line":token.value.line,"col":token.value.col}})
             }
             None => {
                 let mut at = binding["at"].clone();

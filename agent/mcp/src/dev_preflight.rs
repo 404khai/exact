@@ -35,6 +35,9 @@ pub const DEFAULT_RESPONSE_BYTES: usize = 8_192;
 /// Maximum allowed serialized payload byte budget for `check` / `check_source`.
 pub const MAX_RESPONSE_BYTES: usize = 32_768;
 
+const LOCAL_FILE_CHECK: &str = "exact check web <entry> --json";
+const LOCAL_BUFFER_CHECK: &str = "exact check web <entry> --overlays-stdin --json";
+
 /// Offline read-only developer preflight MCP session scoped to one workspace root (`LLP 1238.001`).
 pub struct DevPreflightSession {
     policy: WorkspacePolicy,
@@ -297,18 +300,22 @@ impl DevPreflightSession {
             match self.policy.read_relative_file(raw_path, MAX_SOURCE_BYTES) {
                 Ok(ok) => ok,
                 Err(err) => {
-                    return Ok((
-                        json!({
-                            "ok": false,
-                            "error": "workspace_read_refused",
-                            "detail": self.policy.scrub_message(&err.to_string()),
-                        }),
-                        true,
-                    ));
+                    let detail = self.policy.scrub_message(&err.to_string());
+                    let mut refusal = json!({
+                        "ok": false, "error": "workspace_read_refused", "detail": detail,
+                    });
+                    if err.kind() == io::ErrorKind::Other && detail.ends_with("-byte read limit") {
+                        refusal["local_check"] = json!(LOCAL_FILE_CHECK);
+                        if serialized_len(&refusal) > max_bytes {
+                            refusal["detail"] =
+                                json!(format!("File exceeds {MAX_SOURCE_BYTES}-byte read limit"));
+                        }
+                    }
+                    return Ok((refusal, true));
                 }
             };
         let report = self.compiler.check_path_source(&canonical, &source);
-        Ok(self.format_report(&rel_file, &report, max_bytes))
+        Ok(self.format_report(&rel_file, &report, max_bytes, LOCAL_FILE_CHECK))
     }
 
     fn tool_check_source(
@@ -328,6 +335,7 @@ impl DevPreflightSession {
                     "ok": false,
                     "error": "source_exceeds_max_bytes",
                     "max_source_bytes": MAX_SOURCE_BYTES,
+                    "local_check": LOCAL_BUFFER_CHECK,
                 }),
                 true,
             ));
@@ -347,7 +355,7 @@ impl DevPreflightSession {
             }
         };
         let report = self.compiler.check_path_source(&resolved, source);
-        Ok(self.format_report(&rel_file, &report, max_bytes))
+        Ok(self.format_report(&rel_file, &report, max_bytes, LOCAL_BUFFER_CHECK))
     }
 
     fn tool_list_contract_files(
@@ -481,13 +489,20 @@ impl DevPreflightSession {
         rel_file: &str,
         report: &CheckReport,
         max_bytes: usize,
+        local_check: &str,
     ) -> (Value, bool) {
         let errors = report.error_count();
         let warnings = report.diagnostics.len().saturating_sub(errors);
         let total = report.diagnostics.len();
 
+        let read_limit = report.diagnostics.iter().any(|d| {
+            (d.error.id == "contract-use-unreadable"
+                && d.error.message.ends_with("-byte read limit"))
+                || (d.error.id == "data-file-too-large"
+                    && d.error.message.contains("active workspace read limit"))
+        });
         let make_envelope = |truncated: bool, diags: Vec<Value>, holes: Vec<Value>| {
-            json!({
+            let mut payload = json!({
                 "ok": report.ok,
                 "file": rel_file,
                 "errors": errors,
@@ -496,7 +511,11 @@ impl DevPreflightSession {
                 "truncated": truncated,
                 "diagnostics": diags,
                 "holes": holes,
-            })
+            });
+            if read_limit {
+                payload["local_check"] = json!(local_check);
+            }
+            payload
         };
 
         let base_true = make_envelope(true, Vec::new(), Vec::new());

@@ -505,6 +505,23 @@ pub(crate) fn wire(
         }
         if !plan.resource_pages.is_empty() {
             pages::members(&mut gates, app_families)?;
+        } else if plan.resources.iter().any(|row| {
+            row.each.is_empty()
+                && !crate::app_data::esm::resource(plan, row)
+                && row
+                    .args
+                    .iter()
+                    .any(|arg| crate::active::depends(plan, plan.arg(arg).expr))
+        }) {
+            // A changed prop can resolve to the same request. Keep its ticket
+            // until delivery unless the owner requested a fresh read.
+            let update = "row.enabled=enabled;row.signature=signature;";
+            let reuse = concat!(
+                "if(enabled&&!force&&!f.each&&row.active&&",
+                "JSON.stringify(row.active.request)===JSON.stringify(f.request(args)))",
+                "{row.signature=signature;return index;}"
+            );
+            gates = replace_once(&gates, update, &format!("{reuse}{update}"))?;
         }
         replace_section(&mut runtime, head, GATES_END, &gates)?;
     } else {

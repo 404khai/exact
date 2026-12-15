@@ -117,6 +117,7 @@ pub(super) fn designs(
     mut policy: Option<&mut crate::workspace_policy::ActivePolicy>,
     sources: &mut Sources,
     bindable: bool,
+    mut observed: Option<&mut Vec<PathBuf>>,
 ) -> Result<Vec<contract_syntax::DesignSource>, CompileError> {
     // A vendored package's `package.json` is an input as a `use`d one's is.
     let manifests = packages(policy.as_deref_mut(), sources).1;
@@ -125,7 +126,16 @@ pub(super) fn designs(
             sources.consulted.push(m);
         }
     }
-    let read = read(policy, sources, bindable)?;
+    let mut absent = std::collections::HashSet::new();
+    let read = read(policy, sources, bindable, |path, optional_absent| {
+        if optional_absent {
+            absent.insert(path.to_owned());
+        }
+        if let Some(paths) = &mut observed {
+            paths.push(path.to_owned());
+        }
+    })?;
+    sources.absent_package_designs = absent;
     Ok(read
         .into_iter()
         .map(|(mut design, package)| {
@@ -152,6 +162,7 @@ pub(super) fn read(
     mut policy: Option<&mut crate::workspace_policy::ActivePolicy>,
     sources: &Sources,
     bindable: bool,
+    mut probe: impl FnMut(&Path, bool),
 ) -> Result<Vec<(contract_syntax::DesignSource, Package)>, CompileError> {
     let mut found: Vec<(contract_syntax::DesignSource, Package)> = Vec::new();
     for package in packages(policy.as_deref_mut(), sources).0 {
@@ -160,7 +171,9 @@ pub(super) fn read(
             continue;
         };
         let path = design.path;
-        if !design.named && !path.is_file() {
+        let optional_absent = !design.named && !path.is_file();
+        probe(&path, optional_absent);
+        if optional_absent {
             continue;
         }
         let inside = path.starts_with(&package.root)

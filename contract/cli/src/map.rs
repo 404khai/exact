@@ -220,6 +220,20 @@ impl SourceMap {
         self.graph_base.tail_with_design(self.compiled_design())
     }
 
+    /// Inputs used to publish this compilation. An absent implicit package design
+    /// is a watch dependency and supplied no bytes to the captured build.
+    pub fn publication_graph(&self) -> crate::SourceGraph {
+        let mut graph = self.source_graph();
+        let absent = &self.sources.absent_package_designs;
+        if !absent.is_empty() {
+            graph
+                .sources
+                .retain(|source| !absent.contains(&source.path));
+            graph.consulted.retain(|path| !absent.contains(path));
+        }
+        graph
+    }
+
     /// TypeScript declarations over the exact app, widget and design sources
     /// compiled for publication. A build may omit declarations when it has
     /// no local reader and replay can derive them from the plan alone.

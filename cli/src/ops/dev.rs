@@ -24,7 +24,7 @@ use std::{
 
 use server::DevServer;
 use terminal::TerminalGuard;
-use watch::Snapshot;
+use watch::{InputWatch, SourceTarget};
 
 const DEV_SESSION: &str = "dev-interactive";
 const DEFAULT_IOS_URL: &str = "exact3:///";
@@ -76,9 +76,9 @@ pub fn run(request: &Request) -> Outcome {
     }
 
     // A save during startup must still be visible to the first poll.
-    let mut inputs = Snapshot::capture(&app);
+    let mut inputs = InputWatch::new(&app);
     if host == Some("macos") {
-        inputs.watch_macos(&app);
+        inputs.watch_macos();
     }
     let mut last_poll = Instant::now();
 
@@ -94,7 +94,7 @@ pub fn run(request: &Request) -> Outcome {
         let first = s.rebuild();
         let url = s.url();
         eprintln!("exact dev: serving {url}");
-        report_build(&first);
+        report_build(&mut inputs, first);
         Some(s)
     };
 
@@ -129,7 +129,7 @@ pub fn run(request: &Request) -> Outcome {
             return Outcome::refused(vec![refused(err, None)]);
         }
     } else if host == Some("macos") {
-        if let Err(err) = macos.launch() {
+        if let Err(err) = macos.launch(&mut inputs) {
             if let Some(mut guard) = term.take() {
                 guard.restore();
             }
@@ -163,7 +163,7 @@ pub fn run(request: &Request) -> Outcome {
                                     let first = s.rebuild();
                                     let url = s.url();
                                     eprintln!("exact dev: serving {url}");
-                                    report_build(&first);
+                                    report_build(&mut inputs, first);
                                     server = Some(s);
                                 }
                                 Err(err) => eprintln!("exact dev (web): {err}"),
@@ -177,8 +177,8 @@ pub fn run(request: &Request) -> Outcome {
                     }
                     b'r' => manual = true,
                     b'm' => {
-                        inputs.watch_macos(&app);
-                        if let Err(err) = macos.launch() {
+                        inputs.watch_macos();
+                        if let Err(err) = macos.launch(&mut inputs) {
                             eprintln!("exact dev (macOS): {err}");
                         }
                     }
@@ -209,10 +209,10 @@ pub fn run(request: &Request) -> Outcome {
 
         if manual || last_poll.elapsed() >= Duration::from_millis(300) {
             last_poll = Instant::now();
-            inputs.rebuild(&app, manual, || {
+            inputs.rebuild(manual, |inputs| {
                 eprintln!("exact dev: rebuilding...");
                 if let Some(s) = server.as_mut() {
-                    report_build(&s.rebuild());
+                    report_build(inputs, s.rebuild());
                 }
                 if ios.is_active() {
                     if let Err(err) = ios.reload() {
@@ -220,7 +220,7 @@ pub fn run(request: &Request) -> Outcome {
                     }
                 }
                 if macos.is_active() {
-                    if let Err(err) = macos.reload() {
+                    if let Err(err) = macos.reload(inputs) {
                         eprintln!("exact dev (macOS): {err}");
                     }
                 }
@@ -586,24 +586,28 @@ impl MacosRunner {
         self.rebuilds
     }
 
-    fn launch(&mut self) -> Result<(), String> {
+    fn launch(&mut self, inputs: &mut InputWatch) -> Result<(), String> {
         self.active = true;
-        self.reload()
+        self.reload(inputs)
     }
 
     /// Non-destructive staged reload (`LLP 1258.002` D2, `P13`): stamp, sign, and launch the
     /// next generation bundle BEFORE terminating the running app or deleting the prior bundle.
-    fn reload(&mut self) -> Result<(), String> {
+    fn reload(&mut self, inputs: &mut InputWatch) -> Result<(), String> {
         if !self.active {
             return Ok(());
         }
         eprintln!("exact dev (macOS): stamping and launching native AppKit host...");
         let next_gen = self.generation + 1;
-        let product = exact_macos::build::build_or_stamp_dev_host_generation(
+        let mut paths = Vec::new();
+        let product = exact_macos::build::build_dev_generation_observing(
             &self.app,
             &self.cache_dir,
             Some(next_gen),
-        )?;
+            Some(&mut paths),
+        );
+        inputs.observe(SourceTarget::Macos, paths, product.is_ok());
+        let product = product?;
         let child = match Command::new(&product.executable)
             .stdout(Stdio::null())
             .stderr(Stdio::inherit())
@@ -848,7 +852,8 @@ fn open_browser(url: &str) {
         .spawn();
 }
 
-fn report_build(outcome: &server::BuildOutcome) {
+fn report_build(inputs: &mut InputWatch, outcome: server::BuildOutcome) {
+    inputs.observe(SourceTarget::Web, outcome.source_paths, outcome.passed);
     if outcome.passed {
         eprintln!("exact dev: built ({})", outcome.revision);
         for warning in &outcome.warnings {
@@ -904,7 +909,7 @@ mod dev_tests {
         dir
     }
 
-    fn http_get(port: u16, path: &str) -> (u16, String, String) {
+    pub(super) fn http_get(port: u16, path: &str) -> (u16, String, String) {
         http_get_on(TcpStream::connect(("127.0.0.1", port)).unwrap(), path)
     }
 
@@ -1088,9 +1093,9 @@ component Example:
     fn dev_watch_detects_edits_and_new_optional_files() {
         let dir = temp_dir("watch");
         fs::write(dir.join("app.contract"), SAMPLE_APP).unwrap();
-        let mut inputs = Snapshot::capture(&dir);
+        let mut inputs = InputWatch::new(&dir);
         let mut builds = 0;
-        inputs.rebuild(&dir, true, || {
+        inputs.rebuild(true, |_| {
             builds += 1;
             if builds == 1 {
                 // Adding an optional input during a manual build needs one follow-up.
@@ -1099,10 +1104,26 @@ component Example:
         });
         assert_eq!(builds, 2);
 
+        let mut server = DevServer::bind(dir.clone(), Some(0)).unwrap();
+        let mut publications = Vec::new();
+        fs::create_dir_all(dir.join("components/strings")).unwrap();
+        inputs.rebuild(false, |_| panic!("unrelated empty directory rebuilt"));
+
+        let locales = dir.join("strings");
+        fs::create_dir(&locales).unwrap();
+        inputs.rebuild(false, |_| publications.push(server.rebuild()));
+        fs::remove_dir(locales).unwrap();
+        inputs.rebuild(false, |_| publications.push(server.rebuild()));
+        assert_eq!(publications.len(), 2);
+        assert!(!publications[0].passed);
+        assert!(publications[0].summary.contains("strings/en.json"));
+        assert!(publications[1].passed, "{}", publications[1].summary);
+        drop(server);
+
         fs::create_dir_all(dir.join(".exact/dev-web")).unwrap();
         let staged = dir.join(".exact/dev-web/marker");
         fs::write(&staged, SAMPLE_MANIFEST.replace("Example", "Updated")).unwrap();
-        inputs.rebuild(&dir, false, || panic!("build output triggered a reload"));
+        inputs.rebuild(false, |_| panic!("build output triggered a reload"));
 
         #[cfg(unix)]
         {
@@ -1110,13 +1131,13 @@ component Example:
             let time = fs::metadata(&path).unwrap().modified().unwrap();
             fs::File::open(&staged).unwrap().set_modified(time).unwrap();
             fs::rename(staged, path).unwrap();
-            inputs.rebuild(&dir, false, || builds += 1);
+            inputs.rebuild(false, |_| builds += 1);
             assert_eq!(builds, 3);
         }
 
         fs::remove_file(dir.join("app.json")).unwrap();
         let before = builds;
-        inputs.rebuild(&dir, false, || builds += 1);
+        inputs.rebuild(false, |_| builds += 1);
         assert_eq!(builds, before + 1);
 
         let _ = fs::remove_dir_all(&dir);

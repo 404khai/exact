@@ -934,3 +934,43 @@ fn seeded_pages_without_a_mount_entry_publish_mains_bytes() {
         "the seed"
     );
 }
+
+/// A prop change in a mounted child supersedes the first request. Its
+/// replacement, the explicit refresh and the remount each have a fresh ticket.
+#[test]
+fn a_mounted_scalar_read_tracks_inputs_as_the_engine_does() {
+    let source = MOUNTED
+        .replace("  state shown = true", "  state shown = true\n  state key = \"a\"\n  action change\n    key = key == \"a\" ? \"b\" : \"a\"")
+        .replace("      if shown", "      button press=change testId=\"change\"\n        text \"Change\"\n      if shown")
+        .replace("Card(id=\"a\")", "Card(id=key)")
+        .replace("  resource got =", "  action again\n    refresh got\n  resource got =")
+        .replace("      text `${id}:", "      button press=again testId=\"again\"\n        text \"Again\"\n      text `${id}:");
+    let steps = json!([
+        {"press":"change"},{"reply":0,"body":"wrong","late":true},
+        {"reply":1,"body":"second"},{"press":"again"},{"press":"toggle"},
+        {"press":"toggle"},{"reply":2,"body":"retired","late":true},
+        {"reply":3,"body":"remounted"}
+    ]);
+    let expected = journey(&source, &steps, MOUNTED_IDS);
+    assert_eq!(expected["cancellations"], 2);
+    assert_eq!(expected["frames"][2]["got"], "b:");
+    assert_eq!(expected["frames"][8]["got"], "b:remounted");
+    for development in [false, true] {
+        let mut page = mounted_page(&source, MOUNTED_APP, development);
+        page["steps"] = steps.clone();
+        assert_eq!(
+            hostless(&page).unwrap(),
+            expected,
+            "development={development}"
+        );
+    }
+    let same_url = source.replace("https://cards.example/{id}", "https://cards.example/a");
+    let reuse = json!([{"press":"change"}, {"reply":0,"body":"kept"},
+                       {"press":"change"}, {"reply":1,"body":"new"}]);
+    let expected = journey(&same_url, &reuse, MOUNTED_IDS);
+    assert_eq!(expected["cancellations"], 0);
+    assert_eq!(expected["requests"].as_array().unwrap().len(), 2);
+    let mut page = mounted_page(&same_url, MOUNTED_APP, false);
+    page["steps"] = reuse;
+    assert_eq!(hostless(&page).unwrap(), expected);
+}

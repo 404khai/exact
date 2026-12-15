@@ -305,3 +305,63 @@ fn portable_sites_match_maps_and_refuse_seeded_shift_and_wrong_digest() {
         assert!(!String::from_utf8_lossy(&bytes).contains(directory.to_str().unwrap()));
     }
 }
+
+#[test]
+fn framed_and_root_writes_at_the_same_offset_have_distinct_authored_sites() {
+    let directory = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../apps/hello")
+        .canonicalize()
+        .unwrap();
+    let entry = directory.join("app.contract");
+    let mut session = crate::CompileSession::new();
+    session.set_contract_overlay(
+        &entry,
+        r#"component App
+  state count = 0
+  action tapRoot
+    count = count + 1
+  view
+    column
+      button "Root" press=tapRoot
+      Counter(tag="Left")
+      Counter(tag="Right")
+component Counter
+  props
+    tag: string
+  state n = 0
+  action tapChild
+    n = n + 1
+  view
+    button tag press=tapChild
+"#,
+    );
+    let (plan, map) = session
+        .compile_path_mapped_with_omissions(&entry, true)
+        .unwrap();
+    assert_eq!(plan.component_defs.len(), 1);
+    let bytes = plan.encode();
+    let packed = map.development_table(&bytes, &directory).unwrap();
+    let table = SourceMap::read_development_table(&packed, &bytes).unwrap();
+    let mut offsets = Vec::new();
+    for (i, action) in plan.actions.iter().enumerate() {
+        let name = plan.str(action.name);
+        let line = if name == "tapRoot" {
+            4
+        } else if name.ends_with("::tapChild") {
+            15
+        } else {
+            continue;
+        };
+        let store = exact_plan::bytecode::instructions(plan.code(action.body))
+            .map(Result::unwrap)
+            .find(|i| i.op == exact_plan::Opcode::StoreSlot)
+            .unwrap();
+        let pc = ((i as u64) << 32) | store.pc as u64;
+        assert_eq!(table.get(1, pc).unwrap().position[0], line);
+        let (_, (start, _)) = map.write(pc).unwrap();
+        assert_eq!(start.line, line);
+        offsets.push(store.pc);
+    }
+    assert_eq!(offsets.len(), 2);
+    assert_eq!(offsets[0], offsets[1]);
+}

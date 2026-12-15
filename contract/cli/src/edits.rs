@@ -104,22 +104,9 @@ pub struct CheckDiagnostic {
 }
 
 impl CheckDiagnostic {
-    /// Serialize to JSON matching `CompileError::to_json()` with additive `"hole"` and `"fixes"`.
+    /// Serialize the diagnostic, hole metadata and fixes captured by this check.
     pub fn to_json_value(&self) -> serde_json::Value {
-        let mut obj: serde_json::Value =
-            serde_json::from_str(&self.error.to_json()).unwrap_or_else(|_| serde_json::json!({}));
-        if let Some(info) = &self.hole {
-            obj["hole"] = hole_info_json(info);
-        }
-        if !self.fixes.is_empty() {
-            obj["fixes"] = serde_json::Value::Array(
-                self.fixes
-                    .iter()
-                    .map(DiagnosticFix::to_json_value)
-                    .collect(),
-            );
-        }
-        obj
+        self.error.json_with_edits(self.hole.as_ref(), &self.fixes)
     }
 }
 
@@ -711,7 +698,7 @@ pub(crate) fn check_path_source_in(
         .flatten();
 
     let mut warnings = Vec::new();
-    let (compiled, typed_holes) = crate::lowered::compile_path_warned_with_holes_in(
+    let (compiled, checked) = crate::lowered::compile_path_warned_with_holes_in(
         cx,
         path,
         src,
@@ -767,8 +754,12 @@ pub(crate) fn check_path_source_in(
                     let ftext = if uf.path == canonical || uf.path == path {
                         src.to_string()
                     } else {
-                        crate::workspace_policy::read_for_diagnostics(cx.policy.as_mut(), &uf.path)
-                            .unwrap_or_default()
+                        crate::workspace_policy::diagnostic_source(
+                            cx.policy.as_mut(),
+                            &uf.path,
+                            checked.texts.get(&uf.path),
+                        )
+                        .unwrap_or_default()
                     };
                     files.entry(fdisp.clone()).or_insert_with(|| ftext.clone());
                     if let Some(df) = use_fix_to_diagnostic_fix(&fdisp, &ftext, &uf.lines) {
@@ -799,8 +790,12 @@ pub(crate) fn check_path_source_in(
                     if p == path || p == canonical {
                         src.to_string()
                     } else {
-                        crate::workspace_policy::read_for_diagnostics(cx.policy.as_mut(), p)
-                            .unwrap_or_default()
+                        crate::workspace_policy::diagnostic_source(
+                            cx.policy.as_mut(),
+                            p,
+                            checked.texts.get(p),
+                        )
+                        .unwrap_or_default()
                     }
                 } else {
                     src.to_string()
@@ -809,7 +804,8 @@ pub(crate) fn check_path_source_in(
             .clone();
 
         let hole = if err.id == "type-hole" {
-            typed_holes
+            checked
+                .holes
                 .get(&(
                     err.span.source_id,
                     err.span.line,
@@ -818,7 +814,7 @@ pub(crate) fn check_path_source_in(
                 ))
                 .cloned()
                 .or_else(|| {
-                    let mut matches = typed_holes.iter().filter(|((_, l, c, ec), _)| {
+                    let mut matches = checked.holes.iter().filter(|((_, l, c, ec), _)| {
                         *l == err.span.line && *c == err.span.col && *ec == err.span.end_col
                     });
                     match (matches.next(), matches.next()) {

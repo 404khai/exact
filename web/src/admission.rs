@@ -14,13 +14,18 @@ use crate::{
 
 /// Check a saved or unsaved Contract entry with the release web publisher.
 pub fn check_source(entry: &Path, source: &str) -> Vec<Diagnostic> {
+    let mut session = contract::CompileSession::new();
+    session.set_contract_overlay(entry, source);
+    check_session(entry, &mut session)
+}
+
+/// Run web admission against the editor's entry and imported buffers.
+pub fn check_session(entry: &Path, session: &mut contract::CompileSession) -> Vec<Diagnostic> {
     let app = entry.parent().unwrap_or(Path::new("."));
     // The publisher uses a canonical root. The overlay itself may not exist on disk.
     let root = app.canonicalize().unwrap_or_else(|_| app.to_owned());
     let path = entry.file_name().map(|name| root.join(name));
     let entry = path.as_deref().unwrap_or(entry);
-    let mut session = contract::CompileSession::new();
-    session.set_contract_overlay(entry, source);
     let compiled = match session.compile_path_mapped_with_omissions(entry, false) {
         Ok(compiled) => compiled,
         Err(errors) => {
