@@ -745,3 +745,48 @@ fn an_unbound_consumer_is_sampled_on_the_clock_again() {
         }
     }
 }
+
+#[test]
+fn scroll_fill_skips_repeated_frames_but_keeps_time() {
+    let mut e = Engine::new();
+    observe(&mut e, Property::Opacity, 0.25);
+    e.set_animations(NODE, &row("fade 1s linear both")).unwrap();
+    let scroll = NamedTimeline::Scroll {
+        scroller: 9,
+        x: true,
+    };
+    e.set_animation_timeline(NODE, Some((scroll, [100.0, 300.0])));
+    assert_eq!(opacity(&mut e), Some(0.0));
+    for (offset, sample) in [
+        (50., None),
+        (200., Some(0.5)),
+        (350., Some(1.)),
+        (400., None),
+        (250., Some(0.75)),
+    ] {
+        e.set_scroll_offset(9, offset, 0.0);
+        assert_eq!(
+            e.animation_plays(NODE)[0].hold,
+            Some((offset - 100.) / 200.)
+        );
+        assert_eq!(opacity(&mut e), sample, "offset {offset}");
+    }
+}
+
+#[test]
+fn none_can_take_timing_but_cannot_share_a_transition_list() {
+    use exact_motion::Transitions;
+    for text in ["none 1s", "200ms Ease-In NONE -50ms", "linear none"] {
+        assert_eq!(Transitions::parse(text), Ok(Transitions::NONE), "{text}");
+    }
+    for text in [
+        "none, opacity 1s",
+        "all none",
+        "none none",
+        "none 1s 2s 3s",
+        "none -1s",
+        "none ease linear",
+    ] {
+        assert!(Transitions::parse(text).is_err(), "{text}");
+    }
+}

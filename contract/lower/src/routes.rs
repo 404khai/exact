@@ -1130,6 +1130,15 @@ fn may_name(control: &Expr, panel: &Expr) -> bool {
     }
 }
 
+// A choice is closed only when both branches have known ids.
+pub(super) fn matches_id(value: &Expr, name: &str) -> Option<bool> {
+    match value {
+        Expr::Str(id, _) => Some(id == name),
+        Expr::Ternary(_, a, b, _) => Some(matches_id(a, name)? | matches_id(b, name)?),
+        _ => None,
+    }
+}
+
 /// A route's literal `navigationScroll` names its content scroller by HTML
 /// id (LLP 1075.003 §3.5), resolved inside the route as `navigationBack` is.
 /// Refused only where that provably fails: no element of the route can carry
@@ -1150,15 +1159,6 @@ fn check_scroll<'a>(
     if name.is_empty() {
         return Ok(None);
     }
-    // A choice is closed only when both branches have known ids.
-    fn matches_id(value: &Expr, name: &str) -> Option<bool> {
-        match value {
-            Expr::Str(id, _) => Some(id == name),
-            Expr::Ternary(_, a, b, _) => Some(matches_id(a, name)? | matches_id(b, name)?),
-            _ => None,
-        }
-    }
-
     let mut still = None;
     let mut could_scroll = |tag: &'a str, attrs: &[Attr]| {
         let Some(id) = attrs.iter().rfind(|a| a.name == "id") else {

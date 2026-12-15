@@ -17,19 +17,7 @@
 
 use crate::parse::EASING_FUNCTIONS;
 
-/// Whether `word` is in CSS's number syntax,
-/// `[+-]?(\d+|\d*\.\d+)(e[+-]?\d+)?`, with `e` in either case.
-pub fn is_number(word: &str) -> bool {
-    let digits = |t: &str| !t.is_empty() && t.bytes().all(|b| b.is_ascii_digit());
-    let unsigned = word.strip_prefix(['+', '-']).unwrap_or(word);
-    let (mantissa, exponent) = unsigned.split_once(['e', 'E']).unwrap_or((unsigned, "0"));
-    let exponent = exponent.strip_prefix(['+', '-']).unwrap_or(exponent);
-    let number = match mantissa.split_once('.') {
-        Some((int, frac)) => (int.is_empty() || digits(int)) && digits(frac),
-        None => digits(mantissa),
-    };
-    number && digits(exponent)
-}
+pub use exact_num::is_css_number as is_number;
 
 /// The number `word` is, in CSS's syntax ([`is_number`]); one too large for
 /// a double is infinite, which the grammars' validation refuses by name.

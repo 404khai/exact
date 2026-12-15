@@ -144,3 +144,11 @@ fn a_tuple_is_named_by_its_modes() {
     assert_eq!(folding.tuple(&[("dark-style", "grey")]), None);
     assert_eq!(folding.tuple(&[("contrast", "more")]), None);
 }
+
+#[test]
+fn easing_keywords_ignore_ascii_case_in_inferred_and_typed_tokens() {
+    let source = "forma t\n\ntheme\n  easing.entry = EASE\n  easing.exit: easing = Step-End\n";
+    let design = check(source, &common::vocab()).unwrap();
+    assert_eq!(design.value("easing.entry", 0).unwrap().css(), "ease");
+    assert_eq!(design.value("easing.exit", 0).unwrap().css(), "step-end");
+}

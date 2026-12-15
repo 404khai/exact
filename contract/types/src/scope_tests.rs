@@ -673,3 +673,59 @@ fn a_refused_build_traces_forward_reads_to_the_first_declaration() {
     assert_eq!(errors[0].id, "type-prop", "{errors:?}");
     assert_eq!(errors[1].id, "type-duplicate-name", "{errors:?}");
 }
+
+#[test]
+fn state_initializers_read_list_types_from_writes_and_handlers() {
+    for copy in ["", "  state copy = raw\n"] {
+        let arg = if copy.is_empty() { "raw" } else { "copy" };
+        for item in ["1", "\"abc\""] {
+            for (param, value, press) in [
+                ("", item, "remember".to_string()),
+                ("(v)", "v", format!("remember({item})")),
+            ] {
+                let source = format!(
+                    r#"fn count(items: number[]) -> number = items.length
+component App:
+  state raw = [] persist
+{copy}  state total = count({arg})
+  action remember{param}:
+    raw = [{value}]
+  view:
+    button "Save" press={press}
+"#
+                );
+                let file = contract_syntax::parse(&source).unwrap();
+                let result = crate::check(&file, |_| false);
+                if item == "1" {
+                    result.unwrap_or_else(|e| panic!("{source}\n{e}"));
+                } else {
+                    let error = result.err().expect("string list passed as numbers");
+                    assert_eq!(error.id, "type-argument", "{source}\n{error}");
+                    assert_eq!(error.span.line, if copy.is_empty() { 4 } else { 5 });
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn a_child_initializer_sees_the_items_written_by_its_handler() {
+    let source = r#"fn count(items: number[]) -> number = items.length
+component App:
+  view:
+    Child()
+component Child:
+  state raw = []
+  state total = count(raw)
+  action remember(v):
+    raw = [v]
+  view:
+    button "Go" press=remember("abc")
+"#;
+    let file = contract_syntax::parse(source).unwrap();
+    let error = crate::check(&file, |_| false).err().expect("string items");
+    assert_eq!(error.id, "type-argument", "{error}");
+    let valid = source.replace("remember(\"abc\")", "remember(1)");
+    let file = contract_syntax::parse(&valid).unwrap();
+    crate::check(&file, |_| false).unwrap();
+}

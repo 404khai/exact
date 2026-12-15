@@ -770,7 +770,7 @@ fn share_files(value: &Expr, t: &Ty) -> Result<(), TypeError> {
 /// `scrollIntoView("list-id", key, block=, inline=, behavior=, row=)` (LLP
 /// 1070.000 §1): a virtualized list's `id` as a literal, a row key, and the
 /// web's `ScrollIntoViewOptions` by name with literal values; `row=` names an
-/// inner list's outer row. Whether the list exists is the runner's to find.
+/// inner list's outer row. Lowering checks literal targets in the expanded view.
 /// With one positional argument, `scrollIntoView("element-id", block=,
 /// inline=, behavior=)` is `Element.scrollIntoView()` on any element by its
 /// HTML `id`, as `focus("id")` names one: its scroll

@@ -796,3 +796,27 @@ component App(ready: bool, a: string, b: string):
         parse(&props_canon).unwrap()
     ));
 }
+
+#[test]
+fn platform_attribute_keeps_its_full_name() {
+    let source = "component App\n  view\n    exact-map apple.mapType=\"satellite\"\n";
+    let duplicate = source.replace("satellite\"", "satellite\" apple.mapType=\"standard\"");
+    let err = contract_syntax::parse(&duplicate).unwrap_err();
+    let formatted = format(source).unwrap();
+    let long = source.replace(
+        "exact-map",
+        &format!("exact-map label=\"{}\"", "x".repeat(75)),
+    );
+    let wrapped = format(&long).unwrap();
+    assert!(
+        wrapped.ends_with("\n      apple.mapType=\"satellite\"\n"),
+        "{wrapped}"
+    );
+    assert_eq!(format(&wrapped).unwrap(), wrapped);
+    assert_eq!(err.id, "syntax-duplicate-attr");
+    assert_eq!(
+        err.span.end_col - err.span.col,
+        "apple.mapType".len() as u32
+    );
+    assert_eq!(formatted, source);
+}

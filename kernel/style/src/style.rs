@@ -412,10 +412,7 @@ impl StyleValue<'_> {
         if style == StyleId::ShapeMargin {
             let value = match self {
                 StyleValue::Number(n) => Some(*n as f32),
-                StyleValue::Text(s) => s
-                    .trim()
-                    .strip_suffix("px")
-                    .and_then(|s| exact_num::parse_f32(s).ok()),
+                StyleValue::Text(s) => s.trim().strip_suffix("px").and_then(exact_num::css_f32),
                 _ => None,
             };
             return value.filter(|n| n.is_finite() && *n >= 0.0).ok_or(StyleValueError::WrongKind {
@@ -738,26 +735,7 @@ pub(crate) fn parse_pixel_length(token: &str) -> Option<f32> {
     Some(value as f32)
 }
 
-/// A finite CSS number token, before a property's unit conversion and range check.
-pub(crate) fn parse_css_number(number: &str) -> Option<f64> {
-    // Rust floats accept spellings outside CSS number tokens. Check the
-    // decimal/exponent grammar before the range-preserving conversion.
-    let unsigned = number.strip_prefix(['+', '-']).unwrap_or(number);
-    let (mantissa, exponent) = unsigned.find(['e', 'E']).map_or((unsigned, None), |i| {
-        (&unsigned[..i], Some(&unsigned[i + 1..]))
-    });
-    let digits = |s: &str| !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit());
-    let valid_mantissa = match mantissa.split_once('.') {
-        Some((whole, fraction)) => (whole.is_empty() || digits(whole)) && digits(fraction),
-        None => digits(mantissa),
-    };
-    if !valid_mantissa || exponent.is_some_and(|e| !digits(e.strip_prefix(['+', '-']).unwrap_or(e)))
-    {
-        return None;
-    }
-    let value = exact_num::parse_f64(number).ok()?;
-    value.is_finite().then_some(value)
-}
+pub(crate) use exact_num::css_f64 as parse_css_number;
 
 /// A colour as authored, which may not be a single colour yet.
 ///

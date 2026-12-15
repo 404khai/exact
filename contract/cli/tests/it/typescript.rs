@@ -57,6 +57,8 @@ impl Drop for Fixture {
 #[test]
 fn generated_request_init_names_cache_modes_and_preloads() {
     let declarations = contract::typescript(&contract::compile(CONTRACT).unwrap()).unwrap();
+    assert!(declarations.contains("exactUploadProgress?: false;"));
+    assert!(declarations.contains(r#"Omit<RequestInit, "exactUploadProgress"> & { exactUploadProgress?: boolean; exactStream:"#));
     assert!(declarations.contains("exactPreload?: string;"));
     assert!(declarations.contains("exactPrefetch?: boolean;"));
     assert!(declarations.contains(
