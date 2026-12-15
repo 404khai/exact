@@ -1226,8 +1226,10 @@ fn is_fn_return_colon(raw: &[RawToken], i: usize, src: &str) -> bool {
 
 fn is_opaque_word_line(raw: &[RawToken], i: usize, src: &str) -> bool {
     let head = line_head(raw, i);
-    // An assignment such as `open = not open` still takes an expression.
-    if next_non_ws(raw, head + 1).is_some_and(|n| raw[n].text(src) == "=") {
+    // An action name can also spell a test step, as in `press(a or b)` or `open = not open`.
+    if next_non_ws(raw, head + 1)
+        .is_some_and(|n| raw[n].line == raw[head].line && matches!(raw[n].text(src), "=" | "("))
+    {
         return false;
     }
     matches!(
