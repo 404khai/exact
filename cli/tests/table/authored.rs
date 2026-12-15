@@ -146,11 +146,23 @@ fn check_pairs_unsupported_bindings_with_their_own_repairs() {
             &[("app.contract", source.as_bytes())],
         );
         for (key, spelling, hint) in [
-            ("style.field_sizing", "field-sizing", "rows"),
+            if host == "ios" {
+                (
+                    "value.style.field_sizing",
+                    "field-sizing",
+                    "`value` and `input`",
+                )
+            } else {
+                ("style.field_sizing", "field-sizing", "rows")
+            },
             ("style.control_size", "-exact-control-size", "default size"),
             ("prop.wakelock", "wakelock", "awake"),
             ("prop.orientationlock", "orientationlock", "orientation"),
-            ("list.window-policy", "scroll-start", "start"),
+            (
+                "list.window-policy",
+                "scroll-start",
+                "scroll-start=\"start\"",
+            ),
         ] {
             let diagnostic = report
                 .findings
