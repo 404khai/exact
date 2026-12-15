@@ -50,6 +50,7 @@ final class Snapshot {
   func row(_ id: UInt32, _ table: SceneTable) -> ExactScenePaint? { nil }
   func node(_ id: UInt32) -> ExactSceneNode? {
     let rect = frames[id] ?? .zero
+    if id == 34 { return (SceneFlag.nativeHover, generation, rect, rect.minX, rect.minY) }
     return (
       id == 23 ? SceneFlag.stickyTopHeader : (id == 5 || id == 8 ? 0 : SceneFlag.scrollCompletion),
       generation, rect, rect.minX, rect.minY
@@ -86,6 +87,7 @@ func postAppScrolled(
 ) -> Bool {
   let host = Unmanaged<SessionView>.fromOpaque(raw).takeUnretainedValue()
   if host.full { return false }
+  if target.node == 33 { host.lastStrip = (offset, maximum) }
   if target.node == 5 || target.node == 8 { host.changes.append(offset) }
   if completed { host.ends.append(offset) }
   return true
@@ -113,6 +115,7 @@ final class SessionView {
   }
   var ends: [Double] = []
   var changes: [Double] = []
+  var lastStrip: (Double, Double)?
   static func sortMacSubviews(_ parent: NSView, _ desired: [NSView]) {}
   func take() {}
   func refreshPointerTarget() {}
@@ -795,6 +798,202 @@ class RecordingScrollView: NSScrollView {
   precondition(list.mainAxis().offset == 320, "navigation counted list padding twice")
 }
 
+@MainActor private func checkShortDocuments(_ root: NSView, _ bar: CGFloat) {
+  // Compare the reachable range with an ordinary AppKit clip. The document
+  // can be shorter than the pane even when a toolbar reduces its visible area.
+
+  let pane = SceneScrollView(nodeId: 33, frame: root.bounds)
+  let reference = NSScrollView(frame: root.bounds)
+  reference.borderType = .noBorder
+  reference.scrollerStyle = .overlay
+  reference.documentView = FlippedDocumentView(frame: .zero)
+  root.addSubview(reference)
+  root.addSubview(pane)
+  pane.setNavigationInsets(primary: true, creditLimit: NSEdgeInsets())
+  func check(_ size: CGSize) {
+    pane.updateExtent(size)
+    reference.documentView?.frame.size = size
+    root.layoutSubtreeIfNeeded()
+    let clip = reference.contentView
+    let actual = pane.contentView.scrollRange
+    var proposal = clip.bounds
+    proposal.origin = CGPoint(x: -2000, y: -2000)
+    let low = clip.constrainBoundsRect(proposal).origin
+    proposal.origin = CGPoint(x: 2000, y: 2000)
+    let high = clip.constrainBoundsRect(proposal).origin
+    let expected = CGRect(
+      origin: low, size: CGSize(width: high.x - low.x, height: high.y - low.y))
+    precondition(
+      actual == expected, "document \(size) has range \(actual), AppKit gives \(expected)")
+  }
+  check(CGSize(width: 500, height: 300))
+  let owner = SessionView()
+  owner.rowRecycleAllowed = true
+  owner.views[33] = pane
+  pane.host = owner
+  let row = SceneBoxView(frame: NSMakeRect(0, 268, 500, 32))
+  row.wantsLayer = true
+  pane.flippedDoc.addSubview(row)
+  let edge = pane.flippedDoc.convert(CGPoint(x: 499.5, y: 299.5), to: root)
+  let blank = pane.flippedDoc.convert(CGPoint(x: 510, y: 310), to: root)
+  func hits() {
+    precondition(pane.hitTest(edge) === row, "short document lost the last row edge")
+    let hit = pane.hitTest(blank)
+    precondition(hit === pane.contentView || hit === pane, "spare space did not reach the clip")
+  }
+  hits()
+  pane.isLiveScrolling = true
+  precondition(pane.flippedDoc.deferOrder([row]))
+  hits()
+  pane.isLiveScrolling = false
+  owner.enqueueMacScroll(pane, allowQuiet: false, interactive: false)
+  owner.flushMacScrollReports()
+  owner.views[34] = row
+  owner.hoveredNode = 34
+  check(CGSize(width: 500, height: 500))
+  owner.flushMacScrollReports()
+  precondition(owner.lastStrip?.1 == 100 + bar)
+  precondition(owner.hoveredNode == 34, "growing below the pointer sent hover-leave")
+  pane.contentView.scrollToPosition(CGPoint(x: 0, y: 10))
+  precondition(owner.hoveredNode == nil, "scrolling left stale hover")
+  pane.contentView.scrollToPosition(.zero)
+  owner.views[34] = nil
+  row.removeFromSuperview()
+  for follows in [false, true] {
+    owner.endSlack = follows ? 1 : 0
+    owner.rowCount = 10
+    check(CGSize(width: 600, height: 400 - bar))
+    owner.rowCount = 11
+    check(CGSize(width: 600, height: 400 - bar + 12))
+    precondition(pane.mainAxis().offset == (follows ? 12 : 0), "wrong first overflow")
+  }
+  owner.endSlack = 0
+  owner.rowCount = 0
+  check(CGSize(width: 600, height: 800))
+  pane.contentView.scrollToPosition(CGPoint(x: 0, y: pane.mainAxis().maximum))
+  for height: CGFloat in [340, 400] {
+    pane.frame.size.height = height
+    reference.frame.size.height = height
+    check(CGSize(width: 600, height: 800))
+    precondition(pane.contentView.bounds.maxY <= 800, "resize left the origin past the end")
+  }
+  check(.zero)
+  root.additionalSafeAreaInsets = NSEdgeInsets(top: 0, left: 20, bottom: 8, right: 64)
+  check(CGSize(width: 500, height: 250))
+  check(CGSize(width: 516, height: 392 - bar))
+  check(CGSize(width: 545, height: 120))
+  pane.contentView.scrollToPosition(CGPoint(x: 29, y: 0))
+  let side = pane.mainAxis()
+  precondition(
+    side.across && side.maximum == 29 && side.offset == 29,
+    "only the horizontal axis can move: \(side)")
+  owner.flushMacScrollReports()
+  precondition(owner.lastStrip?.0 == 29 && owner.lastStrip?.1 == 29, "lost horizontal report")
+  owner.ends.removeAll()
+  func checkReport(_ width: CGFloat, _ height: CGFloat, _ across: Bool) {
+    check(CGSize(width: width, height: height))
+    owner.flushMacScrollReports()
+    let axis = pane.mainAxis()
+    precondition(axis.across == across, "wrong axis after resizing the document")
+    precondition(
+      owner.lastStrip?.0 == axis.offset && owner.lastStrip?.1 == axis.maximum,
+      "stale scroll report \(String(describing: owner.lastStrip)), now \(axis)")
+  }
+  let savedInsets = root.additionalSafeAreaInsets
+  root.additionalSafeAreaInsets.bottom = 260
+  checkReport(545, 120, false)
+  root.additionalSafeAreaInsets = savedInsets
+  checkReport(545, 120, true)
+  // An outstanding jump may share a delivery with a change of axis.
+  // Only its own revision can accept the completion.
+  func coalesce(jump: CGFloat? = nil, revised: Bool = false, blocked: Bool = false) {
+    let beforeResize = owner.scrollReports.postedCount
+    if let jump {
+      pane.contentView.scrollToPosition(CGPoint(x: jump, y: 0))
+      precondition(owner.scrollReports.pending[33]?.completed == true)
+    }
+    check(CGSize(width: 545, height: 360))
+    check(CGSize(width: 545, height: 400))
+    if blocked {
+      owner.full = true
+      owner.flushMacScrollReports()
+      owner.full = false
+      precondition(owner.scrollReports.pending[33] != nil, "lost the range with a refused jump")
+    }
+    if revised { owner.snapshot?.header.revision += 1 }
+    owner.flushMacScrollReports()
+    let axis = pane.mainAxis()
+    precondition(
+      !axis.across && owner.lastStrip?.0 == axis.offset && owner.lastStrip?.1 == axis.maximum,
+      "stale range after two resizes")
+    precondition(owner.scrollReports.postedCount == beforeResize + 1, "sent intermediate range")
+    precondition(
+      owner.ends.count == (jump != nil && !revised && !blocked ? 1 : 0),
+      "wrong completion after resize")
+    owner.ends.removeAll()
+    checkReport(545, 120, true)
+  }
+  coalesce()
+  coalesce(revised: true)
+  coalesce(revised: true, blocked: true)
+  coalesce(jump: 1)
+  coalesce(jump: 2, revised: true)
+  coalesce(jump: 3, revised: true, blocked: true)
+  coalesce(jump: 4, blocked: true)
+  for revised in [true, false] {
+    let beforeDrag = owner.scrollReports.postedCount
+    pane.isLiveScrolling = true
+    let x: CGFloat = revised ? 10 : 12
+    pane.contentView.scrollToPosition(CGPoint(x: x, y: 0))
+    owner.enqueueMacScroll(pane, allowQuiet: false, interactive: true)
+    check(CGSize(width: 545, height: 360))
+    check(CGSize(width: 566, height: 120))
+    if revised {
+      owner.snapshot?.header.revision += 1
+    } else {
+      // The origin is still negative inside the leading inset.
+      check(CGSize(width: 586, height: 120))
+    }
+    owner.flushMacScrollReports()
+    precondition(
+      owner.lastStrip?.0 == x && owner.lastStrip?.1 == (revised ? 50 : 70),
+      "lost drag across resizes")
+    precondition(owner.scrollReports.postedCount == beforeDrag + 1 && owner.ends.isEmpty)
+    if revised {
+      checkReport(586, 120, true)
+      root.additionalSafeAreaInsets.right += 5
+      checkReport(586, 120, true)
+      root.additionalSafeAreaInsets.right -= 5
+      checkReport(586, 120, true)
+      precondition(owner.scrollReports.postedCount == beforeDrag + 4 && owner.ends.isEmpty)
+    }
+    pane.finishScrollSettle()
+    precondition(owner.ends == [x], "live drag failed to settle once")
+    owner.ends.removeAll()
+  }
+  owner.rowCount = 6
+  checkReport(545, 120, false)
+  check(CGSize(width: 720, height: 120))
+  precondition(!pane.mainAxis().across, "wide content changed a virtual list’s keyed axis")
+  owner.rowCount = 0
+  checkReport(720, 120, true)
+  precondition(owner.ends.isEmpty, "changing axes settled a user scroll")
+  let count = owner.scrollReports.postedCount
+  pane.needsLayout = true
+  checkReport(720, 120, true)
+  precondition(owner.scrollReports.postedCount == count, "an unchanged layout repeated a report")
+  check(.zero)
+  precondition(owner.scrollReports.pending[33] != nil, "missing final axis change")
+  owner.views[33] = SceneScrollView(nodeId: 33, frame: root.bounds)
+  owner.snapshot?.header.revision += 1
+  owner.flushMacScrollReports()
+  precondition(owner.scrollReports.postedCount == count, "a replacement inherited the old report")
+  root.additionalSafeAreaInsets = NSEdgeInsets()
+  pane.removeFromSuperview()
+  reference.removeFromSuperview()
+  root.layoutSubtreeIfNeeded()
+}
+
 MainActor.assumeIsolated {
   NSApplication.shared.setActivationPolicy(.accessory)
   checkMovingRowHits()
@@ -826,6 +1025,7 @@ MainActor.assumeIsolated {
   root.layoutSubtreeIfNeeded()
   let bar = root.safeAreaInsets.top
   precondition(bar > title && scroll.contentView.bounds.minY == -bar)
+  checkShortDocuments(root, bar)
   checkPrimaryListPadding(root, bar)
   scroll.updateExtent(CGSize(width: 600, height: 1200))
   scroll.setNavigationInsets(primary: true, creditLimit: NSEdgeInsets())
