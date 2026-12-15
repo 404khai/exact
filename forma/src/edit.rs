@@ -176,7 +176,7 @@ pub fn undo(src: &str, inverse: &[Op], vocab: &Vocab) -> Result<Edited, Vec<Diag
     let mut text = src.to_string();
     let mut undone = Vec::new();
     for op in inverse {
-        let (next, back) = step(&text, op, vocab, &crate::params::NONE)?;
+        let (next, back) = step(&text, op, vocab, &crate::params::NONE, None)?;
         text = next;
         undone.insert(0, back);
     }
@@ -194,6 +194,7 @@ fn step(
     op: &Op,
     vocab: &Vocab,
     params: &crate::params::Params,
+    modes: Option<&[crate::syntax::Axis]>,
 ) -> Result<(String, Op), Vec<Diagnostic>> {
     valid(op)?;
     let design = crate::parse(src)?;
@@ -230,30 +231,8 @@ fn step(
         .map(|r| (r.name.clone(), r.system))
         .collect();
     doc.apply(&design, op)?;
-    // A rename names, and folds nothing else differently: a word it changed
-    // that was no use (a channel, a colour space, a platform selector) would.
     if let Op::RenameToken { .. } = op {
-        let folded = |text: &str| {
-            let design = crate::parse(text)?;
-            let design = crate::params::defaults(crate::params::laid(&design, params));
-            crate::check_design(design, vocab).map(|f| {
-                let values = f.tokens.into_iter().map(|t| t.values).collect::<Vec<_>>();
-                let icons = f
-                    .icons
-                    .into_iter()
-                    .map(|i| (i.sf, i.material, i.svg))
-                    .collect::<Vec<_>>();
-                (values, icons)
-            })
-        };
-        // Proved only where both sides check and fold the same.
-        match (folded(src), folded(&doc.text())) {
-            (Ok(was), Ok(now)) if was == now => {}
-            (Ok(_), Ok(_)) => {
-                return Err(refuse("the rename would change what a value folds to (a word it reads that is no token): rename it by hand"))
-            }
-            (Err(errors), _) | (_, Err(errors)) => return Err(errors),
-        }
+        modes::prove_rename(src, &doc.text(), vocab, params, modes)?;
     }
     let undo = restore(&before, &doc.lines);
     Ok((doc.text(), undo))
@@ -503,6 +482,7 @@ fn run(
         None => {
             let mut text = src.to_string();
             let mut inverse = Vec::new();
+            let modes = modes::final_axes(src, ops, vocab);
             let mut k = 0;
             while k < ops.len() {
                 // A run of new tokens (an import's) with one parse, and one restore that
@@ -551,7 +531,7 @@ fn run(
                         }
                     }
                 }
-                let (next, undo) = step(&text, &ops[k], vocab, params)?;
+                let (next, undo) = step(&text, &ops[k], vocab, params, modes.as_deref())?;
                 text = next;
                 inverse.push(undo);
                 k += 1;
@@ -573,17 +553,16 @@ fn run(
 /// [`apply_all`] in two halves, for a caller that tries operations one group
 /// at a time on what it has accepted (re-import's transaction): `ops` applied
 /// to `src` with no check (a refused operation is `Err`, as [`apply_all`]
-/// says it), then the check. With no `Restore` among them (which
-/// `apply_all` refuses before any step), `stepped(stepped(src, a), b)` then
-/// the check is `apply_all(src, a ++ b)`: each operation reads only the text
-/// before it.
+/// says it), then the check. A rename is checked in the transaction's final
+/// modes, so keep renames and axis changes together when splitting edits.
 pub(crate) fn stepped(src: &str, ops: &[Op], vocab: &Vocab) -> Result<String, Vec<Diagnostic>> {
     if ops.iter().any(|op| matches!(op, Op::Restore { .. })) {
         return Err(refuse("a restore is an inverse: undo applies it"));
     }
+    let modes = modes::final_axes(src, ops, vocab);
     let mut text = src.to_string();
     for op in ops {
-        text = step(&text, op, vocab, &crate::params::NONE)?.0;
+        text = step(&text, op, vocab, &crate::params::NONE, modes.as_deref())?.0;
     }
     Ok(text)
 }
@@ -652,6 +631,7 @@ const KEYWORDS: &[&str] = &[
 mod batch;
 mod declarations;
 pub use declarations::{Declaration, EditNames};
+mod modes;
 mod params;
 
 /// The design's lines, which an edit splices.
@@ -1055,6 +1035,9 @@ impl Doc {
                 let at = a.values.iter().position(|v| v == value).ok_or_else(|| {
                     refuse_at(a.name.line, format!("`{axis}` has no value `{value}`"))
                 })?;
+                if a.values.len() == 1 {
+                    return Err(modes::last_value(design, a, value));
+                }
                 let mut values = a.values.clone();
                 values.remove(at);
                 self.set_axis(a, &values);
@@ -1231,9 +1214,16 @@ pub(crate) fn added_lines(
 }
 
 /// `when a=b c=d: value`.
+fn conditions(conds: &[(String, String)]) -> String {
+    conds
+        .iter()
+        .map(|(a, v)| format!("{a}={v}"))
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
 fn when_code(conds: &[(String, String)], value: &str) -> String {
-    let conds: Vec<String> = conds.iter().map(|(a, v)| format!("{a}={v}")).collect();
-    format!("when {}: {value}", conds.join(" "))
+    format!("when {}: {value}", conditions(conds))
 }
 
 /// A metadata word as a token line writes it, quoting a value that needs it.

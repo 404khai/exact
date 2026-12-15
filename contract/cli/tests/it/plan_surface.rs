@@ -220,3 +220,74 @@ fn shortcuts_and_tool_faces_belong_to_the_main_entry() {
         }
     }
 }
+
+#[test]
+fn terminal_class_rows_respect_overrides_and_shorthand_units() {
+    for (style, own, refused) in [
+        ("width=\"18px\"", "", true),
+        ("padding=\"1ch 6px\"", "", true),
+        ("width=\"3ch\"", "", false),
+        ("width=\"18px\"", " width=\"3ch\"", false),
+    ] {
+        let src = format!("style Box\n  {style}\ncomponent App\n  view\n    column class=Box{own}\n      text \"ok\"\n");
+        let result = contract::compile_terminal(&src);
+        assert_eq!(
+            result.err().map(|e| e.id),
+            refused.then(|| "terminal-length".to_owned()),
+            "{src}"
+        );
+    }
+}
+
+#[test]
+fn cell_calculations_are_checked_before_simplification() {
+    for (text, refused) in [
+        ("calc(2ch + 1lh)", false),
+        ("min(2ch, 3ch) 1ch", false),
+        ("clamp(1ch, 50%, max(1lh, 4ch))", false),
+        ("calc(space.sm * 2)", false),
+        ("calc(2ch + 8px - 8px)", true),
+        ("calc(2ch + 1rem)", true),
+    ] {
+        let src =
+            format!("component App\n  view\n    column padding=\"{text}\"\n      text \"Hi\"\n");
+        let error = contract::compile_terminal(&src).err();
+        assert_eq!(
+            error.as_ref().map(|e| e.id.as_str()),
+            refused.then_some("terminal-length"),
+            "{text}: {error:?}"
+        );
+    }
+}
+
+#[test]
+fn terminal_lengths_follow_design_aliases_and_all_overrides() {
+    let app = crate::diagnostics::App::new("terminal-lengths");
+    for (name, rows, refused) in [
+        ("space.sm", "  space.sm = 13px", true),
+        ("calc(space.sm * 2)", "  space.sm = 13px", true),
+        ("pad", "  pad: length = space.sm", false),
+        ("pad", "  pad = calc(space.sm * 2)", false),
+        ("pad", "  pad = space.sm\n    when density=tight: 6px", true),
+    ] {
+        let path = app.write(
+            "app.contract",
+            &format!(
+                "component App\n  view\n    column padding=\"{name}\"\n      text \"Hello\"\n"
+            ),
+        );
+        app.write(
+            "app.forma",
+            &format!("forma app\n\naxes\n  density = loose | tight\n\ntheme\n{rows}\n"),
+        );
+        let errors = contract::compile_path_terminal(&path)
+            .err()
+            .unwrap_or_default();
+        let ids: Vec<_> = errors.iter().map(|e| e.id.as_str()).collect();
+        assert_eq!(
+            ids,
+            refused.then_some("terminal-length").as_slice(),
+            "{rows}: {errors:?}"
+        );
+    }
+}

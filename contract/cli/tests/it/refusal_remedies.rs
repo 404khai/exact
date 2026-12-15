@@ -419,3 +419,24 @@ fn a_misspelled_enum_member_is_named_with_the_member_it_meant() {
         "{e}"
     );
 }
+
+#[test]
+fn an_absent_callback_does_not_create_a_call_to_a_question_mark() {
+    let app = crate::diagnostics::App::new("missing-callback");
+    for (args, expected) in [
+        ("", "syntax-missing-prop"),
+        ("callback=42", "type-action-prop-shape"),
+        ("callback=missing", "syntax-call-target"),
+    ] {
+        let src = format!("component App\n  view\n    Panel({args})\ncomponent Panel\n  props\n    callback: action\n  action run\n    callback()\n  view\n    button \"Go\" press=run\n");
+        let path = app.write("app.contract", &src);
+        let errors = contract::compile_path_all(&path, false).err().unwrap();
+        assert!(errors.iter().any(|e| e.id == expected), "{errors:?}");
+        assert!(
+            !errors
+                .iter()
+                .any(|e| e.id == "syntax-call-target" && e.message.contains("`?`")),
+            "{errors:?}"
+        );
+    }
+}
