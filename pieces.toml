@@ -1051,6 +1051,7 @@ grow = [
   [54, "Select and test the display grid for UIKit plans with border widths (LLP 1115.000)."],
   [37, "Fit UIKit paragraphs and their selection to the top of tall content boxes (LLP 1172.004 E8)."],
   [-23, "Share drawing, selection bounds and cached attributes between plain and projected UIKit labels (LLP 1172.004 E8)."],
+  [17, "Use the first nonempty UIKit button caption for its title font and trim caption fragments as core layout does (LLP 1258.003 D1)."],
 ]
 
 [[piece]]
