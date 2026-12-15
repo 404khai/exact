@@ -1811,10 +1811,6 @@
         [
           "bottom_left_y",
           "f32"
-        ],
-        [
-          "patterns",
-          "u32"
         ]
       ]
     },
@@ -4234,6 +4230,32 @@
         "sequence": "Strictly increasing within the node's generation, which a reused node advances (LLP 1172.002.001 D2).",
         "kind": "0 places the viewport at the measured end; 1 moves it by total less what the host applied for run.",
         "total": "The signed displacement in points since run began."
+      }
+    },
+    {
+      "name": "BorderPattern",
+      "rows": "border_patterns",
+      "presented": true,
+      "key": [
+        "node"
+      ],
+      "raises": {
+        "uikit": "Layer",
+        "painted": "Layer",
+        "android": "Nothing"
+      },
+      "fields": [
+        [
+          "node",
+          "u32"
+        ],
+        [
+          "styles",
+          "u32"
+        ]
+      ],
+      "rules": {
+        "styles": "Low to high bytes carry the top, right, bottom and left kernel border style tags. Zero for a solid or absent side. Omit the row when all four are zero."
       }
     },
     {

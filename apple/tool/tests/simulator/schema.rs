@@ -52,7 +52,6 @@ macro_rules! initial_row {
             bottom_left_y: 2.,
             bottom_right_x: 2.,
             bottom_right_y: 2.,
-            patterns: 0,
         }
     };
     ($ty:ident,$id:expr) => {
@@ -132,6 +131,7 @@ pub fn operations() -> Vec<Operation> {
         entries: _,
         sites: _,
         paints: _,
+        border_patterns: _,
         stacking: _,
         colours: _,
         clips: _,
@@ -236,22 +236,21 @@ pub fn operations() -> Vec<Operation> {
         left:2.,left_light:0x11223344u32,left_dark:0x22334455u32,
         top_left_x:4.,top_left_y:4.,top_right_x:4.,top_right_y:4.,
         bottom_right_x:4.,bottom_right_y:4.,bottom_left_x:4.,bottom_left_y:4.
-    }, {patterns:"change uses the dotted style tag after dashed"});
+    }, {});
+    let BorderPattern { node: _, styles: _ } = BorderPattern::default();
     for action in ["set", "change", "remove"] {
-        add(&mut ops, "Paint.patterns", action, move |t| {
+        add(&mut ops, "BorderPattern.styles", action, move |t| {
             if action == "remove" {
-                t.sides.paints.remove(&1);
+                t.sides.border_patterns.remove(&1);
             } else {
-                let row = t
-                    .sides
-                    .paints
-                    .entry(1)
-                    .or_insert((initial_row!(Paint, 1), String::new()));
-                row.0.patterns = if action == "set" {
+                let style = if action == "set" {
                     KernelBorderStyle::Dashed
                 } else {
                     KernelBorderStyle::Dotted
-                } as u32;
+                };
+                t.sides
+                    .border_patterns
+                    .insert(1, (BorderPattern::new(1, style as u32), String::new()));
             }
         });
     }
@@ -1039,7 +1038,6 @@ private func paintRow(_ p: ExactScenePaint) -> [String: Any] {
         "bottom_right_y": NSNumber(value: p.bottom_right_y),
         "bottom_left_x": NSNumber(value: p.bottom_left_x),
         "bottom_left_y": NSNumber(value: p.bottom_left_y),
-        "patterns": NSNumber(value: p.patterns),
     ]
 }
 

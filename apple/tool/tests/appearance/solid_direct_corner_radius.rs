@@ -93,11 +93,13 @@ final class Snapshot {
   var nodes: [UInt32: ExactSceneNode] = [:]
   var clips: [UInt32: ExactSceneClipRect] = [:]
   var paints: [UInt32: ExactScenePaint] = [:]
+  var pattern: ExactSceneBorderPattern?
   func node(_ id: UInt32) -> ExactSceneNode? { nodes[id] }
   func row<T>(_ id: UInt32, _ table: SceneTable) -> T? {
     switch table {
     case .cliprect: return clips[id] as? T
     case .paint: return paints[id] as? T
+    case .borderpattern: return pattern?.node == id ? pattern as? T : nil
     default: return nil
     }
   }
@@ -108,7 +110,7 @@ final class SessionView: UIView {
   var snapshot: Snapshot? = Snapshot()
   var views: [UInt32: UIView] = [:]
   var layers: [UInt32: CALayer] = [:]
-  var paintCache: [ObjectIdentifier: (ExactScenePaint, CGSize, Int)] = [:]
+  var paintCache: [ObjectIdentifier: LayerPaint] = [:]
   var inkCache: [UInt64: UIColor] = [:]
   var paintOrderNodes = Set<UInt32>()
   func placement(_ id: UInt32) -> (UIView, CGRect)? {

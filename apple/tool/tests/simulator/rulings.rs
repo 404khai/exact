@@ -73,7 +73,6 @@ pub fn programs() -> Vec<Value> {
         bottom_right_y: 20.,
         bottom_left_x: 8.,
         bottom_left_y: 8.,
-        patterns: 0,
     };
     paint.sides.paints.insert(1, (p, String::new()));
     paint.sides.paints.insert(
@@ -353,7 +352,6 @@ fn border_rings() -> Vec<Value> {
             bottom_right_y: 40.,
             bottom_left_x: 40.,
             bottom_left_y: 40.,
-            patterns: 0,
         };
         t.sides.paints.insert(1, (p, String::new()));
         let mut c = app(name, vec![t]);
