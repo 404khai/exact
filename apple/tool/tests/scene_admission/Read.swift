@@ -455,6 +455,7 @@ final class SceneAdmissionObserver {
         "bottom_light": 0, "bottom_dark": 0, "left_light": 0, "left_dark": 0,
         "top_left_x": 0, "top_left_y": 0, "top_right_x": 0, "top_right_y": 0,
         "bottom_left_x": 0, "bottom_left_y": 0, "bottom_right_x": 0, "bottom_right_y": 0,
+        "patterns": 0,
       ]
       var removals = [
         old?.keepsDarkScope == true && !shape.keepsDarkScope ? (dark, UInt32(1)) : nil,
