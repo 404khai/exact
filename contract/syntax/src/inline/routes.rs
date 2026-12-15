@@ -792,7 +792,7 @@ fn route_component_args(file: &File, row: &RouteDecl, comp_name: &str) -> Vec<At
     args
 }
 
-/// A keyed pane can request a split or inspector (LLP 1263.002 D1, LLP 1263.001 D1).
+/// A keyed pane can request a split, sheet or inspector (LLP 1263.002 D1, LLP 1263.001 D1).
 /// Resolve it before checking route depth, child presentations and width bounds.
 pub(crate) fn normalize_stack_splits(file: &mut File) {
     let (Some(routes), Some(root)) = (&mut file.routes, file.components.first_mut()) else {
@@ -866,19 +866,22 @@ pub(crate) fn normalize_stack_splits(file: &mut File) {
             let [Node::Element { attrs, .. }] = pane else {
                 continue;
             };
-            let Some(index) = attrs.iter().position(|a| a.name == "navigationInspector") else {
-                continue;
-            };
-            if matches!(route.presentation.as_deref(), None | Some("modal"))
-                && matches!(attrs[index].value, Expr::Bool(true, _))
-                && attrs.iter().any(|a| {
+            if !matches!(route.presentation.as_deref(), None | Some("modal"))
+                || !attrs.iter().any(|a| {
                     a.name == "navigationPresentation"
                         && matches!(&a.value, Expr::Str(v, _) if v == "modal")
                 })
-                && keyed_pane(attrs, var)
+                || !keyed_pane(attrs, var)
             {
-                route.presentation = Some("inspector".into());
-                attrs.remove(index);
+                continue;
+            }
+            if let Some(index) = attrs.iter().position(|a| a.name == "navigationInspector") {
+                if matches!(attrs[index].value, Expr::Bool(true, _)) {
+                    route.presentation = Some("inspector".into());
+                    attrs.remove(index);
+                }
+            } else if route.presentation.is_none() {
+                route.presentation = Some("modal".into());
             }
         }
     }
