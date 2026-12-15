@@ -174,6 +174,12 @@ impl StylePropId {
         if let LengthRamp(id) = v {
             return self.font_relative_length() && named::valid_length(id);
         }
+        if let (Self::FONT_SIZE, Points(bits))
+        | (Self::FONT_SIZE | Self::SHRINK | Self::FLEX_GROW, Factor(bits)) = (self, v)
+        {
+            let number = f32::from_bits(bits);
+            return number.is_finite() && number >= 0.;
+        }
         if let Em(bits) | Points(bits) = v {
             let n = f32::from_bits(bits);
             let signed = self.margin_side().is_some()
@@ -183,10 +189,6 @@ impl StylePropId {
                     Self::TOP | Self::RIGHT | Self::BOTTOM | Self::LEFT | Self::LETTER_SPACING
                 );
             return self.font_relative_length() && n.is_finite() && (n >= 0. || signed);
-        }
-        if let (Self::FONT_SIZE | Self::SHRINK | Self::FLEX_GROW, Factor(bits)) = (self, v) {
-            let factor = f32::from_bits(bits);
-            return factor.is_finite() && factor >= 0.;
         }
         if let Inset(inset) = v {
             return inset.edge < 4
