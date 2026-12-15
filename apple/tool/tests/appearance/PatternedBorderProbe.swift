@@ -75,24 +75,17 @@ struct PatternedBorderProbe {
     p.bottom_light = .max
     p.bottom_dark = .max
     pattern.styles = SceneKernelBorderStyle.dashed.rawValue * 0x0101_0101
-    p.top_left_x = 11
-    p.top_left_y = 11
-    p.top_right_x = 11
-    p.top_right_y = 11
-    p.bottom_right_x = 11
-    p.bottom_right_y = 11
-    p.bottom_left_x = 11
-    p.bottom_left_y = 11
-    let curved = render(117, 49, scale: 3)
-    let inner = curved[(351 + 33)..<(702 - 33)]
-    precondition(curved[0] == 0 && inner.contains(0), "keep the rounded outline and its gaps")
-    precondition((55...73).contains(inner.max()!), "only the top side paints its inner edge")
-
     func corners(_ radius: Float) {
       (p.top_left_x, p.top_left_y, p.top_right_x, p.top_right_y) = (radius, radius, radius, radius)
       (p.bottom_left_x, p.bottom_left_y) = (radius, radius)
       (p.bottom_right_x, p.bottom_right_y) = (radius, radius)
     }
+    corners(11)
+    let curved = render(117, 49, scale: 3)
+    let inner = curved[(351 + 33)..<(702 - 33)]
+    precondition(curved[0] == 0 && inner.contains(0), "keep the rounded outline and its gaps")
+    precondition((55...73).contains(inner.max()!), "only the top side paints its inner edge")
+
     for scale in [2, 3] {
       (p.top, p.right, p.bottom, p.left) = (10, 2, 10, 2)
       corners(20)

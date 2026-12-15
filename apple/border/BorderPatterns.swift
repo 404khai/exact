@@ -64,8 +64,7 @@ private func midline(_ p: ExactScenePaint, _ size: CGSize, _ widths: [CGFloat], 
     func point(_ t: CGFloat) -> CGPoint {
       CGPoint(x: left ? t * x : w - t * x, y: top ? t * y : h - t * y)
     }
-    // Pad the diagonal past the inner curve, but stop halfway to the next corner.
-    // Otherwise one side can paint over the opposite side when the inner box collapses.
+    // Stop the clip halfway between inner curves so opposing strokes cannot overlap.
     let across = (insideW + a - inner[i ^ 1].0 * fit) / 2
     let down = (insideH + b - inner[3 - i].1 * fit) / 2
     var end = chord + pad
