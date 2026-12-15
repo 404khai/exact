@@ -701,11 +701,13 @@ function bindReorder(w, root) {
   }
   function key(row) {
     const path = row.dataset.k;
-    if (!path?.startsWith('w:')) return;
-    const raw = JSON.parse(path.slice(path.indexOf('['))).at(-1)?.[1];
-    if (!raw?.endsWith(':0')) return;
-    const value = JSON.parse(raw.slice(0,-2));
-    if (typeof value === 'string') return value;
+    if (!path?.startsWith('w:') && !/^n[0-9]+\[\[/.test(path)) return;
+    try {
+      const raw = JSON.parse(path.slice(path.indexOf('['))).at(-1)?.[1];
+      if (!raw?.endsWith(':0')) return;
+      const value = JSON.parse(raw.slice(0,-2));
+      if (typeof value === 'string') return value;
+    } catch { /* A foreign or malformed key cannot participate in reorder. */ }
   }
   function clear() {
     for (const a of preview.values()) a.cancel();
@@ -734,16 +736,16 @@ function bindReorder(w, root) {
     for (const n of lists) {
       if (!n.$reorderdrop || (n.dataset.reordergroup || '') !== group || !n.id || n.closest('[inert]')) continue;
       const rail = [...n.children].find(el=>el._windowRail);
-      if (!rail || !n.getClientRects().length) continue;
-      const box = n.getBoundingClientRect(), rows = rail.children;
+      if (!n.getClientRects().length) continue;
+      const box = n.getBoundingClientRect(), rows = [...(rail || n).children];
       const top = box.y + n.clientTop;
-      w.m_order_list(intern(n), group ? 1 : 0, rows[0]?.getAttribute('aria-setsize') ?? 0,
+      w.m_order_list(intern(n), group ? 1 : 0, rail ? rows[0]?.getAttribute('aria-setsize') ?? 0 : rows.length,
         box.x+n.clientLeft, top, n.clientWidth, n.clientHeight, n.scrollTop, n.scrollHeight);
-      for (const row of rows) {
+      for (const [index, row] of rows.entries()) {
         const item = key(row);
         if (item === undefined) return false;
         const rect = row.getBoundingClientRect();
-        w.m_order_row(intern(row), row.getAttribute('aria-posinset')-1, intern(item),
+        w.m_order_row(intern(row), rail ? row.getAttribute('aria-posinset')-1 : index, intern(item),
           rect.top-top+n.scrollTop, rect.height, row===origin);
       }
     }
@@ -828,7 +830,13 @@ function bindReorder(w, root) {
   function begin(e, kind) {
     const grip=e.target.closest('[data-reorderfor]');
     if (drag || !grip?.dataset.reorderfor || grip.closest('[inert],:disabled,[aria-disabled="true"]')) return;
-    const row=grip.closest('[aria-posinset]'), from=row?.parentElement.parentElement;
+    let row=grip, from;
+    while (row.parentElement && row!==root) {
+      from=row.parentElement._windowRail ? row.parentElement.parentElement : row.parentElement;
+      if (from.id===grip.dataset.reorderfor) break;
+      row=from;
+    }
+    if (row===root) return;
     if (!from?.$reorderdrop || grip.dataset.reorderfor!==from.id || key(row)===undefined) return;
     e.stopPropagation();
     e.preventDefault();

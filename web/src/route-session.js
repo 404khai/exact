@@ -5,7 +5,16 @@ const routeTab=(t,k)=>{const i=routeTabIndex[k];return i!==undefined&&t[i]?.[0]=
 /*shell-travel{*/const routeSources=new WeakMap();
 r.addEventListener('beforetoggle',({target,source,newState})=>{
   if(newState==='open'&&target.popover&&source&&r.contains(source))routeSources.set(target,source);
-  else routeSources.delete(target);
+  else {
+    /* Native focus return covers the outer popover. Follow its nested trigger too. */
+    const opener=routeSources.get(target);
+    routeSources.delete(target);
+    if(newState==='closed'&&target.contains(document.activeElement)&&opener?.closest(':popover-open'))
+      requestAnimationFrame(()=>{
+        if(opener.isConnected&&opener.closest(':popover-open')&&!target.matches(':popover-open')&&
+          (document.activeElement===document.body||target.contains(document.activeElement)))opener.focus({preventScroll:true});
+      });
+  }
 },true);
 function routeOpener(node,event){
   if(event?.navigationType==='traverse'&&event.destination.index>historyEntry().index)return null;

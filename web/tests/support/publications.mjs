@@ -128,6 +128,33 @@ component App:
         expect(page.url()).toBe(url.href);
       }, path => path.startsWith('/assets/session.') ? new Response(Bun.file(join(out,path))) : undefined);
     });
+    test(`a keyed list can reorder without a virtual rail (dev=${dev})`, async () => {
+      const source = `component App:
+  state result = ""
+  action drop(item: string, before: string?):
+    result = item + "/" + (match before { case some(other) => other, case none => "end" })
+  view:
+    column:
+      list id="pins" virtualized=true reorderdrop=drop max-height="min(16rem, 42vh)" estimated-item-height=40:
+        for id in ["a", "b", "c"] key=id:
+          row height=40:
+            column reorderFor="pins" touch-action="none" testId=id width=32:
+              text id
+      text result
+`;
+      const {result,out} = build(`plain-order-${dev}`,source,dev);
+      expect(result.exitCode,result.stdout.toString()).toBe(0);
+      await visit(readFileSync(join(out,'index.html'),'utf8'), async (page,url) => {
+        await page.goto(url.href);
+        await page.getByTestId('c').hover();
+        const first = await page.getByTestId('a').boundingBox();
+        expect(await page.locator('[aria-posinset]').count()).toBe(0);
+        await page.mouse.down();
+        await page.mouse.move(first.x+4, first.y+2, {steps:12});
+        await page.mouse.up();
+        await page.getByText('c/a',{exact:true}).waitFor();
+      }, path => ['/motion.wasm','/exact-motion.mjs'].includes(path) ? new Response(Bun.file(join(out,path))) : undefined);
+    });
     test(`a bound split follows the viewport and resized width (dev=${dev})`, async () => {
       const source = `routes nav:
   home "/"
@@ -267,6 +294,10 @@ component App:
   action menu:
     showPopover("picker", source="trigger")
   state previous = ""
+  action nextPage:
+    nav = push(nav, "/items/new")
+  action refine:
+    nav = replace(back(nav), "/items/linked?tag=changed#note")
   action show:
     let prior = top(nav).name
     hidePopover("picker")
@@ -278,6 +309,8 @@ component App:
       text top(nav).url testId="address"
       text arrived testId="arrived"
       text previous testId="previous"
+      button "Next page" id="visit" press=nextPage
+      button "Refine" press=refine
       text fragment(top(nav)) testId="hash"
       if top(nav).name == "create" && viewport.width > 0:
         scroll height=80 testId="detail-scroll":
@@ -294,7 +327,10 @@ component App:
           text entry.name
           if entry.name == "item" && viewport.width >= 900:
             button "Actions" id="row-actions" testId="actions" press=menu
-      column popover="manual" id="picker":
+      column popover="auto" id="picker":
+        button "Filters" popovertarget="filters" id="open-filters"
+        column popover="auto" id="filters":
+          button "All" autofocus=true popovertarget="filters" popovertargetaction="hide"
         button "Show" press=show
         text viewport.width.toString()
 `;
@@ -327,6 +363,11 @@ component App:
         await actions.waitFor();
         expect(await page.evaluate(()=>document.activeElement.id)).toBe('other');
         await page.getByRole('button',{name:'Choose'}).click();
+        for(const key of ['Escape','Enter']){
+          await page.locator('#open-filters').press('Enter');
+          await page.locator('#filters button:focus').press(key);
+          await page.locator('#open-filters:focus').waitFor();
+        }
         await page.getByRole('button',{name:'Show'}).click();
         expect(await read(page,'previous')).toBe('item');
         expect(await read(page,'route')).toBe('create');
@@ -367,6 +408,12 @@ component App:
         });
         expect(await read(page,'hash')).toBe('note');
         expect(new URL(page.url()).hash).toBe('#note');
+        const prior=await page.evaluate(()=>navigation.currentEntry.key);
+        await page.locator('#visit').press('Enter');
+        await page.getByRole('button',{name:'Refine'}).click();
+        await page.waitForURL(/tag=changed/);
+        expect(await page.evaluate(()=>navigation.currentEntry.key)).toBe(prior);
+        expect(await page.evaluate(()=>document.activeElement.id)).toBe('visit');
       }, path => path.startsWith('/assets/session.') ? new Response(Bun.file(join(out,path))) : undefined);
     });
   }

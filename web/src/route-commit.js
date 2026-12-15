@@ -2,7 +2,7 @@
 /*native-pop{*/function routeTarget([id,,path]){
   const at=historyEntry().index,url=location.origin+path;
   return navigation.entries().findLast(e=>{
-    const state=e.index<at&&e.url?.split('#',1)[0]===url&&(e.getState());
+    const state=e.index<at&&/*shell-travel{*/e.url?.split(/[?#]/,1)[0]===url.split('?',1)[0]/*}else{*/e.url?.split('#',1)[0]===url/*}shell-travel*/&&(e.getState());
     return state?.scope===routeScope&&state.router?.stack.at(-1)[0]===id;
   });
 }/*}else{*//*}native-pop*/

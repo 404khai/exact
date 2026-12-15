@@ -393,8 +393,8 @@ function routeRestore(record=/*private-rows{*/entryPaths/*}else{*/current/*}priv
         include_str!("route-receipt.js"),
     ]
     .concat();
-    let source = select_template(&source, "shell-travel", shell_travel);
     let source = select_template(&source, "private-rows", paths.is_some());
+    let source = select_template(&source, "shell-travel", shell_travel);
     let source = select_template(&source, "route-scroll", !kinds.is_empty());
     let source = select_template(&source, "stack-hash", plan.facts.route_options.stack_hash);
     let source = select_template(&source, "split-decl", columns);

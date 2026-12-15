@@ -71,7 +71,13 @@ published=nav;}finally{publishing--;}
       if(from===entry)entry=historyEntry();
       return;
     }
-    stamp(url);
+    /*shell-travel{*//* Back may refine a query on the original visit. Preserve its opener
+    and scroll across replaceState, keeping private row paths out of history. */
+    if(url&&top[0]===request.visit[0]){
+      const {focus,focusVisit,focusFrame,scroll}=/*private-rows{*/entryPaths/*}else{*/current/*}private-rows*/();
+      stamp(url);
+      /*private-rows{*/savePaths/*}else{*/writeRecord/*}private-rows*/({focus,focusVisit,focusFrame,scroll});
+    }else /*}else{*//*}shell-travel*/stamp(url);
   }else/*}else{*//*}native-pop*/{/*native-pop{*/requests.clear();pending=null;/*}else{*//*}native-pop*/
 /*continuation{*/    /*route-scroll{*/previous=routeTop();/*}else{*//*}route-scroll*/
 /*}else{*//*}continuation*/    /*tx-split{*/const txRaw=routeAddress(),txTarget=routeURL(txRaw).row.name;
