@@ -1,6 +1,7 @@
 # Twenty held actions hide the provider error
 
-**Status:** Open
+**Status:** Closed
+**Resolution:** The root checker validates providers before collecting held-action errors. The regression test covers both sides of the diagnostic limit.
 **Systems:** Contract types
 **Author:** Compiler and motion audit
 **Date:** 2026-12-15

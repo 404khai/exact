@@ -1,6 +1,7 @@
 # A quoted package filename exposes the internal Forma parameter name
 
-**Status:** Open
+**Status:** Closed
+**Resolution:** The Forma server rewrites names in JSON strings and keys before serialization. A quoted package filename now resolves to the same public identity throughout the reply.
 **Systems:** Forma server, package parameters
 **Author:** Compiler and motion audit
 **Date:** 2026-12-15

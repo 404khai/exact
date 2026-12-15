@@ -100,7 +100,8 @@ pub(crate) fn check_call(
         }
         let t = infer(value, scope, shapes)?;
         if !t.is_string() && !matches!(t, Ty::Number | Ty::Bool) {
-            return err(
+            return crate::err_for_type(
+                &t,
                 "type-strings-argument",
                 format!("`{name}` fills in text, so it is a number, string, or bool, not `{t}`"),
                 value.span(),

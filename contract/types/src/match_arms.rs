@@ -38,7 +38,8 @@ pub(crate) fn classify(
         if let Some(g) = &o.gate {
             let gt = infer(g, scope, shapes)?;
             if gt != Ty::Bool && gt != Ty::Unknown {
-                return err(
+                return crate::err_for_type(
+                    &gt,
                     "type-condition",
                     format!("resource gate `when` needs a bool, given `{gt}`"),
                     g.span(),
@@ -597,13 +598,9 @@ pub(crate) fn check_view_let(
             Ref::Param(_) => "a parameter",
             Ref::Item(_) | Ref::Index(_) | Ref::Bound(_) | Ref::Local(_) => "a local",
         };
-        sink.push(TypeError {
-            id: "type-let-shadow",
-            message: format!(
+        sink.push(TypeError::new("type-let-shadow", format!(
                 "`{display_name}` is already {what} here: a `let` never shadows a name in scope; give the local its own name"
-            ),
-            span,
-        });
+            ), span));
     }
     let ty = sink.keep(infer(value, scope, shapes));
     let mut inner = scope.clone();
@@ -642,11 +639,11 @@ pub(crate) fn check_view_section(
     if let Some(cond) = when {
         match infer(cond, scope, shapes) {
             Ok(Ty::Bool | Ty::Unknown) => {}
-            Ok(_) => sink.push(TypeError {
-                id: "type-condition",
-                message: "`when` needs a bool".into(),
-                span: cond.span(),
-            }),
+            Ok(_) => sink.push(TypeError::new(
+                "type-condition",
+                "`when` needs a bool".into(),
+                cond.span(),
+            )),
             Err(e) => sink.push(e),
         }
     }
@@ -749,23 +746,22 @@ pub(crate) fn check_view_each(
 ) {
     let item = match infer(list, scope, shapes) {
         Ok(Ty::List(item) | Ty::BoundedList(item, _)) if !item.is_complete() => {
-            sink.push(TypeError {
-                id: "type-cannot-infer",
-                message: format!(
+            sink.push(TypeError::new("type-cannot-infer", format!(
                     "cannot infer what `{}` holds: `for` needs a typed list, and `[]` shows nothing",
                     var
-                ),
-                span: list.span(),
-            });
+                ), list.span()));
             return;
         }
         Ok(Ty::List(item) | Ty::BoundedList(item, _)) => *item,
         Ok(lt) => {
-            sink.push(TypeError {
-                id: "type-each-list",
-                message: format!("`for` needs a list, given `{lt}`"),
-                span: list.span(),
-            });
+            sink.push(
+                TypeError::new(
+                    "type-each-list",
+                    format!("`for` needs a list, given `{lt}`"),
+                    list.span(),
+                )
+                .dependent_if(matches!(lt, crate::Ty::Unknown)),
+            );
             return;
         }
         Err(e) => {
@@ -777,11 +773,14 @@ pub(crate) fn check_view_each(
     inner.push_each(var, index, item);
     match infer(key, &inner, shapes) {
         Ok(Ty::String | Ty::Enum(_) | Ty::Id(..) | Ty::Number | Ty::Bool) => {}
-        Ok(kt) => sink.push(TypeError {
-            id: "type-each-key",
-            message: format!("a key must be a string, number, or bool, not `{kt}`"),
-            span: key.span(),
-        }),
+        Ok(kt) => sink.push(
+            TypeError::new(
+                "type-each-key",
+                format!("a key must be a string, number, or bool, not `{kt}`"),
+                key.span(),
+            )
+            .dependent_if(matches!(kt, crate::Ty::Unknown)),
+        ),
         Err(e) => sink.push(e),
     }
     checks::check_view(body, &inner, shapes, sink);
@@ -799,11 +798,14 @@ pub(crate) fn prepare_view_option_match(
     let item = match infer(subject, scope, shapes) {
         Ok(Ty::Option(item)) => Some(*item),
         Ok(st) => {
-            sink.push(TypeError {
-                id: "type-match-subject",
-                message: format!("`match` needs an option, given `{st}`"),
-                span: subject.span(),
-            });
+            sink.push(
+                TypeError::new(
+                    "type-match-subject",
+                    format!("`match` needs an option, given `{st}`"),
+                    subject.span(),
+                )
+                .dependent_if(matches!(st, crate::Ty::Unknown)),
+            );
             None
         }
         Err(e) => {

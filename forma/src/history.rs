@@ -300,6 +300,7 @@ pub fn revert(old: &Design, new: &Design, now: &Design) -> Revert {
         .map(|(i, t)| (t.name.value.as_str(), i))
         .collect();
     let old_next = next_present(&old.tokens, &now_tokens);
+    let comment = |line| old.comments.get(&line).cloned();
     for edit in all {
         let conflict = |out: &mut Revert, now: Option<String>, why: &str| {
             out.conflicts.push(Conflict {
@@ -478,10 +479,10 @@ pub fn revert(old: &Design, new: &Design, now: &Design) -> Revert {
                                     .whens
                                     .iter()
                                     .map(|w| {
-                                        (w.conds.clone(), w.value.value.trim().to_string(), None)
+                                        (w.conds.clone(), w.value.value.trim().to_string(), comment(w.line))
                                     })
                                     .collect(),
-                                comment: None,
+                                comment: comment(x.name.line),
                                 before: old_at
                                     .get(edit.name.as_str())
                                     .and_then(|&i| old_next[i])
@@ -544,7 +545,14 @@ pub fn revert(old: &Design, new: &Design, now: &Design) -> Revert {
                                     when: edit.when.clone(),
                                     value: v.clone(),
                                     at: None,
-                                    comment: None,
+                                    // Only a removed branch needs its old comment.
+                                    // An existing line may have been annotated since.
+                                    comment: if edit.after.is_none() {
+                                        x.and_then(|t| t.whens.iter().find(|w| same_conds(&w.conds, &edit.when)))
+                                            .and_then(|w| comment(w.line))
+                                    } else {
+                                        None
+                                    },
                                 },
                                 None => Op::UnsetTokenWhen {
                                     name: edit.name.clone(),
@@ -1064,5 +1072,22 @@ mod tests {
             .conflicts
             .iter()
             .any(|c| c.edit.what == What::Dial && c.why.contains("another declaration")));
+    }
+
+    #[test]
+    fn reverting_a_deleted_token_or_branch_recovers_comments() {
+        let base = "  ink = #112233  // artwork\n";
+        let branch = "    when tone=deep: #445566  // night\n";
+        let before = format!(
+            "forma t\n\naxes\n  tone = pale | deep\n\ntheme\n{base}{branch}  edge = #101010\n"
+        );
+        for deleted in [format!("{base}{branch}"), branch.to_owned()] {
+            let after = before.replace(&deleted, "");
+            let now = d(&after);
+            let inverse = revert(&d(&before), &now, &now);
+            assert!(inverse.conflicts.is_empty());
+            let restored = apply_all(&after, &inverse.ops, &Vocab::default()).unwrap();
+            assert_eq!(restored.text, before);
+        }
     }
 }

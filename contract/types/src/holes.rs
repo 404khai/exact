@@ -331,11 +331,7 @@ pub(crate) fn collect_and_report(
         .map(|(&sp, info)| (sp, info.format_message()))
         .collect();
     for (span, message) in emitted {
-        sink.push(TypeError {
-            id: "type-hole",
-            message,
-            span,
-        });
+        sink.push(TypeError::new("type-hole", message, span));
     }
 }
 

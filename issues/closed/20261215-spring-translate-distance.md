@@ -1,6 +1,7 @@
 # Equivalent translations have different spring end times
 
-**Status:** Open
+**Status:** Closed
+**Resolution:** Motion uses the box dimensions for translate spring settling. The web adapter supplies the reference box while preserving the percentage components of each sample.
 **Systems:** Motion, web motion
 **Author:** Compiler and motion audit
 **Date:** 2026-12-15

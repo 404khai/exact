@@ -1,6 +1,7 @@
 # Reverting a deleted token loses the comments on its values
 
-**Status:** Open
+**Status:** Closed
+**Resolution:** History recovers the original trailing comments when reintroducing a token or a deleted conditional value. Round-trip tests compare the restored text.
 **Systems:** Forma history
 **Author:** Compiler and motion audit
 **Date:** 2026-12-15

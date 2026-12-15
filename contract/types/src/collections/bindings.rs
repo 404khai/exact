@@ -28,11 +28,7 @@ impl Collections {
                     ),
                 )
             };
-            Err(TypeError {
-                id: "type-write-result-name",
-                message,
-                span,
-            })
+            Err(TypeError::new("type-write-result-name", message, span))
         };
         let named = |at| self.names.get(&at).copied().unwrap_or(at);
         let expression = |expr: &Expr| {

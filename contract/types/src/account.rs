@@ -54,10 +54,12 @@ pub(crate) fn fields(
     shapes: &Shapes,
     span: Span,
 ) -> Result<(), TypeError> {
-    let record_required = || TypeError {
-        id: "type-account-shape",
-        message: format!("`{name}` requires a declared record shape with its public fields"),
-        span,
+    let record_required = || {
+        TypeError::new(
+            "type-account-shape",
+            format!("`{name}` requires a declared record shape with its public fields"),
+            span,
+        )
     };
     let Ty::Record(shape) = result else {
         return Err(record_required());

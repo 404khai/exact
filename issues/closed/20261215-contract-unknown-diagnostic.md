@@ -1,6 +1,7 @@
 # An enum error disappears when its text quotes a question mark
 
-**Status:** Open
+**Status:** Closed
+**Resolution:** Diagnostic collection uses type information to identify dependent errors. Tests distinguish unknown types from literal enum text and keep independent assignment errors.
 **Systems:** Contract types
 **Author:** Compiler and motion audit
 **Date:** 2026-12-15
