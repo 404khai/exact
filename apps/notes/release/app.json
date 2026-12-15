@@ -1,6 +1,6 @@
 {
-  "name": "Notebook",
-  "short_name": "Notebook",
+  "name": "Notes",
+  "short_name": "Notes",
   "id": "com.exact.notebookauth",
   "start_url": "/",
   "display": "standalone",
@@ -8,7 +8,7 @@
   "background_color": "#ffffff",
   "app": {
     "id": "com.exact.notebookauth",
-    "name": "Notebook"
+    "name": "Notes"
   },
   "auth": {
     "kind": "oauth2-pkce",
