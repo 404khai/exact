@@ -4874,8 +4874,8 @@
       "strikethroughStyle"
     ]
   },
-  "native_version": 109,
-  "admission_version": 110,
+  "native_version": 111,
+  "admission_version": 112,
   "field_traits": {
     "content": [
       [
@@ -5500,8 +5500,8 @@
   },
   "vector_version": 147,
   "typography_vector_version": 191,
-  "native_vector_version": 194,
-  "admission_vector_version": 195,
+  "native_vector_version": 196,
+  "admission_vector_version": 197,
   "vector_kinds": [
     {
       "name": "Svg",
