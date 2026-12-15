@@ -1844,6 +1844,7 @@ grow = [[64, "Enroll a distributor root through the bootstrap, preserve trust fl
   [20, "Keep the generated Cargo manifest argument stable when a packed web app moves (LLP 1209.002 D1)."],
   [13, "Check the Cargo working directory and manifest argument at both relocated and external targets (LLP 1209.002 D1)."],
   [76, "Share Android SDK discovery and platform selection with build planning and APK packaging."],
+  [17, "Check tar and gzip sizes against the install limit before publication (LLP 1172.025.001)."],
 ]
 
 [[piece]]
