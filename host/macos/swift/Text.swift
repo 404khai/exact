@@ -971,11 +971,11 @@ final class SceneTextView: SceneIdentifiedView {
     paragraph.alignment = label.alignment
     paragraph.lineBreakMode = .byTruncatingTail
     paragraph.allowsDefaultTighteningForTruncation = label.spacing == 0
-    // Keep the computed line-height and vertical padding in the baseline.
-    let font = label.font
-    let height = ceil(font.ascender) + ceil(-font.descender) + ceil(font.leading)
-    let rect = CGRect(
-      x: 0, y: baseline + font.ascender.rounded() - height, width: bounds.width, height: height)
+    func lineRect(_ ascent: CGFloat, _ descent: CGFloat, _ leading: CGFloat) -> CGRect {
+      let height = ceil(ascent) + ceil(descent) + ceil(leading)
+      return CGRect(
+        x: 0, y: baseline + ascent.rounded() - height, width: bounds.width, height: height)
+    }
     let range = NSRange(location: start, length: end - start)
     NSGraphicsContext.saveGraphicsState()
     defer { NSGraphicsContext.restoreGraphicsState() }
@@ -986,16 +986,25 @@ final class SceneTextView: SceneIdentifiedView {
     if label.runs.joined != nil {
       let tail = NSMutableAttributedString(attributedString: text.attributedSubstring(from: range))
       let all = NSRange(location: 0, length: tail.length)
-      tail.enumerateAttribute(.kern, in: all) { value, _, stop in
-        if value != nil {
-          paragraph.allowsDefaultTighteningForTruncation = false
-          stop.pointee = true
-        }
+      // AppKit positions the baseline using every font before the first
+      // hard break, even those it later replaces with the ellipsis.
+      let first = (tail.string as NSString).lineRange(for: NSRange(location: 0, length: 0))
+      var ascent: CGFloat = 0
+      var descent: CGFloat = 0
+      var leading: CGFloat = 0
+      tail.enumerateAttributes(in: first) { attrs, _, _ in
+        if attrs[.kern] != nil { paragraph.allowsDefaultTighteningForTruncation = false }
+        guard let font = attrs[.font] as? NSFont else { return }
+        ascent = max(ascent, font.ascender)
+        descent = max(descent, -font.descender)
+        leading = max(leading, font.leading)
       }
       tail.addAttribute(.paragraphStyle, value: paragraph, range: all)
-      tail.draw(with: rect, options: options)
+      tail.draw(with: lineRect(ascent, descent, leading), options: options)
       return
     }
+    let font = label.font
+    let rect = lineRect(font.ascender, -font.descender, font.leading)
     var attributes = text.attributes(at: start, effectiveRange: nil)
     attributes[.paragraphStyle] = paragraph
     attributes[.foregroundColor] = NSColor(cgColor: ink)

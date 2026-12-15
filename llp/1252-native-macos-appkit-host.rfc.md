@@ -1909,6 +1909,14 @@ Both label width windows compare metrics with Core Text for fitting
 and truncated titles, fixed and natural heights, letter spacing,
 preserved breaks and fallback fonts before and after the clamp.
 
+For an inline ellipsis, keep the baseline of the last visible Core Text
+line. AppKit positions text from the top of its drawing rectangle using
+the fonts up to the first hard break, including text it replaces with the
+ellipsis. Fit that rectangle to those fonts and offset it by their ascent
+so the visible glyphs keep the original baseline.
+The label width tests compare pixels at both scales when the parent
+changes from 24 to 10 points and when a 60-point run follows the cutoff.
+
 When the last visible line overflows and the author requests an ellipsis,
 let AppKit tighten spacing unless the author sets nonzero letter spacing.
 Give it at least two more shaped lines. Cut at a Core Text line boundary

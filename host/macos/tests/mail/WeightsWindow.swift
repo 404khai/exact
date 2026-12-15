@@ -239,6 +239,21 @@ extension ExactMacAppDelegate {
         checkInk(cached, green: dark)
       }
       cached.appearance = nil
+      func truncated(_ name: String) -> Data {
+        let view = host.views[find(name)!] as! SceneTextView
+        checkInk(view, green: false)
+        let image = view.layer!.contents! as! CGImage
+        return image.dataProvider!.data! as Data
+      }
+      let reference = truncated("tall")
+      for name in ["compact", "distant"] where truncated(name) != reference {
+        problems.append("\(name) moved the truncated inline text at \(scale)x")
+      }
+      let afterBreak = host.views[find("break")!] as! SceneTextView
+      guard afterBreak.accessibilityLabel()?.contains("\nLater") == true else {
+        fatalError("missing hard break before the large run")
+      }
+      checkInk(afterBreak, green: false)
       checkInk(text, green: false)
       checkInk(host.views[find("short")!] as! SceneTextView, green: heavy)
       for (name, expected) in [("summary", expected), ("normal", "One two"), ("single", "  Solo")] {

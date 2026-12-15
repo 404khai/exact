@@ -3114,6 +3114,7 @@ grow = [
   [75, "Keep a virtual list at its AppKit reading position through toolbar clearance and live padding changes. LLP 1252 D3."],
   [12, "Keep a pinned list at the end of an inset change at fixed document height. LLP 1252 D3."],
   [137, "Keep Mac inline fonts, spacing and ink through edits, truncation and row image reuse (LLP 1252 section 9)."],
+  [9, "Keep the visible baseline when AppKit truncates runs with different font sizes (LLP 1252 section 9)."],
 ]
 
 [[piece]]
