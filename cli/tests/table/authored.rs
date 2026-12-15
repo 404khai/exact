@@ -145,20 +145,24 @@ fn check_pairs_unsupported_bindings_with_their_own_repairs() {
             &format!("exact check {host}"),
             &[("app.contract", source.as_bytes())],
         );
-        // iOS applies a list's placement, so it opens one at its end (LLP 1172.002.001).
-        let policy = (
-            "list.window-policy",
-            "scroll-start",
-            "scroll-start=\"start\"",
-        );
-        assert_eq!(
-            report
-                .findings
-                .iter()
-                .any(|d| d.actual.as_deref() == Some(policy.0)),
-            host != "ios",
-            "{host} {report:?}"
-        );
+        let ios_only = [
+            (
+                "list.window-policy",
+                "scroll-start",
+                "scroll-start=\"start\"",
+            ),
+            ("prop.wakelock", "wakelock", "awake"),
+        ];
+        for (key, _, _) in ios_only {
+            assert_eq!(
+                report
+                    .findings
+                    .iter()
+                    .any(|d| d.actual.as_deref() == Some(key)),
+                host != "ios",
+                "{host} {key} {report:?}"
+            );
+        }
         for (key, spelling, hint) in [
             if host == "ios" {
                 (
@@ -170,11 +174,10 @@ fn check_pairs_unsupported_bindings_with_their_own_repairs() {
                 ("style.field_sizing", "field-sizing", "rows")
             },
             ("style.control_size", "-exact-control-size", "default size"),
-            ("prop.wakelock", "wakelock", "awake"),
             ("prop.orientationlock", "orientationlock", "orientation"),
         ]
         .into_iter()
-        .chain((host != "ios").then_some(policy))
+        .chain(ios_only.into_iter().filter(|_| host != "ios"))
         {
             let diagnostic = report
                 .findings

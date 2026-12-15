@@ -431,6 +431,7 @@ grow = [
   [10, "Locate a conditional root SVG and explain the stable parent required by its arms (LLP 1254.001 D2, LLP 1258.003 D4)."],
   [4, "Locate both package and built-in text writes in native command diagnostics (LLP 1172.008 E2)."],
   [25, "Detect Windows preview file replacements that preserve size and write time (LLP 1199 D4)."],
+  [1, "Admit wakelock in the UIKit check, which links the wake reader (LLP 1172.008.001 D2)."],
 ]
 
 [[piece]]
@@ -1098,6 +1099,7 @@ grow = [
   [-15, "Cast UIKit inset shadows without painting their source layers (LLP 1258.003 D2)."],
   [-91, "Share UIKit pop validation, deferred bar changes and button cleanup across modal and outlet stacks (LLP 1172.007 E6)."],
   [47, "Check initial end placement against the UIKit consumer in resident, standalone and origin builds while preserving follow-only lists (LLP 1172.002.001)."],
+  [492, "Read committed wake requests in standalone UIKit apps and restore the idle timer after the last foreground holder leaves (LLP 1172.008.001 D2)."],
 ]
 
 [[piece]]
@@ -1654,6 +1656,7 @@ grow = [
   [41, "Select the built-in or package clipboard admission check only for products that declare it."],
   [13, "Keep measured rows through accelerating returns in dense AppKit lists and split the next refill (LLP 1190 C10)."],
   [415, "Publish placement requests from the surviving row shift and match host replies to the active windowed list (LLP 1172.002.001 D1 to D3)."],
+  [545, "Commit the wake result with its mounted holders, admit wakelock where a consumer reads it, and answer the hostless wake question (LLP 1172.008.001 D1, D2)."],
 ]
 
 [[piece]]
