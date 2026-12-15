@@ -1451,3 +1451,12 @@ fn motion_hooks_are_emitted_only_when_selected() {
     assert!(wired.contains("func closeMotionHost("));
     assert!(wired.contains("CATransform3DIsIdentity(v.layer.transform)"));
 }
+
+#[test]
+fn the_launch_hooks_open_a_session_only_through_the_part_the_reference_app_omits() {
+    let hooks = super::launch_hooks(false, false, false, false, false);
+    assert!(hooks.contains("exact_session_open(session"));
+    let reference = hooks.replace(super::OPEN_APP_SESSION, "");
+    assert!(reference.contains("func prepareAppTransport"));
+    assert!(!reference.contains("exact_session_"), "{reference}");
+}
