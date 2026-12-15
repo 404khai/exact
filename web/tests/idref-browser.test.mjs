@@ -533,3 +533,24 @@ component App:
     expect(await evaluate('getComputedStyle(document.documentElement).colorScheme')).toBe('normal');
   }
 }, 60000);
+
+test('a live width choice wraps at fit-content and expands at max-content', async () => {
+  const source = `component App:
+  state wrap = true
+  action flip:
+    wrap = !wrap
+  view:
+    column width=120:
+      view width=(wrap ? "fit-content" : "max-content") testId="label":
+        text "A name that wraps across several words"
+      button "Toggle" press=flip testId="flip"
+`;
+  const out = accepted(await publish('release', source));
+  await open(out, {ready:active('flip')});
+  const width = () => evaluate(`${query('label')}.getBoundingClientRect().width`);
+  expect(await width()).toBe(120);
+  await click('flip');
+  expect(await width()).toBeGreaterThan(120);
+  await click('flip');
+  expect(await width()).toBe(120);
+});
