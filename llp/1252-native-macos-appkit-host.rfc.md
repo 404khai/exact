@@ -411,11 +411,43 @@ spacer and the first row start at the same position. Track that position
 even when the document height stays the same, since the bottom padding
 can change by the opposite amount.
 
-Keep the top and bottom attached. Inside the top padding keep the native
-position. In the rows, add the change in top padding to the reading row's
-movement. Defer this adjustment during a gesture. For a primary scroll
-view at rest, navigation already accounts for leading padding when it
-updates the safe area.
+Keep the top and bottom attached. Use the same visible edge as a pinned
+heading to decide whether the reader has reached the rows. The clip's
+logical position includes the content inset. Add the toolbar clearance
+paid by document padding. Inside the leading gap keep the distance from
+the clip’s resting origin, even if AppKit takes over part of the toolbar
+clearance. In the rows, add the change in top padding to the reading
+row's movement. Navigation applies this change for a primary view at
+rest.
+
+During a gesture leave the clip with AppKit. When padding or toolbar
+clearance first changes, record whether the reader is in the rows, the
+gap above them and the first row’s distance from rest. This distance
+includes the clip’s top inset. When AppKit and the document trade
+responsibility for the same toolbar clearance, the distance stays
+constant. At release, add the change in that distance once if the reader
+started in the rows and stayed past the original gap. Reaching the end
+or replacing the list cancels the adjustment. Check full and partial
+toolbar clearance in both directions in
+`appkit_navigation_scroll_keeps_native_range_and_indicator_clearance`.
+
+Bind navigation padding to the list generation that reported it. A
+replacement cannot inherit the previous list’s gap or pending movement.
+At rest, classify the reader before moving any rows. When both the
+padding and the row change, combine their effects before clamping to
+the new range. An intermediate position could fall inside the gap.
+Changes to horizontal padding alone leave the list’s vertical placement
+intact.
+
+A stationary gesture with no net movement must leave snap alignment
+alone. Count row edits and padding together, then clear the adjustment
+even when they cancel. If the same list grew at the pinned end, resolve
+that end on release even when no alignment is due. Wait for navigation
+to report toolbar clearance before choosing between the end and an
+edited row. Compare padding and clearance at release with their initial
+values. When both match, follow the keyed edit even if the toolbar
+moved temporarily. Otherwise keep the end pinned unless the reader
+moved away.
 
 The two Mac scroll action tests swap 24 points of padding between the
 ends, reveal a distant key and remove the padding. Check the position
