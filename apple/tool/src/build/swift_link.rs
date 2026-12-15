@@ -123,6 +123,16 @@ pub(super) fn select_opt_in_hosts(
     let video = !canvas && (resident || uses_video);
     if video {
         sources.push(root().join("apple/video/VideoView.swift"));
+        if resident
+            || plan.bindings.iter().any(|b| {
+                b.kind == exact_plan::BindingKind::Prop
+                    && b.id == exact_schema::PropId::Controls as u16
+                    && exact_core_plan::literal_value(plan, &b)
+                        != Some(exact_plan::Value::Bool(false))
+            })
+        {
+            sources.push(root().join("apple/video/PlaybackControls.swift"));
+        }
     }
     let (native_views, app_native_sources) = native_views::select(plan, app_dir, canvas, resident)?;
     if native_views {

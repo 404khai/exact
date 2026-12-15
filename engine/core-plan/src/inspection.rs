@@ -942,7 +942,8 @@ pub(super) fn inspect_selected<const DATA: bool, const SELECT: u32>(
                 {
                     mapped("node.Audio".into(), 1);
                 }
-                if b.id == crate::vocab::PropId::Controls as u16
+                if host != AdmissionHost::UIKit
+                    && b.id == crate::vocab::PropId::Controls as u16
                     && literal_value(p, &b) != Some(exact_plan::Value::Bool(false))
                 {
                     mapped("value.prop.controls".into(), 1);
