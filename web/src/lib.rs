@@ -518,7 +518,10 @@ fn prepare_inner(
             app_data::specialize(plan, map, &app, manifest, resolve)
         })? {
             Some(app_data::Input::TypeScript(modules, module)) => {
-                type_warning = app_data::types::check(authored, map, &modules)?;
+                // bundle_local_esm already checks against the generated local module interfaces.
+                if !module.local {
+                    type_warning = app_data::types::check(authored, map, &modules)?;
+                }
                 inputs.extend(modules);
                 app_module = module;
                 None
@@ -853,11 +856,11 @@ fn prepare_inner(
     plan.facts.authored_tab_keys.clone_from(&all_tabs.authored);
     let mut tabs_by_document = BTreeMap::new();
     let mut document_files = std::collections::BTreeSet::new();
-    let supports_regions = options.fragment.is_none()
+    let full_documents = options.fragment.is_none()
         && census.embed.is_none()
         && snapshot.is_none()
-        && !routes::split::selected(&plan)
-        && !drawing::Drawings::any_surface(&plan);
+        && !routes::split::selected(&plan);
+    let supports_regions = full_documents && !drawing::Drawings::any_surface(&plan);
     let literal_regions = supports_regions
         && routed
         && matches!(cold_entries, ColdEntries::Automatic)
@@ -881,7 +884,8 @@ fn prepare_inner(
     ) && !uses_sdui;
     census.tx_split = tx_split;
     let release_single_session = tx_opt::release_single_session(&plan, options, census, tx_split);
-    census.data_regions = supports_regions
+    census.data_regions = full_documents
+        && drawing::Drawings::can_share_data(&plan)
         && routed
         && !(options.development || census.split_regions || tx_split || census.edit_only)
         && matches!(cold_entries, ColdEntries::Automatic)

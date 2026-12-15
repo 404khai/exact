@@ -12,6 +12,8 @@ name = "exact"
 path = "src/main.rs"
 
 [dependencies]
+tempfile = "3"
+exact-module-schema = { path = "../modules/schema" }
 contract = { path = "../contract/cli", default-features = false }
 contract-lower = { path = "../contract/lower" }
 contract-syntax = { path = "../contract/syntax" }
@@ -49,7 +51,6 @@ exact-session-web = { path = "../session/web" }
 # as JSON, read once at build.
 [dev-dependencies]
 exact-js-ts-build = { path = "../js/ts-build" }
-tempfile = "3"
 exact-studio-api = { path = "../studio/api" }
 exact-session-host = { path = "../session/host" }
 

@@ -38,6 +38,7 @@ serde_json = "1"
 sha2 = "0.10"
 toml = "1"
 [dev-dependencies]
+exact-js-ts-build = { path = "../../js/ts-build" }
 exact-collection-api = { path = "../../store/collection-api" }
 exact-collection-door = { path = "../../engine/api/collections" }
 exact-partition-writer = { path = "../../engine/partition-writer" }
