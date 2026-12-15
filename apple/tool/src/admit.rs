@@ -278,7 +278,13 @@ pub fn check_ios_plan(
             guidance: None,
         });
     }
-    if let Some((key, message)) = crate::build::sharing::command_refusal(plan, canvas, is_origin) {
+    let placement = if canvas || is_origin {
+        exact_apple_stamp::classify::unlinked_list_placement(plan)
+    } else {
+        None
+    };
+    let command = crate::build::sharing::command_refusal(plan, canvas, is_origin);
+    for (key, message) in [command, placement].into_iter().flatten() {
         refusals.push(IosAdmissionRefusal {
             nodes: Vec::new(),
             binding: None,
