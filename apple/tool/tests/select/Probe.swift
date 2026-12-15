@@ -57,6 +57,8 @@ struct Probe {
     let items = button.menu!.children.compactMap { $0 as? UIAction }
     precondition(items.count == 2 && items[0].attributes.contains(.disabled))
     precondition(items[1].state == .on && host.choices.isEmpty)
+    button.sendAction(items[0])
+    precondition(host.choices.isEmpty, "a disabled option cannot deliver a value")
     button.sendAction(items[1])
     precondition(host.choices == ["p"])
     precondition(button.titleLabel!.frame.minX > button.bounds.midX)
@@ -87,6 +89,8 @@ struct Probe {
     precondition(button.currentTitle == "Landscape")
     precondition((button.menu?.children.first as? UIAction)?.attributes.contains(.disabled) == true)
     scene.options = []
+    sync()
+    precondition(button.currentTitle == "l", "the bound value outlives its options")
     scene.value = ""
     sync()
     precondition(button.menu == nil && !button.showsMenuAsPrimaryAction)
@@ -110,7 +114,11 @@ struct Probe {
     precondition(button.titleLabel!.font.pointSize == 42)
     precondition(button.titleLabel!.frame.maxX <= button.bounds.maxX)
     precondition(button.configuration?.titleLineBreakMode == .byTruncatingTail)
+    button.sendAction(items[1])
+    precondition(host.choices == ["p"], "ignore callbacks from the replaced menu")
+    let retained = button.menu!.children.first as! UIAction
     host.resetRecycledSelect(button)
+    button.sendAction(retained)
     precondition(button.menu == nil && !button.changesSelectionAsPrimaryAction)
     precondition(button.configuration == nil && button.currentTitle == nil)
     precondition(host.choices == ["p"])

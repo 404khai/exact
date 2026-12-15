@@ -35,18 +35,19 @@ extension SessionView {
       }
     }
     select.isEnabled = node.flags & SceneFlag.disabled == 0
-    // UIKit requires a valid action while automatic selection is on.
-    guard !options.isEmpty else {
-      select.removeOptions()
-      return
-    }
-    let chosen = options.firstIndex { $0.value == current } ?? (current.isEmpty ? 0 : nil)
+    let chosen =
+      options.firstIndex { $0.value == current } ?? (current.isEmpty ? options.indices.first : nil)
     let actions = options.enumerated().map { index, option in
       UIAction(
         title: option.label, attributes: option.disabled ? .disabled : [],
         state: index == chosen ? .on : .off
-      ) { [weak self] _ in
-        self?.deliverSelectValue(id, option.value)
+      ) { [weak self] action in
+        // A menu can finish dismissing after the control was reused.
+        guard !option.disabled, let self, let button = self.views[id] as? SceneSelect,
+          button.isEnabled, let menu = button.menu,
+          menu.children.contains(where: { ($0 as? UIAction)?.identifier == action.identifier })
+        else { return }
+        self.deliverSelectValue(id, option.value)
       }
     }
     select.semanticContentAttribute =
@@ -68,7 +69,7 @@ extension SessionView {
     }
 
     var face = UIButton.Configuration.plain()
-    face.indicator = .popup
+    if !actions.isEmpty { face.indicator = .popup }
     face.contentInsets = .zero
     face.titleLineBreakMode = .byTruncatingTail
     face.title = chosen.map { options[$0].label } ?? current
@@ -83,13 +84,14 @@ extension SessionView {
         return result
       }
     }
+    // UIKit requires a valid action while automatic selection is on.
     if chosen == nil {
       select.changesSelectionAsPrimaryAction = false
       select.setTitle(current, for: .normal)
     }
     select.configuration = face
-    select.menu = UIMenu(children: actions)
-    select.showsMenuAsPrimaryAction = true
+    select.showsMenuAsPrimaryAction = !actions.isEmpty
+    select.menu = actions.isEmpty ? nil : UIMenu(children: actions)
     select.changesSelectionAsPrimaryAction = chosen != nil
     select.titleLabel?.textAlignment = position
   }
