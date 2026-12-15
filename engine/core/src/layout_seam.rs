@@ -321,9 +321,7 @@ pub struct Extended {
     /// The border a host paints, resolved to the widths and colours a paint is built
     /// from, which can differ where the layout units do not.
     pub border: BorderPaint,
-    /// The scroll port and extent the solver settled, from which a host's clip is built;
-    /// `None` where the box is its own port.
-    pub scroll: Option<ScrollBounds>,
+    scroll_bounds: ScrollBounds,
     #[cfg(exact_native)]
     pub field_insets: [i32; 4],
     pub typography: crate::style_ir::TypographyRows,
@@ -333,8 +331,9 @@ pub struct Extended {
     pub decoration: u8,
     /// Packed scroll-snap state (low nibble type, high nibble align), kept beside the wire row.
     pub snap: u8,
-    /// Native indicator policy, independent of the scroll port and content extent.
-    pub scrollbar_width: u8,
+    /// Keep scroll presence and indicator policy in their wire bits. This leaves
+    /// room for a frozen root size without growing the stored extension.
+    scroll_flags: u8,
 }
 impl Extended {
     /// Extra fields kept beside the wire row for change detection and native projection.
@@ -353,10 +352,9 @@ impl Extended {
     /// pointer events and root paint. Indicator width occupies bits 4–5 with no payload.
     pub(crate) fn bits(&self) -> u8 {
         u8::from(self.border.painted())
-            | u8::from(self.scroll.is_some()) << 1
+            | self.scroll_flags
             | u8::from(self.typography != Default::default()) << 2
             | u8::from(self.interactive.is_some()) << 3
-            | self.scrollbar_width << 4
             | u8::from(self.paint_body != 0) << 6
     }
     /// The bytes that follow a record's layout for these bits.
@@ -396,7 +394,7 @@ impl LayoutOutput {
     /// The clip a host draws a scroll container's children in and its furthest
     /// offsets, from this record and the scroll bounds beside it.
     pub fn scroll_port(self, extended: Option<Extended>) -> ScrollPort {
-        let s = extended.and_then(|e| e.scroll).unwrap_or(ScrollBounds {
+        let s = extended.and_then(|e| e.scroll()).unwrap_or(ScrollBounds {
             left: 0,
             top: 0,
             width: self.rect.width,
@@ -486,7 +484,7 @@ impl core::fmt::Debug for Shared {
 }
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct LayoutRow {
-    paint_body: u32,
+    reads_body: bool,
     kind: LayoutKind,
     text: Text,
     site: StyleSite,
@@ -510,6 +508,13 @@ pub(crate) struct LayoutRow {
     interior: Option<LayoutInterior>,
     participates: bool,
 }
+#[cfg(target_pointer_width = "64")]
+const _: () = {
+    let layout = if cfg!(exact_typography) { 296 } else { 288 };
+    let extension = if cfg!(exact_native) { 136 } else { 120 };
+    assert!(core::mem::size_of::<LayoutRow>() <= layout);
+    assert!(core::mem::size_of::<Extended>() <= extension);
+};
 /// A box before its first style: what a mount is given.
 pub(crate) struct Unstyled {
     pub kind: LayoutKind,
@@ -566,32 +571,29 @@ impl LayoutRow {
             display: style.display,
         }
     }
-    fn extended(&self, borders: Option<BorderReader>) -> Option<Extended> {
+    fn extended(&self, borders: Option<BorderReader>, body: BodyFont) -> Option<Extended> {
         let e = Extended {
-            paint_body: self.paint_body,
+            paint_body: if self.reads_body {
+                body.points().to_bits()
+            } else {
+                0
+            },
             border: borders.map_or_else(Default::default, |read| read(&self.style.get())),
             #[cfg(exact_native)]
             field_insets: match self.interior {
                 Some(LayoutInterior::FieldInsets(edges)) => edges,
                 _ => [0; 4],
             },
-            scroll: match self.interior {
-                Some(LayoutInterior::Scroll(bounds)) => Some(bounds),
-                _ => None,
+            scroll_bounds: match self.interior {
+                Some(LayoutInterior::Scroll(bounds)) => bounds,
+                _ => ScrollBounds::default(),
             },
             typography: self.style.get().typography(),
             interactive: self.style.get().interactive(),
             #[cfg(exact_typography)]
             decoration: self.style.get().effective_decoration(),
             snap: self.style.get().snap(),
-            scrollbar_width: if self.kind == LayoutKind::Scroll {
-                match self.style.get().extension(StylePropId::SCROLLBAR_WIDTH) {
-                    Some(crate::style_ir::StyleValue::Keyword(width)) => width as u8,
-                    _ => 0,
-                }
-            } else {
-                0
-            },
+            scroll_flags: self.scroll_flags(),
         };
         (e.bits() != 0 || e.has_extra()).then_some(e)
     }
@@ -750,7 +752,7 @@ impl LayoutSeam {
         id: SlotId,
         borders: Option<BorderReader>,
     ) -> Option<Extended> {
-        self.rows.get(id)?.extended(borders)
+        self.rows.get(id)?.extended(borders, self.body)
     }
     pub fn style(&self, id: SlotId) -> Option<Ref<'_, ComputedStyle>> {
         self.rows.get(id).map(|r| r.style.get())
@@ -948,7 +950,7 @@ impl LayoutSeam {
         self.log(id, j)?;
         self.depends(id, false, named, j)?;
         let row = LayoutRow {
-            paint_body: 0,
+            reads_body: false,
             kind,
             text,
             site,
@@ -1071,7 +1073,7 @@ impl LayoutSeam {
             if let Some(insets) = &mut self.insets {
                 insets.mark(id, Some(&style), None, j)?;
             }
-            (style.named || row.paint_body != 0, style.inherits)
+            (style.named || row.reads_body, style.inherits)
         };
         self.clear_mount_memo();
         self.subscribe(id, inherits, 0, j)?;
@@ -1131,7 +1133,7 @@ impl LayoutSeam {
         let (parent, prev, next, mut child) = (row.parent, row.prev, row.next, row.first);
         let (named, inherits) = {
             let style = row.style.get();
-            (style.named || row.paint_body != 0, style.inherits)
+            (style.named || row.reads_body, style.inherits)
         };
         self.clear_mount_memo();
         self.subscribe(id, inherits, 0, j)?;
@@ -1331,9 +1333,10 @@ impl LayoutSeam {
             {
                 self.counters.restyle_visits += 1;
             }
-            let paint_body = self.row(id)?.paint_body;
-            if paint_body != 0 && paint_body != self.body.points().to_bits() {
-                self.edit(id, j)?.paint_body = self.body.points().to_bits();
+            let reads_body = self.row(id)?.reads_body;
+            if reads_body {
+                // The paint basis can change while the computed style stays fixed.
+                self.log(id, j)?;
             }
             let shared = ready.take();
             #[cfg(test)]
@@ -1377,7 +1380,7 @@ impl LayoutSeam {
                 insets.mark(id, Some(&old), Some(new), j)?;
             }
             self.subscribe(id, was.0, new.inherits, j)?;
-            if paint_body == 0 {
+            if !reads_body {
                 self.depends(id, was.1, new.named, j)?;
             }
             drop(borrowed);

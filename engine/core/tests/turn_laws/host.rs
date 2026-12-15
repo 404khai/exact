@@ -224,9 +224,9 @@ pub fn read(s: &CoreSession) -> Scene {
                     .as_ref()
                     .map_or_else(Default::default, |s| s.typography()),
                 interactive: style.as_ref().and_then(|s| s.interactive()),
-                scrollbar_width: s.layout_extended(n.id).map_or(0, |e| e.scrollbar_width),
+                scrollbar_width: s.layout_extended(n.id).map_or(0, |e| e.scrollbar_width()),
                 paint_body: s.layout_extended(n.id).map_or(0, |e| e.paint_body),
-                bounds: s.layout_extended(n.id).and_then(|e| e.scroll).map(|b| {
+                bounds: s.layout_extended(n.id).and_then(|e| e.scroll()).map(|b| {
                     [
                         b.left,
                         b.top,

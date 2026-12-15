@@ -792,17 +792,13 @@ impl Turn<'_> {
         self.stage(|s| {
             let layout = &mut s.layout;
             let row = layout.row(id)?;
-            let was = row.paint_body != 0;
+            let was = row.reads_body;
             if was != active {
                 let journal = &mut s.scratch.journal;
                 if !row.style.get().named {
                     layout.depends(id, was, active, journal)?;
                 }
-                layout.edit(id, journal)?.paint_body = if active {
-                    layout.body.points().to_bits()
-                } else {
-                    0
-                };
+                layout.edit(id, journal)?.reads_body = active;
             }
             Ok(())
         })

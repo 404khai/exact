@@ -1066,7 +1066,7 @@ impl SceneDelta {
                         }
                         bytes.push(border.roles);
                     }
-                    if let Some(s) = beside.scroll.filter(|_| extended & 2 != 0) {
+                    if let Some(s) = beside.scroll().filter(|_| extended & 2 != 0) {
                         for v in [
                             s.left,
                             s.top,

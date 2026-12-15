@@ -523,7 +523,7 @@ where
                 meta.opacity = opacity;
             }
             if let Some(ext) = reader.reader_extended(slot_id) {
-                if let Some(scroll) = ext.scroll {
+                if let Some(scroll) = ext.scroll() {
                     meta.content_bottom = Some(scroll.overflow_bottom as f32 / 64.0);
                 }
             }
