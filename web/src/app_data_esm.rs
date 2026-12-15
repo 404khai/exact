@@ -929,10 +929,11 @@ pub(crate) fn resource_row(plan: &Plan, row: &ResourcesRow) -> Result<String, St
     let encoded_args = arguments(plan, row)?;
     let gates = crate::resource::sources::gates(plan, row)?;
     let decode = crate::resource::decode(plan, row.ty, "v", Some(plan.str(row.name)))?;
-    // Package calls have effects, so wait for commit even when already loaded.
+    // Use the same provider lookup as the dispatcher. Loading app.ts does
+    // not make package operations exports of that module on a refresh.
     // A page can close this gate. Calls sharing its module also need to
     // wait for release so a loaded export cannot jump ahead of page zero.
-    let deferred = if crate::modules::resource(plan, row)
+    let deferred = if plan.module_named(source_name).is_some()
         || page_calls(plan)
         || !plan.resource_pages.is_empty()
             && crate::active::walk(plan, crate::active::resource_inputs(plan, row).collect())
