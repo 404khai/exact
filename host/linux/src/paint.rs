@@ -82,7 +82,7 @@ struct Inherited {
 }
 
 pub fn paint(view: &View<'_>) -> Painted {
-    paint_with(view, Vec::new(), &mut |_, _, _| false, None, &|_| {
+    paint_with::<false>(view, Vec::new(), &mut |_, _, _| false, None, &|_| {
         Effect::default()
     })
 }
@@ -107,10 +107,16 @@ impl Quad {
     }
 }
 
+fn ground(frame: &mut Frame) {
+    let pixels = std::mem::take(&mut frame.pixels);
+    *frame = Frame::with_pixels(frame.width, frame.height, GROUND, pixels);
+}
+
 /// On the first unsupported operation, finish the prefix on the CPU and
 /// keep the remainder of this walk there. No second traversal or reordering.
 fn flush(frame: &mut Frame, batch: &mut Option<&mut Vec<Quad>>) {
     if let Some(quads) = batch.take() {
+        ground(frame);
         for quad in quads.drain(..) {
             quad.rasterize(frame);
         }
@@ -128,18 +134,26 @@ pub struct Effect {
     pub background: Option<u32>,
 }
 
-pub(crate) fn paint_with(
+pub(crate) fn paint_with<const HARDWARE: bool>(
     view: &View<'_>,
     pixels: Vec<u32>,
     native: &mut impl FnMut(u32, Kind, Rect) -> bool,
     mut batch: Option<&mut Vec<Quad>>,
     effect: &impl Fn(u32) -> Effect,
 ) -> Painted {
+    let (width, height) = view.size;
+    let mut frame = Frame {
+        width,
+        height,
+        pixels,
+    };
     if let Some(quads) = &mut batch {
         quads.clear();
+    } else {
+        ground(&mut frame);
     }
     let mut out = Painted {
-        frame: Frame::with_pixels(view.size.0, view.size.1, GROUND, pixels),
+        frame,
         controls: Vec::new(),
         scrollers: Vec::new(),
         visited: 0,
@@ -181,6 +195,14 @@ pub(crate) fn paint_with(
             &mut batch,
             effect,
         );
+    }
+    if let Some(quads) = batch {
+        if HARDWARE && !quads.is_empty() {
+            // The device clears its own target. A previous CPU frame can retire.
+            out.frame.pixels = Vec::new();
+        } else {
+            ground(&mut out.frame);
+        }
     }
     out
 }

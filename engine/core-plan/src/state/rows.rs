@@ -380,7 +380,15 @@ fn reading<T>(
     scope: &mut dyn Scope,
     f: impl FnOnce(&mut dyn Scope) -> Result<T, Trap>,
 ) -> Result<(T, BTreeSet<usize>), Trap> {
-    let earlier = scope.reads().map(core::mem::take);
+    reading_with(scope, BTreeSet::new(), f)
+}
+
+fn reading_with<T>(
+    scope: &mut dyn Scope,
+    empty: BTreeSet<usize>,
+    f: impl FnOnce(&mut dyn Scope) -> Result<T, Trap>,
+) -> Result<(T, BTreeSet<usize>), Trap> {
+    let earlier = scope.reads().map(|now| core::mem::replace(now, empty));
     let value = f(scope);
     let mine = match (scope.reads(), earlier) {
         (Some(now), Some(earlier)) => {

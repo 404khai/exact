@@ -78,15 +78,7 @@ impl Animation {
         batch: &mut Vec<Quad>,
         show: impl FnMut(Frame, Vec<Quad>) -> Result<(Frame, Vec<Quad>), String>,
     ) -> Result<bool, String> {
-        let revision = self
-            .projected
-            .and_then(|_| host.presentation_offsets().map(|p| p.0));
-        if self.projected != revision {
-            self.next = Some(Duration::ZERO);
-        }
-        let running = dispatch_frame(host, input, spare, Some(batch), Some((self, now)), show)?;
-        self.projected = revision;
-        Ok(running)
+        dispatch_frame::<false>(host, input, spare, Some(batch), Some((self, now)), show)
     }
 }
 
@@ -130,10 +122,23 @@ pub fn dispatch_layers(
     batch: Option<&mut Vec<Quad>>,
     show: impl FnMut(Frame, Vec<Quad>) -> Result<(Frame, Vec<Quad>), String>,
 ) -> Result<bool, String> {
-    dispatch_frame(host, input, spare, batch, None, show)
+    dispatch_frame::<false>(host, input, spare, batch, None, show)
 }
 
-fn dispatch_frame(
+/// A hardware presenter clears its target before drawing a nonempty batch.
+/// Only frames with no commands carry a pixel buffer.
+pub fn dispatch_composed(
+    host: &mut Host,
+    input: Input,
+    spare: &mut Vec<u32>,
+    batch: &mut Vec<Quad>,
+    animation: Option<(&mut Animation, Duration)>,
+    show: impl FnMut(Frame, Vec<Quad>) -> Result<(Frame, Vec<Quad>), String>,
+) -> Result<bool, String> {
+    dispatch_frame::<true>(host, input, spare, Some(batch), animation, show)
+}
+
+fn dispatch_frame<const HARDWARE: bool>(
     host: &mut Host,
     input: Input,
     spare: &mut Vec<u32>,
@@ -141,6 +146,15 @@ fn dispatch_frame(
     mut animation: Option<(&mut Animation, Duration)>,
     mut show: impl FnMut(Frame, Vec<Quad>) -> Result<(Frame, Vec<Quad>), String>,
 ) -> Result<bool, String> {
+    let revision = animation
+        .as_ref()
+        .and_then(|(a, _)| a.projected)
+        .and_then(|_| host.presentation_offsets().map(|p| p.0));
+    if let Some((a, _)) = animation.as_mut() {
+        if a.projected != revision {
+            a.next = Some(Duration::ZERO);
+        }
+    }
     let expose = matches!(input, Input::Expose);
     match input {
         Input::Size(w, h) => {
@@ -192,11 +206,11 @@ fn dispatch_frame(
             if next.is_some_and(|t| t <= *now) {
                 return Err("request an animation deadline after the sample time".into());
             }
-            host.stage_effects(pixels, &mut a.pending, |id| {
+            host.stage_layers::<HARDWARE>(pixels, &mut a.pending, |id| {
                 a.effects.get(&id).copied().unwrap_or_default()
             })
         } else if let Some(quads) = batch.as_deref_mut() {
-            host.stage_quads(pixels, quads)
+            host.stage_layers::<HARDWARE>(pixels, quads, |_| Effect::default())
         } else {
             host.stage_in(pixels, |_, _, _| false)
         };
@@ -226,6 +240,9 @@ fn dispatch_frame(
         if retired.capacity() <= limit {
             *spare = retired;
         }
+    }
+    if let Some((a, _)) = animation {
+        a.projected = revision;
     }
     Ok(true)
 }

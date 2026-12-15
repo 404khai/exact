@@ -1711,6 +1711,7 @@ grow = [
   [45, "Reuse solver inputs when only pixel offsets of an absolute container change (LLP 1190 C4)."],
   [220, "Stage integral offsets for passive clipped leaves and fall back as one group (LLP 1190 C9.2)."],
   [1, "Distinguish a URL reply from an AppKit open request (LLP 1258.001 D3)."],
+  [141, "Stage numeric bindings together, bound per-row storage and verify complete publication after an overflowing offset (LLP 1190 C9.2)."],
   [70, "Publish bounded path records and numeric paint with vector paint updates and test retained revisions (LLP 1177.019)."],
 ]
 
@@ -3068,6 +3069,7 @@ grow = [
   [285, "Present opaque fills through one hardware instance buffer and replay them on expose (LLP 1197 D4)."],
   [121, "Schedule presentation samples with the window clock and commit them after display (LLP 1197 D4)."],
   [34, "Present committed Contract offsets on a changed sample or scene revision (LLP 1197 D4)."],
+  [107, "Use the hardware clear for complete fill batches and verify the transition to a CPU upload (LLP 1197 D4)."],
 ]
 
 [[piece]]
@@ -3091,6 +3093,7 @@ grow = [
   [73, "Collect ordered opaque fills with a single-walk CPU fallback (LLP 1231 D3)."],
   [43, "Apply sampled translation and background in the paint and input walk (LLP 1231 D3)."],
   [14, "Reuse fixed companion metadata while presenting passive row offsets (LLP 1231 D3)."],
+  [63, "Defer the uniform ground until the first CPU draw and preserve frame reads and replay (LLP 1231 D3)."],
 ]
 
 [[piece]]

@@ -6,8 +6,9 @@ use super::*;
 use crate::vocab::no_std_prelude::*;
 
 pub(super) struct Refresh {
-    fields: Vec<(Field, Option<Value>)>,
-    reads: BTreeSet<usize>,
+    bindings: Vec<(usize, Field)>,
+    values: Vec<f64>,
+    changed_reads: Vec<(usize, BTreeSet<usize>)>,
 }
 
 impl Rows {
@@ -20,11 +21,16 @@ impl Rows {
         turn: &Turn<'_>,
         scope: &mut dyn Scope,
         previous: &Instances<Value>,
-    ) -> Result<Option<Vec<Refresh>>, Failure> {
+    ) -> Result<Option<Refresh>, Failure> {
         let Some(mut plan) = forest.retained_styles(self.region, p) else {
             return Ok(None);
         };
-        let mut updates = Vec::with_capacity(self.kept.len());
+        let mut updates = Refresh {
+            bindings: plan.bindings().collect(),
+            values: Vec::with_capacity(self.kept.len() * plan.bindings().len()),
+            changed_reads: Vec::new(),
+        };
+        let mut empty = BTreeSet::new();
         for (index, kept) in self.kept.iter().enumerate() {
             let [slot] = kept.slots.as_slice() else {
                 return Ok(None);
@@ -32,44 +38,65 @@ impl Rows {
             if !kept.nested.is_empty() {
                 return Ok(None);
             }
-            let mut fields = previous.fields(*slot).to_vec();
-            let (ready, reads) = reading(scope, |scope| {
-                plan.refresh(p, scope, &kept.item, index, &mut fields)
+            let (ready, mut reads) = reading_with(scope, empty, |scope| {
+                plan.refresh(
+                    p,
+                    scope,
+                    &kept.item,
+                    index,
+                    previous.fields(*slot),
+                    &mut updates.values,
+                )
             })
             .map_err(|e| e.at(exact_core_eval::ReadSite::Region(self.region)))?;
             if !ready {
                 return Ok(None);
             }
-            updates.push(Refresh { fields, reads });
+            if reads != kept.reads {
+                updates.changed_reads.push((index, reads));
+                empty = BTreeSet::new();
+            } else if reads.len() <= 1 {
+                // Removing the single shared input keeps the root allocation.
+                reads.pop_first();
+                empty = reads;
+            } else {
+                empty = BTreeSet::new();
+            }
         }
         turn.table_work().count(|c| {
-            c.bindings_run += (updates.len() * plan.bindings()) as u64;
-            c.rows_visited += updates.len() as u64;
+            c.bindings_run += updates.values.len() as u64;
+            c.rows_visited += self.kept.len() as u64;
         });
         Ok(Some(updates))
     }
 
     pub(super) fn publish_styles(
         &self,
-        updates: Vec<Refresh>,
+        updates: Refresh,
         turn: &mut Turn<'_>,
         previous: &Instances<Value>,
         program: &Program<'_>,
         patch: &mut Patch,
     ) -> Result<(), Failure> {
-        for (kept, update) in self.kept.iter().zip(updates) {
+        let mut changed = updates.changed_reads.into_iter().peekable();
+        let rows = updates.values.chunks_exact(updates.bindings.len());
+        for (index, (kept, values)) in self.kept.iter().zip(rows).enumerate() {
+            let mut fields = previous.fields(kept.slots[0]).to_vec();
+            for (&(i, _), &number) in updates.bindings.iter().zip(values) {
+                fields[i].1 = Some(Value::Number(number));
+            }
             exact_core::keyed::tree::publish_fields(
                 turn,
                 kept.slots[0],
-                update.fields,
+                fields,
                 previous,
                 &mut patch.live,
                 crate::held,
                 program.publish,
             )?;
-            if update.reads != kept.reads {
+            if let Some((_, reads)) = changed.next_if(|&(i, _)| i == index) {
                 let new = Kept {
-                    reads: update.reads,
+                    reads,
                     identity: kept.identity.clone(),
                     key: kept.key.clone(),
                     item: kept.item.clone(),
@@ -208,6 +235,10 @@ fn eligible(p: &Plan) -> Option<()> {
     (leaf && container == [true; 3]).then_some(())
 }
 
+fn pixel(n: f64) -> Option<i16> {
+    ((n as i16) as f64 == n).then_some(n as i16)
+}
+
 fn position(fields: &[(Field, Option<Value>)]) -> Option<(i16, i16)> {
     let mut x = None;
     let mut y = None;
@@ -219,11 +250,11 @@ fn position(fields: &[(Field, Option<Value>)]) -> Option<(i16, i16)> {
             }
             let n = value.as_ref()?.as_number()?;
             match prop {
-                P::LEFT | P::TOP if (n as i16) as f64 == n => {
+                P::LEFT | P::TOP => {
                     if prop == P::LEFT {
-                        x = Some(n as i16)
+                        x = pixel(n)
                     } else {
-                        y = Some(n as i16)
+                        y = pixel(n)
                     }
                 }
                 P::WIDTH | P::HEIGHT if n > 0. && n <= i16::MAX as f64 => size += 1,
@@ -280,16 +311,28 @@ impl<const DATA: bool, const SELECT: u32> Session<DATA, SELECT> {
 }
 
 impl Rows {
-    pub(super) fn offsets(&self, updates: &[Refresh]) -> Option<Vec<Position>> {
+    pub(super) fn offsets(&self, updates: &Refresh) -> Option<Vec<Position>> {
         let projection = self.projection.as_ref()?;
-        let mut offsets = Vec::with_capacity(updates.len());
-        for ((row, update), &(id, x, y)) in self.kept.iter().zip(updates).zip(&projection.bases) {
-            if row.reads != update.reads {
-                return None;
+        if !updates.changed_reads.is_empty() {
+            return None;
+        }
+        let mut offsets = Vec::with_capacity(projection.bases.len());
+        let rows = updates.values.chunks_exact(updates.bindings.len());
+        for (&(id, x, y), values) in projection.bases.iter().zip(rows) {
+            // Invariant axes stay at their original solver coordinates.
+            let (mut dx, mut dy) = (0, 0);
+            for (&(_, field), &n) in updates.bindings.iter().zip(values) {
+                match field {
+                    Field::Style(P::LEFT, true) => dx = pixel(n)?.checked_sub(x)?,
+                    Field::Style(P::TOP, true) => dy = pixel(n)?.checked_sub(y)?,
+                    _ => return None,
+                }
             }
-            let (left, top) = position(&update.fields)?;
-            offsets.push((id, left.checked_sub(x)?, top.checked_sub(y)?));
+            offsets.push((id, dx, dy));
         }
         Some(offsets)
     }
 }
+
+#[cfg(test)]
+mod tests;
