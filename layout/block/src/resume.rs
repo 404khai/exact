@@ -17,6 +17,21 @@ pub(crate) fn plain_align(a: GridAlignment) -> bool {
     )
 }
 
+#[inline]
+fn plain_flow(s: &BoxStyle, space: &ConstraintSpace) -> bool {
+    s.display == Display::Block
+        && s.writing == Writing::default()
+        && s.aspect_ratio.is_none()
+        && s.columns.is_none()
+        && !content_alignment::Alignment::new(s).is_active()
+        && plain_align(s.grid_container.justify_items)
+        && space.fragmentainer.is_none()
+        && space.incoming_break.is_none()
+        && space.exclusions.is_none()
+        && space.clearance_floor.is_none()
+        && space.writing == Writing::default()
+}
+
 pub(crate) fn container(
     metrics: &Metrics,
     s: &BoxStyle,
@@ -24,23 +39,34 @@ pub(crate) fn container(
     separate: bool,
 ) -> bool {
     separate
-        && s.display == Display::Block
-        && s.writing == Writing::default()
-        && s.aspect_ratio.is_none()
-        && s.columns.is_none()
         && !s.is_scroll_container()
-        && !content_alignment::Alignment::new(s).is_active()
-        && plain_align(s.grid_container.justify_items)
+        && plain_flow(s, space)
         && metrics.inner(0).is_some()
         && !metrics.grows[0]
         && metrics.size[1].is_none()
         && metrics.block_bounds()[1] == U::MAX
         && metrics.min[1] == metrics.edges[1]
-        && space.fragmentainer.is_none()
-        && space.incoming_break.is_none()
-        && space.exclusions.is_none()
-        && space.clearance_floor.is_none()
-        && space.writing == Writing::default()
+}
+
+pub(crate) fn scroll_container(
+    ctx: &StepContext<'_>,
+    metrics: &Metrics,
+    s: &BoxStyle,
+    space: &ConstraintSpace,
+) -> bool {
+    // In forward flow the leading edge clips each child's bounds. The
+    // trailing edge enters only at publication, once the port has a height.
+    s.is_scroll_container()
+        && plain_flow(s, space)
+        && s.scrollbar_gutter == LayoutSides::default()
+        && metrics.definite == [true; 2]
+        && matches!(
+            space.fixed,
+            [Some((_, Definite(true))), Some((_, Definite(true)))]
+        )
+        && ctx.tree.children(ctx.node).len() <= CHUNK_SIZE * 64
+        && ctx.tree.deps(ctx.node).percentage[1] == 0
+        && ctx.tree.deps(ctx.node).calc[1] == 0
 }
 
 #[inline]
@@ -474,6 +500,14 @@ impl super::MeasuredBlockFrame {
         }
         if !matches!(self.kind, super::QuestionTag::Layout) {
             return false;
+        }
+        if let Some((children, baselines, content)) = saved.resized_scroll() {
+            let ex = self.extras();
+            ex.scroll_content = Some(content);
+            ex.shared_chunks = children.len().div_ceil(CHUNK_SIZE) as u32;
+            self.children = children;
+            self.baselines = baselines;
+            return true;
         }
         let resumed = saved
             .placements()

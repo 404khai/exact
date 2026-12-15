@@ -67,6 +67,7 @@ pub struct PlanClassification {
     pub flavor: Flavor,
     pub sdk: SdkTarget,
     pub stampable: bool,
+    pub module_link: bool,
     pub build_mode: Option<HostBuildMode>,
     pub plan_digest: String,
     pub host: Option<ClassifiedHost>,
@@ -181,7 +182,9 @@ pub(crate) fn classify_and_compile(
     let plan_digest = sha256_hex(&plan_bytes);
     let (host, template) = if let Some(dev) = req.development_host {
         let template = dev.manifest.select_template(req.sdk)?;
-        classify_manifest(&manifest, template, &mut reasons);
+        let unused = plan.package_extensions().is_empty()
+            && unused_local_packages(req.app_dir, &manifest.json["packages"]);
+        classify_manifest(&manifest, template, unused, &mut reasons);
         if req.app_dir.join("delivery.json").is_file() {
             push(
                 &mut reasons,
@@ -191,7 +194,7 @@ pub(crate) fn classify_and_compile(
                 None,
             );
         }
-        scan_dir(req.app_dir, req.app_dir, template, &mut reasons)?;
+        scan_dir(req.app_dir, req.app_dir, template, unused, &mut reasons)?;
         if !is_collection {
             classify_plan(&plan, req.app_dir, template, &mut reasons)?;
         }
@@ -250,6 +253,7 @@ pub(crate) fn classify_and_compile(
             flavor,
             sdk: req.sdk,
             stampable,
+            module_link: module_link(&plan, &reasons),
             build_mode,
             plan_digest,
             host,
@@ -267,9 +271,55 @@ pub(crate) fn classify_and_compile(
     })
 }
 
+// Listing a local package only makes it available. Before treating the directory
+// as inert, account for every entry. Explicit links and other native inputs
+// retain their own refusal reasons.
+fn unused_local_packages(root: &Path, packages: &serde_json::Value) -> bool {
+    use exact_module_schema::local;
+    let ids: Vec<_> = match packages {
+        serde_json::Value::Array(list) => {
+            let Some(ids) = list
+                .iter()
+                .map(serde_json::Value::as_str)
+                .collect::<Option<Vec<_>>>()
+            else {
+                return false;
+            };
+            ids
+        }
+        serde_json::Value::Object(map) => map.keys().map(String::as_str).collect(),
+        _ => return false,
+    };
+    let mut declared = BTreeSet::new();
+    for id in ids {
+        let Ok(name) = local::slug(id) else {
+            return false;
+        };
+        if local::interface(root, id).is_err() {
+            return false;
+        }
+        declared.insert(name);
+    }
+    if declared.is_empty() {
+        return matches!(root.join("modules").try_exists(), Ok(false));
+    }
+    let Ok(entries) = sorted_entries(&root.join("modules")) else {
+        return false;
+    };
+    entries.iter().all(|entry| {
+        let Ok(kind) = entry.file_type() else {
+            return false;
+        };
+        let name = entry.file_name();
+        (kind.is_dir() && name.to_str().is_some_and(|s| declared.contains(s)))
+            || (kind.is_file() && name == "Package.resolved")
+    })
+}
+
 fn classify_manifest(
     manifest: &contract::Manifest,
     template: &HostTemplate,
+    unused_local_packages: bool,
     reasons: &mut Vec<NativeReason>,
 ) {
     let Some(root) = manifest.json.as_object() else {
@@ -333,6 +383,7 @@ fn classify_manifest(
                 }
                 _ => {}
             },
+            Some(ManifestImpact::NativeBinary) if key == "packages" && unused_local_packages => {}
             Some(ManifestImpact::NativeBinary) => {
                 classify_native_key(manifest, key, value, reasons)
             }
@@ -448,6 +499,7 @@ fn scan_dir(
     root: &Path,
     dir: &Path,
     template: &HostTemplate,
+    unused_local_packages: bool,
     reasons: &mut Vec<NativeReason>,
 ) -> Result<(), StampError> {
     for entry in sorted_entries(dir)? {
@@ -468,6 +520,9 @@ fn scan_dir(
             .to_string_lossy()
             .replace('\\', "/");
         if meta.is_dir() {
+            if dir == root && s == "modules" && unused_local_packages {
+                continue;
+            }
             if dir == root && matches!(s, "modules" | "worlds") {
                 push(
                     reasons,
@@ -477,7 +532,7 @@ fn scan_dir(
                     None,
                 );
             } else {
-                scan_dir(root, &path, template, reasons)?;
+                scan_dir(root, &path, template, unused_local_packages, reasons)?;
             }
         } else if meta.is_file() {
             if dir == root && s == "app.ts" && !template.has_ibex_runtime() {
@@ -505,6 +560,40 @@ fn scan_dir(
         }
     }
     Ok(())
+}
+
+// A local link can satisfy only the named gaps in the stamp template. In particular
+// the simulator template has a different engine from the module host.
+fn module_link(plan: &Plan, reasons: &[NativeReason]) -> bool {
+    let packages = plan.package_extensions();
+    if !packages.values().any(|id| id.starts_with("local/"))
+        || packages.values().any(|id| {
+            !id.starts_with("local/") && *id != exact_core_plan::clipboard_identity::PACKAGE_ID
+        })
+        || exact_core_link::admit_ios(plan, false).is_err()
+        || plan
+            .nodes
+            .iter()
+            .any(|n| n.node_type == exact_schema::NodeType::Image as u8)
+        || exact_core_link::plan_uses_video(plan)
+        || exact_core_link::plan_uses_material(plan)
+        || exact_core_link::plan_uses_native_tab_bar(plan)
+        || exact_core_link::plan_uses_custom_fonts(plan)
+    {
+        return false;
+    }
+    reasons.iter().all(|r| match r.kind.as_str() {
+        "native_module_dir" => r.path.as_deref() == Some("modules"),
+        "manifest_native_binary" => {
+            matches!(r.key.as_deref(), Some("/apple" | "/grants" | "/packages"))
+        }
+        "surface_not_linked"
+        | "native_views_unsupported"
+        | "svg_vectors_unsupported"
+        | "clipboard_writer_unlinked"
+        | "core_engine_unsupported" => true,
+        _ => false,
+    })
 }
 
 /// An initial end position requires a host that answers placement requests

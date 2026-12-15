@@ -336,6 +336,7 @@ pub(crate) fn pattern_length(id: StyleId) -> bool {
 
 pub(crate) fn node_styles(
     node: &exact_core_engine::SsrNode<'_>,
+    native_display: bool,
     site: u32,
     plan: &crate::plan::Plan,
     census: &mut crate::census::Census,
@@ -346,7 +347,7 @@ pub(crate) fn node_styles(
     let mut dyn_css = String::new();
     let mut gaps = [String::new(), String::new()];
     for id in node.style.mask.union(node.style.written).iter() {
-        if id == StyleId::Mode {
+        if id == StyleId::Mode || native_display && id == StyleId::Display {
             continue;
         }
         if !super::nodes::keep_style(

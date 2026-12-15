@@ -24,8 +24,8 @@ pub(crate) mod bindings;
 mod build_entry;
 pub(crate) use build_entry::build_for;
 pub use build_entry::{
-    build_dev, build_in_session, build_recorded, build_recorded_with_measure, build_unmeasured,
-    build_with_cold_entries, build_with_page_drawer_for_lab, DevSession,
+    build, build_dev, build_in_session, build_recorded, build_recorded_with_measure,
+    build_unmeasured, build_with_cold_entries, build_with_page_drawer_for_lab, check, DevSession,
 };
 use build_entry::{compile_publication, compile_publication_warned};
 pub mod build_record;
@@ -116,6 +116,7 @@ use std::{
 };
 
 use exact_diag::Diagnostic;
+#[cfg(test)]
 use exact_op::Envelope;
 use serde_json::json;
 use sha2::{Digest, Sha256};
@@ -153,15 +154,6 @@ pub(crate) struct Prepared {
     receipt: Option<build_record::Receipt>,
     enumerated_urls: Vec<String>,
     lowering_witness: Option<witness::LoweringWitness>,
-}
-
-/// Run publication preparation, collecting its refusals without writing output.
-pub fn check(options: &Build) -> Vec<Diagnostic> {
-    prepare(options).err().unwrap_or_default()
-}
-
-pub fn build(options: &Build) -> Envelope {
-    build_recorded(options, None)
 }
 
 /// Publication choices for comparing the deferred and full session paths.
@@ -495,6 +487,9 @@ fn prepare_inner(
     let grouped_pointer = if options.fragment.is_none() {
         let grouped = grouped::pointer_checks(&compiled);
         census.pointer = viewport_pointer::lower(&mut compiled);
+        if !options.development && census.embed.is_none() {
+            census.pointer.lower_sizes(&mut compiled);
+        }
         grouped
     } else {
         grouped::PointerChecks::default()
@@ -1189,6 +1184,7 @@ fn prepare_inner(
             );
         }
         use projection::styles::{html_css, local_insets, HtmlCss};
+        let (pointer, sizes) = census.pointer.sheets();
         let mut layout_css =
             census.layout_defaults.css() + html_css(&mode_css, HtmlCss::StyleElement).as_ref();
         census.css_sheet.apply_doc(
@@ -1202,7 +1198,7 @@ fn prepare_inner(
         for rule in census.control_paint.values() {
             layout_css.push_str(html_css(rule, HtmlCss::StyleElement).as_ref());
         }
-        layout_css.push_str(html_css(&census.pointer.css, HtmlCss::StyleElement).as_ref());
+        layout_css.push_str(html_css(pointer, HtmlCss::StyleElement).as_ref());
         layout_css.push_str(html_css(&page.part_style, HtmlCss::StyleElement).as_ref());
         layout_css.push_str(html_css(&page.animation_style, HtmlCss::StyleElement).as_ref());
         layout_css.push_str(html_css(&page.grouped_style, HtmlCss::StyleElement).as_ref());
@@ -1258,7 +1254,7 @@ fn prepare_inner(
                 title,
                 lang,
                 &page,
-                (census.ink_order, &root_css),
+                (census.ink_order, &root_css, sizes),
                 viewport_meta,
                 editable_sheet,
             )
@@ -1389,7 +1385,7 @@ fn prepare_inner(
         files.entry("404.html".into()).or_insert_with(|| {
             let mut page = projection::Page::default();
             page.html.push_str("<h1>Not found</h1>");
-            (output::open_document("Not found", lang, &page, ("", ""), "", false)
+            (output::open_document("Not found", lang, &page, ("", "", ""), "", false)
                 + output::DOCUMENT_END)
                 .into_bytes()
         });

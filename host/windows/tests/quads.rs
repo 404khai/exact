@@ -1,0 +1,380 @@
+use exact_windows::{dispatch_layers, Animation, Effect, Frame, Host, Input, Quad};
+use std::time::Duration;
+
+const BOXES: &str = r##"component App:
+  view:
+    column(width=43, height=42, position="relative", overflow="hidden", background-color="#eeeedd"):
+      box(position="absolute", left=3, top=4, width=31, height=31, border-radius=40, background-color="#925323")
+      box(position="absolute", left=15, top=17, width=34, height=30, border-radius=9, background-color="#117799")
+"##;
+
+fn boot(source: &str) -> Host {
+    Host::boot(contract::compile(source).unwrap(), "/", (), (), (64, 64)).unwrap()
+}
+
+fn replay(mut frame: Frame, quads: &[Quad]) -> Frame {
+    for quad in quads {
+        quad.rasterize(&mut frame);
+    }
+    frame
+}
+
+#[test]
+fn seeded_clipped_overlaps_replay_in_order_even_on_expose() {
+    let mut host = boot(BOXES);
+    let expected = host.stage().frame;
+    let mut batch = Vec::new();
+    let mut calls = 0;
+    for _ in 0..2 {
+        dispatch_layers(
+            &mut host,
+            Input::Expose,
+            &mut Vec::new(),
+            Some(&mut batch),
+            |base, quads| {
+                calls += 1;
+                assert_eq!(quads.len(), 3);
+                assert_eq!(replay(base.clone(), &quads), expected);
+                assert_ne!(replay(base.clone(), &quads[..2]), expected);
+                let mut reversed = quads.clone();
+                reversed.swap(1, 2);
+                assert_ne!(replay(base.clone(), &reversed), expected);
+                let mut square = quads.clone();
+                square[1].radius = 0;
+                assert_ne!(replay(base.clone(), &square), expected);
+                Ok((base, quads))
+            },
+        )
+        .unwrap();
+    }
+    assert_eq!(calls, 2);
+    let err = dispatch_layers(
+        &mut host,
+        Input::Size(72, 64),
+        &mut Vec::new(),
+        Some(&mut batch),
+        |_, _| Err("device lost".into()),
+    )
+    .unwrap_err();
+    assert_eq!(err, "device lost");
+    assert_eq!(host.presented().unwrap().frame.width, 64);
+    assert!(host.stale());
+}
+
+#[test]
+fn an_unsupported_draw_keeps_the_prefix_and_finishes_on_cpu() {
+    let mut quads = Vec::new();
+    for suffix in [
+        "      text \"Ab\"\n",
+        "      box(width=29, height=19, background-color=\"#539529\", opacity=0.5)\n",
+        "      box(width=29, height=19, background-color=\"#539529\", border-top-width=2, border-top-style=\"solid\", border-top-color=\"#551122\")\n",
+    ] {
+        let mut host = boot(&format!("{BOXES}{suffix}"));
+        let expected = host.stage().frame;
+        dispatch_layers(&mut host, Input::Expose, &mut Vec::new(), Some(&mut quads), |base, batch| {
+            assert!(batch.is_empty(), "{suffix}");
+            assert_eq!(base, expected);
+            Ok((base, batch))
+        }).unwrap();
+    }
+}
+
+#[test]
+fn seeded_press_follows_the_presented_shape() {
+    let mut host = boot(
+        r##"component App:
+  state x = 2
+  action moveBox():
+    x = x + 20
+  view:
+    column(width=64, height=64, position="relative"):
+      button(aria-label="Move", position="absolute", left=x, top=8, width=16, height=18, press=moveBox):
+        box(width=16, height=18, background-color="#335577")
+"##,
+    );
+    let mut batch = Vec::new();
+    let mut spare = Vec::new();
+    for (x, expected) in [(6, 22), (6, 22), (25, 42)] {
+        for input in [Input::Expose, Input::Down(x, 12), Input::Up(x, 12)] {
+            dispatch_layers(
+                &mut host,
+                input,
+                &mut spare,
+                Some(&mut batch),
+                |frame, quads| Ok((frame, quads)),
+            )
+            .unwrap();
+        }
+        let shown = host.presented().unwrap();
+        assert_eq!(shown.controls[0].rect.x, expected);
+        assert_eq!(replay(shown.frame.clone(), &batch), host.stage().frame);
+    }
+}
+
+#[test]
+fn seeded_motion_samples_the_current_scene_and_reclips_the_leaf() {
+    let mut host = boot(BOXES);
+    let root = host.snapshot().roots()[0];
+    let id = host.snapshot().item(root).unwrap().children[1];
+    let mut animation = Animation::new(move |_, elapsed, effects| {
+        if elapsed == Duration::ZERO {
+            effects.insert(
+                id,
+                Effect {
+                    dx: 4,
+                    dy: -19,
+                    background: Some(0x335577ff),
+                },
+            );
+            return Ok(Some(Duration::from_millis(10)));
+        }
+        Ok(None)
+    });
+    let alternate = BOXES
+        .replace("left=15, top=17", "left=19, top=-2")
+        .replace("#117799", "#335577");
+    let moved = boot(&alternate).stage().frame;
+    let initial = host.stage().frame;
+    assert_ne!(initial, moved);
+    let mut spare = Vec::new();
+    let mut batch = Vec::new();
+    let mut shown = Vec::new();
+    for ms in [0, 9, 16, 27] {
+        animation
+            .dispatch(
+                &mut host,
+                Input::Tick,
+                Duration::from_millis(ms),
+                &mut spare,
+                &mut batch,
+                |frame, quads| {
+                    shown.push(replay(frame.clone(), &quads));
+                    Ok((frame, quads))
+                },
+            )
+            .unwrap();
+        assert_eq!(
+            animation.deadline(),
+            (ms < 10).then_some(Duration::from_millis(10))
+        );
+        assert_eq!(host.stage().frame, initial);
+    }
+    assert_eq!(shown, [moved, initial]);
+}
+
+#[test]
+fn seeded_motion_aims_at_the_last_successful_presentation() {
+    let mut host = boot(
+        r##"component App:
+  state x = 2
+  action moveBox():
+    x = x + 10
+  view:
+    column(width=64, height=64, position="relative"):
+      button(aria-label="Move", position="absolute", left=x, top=8, width=16, height=18, press=moveBox):
+        box(width=16, height=18, background-color="#335577")
+"##,
+    );
+    let root = host.snapshot().roots()[0];
+    let mut animation = Animation::new(move |_, elapsed, effects| {
+        effects.insert(
+            root,
+            Effect {
+                dx: if elapsed.is_zero() { 20 } else { 0 },
+                ..Effect::default()
+            },
+        );
+        Ok(Some(elapsed + Duration::from_millis(10)))
+    });
+    let mut batch = Vec::new();
+    let mut spare = Vec::new();
+    for event in [
+        Input::Tick,
+        Input::Down(6, 12),
+        Input::Up(6, 12),
+        Input::Down(25, 12),
+        Input::Up(25, 12),
+    ] {
+        animation
+            .dispatch(
+                &mut host,
+                event,
+                Duration::ZERO,
+                &mut spare,
+                &mut batch,
+                |frame, quads| Ok((frame, quads)),
+            )
+            .unwrap();
+    }
+    assert_eq!(host.presented().unwrap().controls[0].rect.x, 32);
+    let result = animation.dispatch(
+        &mut host,
+        Input::Tick,
+        Duration::from_millis(10),
+        &mut spare,
+        &mut batch,
+        |_, _| Err("device lost".into()),
+    );
+    assert_eq!(result.unwrap_err(), "device lost");
+    assert_eq!(host.presented().unwrap().controls[0].rect.x, 32);
+    assert_eq!(animation.deadline(), Some(Duration::from_millis(10)));
+}
+
+#[test]
+fn seeded_motion_refuses_a_busy_loop_before_display() {
+    let mut host = boot(BOXES);
+    let mut animation = Animation::new(|_, now, _| Ok(Some(now)));
+    let error = animation
+        .dispatch(
+            &mut host,
+            Input::Tick,
+            Duration::ZERO,
+            &mut Vec::new(),
+            &mut Vec::new(),
+            |_, _| panic!("invalid sample reached display"),
+        )
+        .unwrap_err();
+    assert!(error.contains("deadline"));
+    assert!(host.presented().is_none() && host.stale());
+}
+
+#[test]
+fn seeded_motion_preserves_the_cpu_fallback_and_expose() {
+    let mut host = boot(BOXES);
+    let root = host.snapshot().roots()[0];
+    let id = host.snapshot().item(root).unwrap().children[1];
+    let mut animation = Animation::new(move |_, _, effects| {
+        effects.insert(
+            id,
+            Effect {
+                dx: -8,
+                dy: 0,
+                background: Some(0x33557780),
+            },
+        );
+        Ok(None)
+    });
+    let mut spare = Vec::new();
+    let mut batch = Vec::new();
+    let mut images = Vec::new();
+    for input in [Input::Tick, Input::Expose, Input::Size(29, 33)] {
+        animation
+            .dispatch(
+                &mut host,
+                input,
+                Duration::ZERO,
+                &mut spare,
+                &mut batch,
+                |frame, quads| {
+                    assert!(quads.is_empty());
+                    images.push(frame.clone());
+                    Ok((frame, quads))
+                },
+            )
+            .unwrap();
+    }
+    assert_eq!(images.len(), 3);
+    assert_ne!(images[0], boot(BOXES).stage().frame);
+    assert_eq!(images[0], images[1]);
+    assert_eq!((images[2].width, images[2].height), (29, 33));
+    for (a, b) in images[0].pixels.chunks(64).zip(images[2].pixels.chunks(29)) {
+        assert_eq!(&a[..29], b);
+    }
+}
+
+const MOVERS: &str = r##"component App:
+  state tick = 0
+  task animate mount:
+    every(8, advance)
+  action advance():
+    tick = tick + 1
+  derive data = [3, 7, 11]
+  view:
+    column(width=41, height=34, position="relative", overflow="hidden"):
+      for i in data key=i:
+        box(position="absolute", left=i + tick * 13, top=i - tick * 3, width=i, height=14, background-color="#aa2424")
+"##;
+
+#[test]
+fn seeded_contract_motion_tracks_layout_and_reverts_whole_groups() {
+    use std::{cell::Cell, rc::Rc};
+    for (fractional, marker) in [(false, false), (true, false), (true, true)] {
+        let source = if fractional {
+            MOVERS.replace(
+                "i + tick * 13",
+                "(tick == 2 && i == 7 ? 1.5 : i + tick * 13)",
+            )
+        } else {
+            MOVERS.to_string()
+        };
+        let source = if marker {
+            source.replace(
+                "height=34,",
+                r##"height=34, background-color=(tick == 1 ? "#abcdef" : "#556677"),"##,
+            )
+        } else {
+            source
+        };
+        let mut plain = boot(&source);
+        let mut host = boot(&source);
+        let clock = Rc::new(Cell::new(0.));
+        for item in [&mut host, &mut plain] {
+            let read = clock.clone();
+            item.lend_clock(Box::new(move || read.get())).unwrap();
+        }
+        let mut motion = Animation::from_contract(&mut host).expect("fixed absolute leaves");
+        let (mut batch, mut spare) = (Vec::new(), Vec::new());
+        for i in 0..=4 {
+            let now = i as f64 * 8.;
+            clock.set(now);
+            if i > 0 {
+                host.wake(now).unwrap();
+                plain.wake(now).unwrap();
+            }
+            let expected = plain.stage();
+            let mut shown = None;
+            motion
+                .dispatch(
+                    &mut host,
+                    Input::Tick,
+                    Duration::from_millis(i * 8),
+                    &mut spare,
+                    &mut batch,
+                    |base, quads| {
+                        shown = Some(replay(base.clone(), &quads));
+                        Ok((base, quads))
+                    },
+                )
+                .unwrap();
+            assert!(shown.as_ref() == Some(&expected.frame), "tick {i}");
+            assert_eq!(host.companion().nodes, plain.companion().nodes);
+            if marker && i <= 2 {
+                assert_eq!(host.companion().revision, plain.companion().revision);
+            }
+            let shifted = host.presentation_offsets().map_or(0, |(_, v)| v.len());
+            let applied = i > 0 && (!fractional || i < 2);
+            assert_eq!(shifted, if applied { 3 } else { 0 }, "tick {i}");
+            plain.present(expected).unwrap();
+        }
+    }
+}
+
+#[test]
+fn seeded_contract_motion_requires_immutable_members_and_simple_geometry() {
+    for source in [
+        MOVERS.replace("height=14", "height=14, border-radius=tick"),
+        MOVERS.replace(r##""#aa2424""##, r##"tick == 2 ? "#eeeeee" : "#aa2424""##),
+        MOVERS.replace("width=i", "width=i + tick"),
+        MOVERS.replace("overflow=\"hidden\"", "overflow=\"visible\""),
+        MOVERS.replace("position=\"absolute\"", "position=\"relative\""),
+        MOVERS.replace("height=14", "height=14, right=2"),
+        MOVERS.replace("[3, 7, 11]", "[3, 7, 11 + tick]"),
+        MOVERS.replace("top=i - tick * 3", "top=0.5"),
+        MOVERS.replace("width=i", "width=\"50%\""),
+    ] {
+        assert!(
+            Animation::from_contract(&mut boot(&source)).is_none(),
+            "{source}"
+        );
+    }
+}

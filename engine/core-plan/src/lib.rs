@@ -72,7 +72,7 @@ pub use exact_core::style_ir::named::NAMED_STYLES;
 pub use sites::{
     ancestor_nodes, bound_overflow, bound_overflows, button_box, clock_minutes, needs_clips, Site,
 };
-pub use sites::{button_size, measured_button_style};
+pub use sites::{button_size, button_sizes, measured_button_style};
 pub mod visibility;
 pub use exact_scroll_placement::{
     Ack as PlacementAck, Payload as PlacementPayload, Request as PlacementRequest,
@@ -299,8 +299,8 @@ impl Links {
                 .or_else(|| {
                     (SELECT & self.property_mask & HOST_COMMANDS != 0
                         && ((matches!(host, AdmissionHost::UIKit | AdmissionHost::AppKit) && key == "command.share")
-                            || ((appkit || uikit) && key == "command.scrollIntoView")
-                            || (uikit && matches!(key, "command.scrollBy" | "command.openURL"))
+                            || ((appkit || uikit) && matches!(key, "command.scrollIntoView" | "command.openURL"))
+                            || (uikit && key == "command.scrollBy")
                             || (appkit && key == "command.selectText")
                             || (appkit && key.strip_prefix("command.").is_some_and(appkit_command))))
                     .then_some(Lower::Metadata)

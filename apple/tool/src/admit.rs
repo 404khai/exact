@@ -37,7 +37,7 @@ impl IosAdmissionRefusal {
 /// Maps well-known refused admission keys to concrete author guidance (`LLP 1258.003` D4.3).
 pub fn format_refusal_guidance(raw: &str) -> (Option<String>, Option<String>) {
     for (key, hint) in [
-        ("value.style.control_size", "use a literal small, regular or large size on a native plain, bordered, bordered-prominent or glass button"),
+        ("value.style.control_size", "choose among small, regular and large on a native plain, bordered, bordered-prominent or glass button"),
         ("value.style.field_sizing", "use literal `field-sizing=\"content\"` on a textarea with `value` and an `input` handler that updates it, or use fixed sizing"),
         ("style.backdrop_filter", "use `backgroundMaterial=\"thin\"` (or `\"regular\"` / `\"thick\"` / `\"ultra-thin\"`) for a system material or its translucent fallback"),
         ("list.window-insets", "put padding and gap on the row wrapper inside the virtualized `<list>` rather than `padding`/`gap` directly on `<list>`"),
@@ -57,6 +57,7 @@ pub fn format_refusal_guidance(raw: &str) -> (Option<String>, Option<String>) {
 }
 
 /// The iOS archive omits the scene colour table, even when the build host has one.
+#[cfg(test)]
 pub(crate) fn ios_links(
     plan: &Plan,
     images: bool,
@@ -65,6 +66,23 @@ pub(crate) fn ios_links(
     scene_admission: bool,
 ) -> Result<String, String> {
     exact_core_link::emit_uikit(plan, images, tier2, native_hints, scene_admission)
+}
+
+pub(crate) fn paint_sites(
+    plan: &Plan,
+    gaps: &[exact_plan::BindingsId],
+) -> Vec<(NodesId, exact_plan::BindingsId)> {
+    let gaps: BTreeSet<_> = gaps.iter().copied().collect();
+    plan.nodes
+        .iter()
+        .enumerate()
+        .flat_map(|(i, node)| {
+            node.bindings
+                .iter()
+                .filter(|id| gaps.contains(id))
+                .map(move |id| (NodesId(i as u32), id))
+        })
+        .collect()
 }
 
 fn last_prop(plan: &Plan, node: &NodesRow, prop: PropId) -> Option<BindingsRow> {
@@ -216,6 +234,9 @@ pub(crate) fn product_refusals(plan: &Plan, has_canvas: bool, has_world: bool) -
     }
     if has_canvas && crate::selection::native(plan, "Time") {
         refusals.push("a time input alongside a Canvas 2D drawer".into());
+    }
+    if has_canvas && crate::selection::native(plan, "File") {
+        refusals.push("a file input alongside a Canvas 2D drawer".into());
     }
     if has_canvas && crate::selection::native(plan, "Date") {
         refusals.push("a date input alongside a Canvas 2D drawer".into());
@@ -401,12 +422,14 @@ pub fn check_ios_plan(
     let select_control = crate::selection::select_control(plan, canvas, false);
     let slider = crate::selection::slider(plan, canvas, false);
     let switch_control = crate::selection::switch_control(plan, canvas, false);
+    let file_picker = crate::selection::file_picker(plan, canvas, false);
     let date_picker = crate::selection::date_picker(plan, canvas, false);
     check_uikit_nodes(
         plan,
         select_control,
         slider,
         switch_control,
+        file_picker,
         date_picker,
         &mut refusals,
     );
@@ -423,6 +446,7 @@ pub fn check_ios_plan(
         || select_control
         || slider
         || switch_control
+        || file_picker
         || date_picker
         || plan
             .bindings
@@ -446,7 +470,28 @@ pub fn check_ios_plan(
         || exact_core_link::plan_uses_refresh(plan)
         || crate::selection::viewport(plan);
 
-    if let Err(err) = ios_links(plan, images, tier2, native_hints, scene_admission) {
+    let mut paint_gaps = Vec::new();
+    if let Err(err) = exact_core_link::emit_uikit_with_sites(
+        plan,
+        images,
+        tier2,
+        native_hints,
+        scene_admission,
+        false,
+        &mut paint_gaps,
+    ) {
+        if !paint_gaps.is_empty() {
+            for (node, id) in paint_sites(plan, &paint_gaps) {
+                refusals.push(IosAdmissionRefusal {
+                    key: Some("style-binding.computed".into()),
+                    message: err.clone(),
+                    guidance: Some(exact_core_link::UIKIT_PAINT_REPAIR.into()),
+                    nodes: vec![node],
+                    binding: Some(id),
+                });
+            }
+            return Err(refusals);
+        }
         let raw = err.to_string();
         let (key, guidance) = format_refusal_guidance(&raw);
         let message = match &guidance {
@@ -830,6 +875,7 @@ fn check_uikit_nodes(
     select_control: bool,
     slider: bool,
     switch_control: bool,
+    file_picker: bool,
     date_picker: bool,
     refusals: &mut Vec<IosAdmissionRefusal>,
 ) {
@@ -890,6 +936,7 @@ fn check_uikit_nodes(
                             exact_scene::Kind::Select => select_control,
                             exact_scene::Kind::Range => slider,
                             exact_scene::Kind::Switch => switch_control,
+                            exact_scene::Kind::File => file_picker,
                             exact_scene::Kind::Date | exact_scene::Kind::Time => date_picker,
                             _ => return k.presented(exact_scene::Host::Uikit),
                         };

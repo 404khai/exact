@@ -155,3 +155,135 @@ fn a_denser_display_shows_each_pixel_as_a_square() {
     }
     assert_eq!(frame.scaled(1).pixels, frame.pixels);
 }
+
+#[test]
+fn seeded_distant_text_never_computes_pixels_outside_the_clip() {
+    use exact_linux::frame::Clip;
+    let mut paper = Frame::new(80, 48, 0xffffffff);
+    let clip = Clip::to(paper.bounds().inset([5, 5, 5, 5]));
+    let blank = paper.clone();
+    for (x, y) in [(0, i32::MAX), (i32::MAX, 6), (i32::MAX, -48)] {
+        paper.text("Ticket 9", x, y, 2, clip, 0x123456ff);
+        assert_eq!(paper, blank);
+    }
+}
+
+#[test]
+fn partially_clipped_lines_keep_their_visible_glyphs() {
+    use exact_linux::frame::Clip;
+    for scale in [1, 2, 3] {
+        let blank = Frame::new(116, 66, 0xffffffff);
+        let whole = Clip::to(blank.bounds());
+        let inner = Clip::to(blank.bounds().inset([14, 20, 14, 17]));
+        for y in [-6, 6, 30, 43, 52] {
+            let draw = |clip| {
+                let mut frame = blank.clone();
+                frame.text("Ticket 9   Guests", -6, y, scale, clip, 0x123456ff);
+                frame
+            };
+            let full = draw(whole);
+            let clipped = draw(inner);
+            for y in 0..66 {
+                for x in 0..116 {
+                    let expected = if inner.rect.contains(x, y) {
+                        &full
+                    } else {
+                        &blank
+                    };
+                    assert_eq!(clipped.pixel(x, y), expected.pixel(x, y));
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn seeded_opaque_text_agrees_with_individual_clipped_dots() {
+    use exact_linux::font;
+    use exact_linux::frame::{Clip, Rect, SQUARE};
+
+    let area = Rect {
+        x: 3,
+        y: 1,
+        w: 141,
+        h: 29,
+    };
+    let text = "Guest 718 gJy AZ! ?";
+    for round in [None, Some((area, [(14, 14); 4]))] {
+        let clip = Clip { rect: area, round };
+        for (x, y) in [(3, 1), (4, 11), (-5, -4), (60, 3)] {
+            for ink in [0x445566ff, 0x12345680] {
+                let mut expected = Frame::new(147, 32, 0xbaf011ff);
+                let mut actual = expected.clone();
+                let mut pen = x;
+                for c in text.chars() {
+                    let (advance, rows) = font::glyph(c);
+                    for (dy, bits) in rows.iter().enumerate() {
+                        for dx in 0..16 {
+                            if bits & (0x8000 >> dx) != 0 {
+                                let dot = Rect {
+                                    x: pen + dx,
+                                    y: y + dy as i32,
+                                    w: 1,
+                                    h: 1,
+                                };
+                                expected.fill(dot, SQUARE, clip, ink);
+                            }
+                        }
+                    }
+                    pen += advance as i32;
+                }
+                actual.text(text, x, y, 1, clip, ink);
+                assert!(
+                    actual == expected,
+                    "glyph mismatch at ({x}, {y}), {ink:x}, {round:?}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn seeded_fill_and_inversion_cover_the_same_centres() {
+    use exact_linux::frame::{Clip, Rect, SQUARE};
+
+    let area = Rect {
+        x: 2,
+        y: 3,
+        w: 58,
+        h: 45,
+    };
+    let paper = Frame::new(63, 52, 0x000000ff);
+    for round in [None, Some((area, [(16, 16); 4]))] {
+        let clip = Clip { rect: area, round };
+        for radii in [
+            SQUARE,
+            [(18, 18); 4],
+            [(55, 32); 4],
+            [(7, 20), (11, 2), (18, 4), (3, 25)],
+        ] {
+            for (x, y, w, h) in [
+                (-4, 8, 36, 36),
+                (3, 4, 45, 37),
+                (41, 28, 33, 33),
+                (2, -7, 6, 9),
+            ] {
+                let rect = Rect { x, y, w, h };
+                let mut expected = paper.clone();
+                expected.invert(rect, radii, clip);
+                let mut actual = paper.clone();
+                actual.fill(rect, radii, clip, 0xffffffff);
+                assert!(
+                    actual == expected,
+                    "fill mismatch at {rect:?} with {radii:?} and {clip:?}"
+                );
+            }
+        }
+    }
+    // Losing a rounded corner must change the covered pixels.
+    let mut square = paper.clone();
+    let mut rounded = paper.clone();
+    square.fill(area, SQUARE, Clip::to(area), 0xffffffff);
+    rounded.invert(area, [(20, 20); 4], Clip::to(area));
+    assert!(square != rounded);
+}

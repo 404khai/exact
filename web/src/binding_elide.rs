@@ -353,6 +353,7 @@ pub(crate) fn enter_row(
     development: bool,
 ) -> Result<(Option<RowPlan>, Option<Scope>), String> {
     if shaped
+        || scope.direct_rows
         || !plan.facts.binding_graph.get()
         || (passive_lists(plan)
             && !plan

@@ -186,3 +186,71 @@ fn guard_scopes_reuse_match_classification_only_within_the_probe() {
     }
     assert!(failures.contains(&Some(true)));
 }
+
+impl Scope {
+    pub(crate) fn values(&self, plan: &Plan) -> Vec<String> {
+        self.visible_frames()
+            .iter()
+            .enumerate()
+            .flat_map(|(i, (value, index, ..))| {
+                if self.uses_route_frames(plan) {
+                    let at = self.frames.len() - 1 - i;
+                    let mut values = vec![format!("items[{at}]")];
+                    if crate::expr::indexed(plan) {
+                        values.push(format!("indices[{at}]"));
+                    }
+                    values
+                } else {
+                    value.iter().chain(index.iter()).cloned().collect()
+                }
+            })
+            .collect()
+    }
+    /// Component factories bind row arguments by name, including on a routed page.
+    pub(crate) fn uses_route_frames(&self, plan: &Plan) -> bool {
+        self.component_def.is_none() && crate::routes::joined(plan)
+    }
+    pub(crate) fn frame_region(&self, depth: u64) -> Option<exact_plan::RegionsId> {
+        self.frame(depth)?.3.map(exact_plan::RegionsId)
+    }
+    pub(crate) fn only_item_frame(&self, region: exact_plan::RegionsId) -> bool {
+        self.shift == 0
+            && self
+                .frames
+                .iter()
+                .filter(|frame| frame.0.is_some())
+                .map(|frame| frame.3)
+                .eq([Some(region.0)])
+    }
+    pub(crate) fn in_region_scope(&self, region: exact_plan::RegionsId) -> bool {
+        self.visible_frames()
+            .iter()
+            .any(|frame| frame.3 == Some(region.0))
+    }
+    pub(super) fn record_outer_item_read(&self, plan: &Plan, depth: u64) {
+        if !plan.facts.flat_view.get() {
+            return;
+        }
+        let Some(frame) = self.frame_region(depth) else {
+            return;
+        };
+        plan.facts.outer_item_reads.borrow_mut().extend(
+            self.frames
+                .iter()
+                .rev()
+                .take(depth as usize + self.shift as usize)
+                .filter_map(|child| Some((frame, exact_plan::RegionsId(child.3?)))),
+        );
+    }
+    pub(crate) fn row_item(&self, plan: &Plan, depth: u64) -> Option<String> {
+        self.record_outer_item_read(plan, depth);
+        self.item(depth, self.uses_route_frames(plan))
+    }
+    pub(crate) fn item(&self, depth: u64, joined: bool) -> Option<String> {
+        if joined && !self.fixed_fields {
+            Some(format!("items[{}]", depth + u64::from(self.shift)))
+        } else {
+            self.frame(depth)?.0.clone()
+        }
+    }
+}

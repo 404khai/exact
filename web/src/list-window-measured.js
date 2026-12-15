@@ -56,7 +56,24 @@ function measuredWindowExtent(state,observer,/*control.width-parameter*/signal,s
     return i;
   };
   state.revise=(next,key,d,actual)=>{
-    /*control.apply-pitch*/const y=(anchor||invalid)&&port.scrollTop;
+    /*control.apply-pitch*/
+    /*window-element{*/
+    if(travel){
+      if(rows!==next||invalid||anchor||state.pressed||travel.event.defaultPrevented)travel=null;
+      else travel.y=actual;
+    }
+    // Preserve a jump to the old end only for the tail's first measurement.
+    // A change of rows, geometry or scroll position cancels the landing.
+    if(state.jump||pending.size){
+      const atEnd=actual>0&&Math.abs(state.total-actual-state.height)<1;
+      if(travel||port!==node||rows!==next||invalid||anchor||state.pressed||!atEnd)state.jump=0;
+      else{
+        const last=rows.at(-1)?.key;
+        if(pending.has(last)&&!state.measured(last))state.jump=actual;
+      }
+    }
+    /*}else{*//*}window-element*/
+    const y=(anchor||invalid)&&port.scrollTop;
     if(anchor&&(anchor.k!==key||anchor.y!==y||!state.keys.has(key)))anchor=undefined;
     let changed=invalid;
     if(invalid){
@@ -97,6 +114,23 @@ function measuredWindowExtent(state,observer,/*control.width-parameter*/signal,s
   };
   state.restore=(offset,d,placing)=>{
     /*control.work-anchor*/
+    /*window-element{*/
+    if(travel){
+      // A correction during the browser's animation can stop it mid-list.
+      if(placing||!travel.done)return travel.y;
+      const end=travel.event.key==='End';
+      travel=null;
+      return end?Math.max(0,Math.ceil(state.offsetAt(rows.length)-state.height)):0;
+    }
+    if(state.jump){
+      // Placement moves the slots. Only the frame can extend the rail.
+      const y=state.jump;
+      if(!placing)state.jump=0;
+      const end=state.offsetAt(rows.length)-state.height;
+      // Round toward the end. The scroller clamps to its actual limit.
+      if(end>y)return placing?y:Math.ceil(end);
+    }
+    /*}else{*//*}window-element*/
     if(!anchor)return offset;
     const h=heights.get(anchor.k);
     // Delivery can place slots before the rail can accommodate the restored offset.
@@ -114,7 +148,26 @@ function measuredWindowExtent(state,observer,/*control.width-parameter*/signal,s
   state.measured=key=>/*control.measured-keys*/.has(key);
   /*control.approached*/state.observer=observer;
   const options={passive:true,signal};
-  scrollTarget.addEventListener('scrollend',()=>{state.scrolling=false;queue();},options);
+  /*window-element{*/
+  let travel;
+  if(port===node&&'onscrollend' in node){
+    const cancel=()=>{travel=null;};
+    node.addEventListener('keydown',event=>{
+      if(!event.isTrusted)return;
+      cancel();
+      if(event.target!==node||event.isComposing||event.defaultPrevented||
+        event.metaKey||event.ctrlKey||event.altKey||event.shiftKey)return;
+      const forward=event.key==='End'&&node.scrollTop+state.height+1<state.total;
+      if(forward||(event.key==='Home'&&node.scrollTop>0))travel={event};
+    },options);
+    for(const name of ['blur','wheel','pointerdown','touchstart'])node.addEventListener(name,cancel,options);
+  }
+  /*}else{*//*}window-element*/
+  scrollTarget.addEventListener('scrollend',()=>{
+    /*window-element{*/if(travel)travel.done=true;/*}else{*//*}window-element*/
+    state.scrolling=false;
+    queue();
+  },options);
   scrollTarget.addEventListener('pointerdown',()=>{anchor=undefined;state.pressed=true;},options);
   /*control.focus-reset*/
   for(const name of ['pointerup','pointercancel','dragend'])addEventListener(name,()=>{

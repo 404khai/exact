@@ -14,6 +14,7 @@ pub(crate) fn instances(
     mut view: String,
     census: &Census,
     startup: bool,
+    routed: bool,
     slots: &InstanceSlots<'_>,
 ) -> Result<String, String> {
     let reached = crate::resource::slots(plan);
@@ -107,10 +108,11 @@ pub(crate) fn instances(
         .slots
         .iter()
         .any(|s| s.owner.is_some() && crate::resource::sources::delayed(plan, s));
+    let snapshot = slots.snapshot(plan);
     let runtime = kept::instances(plan, census.development, delayed, startup, slots);
     let own = slots.keeps();
     let runtime = if plan.facts.binding_graph.get() {
-        crate::bindings::scope_runtime(plan, &runtime, reached.len(), plan.router.is_some())?
+        crate::bindings::scope_runtime(plan, &runtime, snapshot.then_some(reached.len()))?
     } else {
         runtime
     };
@@ -148,12 +150,11 @@ pub(crate) fn instances(
         runtime
     };
     let route_enabled = enabled(plan);
-    let routed = plan.router.is_some() && (census.development || route_enabled);
     let locals = !route_enabled
         || reached
             .iter()
             .any(|&id| plan.slots[id as usize].owner.is_some());
-    if locals {
+    if snapshot && locals {
         head.push_str(&format!("const routeDepth={};", json!(depths)));
     }
     let runtime = select_template(&runtime, "ordinary-local", !own || slots.ordinary);
@@ -162,9 +163,11 @@ pub(crate) fn instances(
         "patch(r,prepared);{}",
         commit_call(routed, visit_state(plan))
     );
-    *tail = kept::wire(std::mem::take(tail), &commit, own)?;
+    if snapshot {
+        *tail = kept::wire(std::mem::take(tail), &commit, own)?;
+    }
     let scope = if plan.facts.binding_graph.get() {
-        *tail = crate::bindings::scope_wire(tail)?;
+        *tail = crate::bindings::scope_wire(tail, &commit, snapshot)?;
         "scopeNew()"
     } else {
         "new Set()"

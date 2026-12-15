@@ -81,11 +81,11 @@ pub(crate) fn open_document(
     title: &str,
     lang: &str,
     page: &Page,
-    styles: (&str, &str),
+    styles: (&str, &str, &str),
     viewport: &str,
     editable_sheet: bool,
 ) -> String {
-    let (order, css) = styles;
+    let (order, css, sizes) = styles;
     let editable = if editable_sheet {
         " data-exact-edit-sheet"
     } else {
@@ -130,7 +130,17 @@ pub(crate) fn open_document(
     } else {
         r#"<link rel="icon" href="data:,">"#
     };
-    format!("<!doctype html><html lang=\"{}\"><head><meta charset=\"utf-8\"><title>{}</title><meta name=\"viewport\" content=\"width=device-width,initial-scale=1{viewport}\">{icon}{preconnect}{preloads}{order}<style{editable}>{css}{DOCUMENT_BASE_CSS}</style>{description}{}{app_head}</head><body{mode}{root}>{markup}{launch}{scripts}", escape(lang), escape(title), page.host_head)
+    // Preserve comparison operators in the media prelude. Only raw-text
+    // terminators need escaping in the generated size sheet.
+    let sizes = if sizes.is_empty() {
+        String::new()
+    } else {
+        format!(
+            "<style>{}</style>",
+            crate::sanitize::escape_inline_style(sizes)
+        )
+    };
+    format!("<!doctype html><html lang=\"{}\"><head><meta charset=\"utf-8\"><title>{}</title><meta name=\"viewport\" content=\"width=device-width,initial-scale=1{viewport}\">{icon}{preconnect}{preloads}{order}<style{editable}>{css}{DOCUMENT_BASE_CSS}</style>{sizes}{description}{}{app_head}</head><body{mode}{root}>{markup}{launch}{scripts}", escape(lang), escape(title), page.host_head)
 }
 
 #[cfg(test)]

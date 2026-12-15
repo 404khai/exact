@@ -164,6 +164,19 @@ pub(crate) fn script(
     }
     let launch = !page.request_head.sources.is_empty();
     let routed = crate::routes::activated(plan, development);
+    let standalone = routed
+        && census.embed.is_none()
+        && local
+        && !development
+        && census.fragment.is_none()
+        && !census.split_regions
+        && !census.literal_regions
+        && crate::routes::standalone(authored.unwrap_or(plan));
+    if standalone {
+        js.push_str(&crate::routes::codec::opening(plan));
+        js.push_str(&crate::routes::opening_address());
+    }
+    let routed = routed && !standalone;
     let kept_windows = if routed {
         crate::list_window::kept_ports(
             plan,
@@ -369,7 +382,9 @@ pub(crate) fn script(
     if crate::resource::sources::extended(plan) {
         js.push_str(&crate::resource::sources::helpers(plan));
     }
+    let write_start = js.len();
     js.push_str(crate::tx_opt::apply_write(plan, development));
+    let write_span = write_start..js.len();
     if visit {
         js.push_str(&crate::routes::visit_runtime(
             &excluded,
@@ -396,6 +411,13 @@ pub(crate) fn script(
         }
     }
     plan.facts.view_each.set(false);
+    plan.facts.range_selection.set(false);
+    plan.facts.fixed_text_range.set(false);
+    plan.facts.range_prior.set(false);
+    plan.facts.filtered_text.set(false);
+    plan.facts.compared_rows.borrow_mut().clear();
+    plan.facts.display_rows.borrow_mut().clear();
+    plan.facts.filtered_rows.set(false);
     plan.facts.covered_regions.set(false);
     plan.facts.member_collection.set(false);
     plan.facts.member_version.set(false);
@@ -411,6 +433,14 @@ pub(crate) fn script(
     census.emitted_component_defs.clear();
     let view_functions = census.view_functions.take();
     let mut view = view?;
+    let direct_ranges = plan.facts.range_selection.get()
+        || plan.facts.fixed_text_range.get()
+        || plan.facts.filtered_text.get();
+    let root_only = direct_ranges
+        && (no_requests || crate::resource::sources::subscription_only(plan))
+        && crate::resource::range_rows::root_cache(plan);
+    let instances = instances && !root_only;
+    let scoped = crate::bindings::scoped(plan) && !root_only;
     let mut head = std::mem::take(&mut js);
     let transport = crate::routes::requests::Transport {
         startup,
@@ -472,7 +502,11 @@ pub(crate) fn script(
         let template = reply_recovery(&template, reply_source, reply_cause)?;
         let template = crate::resource::request_mount(&template, plan)?;
         let template = crate::commands::turn_template(plan, &template, popovers)?;
-        let template = checkpoint(&template, late, instances.then_some(&instance_slots))?;
+        let template = checkpoint(
+            &template,
+            late,
+            (instances && instance_slots.snapshot(plan)).then_some(&instance_slots),
+        )?;
         let template = plan.facts.replies.transport(template, launch)?;
         transaction_with_requests(
             &template,
@@ -606,6 +640,25 @@ pub(crate) fn script(
     let window_pins = census.mode_children && crate::window_mode::managed_pins(plan);
     let runtime = crate::window_mode::turn(plan, runtime, window_pins)?;
     let runtime = crate::leaf_updates::turn(plan, runtime)?;
+    // Direct selection handlers write through to the live slots. A draft would overwrite them.
+    let draft = root_only
+        && !plan.facts.range_selection.get()
+        && crate::resource::transactional(plan)
+        && local
+        && no_requests
+        && !cold
+        && !routed
+        && !census.split_regions
+        && plan.timers.is_empty()
+        && !plan_hover
+        && range_validation.is_empty();
+    let runtime = if draft {
+        head.replace_range(write_span, "");
+        host::draft(&runtime)?
+    } else {
+        runtime
+    };
+
     let runtime =
         crate::active::events::replace_once(&runtime, "/*turn.validate*/", &derive_validation)?;
     let runtime = if development {
@@ -670,8 +723,8 @@ pub(crate) fn script(
                 js.push_str(crate::bindings::EQUALITY);
             }
         }
-        let scoped = crate::bindings::scoped(plan);
-        let bindings = crate::shapes::kept(plan, crate::bindings::runtime(scoped)?, scoped)?;
+        let bindings =
+            crate::shapes::kept(plan, crate::bindings::runtime(scoped)?, scoped, root_only)?;
         let bindings = crate::bindings::cache_runtime(plan, bindings)?;
         js.push_str(&crate::leaf_updates::runtime(plan, bindings)?);
         crate::bindings::rollback(&runtime, plan.facts.cold_region.is_some())?
@@ -710,10 +763,7 @@ pub(crate) fn script(
         format!(
             "{}{}{}",
             crate::derive::equality(),
-            crate::derive::runtime(
-                crate::bindings::scoped(plan),
-                plan.facts.covered_regions.get()
-            )?,
+            crate::derive::runtime(scoped, plan.facts.covered_regions.get(), root_only)?,
             plan.facts
                 .derive_functions
                 .borrow()
@@ -728,15 +778,14 @@ pub(crate) fn script(
             .regions
             .iter()
             .any(|r| r.kind == exact_plan::RegionKind::Each);
-    if !omit_dead_each && (plan.facts.cold_region.is_none() || plan.facts.view_each.get()) {
+    let needs_each = plan.facts.view_each.get() || plan.facts.filtered_text.get();
+    if needs_each || !cold && !direct_ranges && !omit_dead_each {
         let each = crate::resource::RUNTIME
             .lines()
             .find(|s| s.starts_with("function each("))
             .ok_or("Restore the keyed row runtime")?;
-        let named = flat
-            && (plan.facts.view_each.get()
-                || plan.facts.tx_split
-                || crate::viewport_list::enabled(plan));
+        let named =
+            flat && (needs_each || plan.facts.tx_split || crate::viewport_list::enabled(plan));
         js.push_str(&crate::resource::each_runtime(plan, each, named)?);
         js.push('\n');
     }
@@ -831,7 +880,7 @@ pub(crate) fn script(
         row_hooks.row_input = false;
         row_hooks.click = "";
     }
-    row_hooks.retain_events = plan.facts.visit_resource_inputs.get()
+    row_hooks.retain_events = crate::viewport_list::retain_events(plan)
         && !(development && crate::window_mode::bare(plan).is_some());
     if development {
         row_hooks.attrs.insert_str(
@@ -1010,32 +1059,37 @@ pub(crate) fn script(
         dom
     };
     let dom = crate::viewport_list::dom(plan, dom, &range_retire)?;
-    let mut dom = crate::viewport_list::preserve(
-        plan,
-        dom,
-        &row_hooks.retire,
-        census.list_windows.enabled(),
-    )?;
+    let ordered = root_only
+        && !mode_sheet
+        && (!crate::resource::sources::platforms(plan)
+            || plan.regions.len() == 1 && plan.facts.fixed_text_range.get());
+    let mut dom = if ordered {
+        dom
+    } else {
+        crate::viewport_list::preserve(plan, dom, &row_hooks.retire, census.list_windows.enabled())?
+    };
     if count_platform {
         const ROWS: &str = "for(const row of rows){";
         let hook = crate::active::events::replace_once;
         dom = hook(&dom, ROWS, &format!("{ROWS}$work.patchRows++;"))?;
     }
-    let cold_patch = crate::tx_opt::cold_patch_eligible(
-        plan,
-        development,
-        restore_controls && !controls.ordinary,
-        census.split_regions,
-        focus,
-        retire,
-        census.list_windows.enabled(),
-        census.mode_children,
-        split,
-        drawing,
-        mode_sheet,
-        count_platform,
-        viewport_lists,
-    );
+    let cold_patch = !ordered
+        && !plan.facts.range_selection.get()
+        && crate::tx_opt::cold_patch_eligible(
+            plan,
+            development,
+            restore_controls && !controls.ordinary,
+            census.split_regions,
+            focus,
+            retire,
+            census.list_windows.enabled(),
+            census.mode_children,
+            split,
+            drawing,
+            mode_sheet,
+            count_platform,
+            viewport_lists,
+        );
     if cold_patch {
         dom = crate::tx_patch::wire_cold_patch(
             dom,
@@ -1054,6 +1108,35 @@ pub(crate) fn script(
         page.rebind_controls = true;
     }
     head.push_str(&row_hooks.binding);
+    if ordered {
+        let plain = plan.facts.fixed_text_range.get()
+            && pins.is_empty()
+            && !retire
+            && row_hooks.mount.is_empty()
+            && row_hooks.record.is_empty()
+            && kinds.iter().all(|k| *k == exact_plan::EventKind::Press);
+        dom = crate::resource::range_rows::ordered_dom(plan, &mut js, dom, plain)?;
+    }
+    if plan.facts.range_selection.get() {
+        js.extend(
+            include_str!("range-selection.js")
+                .lines()
+                .map(str::trim_start)
+                .filter(|line| !line.starts_with("//")),
+        );
+        dom = crate::resource::range_rows::dom(dom)?;
+    }
+    if !deferred_local && !mode_sheet && !retire && !census.list_windows.enabled() {
+        dom = crate::resource::range_rows::unbound_dom(plan, dom)?;
+    }
+    if plan.facts.binding_graph.get() && crate::leaf_updates::text_preview(plan) {
+        js.extend(include_str!("preview-text.js").lines().map(str::trim_start));
+        dom = events::replace_once(
+            &dom,
+            "if(node._text.data!==value)node._text.data=value;",
+            "previewText(node._text,value);",
+        )?;
+    }
     js.push_str(&dom);
     js.push_str(&row_hooks.listeners);
     if census.list_windows.enabled() {
@@ -1115,6 +1198,7 @@ pub(crate) fn script(
             view,
             census,
             startup,
+            routed,
             &instance_slots,
         )?;
     }
@@ -1329,6 +1413,7 @@ pub(crate) fn script(
     // A launch script shares its encoder (`attach_launch`); a URL prelude has one where it reads.
     let encodes = launch
         || (routed
+            || standalone
             || (plan.facts.cold_region.as_ref())
                 .is_some_and(|cold| cold.has_url || plan.facts.route_href.get()))
             && crate::routes::prelude_encodes(plan);
@@ -1386,109 +1471,18 @@ pub(crate) fn script(
     Ok(())
 }
 
-pub(crate) fn request(plan: &Plan, f: &exact_plan::FetchesRow) -> Checked<String> {
-    if crate::resource::sources::carried(plan, f) {
-        return crate::resource::sources::request(plan, f);
-    }
-    let params = plan
-        .fetch_parts(f.params)
-        .map(|(name, _)| name)
-        .collect::<Vec<_>>();
-    let body = if plan.str(f.body).is_empty() {
-        "''".into()
-    } else {
-        format!(
-            "JSON.stringify({{{}}})",
-            params
-                .iter()
-                .enumerate()
-                .map(|(i, name)| format!("{}:args[{i}]", quote(name)))
-                .collect::<Vec<_>>()
-                .join(",")
-        )
-    };
-    Ok(format!(
-        "args=>({{method:{},url:{},body:{body},headers:{}}})",
-        quote(plan.str(f.method)),
-        params
-            .iter()
-            .enumerate()
-            .fold(quote(plan.str(f.url)), |url, (i, name)| format!(
-                "{url}.replaceAll({},encode(args[{i}]))",
-                quote(&format!("{{{name}}}"))
-            )),
-        if plan.str(f.body).is_empty() {
-            "[['Accept','application/json']]"
-        } else {
-            "[['Accept','application/json'],['Content-Type','application/json']]"
-        }
-    ))
-}
-
 #[path = "mutation_gates.rs"]
 mod gates;
 pub(crate) use gates::{
     can_cycle_gates, guard_gates, guarded, keyed_gate, resource_gate, unread_router,
 };
 
-fn route_turn(plan: &Plan, mut runtime: String, visit: bool, local: bool) -> Checked<String> {
-    let gates = if crate::resource::sources::keyed(plan) {
-        "sync();gates();"
-    } else {
-        "sync();routeGates();"
-    };
-    let prepare = if visit {
-        format!("const visit=routeState();{gates}")
-    } else {
-        gates.into()
-    };
-    let commit = crate::routes::commit_call(true, visit);
-    let prepare_hook = if local {
-        "/*route.prepare*/"
-    } else {
-        "sync();gates();"
-    };
-    let prepare = if local {
-        if visit {
-            "const visit=routeState();"
-        } else {
-            ""
-        }
-    } else {
-        &prepare
-    };
-    runtime = crate::active::events::replace_once(&runtime, prepare_hook, prepare)?;
-    for (anchor, replacement) in [
-        (
-            "commitView();",
-            if visit {
-                "commitView(visit);"
-            } else {
-                "commitView();"
-            },
-        ),
-        (
-            "function commitView(){patch(r,prepared);}",
-            &format!("function commitView(){{patch(r,prepared);{commit}}}"),
-        ),
-        (
-            "return {slots:read(),",
-            "return {navigation:nav,slots:read(),",
-        ),
-        (
-            "restore(saved.slots);",
-            "restore(saved.slots);nav=saved.navigation;",
-        ),
-    ] {
-        runtime = crate::active::events::replace_once(&runtime, anchor, replacement)?;
-    }
-    Ok(runtime)
-}
-
 #[path = "mutation_host.rs"]
 mod host;
+pub(crate) use host::request;
 use host::{
-    checkpoint, host_runtime, local_request_rows, reply_recovery, transaction_with_requests,
+    checkpoint, host_runtime, local_request_rows, reply_recovery, route_turn,
+    transaction_with_requests,
 };
 #[cfg(test)]
 pub(crate) use host::{full_transaction, plan_transaction, transaction_template};

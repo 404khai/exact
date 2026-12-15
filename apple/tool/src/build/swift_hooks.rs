@@ -190,6 +190,7 @@ pub(super) struct SwiftHooks {
     pub select_control: bool,
     pub slider: bool,
     pub switch_control: bool,
+    pub file_picker: bool,
     pub date_picker: bool,
     pub material: bool,
     pub box_shadow: bool,
@@ -839,6 +840,9 @@ impl SwiftHooks {
     }
 
     fn emit_host_hooks(&self, out: &mut String) {
+        if self.appearance && !self.colour_scopes {
+            out.push_str("extension SceneBox { @inline(__always) func refreshScopedPaint(after _: UITraitCollection?) {} }\n");
+        }
         if self.test_identifiers {
             let publisher = if self.scene_content {
                 "view is SceneContent"

@@ -20,6 +20,44 @@ pub struct Release {
 }
 
 impl Release {
+    pub const CAPABILITY_PREFIX: &'static str = "exact.module.v1.";
+
+    /// Delivery compares sets, so hash each requirement separately. Removing a
+    /// package drops its requirements without changing the remaining identities.
+    pub fn delivery_capabilities(&self) -> BTreeSet<String> {
+        let mut capabilities = BTreeSet::new();
+        let mut add = |kind: &str, value: serde_json::Value| {
+            let encoded = serde_json::json!([
+                self.target,
+                self.surface.artifact_kind,
+                self.surface.artifact_id,
+                kind,
+                value
+            ]);
+            capabilities.insert(format!(
+                "{}{:x}",
+                Self::CAPABILITY_PREFIX,
+                Sha256::digest(encoded.to_string())
+            ));
+        };
+        for entry in &self.surface.entries {
+            add("entry", serde_json::json!(entry));
+        }
+        for item in &self.implementations {
+            add("provider", serde_json::json!(item));
+        }
+        for grant in &self.grants {
+            add("grant", serde_json::json!(grant));
+        }
+        for item in &self.protocol_routes {
+            add("route", serde_json::json!(item));
+        }
+        for item in &self.swift_pins {
+            add("pin", serde_json::json!(item));
+        }
+        capabilities
+    }
+
     /// A candidate can drop a package or use a public sibling. Native changes
     /// always require a fresh artifact, even with an unchanged public schema.
     pub fn check(&self, candidate: &Self) -> Result<(), String> {
@@ -131,10 +169,12 @@ fn implementation(
     files: Vec<PathBuf>,
 ) -> Result<String, String> {
     let mut digest = Sha256::new();
-    let provider = Path::new("modules").join(slug(id)?).join(target.as_str());
+    let root = Path::new("modules").join(slug(id)?);
+    let provider = root.join(target.as_str());
+    let shared = root.join("apple");
     for file in files {
         let path = file.strip_prefix(app).map_err(|e| e.to_string())?;
-        if !path.starts_with(&provider) {
+        if !path.starts_with(&provider) && !(target.is_apple() && path.starts_with(&shared)) {
             continue;
         }
         let name = path

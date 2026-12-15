@@ -7,16 +7,8 @@ pub(super) fn inspect_selected<const DATA: bool, const SELECT: u32>(
     host: AdmissionHost,
     scan: &mut code::Scan,
     links: Links,
-    mut site: impl FnMut(AdmissionSite, &str),
+    site: impl FnMut(AdmissionSite, &str),
 ) -> Result<Admission, String> {
-    #[cfg(exact_native)]
-    let native_tables = links.native.map_or(0, |unit| unit.mask());
-    let controls = || SELECT & links.property_mask & CONTROLS != 0;
-    let (shape, styles, clips) = (
-        links.selected_regions::<SELECT>(p).map(|r| r.shape),
-        links.styles,
-        links.clips,
-    );
     const WITHOUT_PAGES: u128 =
         exact_plan::table_id::ALL_MASK & !exact_plan::table_id::PAGINATED_MASK;
     if links.admits_pages::<SELECT>() {
@@ -28,6 +20,27 @@ pub(super) fn inspect_selected<const DATA: bool, const SELECT: u32>(
     if p.kernel_schema_digest != catalog::KERNEL_DIGEST {
         return Err("kernel schema digest differs; recompile the plan".into());
     }
+    theme::in_batch(&links, p, || {
+        inspect_rows::<DATA, SELECT>(p, lookup, host, scan, links, site)
+    })
+}
+
+fn inspect_rows<const DATA: bool, const SELECT: u32>(
+    p: &Plan,
+    lookup: impl Fn(&str) -> Option<Lower>,
+    host: AdmissionHost,
+    scan: &mut code::Scan,
+    links: Links,
+    mut site: impl FnMut(AdmissionSite, &str),
+) -> Result<Admission, String> {
+    #[cfg(exact_native)]
+    let native_tables = links.native.map_or(0, |unit| unit.mask());
+    let controls = || SELECT & links.property_mask & CONTROLS != 0;
+    let (shape, styles, clips) = (
+        links.selected_regions::<SELECT>(p).map(|r| r.shape),
+        links.styles,
+        links.clips,
+    );
     let mut a = Admission::default();
     let sources = DATA.then(|| Sources::new(p));
     let viewport = links.data.and_then(|data| data.viewport);
@@ -210,13 +223,13 @@ pub(super) fn inspect_selected<const DATA: bool, const SELECT: u32>(
                 let dormant_copy = copy && !writer;
                 let name = if copy && writer { "copyText" } else { name };
                 if !dormant_copy && (!controls() || name == support::ROOT_FONT_COMMAND) {
-                    // The form naming an element to hear `opened` or `failed` needs a reply
-                    // UIKit does not deliver, so it is counted apart where UIKit admits the
-                    // one-argument form. Elsewhere both forms share one key.
+                    // Apple hosts can open a URL but cannot yet send `opened`
+                    // or `failed` back to a named element.
                     if SELECT & HOST_COMMANDS != 0
                         && name == "openURL"
                         && i.second == 2
-                        && native_tables::uikit_scene(host, links.style_column)
+                        && (host == AdmissionHost::AppKit
+                            || native_tables::uikit_scene(host, links.style_column))
                     {
                         mapped("command.openURL.reply".into(), 1);
                     } else {

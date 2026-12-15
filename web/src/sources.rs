@@ -1220,6 +1220,16 @@ pub(crate) fn platform(plan: &exact_plan::Plan, row: &exact_plan::ResourcesRow) 
             | exact_plan_analysis::page::SOURCE
     )
 }
+pub(crate) fn subscription_only(plan: &Plan) -> bool {
+    !plan.facts.development
+        && plan.router.is_none()
+        && plan.fetches.is_empty()
+        && plan.mutations.is_empty()
+        && plan.timers.is_empty()
+        && !plan.resources.is_empty()
+        && plan.resources.iter().all(|r| platform(plan, r))
+}
+
 pub(crate) fn platforms(plan: &Plan) -> bool {
     plan.resources.iter().any(|r| platform(plan, r))
 }

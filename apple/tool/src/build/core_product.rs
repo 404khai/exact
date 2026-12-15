@@ -44,6 +44,7 @@ impl Own {
 /// it is, if either, whether it reports the host's launch mark on a device, and the core
 /// links generated for its plan.
 pub(super) struct Selected {
+    pub(super) module_host: bool,
     pub(super) packages: super::native_views::local::Packages,
     development: bool,
     own: Option<Own>,
@@ -59,6 +60,8 @@ pub(super) struct Selected {
     /// the app links `Wakelock.swift`.
     pub(super) wakelock: bool,
     pub(super) bar_menus: bool,
+    pub(super) file_picker: bool,
+    pub(super) bound_path: bool,
     pub(super) date_picker: bool,
     select_control: bool,
     pub(super) button_metrics: bool,
@@ -174,12 +177,14 @@ impl Selected {
 
     pub(super) fn of(action: &BuildAction<'_>) -> Self {
         let (own, observed) = match action {
+            BuildAction::ModuleHost(_) => (Some(Own::DynamicCore), false),
             BuildAction::LinkOwn(own) => (Some(*own), false),
             BuildAction::LinkObserved(own) => (Some(*own), true),
             _ => (None, false),
         };
         Self {
             own,
+            module_host: matches!(action, BuildAction::ModuleHost(_)),
             packages: Default::default(),
             development: false,
             observed,
@@ -192,6 +197,8 @@ impl Selected {
             clipboard_writer: false,
             wakelock: false,
             bar_menus: false,
+            file_picker: false,
+            bound_path: false,
             date_picker: false,
             select_control: false,
             button_metrics: false,
@@ -201,7 +208,7 @@ impl Selected {
 
     /// Whether the product builds on the incremental core.
     pub(super) fn is_core(&self) -> bool {
-        matches!(self.own, Some(Own::Core | Own::Tier2))
+        self.module_host || matches!(self.own, Some(Own::Core | Own::Tier2))
     }
 
     /// Whether the product selects the Tier-2 inline text stack (`LLP 1186.003` D4).
@@ -239,6 +246,7 @@ impl Selected {
         match self.own {
             None => self.own = Some(Own::Core),
             Some(Own::Core | Own::Tier2) => {}
+            Some(Own::DynamicCore) if self.module_host => {}
             Some(Own::Seed | Own::DynamicCore) => {
                 return Err(
                     "Swift providers require a per-app core or Tier-2 UIKit archive".into(),
@@ -376,6 +384,7 @@ impl Selected {
     pub(super) fn register(
         &mut self,
         plan: &exact_plan::Plan,
+        map: Option<&contract::SourceMap>,
         router: bool,
         images: bool,
         native_hints: bool,
@@ -389,18 +398,59 @@ impl Selected {
         if matches!(self.own, Some(Own::Core | Own::Tier2)) {
             self.images = images;
             self.select_control = exact_core_link::plan_uses_select(plan);
-            let emit = if self.development && self.packages.can_reuse_host() {
-                exact_core_link::emit_uikit_development
-            } else {
-                crate::admit::ios_links
-            };
-            let emitted = emit(plan, images, self.is_tier2(), native_hints, scene_admission);
-            self.links = Some(emitted.map_err(|refusal| {
-                Failure::finding(
-                    format!("the incremental core does not admit this plan whole: {refusal}; build it on the current engine"),
-                    &FIX,
+            let mut gaps = Vec::new();
+            let development = self.development && self.packages.can_reuse_host();
+            self.links = Some(
+                exact_core_link::emit_uikit_with_sites(
+                    plan,
+                    images,
+                    self.is_tier2(),
+                    native_hints,
+                    scene_admission,
+                    development,
+                    &mut gaps,
                 )
-            })?);
+                .map_err(|reason| {
+                    if let Some(map) = map.filter(|_| !gaps.is_empty()) {
+                        let mut findings = Vec::new();
+                        for (node, id) in crate::admit::paint_sites(plan, &gaps) {
+                            let binding = plan.binding(id);
+                            let Some((file, span)) =
+                                map.binding_source(node.0 as usize, binding.kind, binding.id)
+                            else {
+                                continue;
+                            };
+                            let Some((_, text)) =
+                                map.compiled_sources().find(|(path, _)| *path == file)
+                            else {
+                                continue;
+                            };
+                            let Some((start, end)) = contract::edits::span_byte_range(text, span)
+                            else {
+                                continue;
+                            };
+                            let mut finding =
+                                crate::failure::check_failed(&reason, &["exact", "check", "ios"])
+                                    .range(exact_diag::Range::in_text(
+                                        file.to_string_lossy(),
+                                        text,
+                                        start,
+                                        end,
+                                    ));
+                            finding.actual = Some("style-binding.computed".into());
+                            finding.expected = Some(exact_core_link::UIKIT_PAINT_REPAIR.into());
+                            findings.push(finding);
+                        }
+                        if !findings.is_empty() {
+                            return Failure::Admission(findings);
+                        }
+                    }
+                    Failure::finding(
+                        format!("the incremental core does not admit this plan whole: {reason}"),
+                        &FIX,
+                    )
+                })?,
+            );
         }
         header.clear();
         if self.is_tier2() {
@@ -475,6 +525,8 @@ impl Selected {
             clipboard_writer: self.clipboard_writer,
             wakelock: self.wakelock,
             bar_menus: self.bar_menus,
+            file_picker: self.file_picker,
+            bound_path: self.bound_path,
             date_picker: self.date_picker,
             select_control: self.select_control,
             button_metrics: self.button_metrics,
@@ -495,7 +547,9 @@ impl Selected {
         host_requires_std: bool,
     ) -> Result<PathBuf> {
         match self.own {
-            Some(Own::DynamicCore) => dynamic_archive(out, options, (catalogue, piece)),
+            Some(Own::DynamicCore) => {
+                dynamic_archive(out, options, (catalogue, piece), self.module_host)
+            }
             Some(_) => {
                 let plan = self.ios_plan(
                     options.development,
@@ -742,6 +796,12 @@ fn recipe_for_plan(directory: &str, plan: &CoreArchivePlan, links: Option<&str>)
         if plan.bar_menus {
             flags.extend(["--cfg", "exact_bar_menus"]);
         }
+        if plan.file_picker {
+            flags.extend(["--cfg", "exact_file_input"]);
+        }
+        if plan.bound_path {
+            flags.extend(["--cfg", "exact_bound_path"]);
+        }
         if plan.date_picker {
             flags.extend(["--cfg", "exact_date_input"]);
         }
@@ -785,6 +845,10 @@ fn dynamic_recipe(
         "exact_date_input",
     ];
     if !extra_cfgs.contains(&"exact_host_appkit") {
+        if catalogue.starts_with("rust-vectors") {
+            flags.extend(["--cfg", "exact_bound_path"]);
+        }
+        flags.extend(["--cfg", "exact_file_input"]);
         flags.extend(["--cfg", "exact_select_control"]);
     }
     catalogue_flags(&mut flags, catalogue, catalogue.ends_with("-images"));
@@ -799,11 +863,22 @@ fn dynamic_archive(
     out: &Path,
     options: Options,
     (catalogue, piece): (&str, &str),
+    module_host: bool,
 ) -> Result<PathBuf> {
     let (_, library) = admit(options.development, catalogue, piece)?;
     let dir = out.join(DYNAMIC_DIRECTORY);
     let target = catalogue::target(options.simulator);
     let mut args = dynamic_recipe(archive_path(&dir)?, target, catalogue, piece, &[]);
+    if module_host {
+        args.extend(strings(&[
+            "--features",
+            if piece == "session" {
+                "app-modules,clipboard-writer"
+            } else {
+                "exact-apple-session/app-modules,clipboard-writer"
+            },
+        ]));
+    }
     let cargo = catalogue::device_cargo(&root(), &dir, &mut args)?;
     let messages = catalogue::run_recipe_command(&root(), cargo, "cargo", &args)?;
     artifact_archive(&messages, library)
@@ -873,6 +948,8 @@ pub struct CoreArchivePlan {
     pub clipboard_writer: bool,
     pub wakelock: bool,
     pub bar_menus: bool,
+    pub file_picker: bool,
+    pub bound_path: bool,
     pub date_picker: bool,
     pub select_control: bool,
     pub button_metrics: bool,

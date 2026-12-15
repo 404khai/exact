@@ -92,7 +92,7 @@ fn cut((rx, ry): (i32, i32), row: i32) -> i32 {
 
 /// `radii` as CSS fits them to `rect`: where two corners would overlap along a side, all
 /// are scaled down together (CSS Backgrounds 3, section 5.5).
-fn fitted(rect: Rect, radii: Radii) -> Radii {
+pub(crate) fn fitted(rect: Rect, radii: Radii) -> Radii {
     let [tl, tr, br, bl] = radii.map(|(rx, ry)| (rx.max(0), ry.max(0)));
     let sides = [
         (rect.w, tl.0 + tr.0),
@@ -208,6 +208,20 @@ impl Frame {
         }
     }
 
+    pub(crate) fn with_pixels(width: u32, height: u32, ground: u32, mut pixels: Vec<u32>) -> Self {
+        let count = (width * height) as usize;
+        if pixels.capacity() < count {
+            return Self::new(width, height, ground);
+        }
+        pixels.clear();
+        pixels.resize(count, opaque(ground));
+        Self {
+            width,
+            height,
+            pixels,
+        }
+    }
+
     pub fn bounds(&self) -> Rect {
         Rect {
             x: 0,
@@ -248,6 +262,25 @@ impl Frame {
     /// Fill `rect`'s rounded shape with `rgba`.
     pub fn fill(&mut self, rect: Rect, radii: Radii, clip: Clip, rgba: u32) {
         let seen = rect.intersect(clip.rect).intersect(self.bounds());
+        if seen.is_empty() || rgba & 0xff == 0 {
+            return;
+        }
+        if rgba & 0xff == 255 && clip.round.is_none() && radii == [radii[0]; 4] {
+            // Equal corners cut the same columns on both sides. Fit once.
+            let corner = fitted(rect, radii)[0];
+            let ink = opaque(rgba);
+            for y in seen.y..seen.y + seen.h {
+                let edge = (y - rect.y).min(rect.y + rect.h - 1 - y);
+                let inset = cut(corner, edge);
+                let left = seen.x.max(rect.x + inset);
+                let right = (seen.x + seen.w).min(rect.x + rect.w - inset);
+                if left < right {
+                    let row = y as usize * self.width as usize;
+                    self.pixels[row + left as usize..row + right as usize].fill(ink);
+                }
+            }
+            return;
+        }
         for y in seen.y..seen.y + seen.h {
             let (left, right) = span(rect, radii, y);
             self.row(clip, y, left, right, rgba);
@@ -306,9 +339,38 @@ impl Frame {
     /// Draw one line of `text` with its top left at `(x, y)`, each font pixel `scale`
     /// frame pixels across.
     pub fn text(&mut self, text: &str, x: i32, y: i32, scale: u32, clip: Clip, rgba: u32) {
+        let visible = clip.rect.intersect(self.bounds());
+        let bottom = i64::from(y) + i64::from(font::LINE) * i64::from(scale);
+        if visible.is_empty() || y >= visible.y + visible.h || bottom <= i64::from(visible.y) {
+            return;
+        }
+        let direct = scale == 1
+            && rgba & 0xff == 255
+            && clip.round.is_none()
+            && y >= visible.y
+            && bottom <= i64::from(visible.y + visible.h);
         let (scale, mut pen) = (scale as i32, x);
         for character in text.chars() {
+            if pen >= visible.x + visible.w {
+                break;
+            }
             let (advance, rows) = font::glyph(character);
+            // An opaque cell entirely inside a rectangular clip can write
+            // its set bits directly. Each font row starts at the high bit.
+            if direct && pen >= visible.x && visible.x + visible.w - pen >= 16 {
+                let mut base = y as usize * self.width as usize + pen as usize;
+                for &row in rows {
+                    let mut bits = row;
+                    while bits != 0 {
+                        let column = 15 - bits.trailing_zeros() as usize;
+                        self.pixels[base + column] = opaque(rgba);
+                        bits &= bits - 1;
+                    }
+                    base += self.width as usize;
+                }
+                pen += advance as i32;
+                continue;
+            }
             for (line, bits) in rows.iter().enumerate().filter(|(_, bits)| **bits != 0) {
                 for column in (0..16).filter(|column| bits & 0x8000 >> column != 0) {
                     let dot = Rect {

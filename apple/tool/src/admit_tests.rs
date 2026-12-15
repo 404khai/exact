@@ -442,25 +442,31 @@ fn refuses_uikit_unpresented_popovers_and_admits_alertdialog_close_and_dialogs()
         "orphan literal popovertarget alongside dynamic alertdialog ID must be refused"
     );
 
-    for (ty, expected_key) in [
-        (
-            "datetime-local",
-            "host.ios.unpresented-control.datetime-local",
-        ),
-        ("file", "host.ios.unpresented-control.file"),
-    ] {
-        let src = format!(
-            "component App:\n  view:\n    main:\n      input(aria-label=\"Field\", type=\"{ty}\")\n"
-        );
-        let (dir_ctrl, ctrl_plan) = compile_ios_plan(&src);
-        let ctrl_refusals = admit_ios_plan(&ctrl_plan, dir_ctrl.path(), false).unwrap_err();
-        assert!(
-            ctrl_refusals
-                .iter()
-                .any(|r| r.key.as_deref() == Some(expected_key)),
-            "expected {expected_key} refusal for input type={ty}, got: {ctrl_refusals:?}"
-        );
-    }
+    let (dir, plan) = compile_ios_plan(
+        "component App:\n  view:\n    main:\n      input(aria-label=\"Field\", type=\"datetime-local\")\n",
+    );
+    assert!(admit_ios_plan(&plan, dir.path(), false)
+        .unwrap_err()
+        .iter()
+        .any(|r| r.key.as_deref() == Some("host.ios.unpresented-control.datetime-local")));
+}
+
+#[test]
+fn file_picker_selects_only_uikit_and_delivers_a_typed_list() {
+    let (dir, plan) = compile_ios_plan(
+        r#"component App:
+  state n = 0
+  action picked(files: Picked[]):
+    n = files.length
+  view:
+    input type="file" accept="image/*" multiple change=picked aria-label="Choose Photos"
+"#,
+    );
+    admit_ios_plan(&plan, dir.path(), false).unwrap();
+    assert!(crate::selection::file_picker(&plan, false, false));
+    assert!(!crate::selection::file_picker(&plan, true, false));
+    let (_, plain) = compile_ios_plan("component App:\n  view:\n    text \"hello\"\n");
+    assert!(!crate::selection::file_picker(&plain, false, false));
 }
 
 #[test]
@@ -678,23 +684,13 @@ fn check_ios_refuses_url_opens_the_build_cannot_run() {
 }
 
 #[test]
-fn svg_path_admission_reports_the_vector_operand_with_and_without_paint() {
+fn svg_path_admission_accepts_bound_data_with_and_without_paint() {
     for paint in ["", " fill=\"gray\""] {
         let source = format!(
             "component App:\n  state pathData = \"M0 0 L100 100\"\n  view:\n    svg width=40 height=40 viewBox=\"0 0 100 100\":\n      path d=pathData{paint}\n"
         );
         let (dir, plan) = compile_ios_plan(&source);
-        let refused = admit_ios_plan(&plan, dir.path(), false).unwrap_err();
-        let [issue] = refused.as_slice() else {
-            panic!("{refused:?}")
-        };
-        assert_eq!(issue.key.as_deref(), Some("host.ios.vector"));
-        assert_eq!(issue.nodes, [NodesId(1)]);
-        assert!(
-            issue.message.contains("dynamic") && issue.message.contains("d"),
-            "{issue:?}"
-        );
-        assert!(issue.guidance.is_some(), "{issue:?}");
+        admit_ios_plan(&plan, dir.path(), false).unwrap();
         let (dir, fixed) = compile_ios_plan(&source.replace("d=pathData", "d=\"M0 0 L100 100\""));
         admit_ios_plan(&fixed, dir.path(), false).unwrap();
     }

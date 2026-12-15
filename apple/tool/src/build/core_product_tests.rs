@@ -202,6 +202,7 @@ fn auto_promoted_tier2_omits_stress_lab_while_explicit_tier2_includes_it() {
     promoted
         .register(
             &plan,
+            None,
             false,
             false,
             false,
@@ -218,6 +219,7 @@ fn auto_promoted_tier2_omits_stress_lab_while_explicit_tier2_includes_it() {
     explicit
         .register(
             &plan,
+            None,
             false,
             false,
             false,
@@ -237,7 +239,16 @@ fn core_image_shims_wire_real_image_sizes_entry_for_plain_and_captured_sessions(
         let mut selected = Selected::of(&BuildAction::LinkOwn(own));
         let (mut header, mut registry) = (String::new(), String::new());
         selected
-            .register(&plan, false, true, false, false, &mut header, &mut registry)
+            .register(
+                &plan,
+                None,
+                false,
+                true,
+                false,
+                false,
+                &mut header,
+                &mut registry,
+            )
             .unwrap();
         assert!(registry.contains("exact_images_snapshot_source"));
         assert!(
@@ -321,9 +332,25 @@ fn dynamic_recipe_is_isolated_from_per_app_core_products() {
         "exact_vectors",
         "exact_vector_images",
         "exact_canvas_images",
+        "exact_bound_path",
+        "exact_file_input",
+        "exact_date_input",
     ] {
         assert_eq!(flags.matches(&format!("'{cfg}'")).count(), 1, "{flags}");
+        assert!(flags.contains(&format!("'--cfg','{cfg}'")), "{flags}");
     }
+    let mac = dynamic_recipe(
+        "out",
+        "aarch64-apple-darwin",
+        "rust-vectors-admission-images",
+        "inputs",
+        &["exact_host_appkit"],
+    );
+    assert!(
+        !mac.iter()
+            .any(|arg| arg.contains("exact_file_input") || arg.contains("exact_bound_path")),
+        "{mac:?}"
+    );
 }
 
 /// The reference app links no engine, so neither build of the pair exists for it.
@@ -383,6 +410,7 @@ fn only_a_core_product_trades_its_registry_for_generated_links() {
         selected
             .register(
                 &plan,
+                None,
                 false,
                 false,
                 false,
@@ -771,7 +799,16 @@ fn registered_links(plan: &exact_plan::Plan, own: Own) -> String {
     let mut product = Selected::of(&BuildAction::LinkOwn(own));
     let (mut header, mut registry) = (String::new(), String::new());
     product
-        .register(plan, false, false, false, false, &mut header, &mut registry)
+        .register(
+            plan,
+            None,
+            false,
+            false,
+            false,
+            false,
+            &mut header,
+            &mut registry,
+        )
         .unwrap();
     product.links.unwrap()
 }
@@ -890,6 +927,7 @@ fn only_ios_products_with_a_select_measure_option_labels() {
         let mut own = Selected::of(&BuildAction::LinkOwn(Own::Core));
         own.register(
             app,
+            None,
             false,
             false,
             true,
@@ -938,7 +976,7 @@ fn button_plan(attributes: &str) -> exact_plan::Plan {
 }
 
 #[test]
-fn button_metrics_admit_only_literal_sizes_on_supported_uikit_faces() {
+fn button_metrics_admit_supported_uikit_faces() {
     use exact_core_plan::{AdmissionHost, StyleColumn};
     let dir = tempfile::tempdir().unwrap();
     let glass = button_plan(r#"buttonStyle="glass" -exact-control-size="regular""#);
@@ -1015,7 +1053,7 @@ fn button_metrics_refuse_unqualified_faces_at_check_and_link() {
     let dir = tempfile::tempdir().unwrap();
     for node in [
         r#"button "Go" -exact-control-size=mode"#,
-        r#"button "Go" -exact-control-size=(active ? "small" : "regular")"#,
+        r#"button "Go" -exact-control-size=(active ? "small" : "mini")"#,
         r#"button "Go" -exact-control-size="mini""#,
         r#"button "Go" -exact-control-size="giant""#,
         r#"button "Go" buttonStyle="filled" -exact-control-size="small""#,
@@ -1023,7 +1061,7 @@ fn button_metrics_refuse_unqualified_faces_at_check_and_link() {
         r#"button "Go" appearance="none" -exact-control-size="small""#,
         r#"text "Go" -exact-control-size="small""#,
     ] {
-        let source = format!("component App:\n  state mode = \"small\"\n  state active = true\n  view:\n    {node}\n");
+        let source = format!("component App:\n  state mode = \"small\"\n  state active = true\n  action update(value: string):\n    mode = value\n  view:\n    {node}\n");
         // Some combinations are already refused by the contract front end.
         if let Ok(plan) = contract::compile(&source) {
             assert!(
@@ -1049,9 +1087,9 @@ fn button_metrics_prepare_all_closed_captions_and_refuse_runtime_text() {
     title = title + "!"
   view:
     column:
-      button press=toggle -exact-control-size="small" buttonStyle=(changed ? "plain" : "bordered"):
+      button press=toggle -exact-control-size=(title == "regular" ? "regular" : "large") buttonStyle=(changed ? "plain" : "bordered"):
         text (changed ? "Done" : "العربية")
-      button "Other" -exact-control-size="regular"
+      button "Other" -exact-control-size="small"
       button:
         text title
 "#;
@@ -1066,14 +1104,16 @@ fn button_metrics_prepare_all_closed_captions_and_refuse_runtime_text() {
         &mut registry,
     );
     for style in [1, 6] {
-        assert!(
-            registry.contains(&format!(
-                r#"ButtonFace(style: {style}, size: 1): ["Done", "العربية"]"#
-            )),
-            "{registry}"
-        );
+        for size in [2, 3] {
+            assert!(
+                registry.contains(&format!(
+                    r#"ButtonFace(style: {style}, size: {size}): ["Done", "العربية"]"#
+                )),
+                "{registry}"
+            );
+        }
     }
-    assert!(registry.contains(r#"ButtonFace(style: 1, size: 2): ["Other"]"#));
+    assert!(registry.contains(r#"ButtonFace(style: 1, size: 1): ["Other"]"#));
     let open =
         contract::compile(&source.replace("button:", r#"button -exact-control-size="large":"#))
             .unwrap();
@@ -1160,6 +1200,7 @@ fn button_metrics_leave_hello_links_sources_and_archive_recipe_unchanged() {
         .unwrap();
         own.register(
             app,
+            None,
             false,
             false,
             enabled,
