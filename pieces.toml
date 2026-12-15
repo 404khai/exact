@@ -1200,6 +1200,7 @@ grow = [
   [12, "Compile the reference app again: its session carries the members every scene calls and its registry omits the engine's session open (LLP 1047.001.002 D1)."],
   [20, "Link displayed subtree capture only for UIKit products with motion and box shadows (LLP 1258.003 D2)."],
   [174, "Cache and draw fitted UIKit dashes and dots for selected plans and scene fixtures (LLP 1172.023.000)."],
+  [1, "Join outer shadows added during button release to the control’s transform curve (LLP 1172.012 E1)."],
 ]
 
 [[piece]]
@@ -1835,6 +1836,7 @@ grow = [
   [21, "Select eligible live timers across deadline, batch and replay while preserving seek timing (LLP 1258.003 D3)."],
   [8, "Publish a border pattern row only for sides that draw dots or dashes (LLP 1172.023.000)."],
   [19, "Expand implied style metrics before selecting the border painter for open, dotted or dashed styles."],
+  [3, "Use the operation tag for root-relative corners alongside rotation operands (LLP 1190 C5 and LLP 1172.012 E1)."],
 ]
 
 [[piece]]
