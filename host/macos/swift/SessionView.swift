@@ -175,8 +175,10 @@ final class SessionView: NSView {
       guard let self else { return event }
       if event.window === window { editorIdle.activity() }
       flushPendingFocusOut()
-      // Popovers and sheets can use a window supplied by AppKit.
-      if let owner = event.window, owner !== window, routeAppEditorKey(self, owner, event) {
+      // Only AppKit-supplied windows lack our sendEvent override.
+      if let owner = event.window, owner !== window, owner !== routeSheets.front,
+        routeAppEditorKey(self, owner, event)
+      {
         return nil
       }
       return event
