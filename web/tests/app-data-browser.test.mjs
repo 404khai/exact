@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 import { join } from 'node:path';
-import { copyFileSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { webPublisher } from './support/browser.mjs';
 import { suiteBrowser } from '../../tools/browser/launch.mjs';
@@ -411,5 +411,81 @@ test('a mutation-only page drops superseded and retired TypeScript replies', asy
     await browser?.close();
     server?.stop(true);
     rmSync(app, {recursive: true, force: true});
+  }
+}, 30000);
+
+test('a typed package write continues only on a valid receipt and refreshes the saved value', async () => {
+  const app = mkdtempSync(join(tmpdir(), 'exact-notes-'));
+  const site = join(app, 'site');
+  let browser, server;
+  try {
+    const name = '@fixture/notes';
+    const pkg = join(app, 'node_modules', name);
+    mkdirSync(join(pkg, 'web'), { recursive: true });
+    writeFileSync(join(pkg, 'package.json'), JSON.stringify({
+      name, version: '1.0.0', exports: { '.': './exact.json', './web': './web/exact.json' },
+    }));
+    writeFileSync(join(pkg, 'exact.json'), JSON.stringify({
+      name, version: '1.0.0', kind: 'interface', names: [
+        { source: 'readNote', answers: 'string', substitute: { default: '' } },
+        { send: 'writeNote', options: { title: 'string' }, answers: 'bool', permission: 'none', substitute: { default: true } },
+      ],
+    }));
+    writeFileSync(join(pkg, 'web/exact.json'), JSON.stringify({
+      kind: 'implementation', implements: name + '@^1.0', platform: 'web',
+      targets: ['web'], sources: { javascript: ['index.js'] },
+    }));
+    writeFileSync(join(pkg, 'web/index.js'), `export function implementation() {
+  let note = 'original', attempts = 0;
+  return {
+    readNote: () => note,
+    async writeNote({title}) {
+      if (++attempts === 1) return {error: 'offline'};
+      if (attempts === 2) return 'invalid';
+      note = title;
+      return true;
+    },
+  };
+}`);
+    writeFileSync(join(app, 'app.json'), JSON.stringify({ app: { id: 'dev.example.notes', name: 'Notes' }, packages: [name] }));
+    writeFileSync(join(app, 'app.contract'), `use readNote, writeNote from "@fixture/notes"
+component App:
+  resource note = readNote() as shape string
+  mutation receipt as shape bool refreshes note then saved
+  state saves = 0
+  action saved:
+    saves = saves + 1
+  action edit:
+    send receipt = writeNote(title="updated")
+  view:
+    column:
+      text note
+      text saves testId="saves"
+      match failure(receipt):
+        some(f):
+          text f.code
+        none:
+          text "ok"
+      button "Save" press=edit
+`);
+    const build = Bun.spawnSync([webPublisher(process.env.EXACT_BIN), '--static-web', 'build', app, '--out', site]);
+    expect(build.exitCode, build.stdout.toString() + build.stderr.toString()).toBe(0);
+    server = Bun.serve({ hostname: '127.0.0.1', port: 0, fetch(request) {
+      const path = new URL(request.url).pathname;
+      return new Response(Bun.file(join(site, path === '/' ? 'index.html' : path)));
+    }});
+    browser = await suiteBrowser();
+    const page = await browser.newPage();
+    await page.goto(server.url.href);
+    await page.getByText('original').waitFor();
+    for (const answer of ['error', 'shape', 'updated']) {
+      await page.getByRole('button', { name: 'Save' }).click();
+      await page.getByText(answer, { exact: true }).waitFor();
+      expect(await page.getByTestId('saves').textContent()).toBe(answer === 'updated' ? '1' : '0');
+    }
+  } finally {
+    await browser?.close();
+    server?.stop(true);
+    rmSync(app, { recursive: true, force: true });
   }
 }, 30000);
