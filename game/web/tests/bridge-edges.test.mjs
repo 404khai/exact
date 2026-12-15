@@ -43,7 +43,7 @@ const sendSource = hostSource.slice(sendNode.start, sendNode.end);
 function sender(shape, seed = false) {
   const body = seed ? sendSource.replace('sends.size >= 64', 'false') : sendSource;
   return new Function('encode', 'encodedSize', 'messagesIn', `
-    let sequence = 0; const closing = false, sends = new Map(), queued = [];
+    let sequence = 0, capacity; const closing = false, sends = new Map(), queued = [];
     const request = (type, data) => { sequence++; queued.push(data.kind); return Promise.resolve(); };
     return { send: ${body}, sends, queued };
   `)(codec.encode, codec.encodedSize, { add: shape });
