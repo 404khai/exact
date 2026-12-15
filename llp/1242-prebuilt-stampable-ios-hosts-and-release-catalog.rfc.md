@@ -166,7 +166,7 @@ The direct and AppDrop development profiles support local linking. A device buil
 
 A development plan with no runtime packages can still use the template when `packages` lists only valid local declarations. Check the interfaces without loading their SDKs. Account for every entry in `modules/` as a declared package directory or the optional `Package.resolved` file. An explicit link, an unrelated native input or another unsupported feature still blocks stamping.
 
-The linked module host opens `vectors.bin` at launch. When the application has no drawings, write a four-byte zero record count before signing. Templates without a vector reader still omit the file.
+The iOS stamper and per-app link both select the UIKit catalogue, which accepts bound paths and shape metrics (LLP 1177.019). The linked module host opens `vectors.bin` at launch. When the application has no drawings, write a four-byte zero record count before signing. Templates without a vector reader still omit the file.
 
 ### D4. Single schema-generated `P15` manifest-key impact table and zero-subprocess `--plan` (`LLP 1172.010` Q1)
 
