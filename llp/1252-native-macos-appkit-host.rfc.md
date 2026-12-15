@@ -1933,6 +1933,10 @@ recycle the rows leaving the window before the next large step.
 If the clip turns twice near the same edge, the second turn can need
 those edge rows immediately. Keep them within the existing window
 when the full buffer ahead still fits (LLP 1190 C10).
+In a dense list the last report can be over a viewport from the edge
+while the clip still reaches the edge without a report. On the first
+step back, retain the measured rows ahead within the same limit. This
+avoids dropping rows just before the clip needs them again.
 
 If the worker queue fills, keep the unaccepted position in the window's
 pending reports. Retry after draining the worker, including a wake that

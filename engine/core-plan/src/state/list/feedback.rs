@@ -937,10 +937,16 @@ impl List {
                     let span = index.prefix(last + 1).unwrap() - index.prefix(first).unwrap();
                     let spare = span / height - 2.;
                     self.lead_mult[forward] = self.lead_mult[forward].max(lead.min(spare));
+                    let back = if step > 0. { self.offset } else { total - end };
+                    // Past a viewport the edge will leave the window. A quiet
+                    // turn can hide a full step, so keep the far rows once.
+                    if dense && back - step.abs() > height {
+                        let loaded = (span - back - height) / height;
+                        self.lead_mult[forward] = self.lead_mult[forward].max(loaded.min(3.2));
+                    }
                     // Crossing one viewport on the first step away can drop
                     // the edge just before the clip turns back a second time.
                     // Keep it only if the full outgoing lead still fits.
-                    let back = if step > 0. { self.offset } else { total - end };
                     if back - step.abs() <= height
                         && back <= height * lead
                         && back + height * (1. + lead) <= span
