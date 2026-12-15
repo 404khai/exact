@@ -352,6 +352,7 @@ grow = [
   [63, "Distinguish live Markdown rows from precomputed rows and validate the selected text, wrapper and plain neighbors (LLP 1264.002 D4)."],
   [88, "Check publication inputs against Contract declarations and report skipped checks (LLP 1172.011 E10)."],
   [30, "Reach stream commands and project opt-in hint tracking, keyboard rings and numeric appearance (LLP 1172.011, 1183.011)."],
+  [5, "Project explicit browser font smoothing and limit thumb transitions to shadow changes with motion enabled (LLP 1172.011)."],
 ]
 
 [[piece]]
@@ -431,6 +432,9 @@ grow = [
   [16, "Classify OTA manifest and rollback refusals and include publication status in local check results (LLP 1209.002 D2)."],
   [10, "Locate a conditional root SVG and explain the stable parent required by its arms (LLP 1254.001 D2, LLP 1258.003 D4)."],
   [4, "Locate both package and built-in text writes in native command diagnostics (LLP 1172.008 E2)."],
+  [103, "Share target admission and report mobile plans, build refusals and update comparisons (LLP 1209.002.000)."],
+  [192, "Export approved Play and App Store inputs with measured receipts (LLP 1265.000)."],
+  [8, "Keep direct APK builds and native module checks in the shared release path (LLP 1209.002.000)."],
 ]
 
 [[piece]]
@@ -533,6 +537,7 @@ grow = [
   [9, "Honor the iOS status bar preference for both stamped and linked apps. LLP 1242."],
   [8, "Keep generic UIKit style checks outside authored SVG trees, including drawings the vector compiler refuses (LLP 1258.003 D4)."],
   [2, "Stamp open_url.schemes into the Info.plist of linked hosts too, where the UIKit opener reads them. LLP 1258.001 D3."],
+  [15, "Write manifest orientation sets for iPhone and iPad in linked and stamped bundles (LLP 1172.008.001 D3)."],
 ]
 
 [[piece]]
@@ -1092,6 +1097,8 @@ grow = [
   [-41, "Share UIKit label updates and recycling while retaining tracking history for projected text (LLP 1172.004 E8)."],
   [10, "Fit detached native views to the scene before UIKit window attachment. LLP 1172.001 E5."],
   [18, "Keep the shared UIKit split stable until compact layout settles. LLP 1263.001 D1 and LLP 1212.003 D2."],
+  [1, "Encode the resolved Mac field selection in the ordered host command stream. LLP 1258.001 D3."],
+  [21, "Keep scroll insets and origin with the live controller as a group moves. LLP 1245.000 S3."],
 ]
 
 [[piece]]
@@ -1647,7 +1654,9 @@ grow = [
   [11, "Spread growth of the dense AppKit list buffer across two fast refills (LLP 1190 C10)."],
   [41, "Select the built-in or package clipboard admission check only for products that declare it."],
   [13, "Keep measured rows through accelerating returns in dense AppKit lists and split the next refill (LLP 1190 C10)."],
-  [21, "Keep prior source replies separate from pending reads in the evaluation order."],
+  [22, "Keep prior source replies separate from pending reads in the evaluation order."],
+  [-4, "Let placement styles invalidate the containing block on controller updates. LLP 1245.000 S3."],
+  [22, "Resolve the Mac selectText command with the scene used for focus. LLP 1258.001 D3."],
 ]
 
 [[piece]]
@@ -2904,6 +2913,8 @@ grow = [
   [30, "Preserve closed boot stage across HostSession suspend/resume without mutating state before crash-marker checks."],
   [108, "Fail closed on removed/added game_save and outbox_ops in OTA evolution checks, cap bundle JSON size, enforce lowercase unique hex digests, and harden origin URL validation."],
   [-53, "Move the Android SDK platform resolver into the toolchain API for use by setup and build."],
+  [162, "Check unsigned content and stage the same signed pair using the delivery verifier (LLP 1209.002.000)."],
+  [53, "Restore the delivery lines deducted for the Android SDK resolver. That move removed no delivery code."],
 ]
 
 [[piece]]
@@ -3286,6 +3297,7 @@ grow = [
   [56, "Keep measured document sizes and report inset-only horizontal travel without changing a virtual list’s axis. LLP 1252 D3."],
   [18, "Place detached native containers and fit their children before AppKit window attachment. LLP 1252 D1."],
   [15, "Keep editor keys in order through focus changes in the active AppKit route sheet. LLP 1252 D3 and LLP 1258.001 D2.1."],
+  [28, "Select text in an active or newly focused Mac editor and preserve marked text. LLP 1258.001 D3."],
 ]
 
 [[piece]]
