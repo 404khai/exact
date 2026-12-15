@@ -809,7 +809,8 @@ mod mac_markdown;
 mod native;
 mod viewport;
 pub use exact_engine_api::{
-    ContentOwnerId, LayoutRegions, OwnerSample, ScrollClearance, ScrollTerms, ViewportSample,
+    ContentOwnerId, LayoutRegions, NavigationClearance, OwnerSample, ScrollClearance, ScrollTerms,
+    ViewportSample,
 };
 pub use viewport::*;
 

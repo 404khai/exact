@@ -25,6 +25,7 @@ final class SessionView {
   let snapshot: Snapshot? = Snapshot()
   var session: UnsafeMutableRawPointer? { Unmanaged.passUnretained(self).toOpaque() }
   var full = false
+  var result: Int32 = 1
   var received: [Float?] = []
 }
 
@@ -36,7 +37,7 @@ func exact_session_update_owner(
   precondition(host.snapshot?.generation == id.generation)
   guard !host.full else { return -2 }
   host.received.append(value?.pointee.width)
-  return 1
+  return host.result
 }
 
 @MainActor func checkDelivery() {
@@ -44,8 +45,8 @@ func exact_session_update_owner(
   let snapshot = host.snapshot!
   let pane = NSView(frame: NSRect(x: 0, y: 0, width: 400, height: 300))
   var reports = AppRouteOwners()
-  let owner = snapshot.node(7)!
-  func update(_ width: CGFloat?) -> Int32 {
+  var owner = snapshot.node(7)!
+  func update(_ width: CGFloat?) -> Int32? {
     if let width { pane.setFrameSize(CGSize(width: width, height: 300)) }
     return reports.update(host, owner, content: width == nil ? nil : pane, cover: true)
   }
@@ -56,7 +57,7 @@ func exact_session_update_owner(
   reports.retry(host.session!)
   precondition(host.received == [400, 420])
   host.full = true
-  precondition(update(440) == -2 && update(420) == 0)
+  precondition(update(440) == -2 && update(420) == nil)
   host.full = false
   reports.retry(host.session!)
   precondition(host.received == [400, 420])
@@ -64,7 +65,7 @@ func exact_session_update_owner(
   precondition(update(nil) == -2)
   host.full = false
   reports.retry(host.session!)
-  precondition(update(420) == 1 && update(420) == 0)
+  precondition(update(420) == 1 && update(420) == nil)
   precondition(host.received == [400, 420, nil, 420])
   host.full = true
   precondition(update(nil) == -2)
@@ -72,8 +73,14 @@ func exact_session_update_owner(
   reports.retainMounted(snapshot)
   host.full = false
   reports.retry(host.session!)
-  precondition(update(nil) == 0)
-  reports.update(host, snapshot.node(7)!, content: pane, cover: true)
+  precondition(update(nil) == nil)
+  owner = snapshot.node(7)!
+  precondition(update(420) == 1)
   precondition(host.received == [400, 420, nil, 420, 420])
+  // An idle answer can change scroll clearance without changing the scene.
+  host.result = 0
+  precondition(update(460) == 0 && update(460) == nil)
+  precondition(update(nil) == 0 && update(nil) == nil)
+  precondition(host.received == [400, 420, nil, 420, 420, 460, nil])
 }
 MainActor.assumeIsolated { checkDelivery() }

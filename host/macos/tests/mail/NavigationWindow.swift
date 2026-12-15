@@ -24,9 +24,9 @@ extension ExactMacAppDelegate {
       let list = host.views[rows] as? SceneScrollView
     else { fatalError("inbox missing list") }
     guard macCoreOffMain == expectsWorker else { fatalError("wrong session owner") }
-    func clearance(_ rev: UInt64, _ id: UInt32) -> ExactScrollClearance? {
-      var value = ExactScrollClearance()
-      return exact_session_scroll_clearance(session, rev, id, &value) ? value : nil
+    func clearance(_ rev: UInt64, _ id: UInt32) -> ExactNavigationClearance? {
+      var value = ExactNavigationClearance()
+      return exact_session_navigation_clearance(session, rev, id, &value) ? value : nil
     }
     func checkProjection(_ name: String) {
       guard let id = find(name), let view = host.views[id],
@@ -397,7 +397,7 @@ extension ExactMacAppDelegate {
       checkEdges(local, allocation.size)
       precondition(editor.superview === pane && editor.window === paneWindow)
       let revision = host.snapshot!.header.revision
-      precondition(host.routeOwners.update(host, owner, content: pane, cover: true) == 0)
+      precondition(host.routeOwners.update(host, owner, content: pane, cover: true) == nil)
       host.take()
       precondition(host.snapshot!.header.revision == revision)
     }
@@ -409,7 +409,7 @@ extension ExactMacAppDelegate {
     stale.generation &+= 1
     precondition(!host.detachRoute(stale, from: pane))
     precondition(!host.attachRoute(stale, to: pane))
-    precondition(host.routeOwners.update(host, stale, content: nil, cover: true) == 0)
+    precondition(host.routeOwners.update(host, stale, content: nil, cover: true) == nil)
     host.take()
     checkEdges(pane.safeAreaInsets.top, allocation.size)
     precondition(editor.superview === pane)
@@ -588,6 +588,50 @@ extension ExactMacAppDelegate {
     checkPresentation(
       options.title == "Options" && options.toolbar?.items.map(\.label) == ["Close"])
     checkPresentation(!mounted("page")!.isHidden && macInputWindow(host) === options)
+    func checkSheetScroll() {
+      guard let content = options.contentView as? AppRoutePane,
+        let choices = mounted("options-list") as? SceneScrollView, let id = find("options-list")
+      else { fatalError("missing sheet scroll view") }
+      until("options list at rest") {
+        options.layoutIfNeeded()
+        return choices.bounds.size == content.bounds.size
+          && clearance(host.snapshot!.header.revision, id)?.padding.top == 96
+      }
+      precondition(!choices.automaticallyAdjustsContentInsets)
+      choices.contentView.scroll(to: NSPoint(x: 0, y: 160))
+      choices.reflectScrolledClipView(choices.contentView)
+      options.layoutIfNeeded()
+      let origin = choices.contentView.bounds.origin
+      precondition(origin.y == 160)
+      let stable = host.snapshot!.header.revision
+      for depth in [CGFloat(18), 46, 12, 0] {
+        content.additionalSafeAreaInsets = NSEdgeInsets(top: depth, left: 0, bottom: 0, right: 0)
+        options.layoutIfNeeded()
+        precondition(choices.contentView.bounds.origin == origin, "sheet moved before measurement")
+        // Check the scheduled measurement before a later scroll report
+        // can take another turn and apply clearance as a side effect.
+        var checked = false
+        if !macCoreOffMain {
+          DispatchQueue.main.async {
+            let value = clearance(stable, id)
+            guard value?.credit.top == Float(depth), choices.scrollerInsets.top == depth,
+              choices.contentInsets.top == 0
+            else { fatalError("stale sheet insets at \(depth)") }
+            checked = true
+          }
+        }
+        until("sheet scroll credit at \(depth)") {
+          options.layoutIfNeeded()
+          return (macCoreOffMain || checked) && choices.safeAreaInsets.top == depth
+            && clearance(host.snapshot!.header.revision, id)?.credit.top == Float(depth)
+            && choices.scrollerInsets.top == depth && choices.contentInsets.top == 0
+        }
+        precondition(host.snapshot!.header.revision == stable, "sheet padding moved the rows")
+        precondition(
+          choices.contentView.bounds.origin == origin, "sheet moved the reading position")
+      }
+    }
+    checkSheetScroll()
     options.cancelOperation(nil)
     until("proof page restored") {
       options.sheetParent == nil && macInputWindow(host) === paneWindow
@@ -785,7 +829,7 @@ extension ExactMacAppDelegate {
     else { fatalError("same visit failed to transfer the address page") }
     precondition(
       host.routeOwners.pane(recentID, host.snapshot!.node(recentID)!.generation) === pane)
-    precondition(host.routeOwners.update(host, addressKey, content: nil, cover: true) == 0)
+    precondition(host.routeOwners.update(host, addressKey, content: nil, cover: true) == nil)
     _ = NSApp.sendAction(retiredAccept.action!, to: retiredAccept.target, from: retiredAccept)
     paneWindow.setContentSize(resized)
     pane.additionalSafeAreaInsets = NSEdgeInsets(top: 17, left: 0, bottom: 0, right: 0)

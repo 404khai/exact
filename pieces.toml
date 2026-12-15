@@ -1174,6 +1174,7 @@ grow = [
   [22, "Respect explicit iOS scene destinations across restoration. LLP 1212.003."],
   [120, "Decode bound outlines and metrics on existing layers, exercising Core Graphics and device object generation (LLP 1177.019)."],
   [1, "Point unsupported editor resize values to a handle-free textarea (LLP 1245.001 D1)."],
+  [14, "Expose the navigation padding sources with their measured clearance. LLP 1245.000."],
 ]
 
 [[piece]]
@@ -1795,6 +1796,10 @@ grow = [
   [141, "Stage numeric bindings together, bound per-row storage and verify complete publication after an overflowing offset (LLP 1190 C9.2)."],
   [70, "Publish bounded path records and numeric paint with vector paint updates and test retained revisions (LLP 1177.019)."],
   [27, "Keep AppKit sizing keywords independent of theme names and apply them before initial text in static and keyed editors (LLP 1245.001 D1)."],
+  [30, "Keep matching padding sources at zero through layout and publication. LLP 1245.000."],
+  [80, "Route AppKit keys across live handlers until a committed action stops propagation (LLP 1190 C10)."],
+  [61, "Keep symbols out of dynamic steps and check jump resolution, numeric operands and read failures (LLP 1190)."],
+  [17, "Remove shape metrics from paint inputs, companion rows and admission in products without vectors (LLP 1177.019)."],
 ]
 
 [[piece]]
@@ -2113,6 +2118,7 @@ grow = [
   [250, "LLP 1210.000 S0.3 runtime vector bounds and dash expansion budget"],
   [80, "LLP 1210.000 S3a shared decode_runtime returning validated Record"],
   [80, "Bake shape row targets and enforce whole-path parsing and runtime limits (LLP 1177.019 and 1210.000 D6.2)."],
+  [16, "Admit bound shapes only for UIKit and keep Android and AppKit catalogues readable (LLP 1177.019)."],
 ]
 
 [[piece]]
@@ -2828,6 +2834,7 @@ grow = [
   [54, "Preserve hairlines and compute border widths in physical pixels for opted-in hosts (LLP 1115.000)."],
   [161, "Cache native button measurements by face, title, symbol, width and environment (LLP 1258.004)."],
   [77, "Reuse the computed style for replacements of explicit inline offset lengths (LLP 1190 C4)."],
+  [1, "Distinguish a matching zero inset from fixed padding. LLP 1245.000."],
 ]
 
 [[piece]]
@@ -3176,6 +3183,7 @@ grow = [
   [43, "Apply sampled translation and background in the paint and input walk (LLP 1231 D3)."],
   [14, "Reuse fixed companion metadata while presenting passive row offsets (LLP 1231 D3)."],
   [63, "Defer the uniform ground until the first CPU draw and preserve frame reads and replay (LLP 1231 D3)."],
+  [22, "Borrow ordered siblings and check the fill order of tied and reordered ranks (LLP 1231 D3)."],
 ]
 
 [[piece]]
@@ -3470,6 +3478,8 @@ grow = [
   [27, "Check the Mac store library during admission and select it for local builds. LLP 1252 D1."],
   [60, "Deliver URL commands in both AppKit drains and share the external link policy (LLP 1258.001 D3)."],
   [57, "Align the growing TextKit document and placeholder with the measured line height and insets (LLP 1245.001 D2)."],
+  [23, "Refresh the measured sheet scroll clearance without a scene. LLP 1252 D3."],
+  [16, "Allow a focused multiline editor to paste plain text with Shift-Command-V (LLP 1253.001 D1)."],
 ]
 
 [[piece]]

@@ -8,7 +8,11 @@ use alloc::collections::{BTreeMap, BTreeMap as HashMap};
 use exact_core::table_work::TableWork;
 use exact_plan::{BindingKind, Plan};
 
-pub use crate::paint_field::{field, PaintField};
+pub use crate::paint_field::PaintField;
+
+pub fn field(name: &str) -> Option<PaintField> {
+    crate::paint_field::field::<{ cfg!(any(not(exact_core_product), exact_vectors)) }>(name)
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PaintValue {
@@ -128,6 +132,7 @@ pub struct PaintInputs<'a> {
     pub fill: Option<VectorColor>,
     pub stroke: Option<VectorColor>,
     /// Radius, stroke width and stroke opacity on an individual shape.
+    #[cfg(any(not(exact_core_product), exact_vectors))]
     pub vector_metrics: [f32; 3],
     pub translate: Option<[f32; 2]>,
     pub translate_percent: Option<[f32; 2]>,
@@ -231,6 +236,7 @@ impl PaintOp {
         }
     }
 
+    #[cfg(any(not(exact_core_product), exact_vectors))]
     pub fn vector_metric(index: u8, bits: u32) -> Self {
         Self {
             field: PaintField::VectorMetric(index),
@@ -628,6 +634,7 @@ impl Op {
                     | PaintField::PressScale
                     | PaintField::PressBackgroundColor
                     | PaintField::ScrollEdgeHidden => [0; 2],
+                    #[cfg(any(not(exact_core_product), exact_vectors))]
                     PaintField::VectorMetric(i) if i < 3 => [u32::from(i), 0],
                     PaintField::Border(i) | PaintField::Corner(i) if i < 4 => [u32::from(i), 0],
                     _ => return None,

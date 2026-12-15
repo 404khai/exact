@@ -26,7 +26,7 @@ pub fn bake(plan: &Plan) -> Result<Vec<u8>, String> {
         out.extend(value);
         Ok(())
     }
-    let mut bytes = exact_vector::bake(plan)?;
+    let mut bytes = exact_vector::bake_uikit(plan)?;
     let mut named = BTreeMap::new();
     for (name, icon) in templates(plan) {
         if let Some(previous) = named.insert(name, icon) {

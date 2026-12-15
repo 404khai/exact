@@ -1,3 +1,13 @@
+// Exercise the responder action without touching the shared pasteboard.
+private final class PasteArea: SceneTextAreaView {
+  var pastes = 0
+
+  override func pasteAsPlainText(_ sender: Any?) {
+    pastes += 1
+    insertText("plain 🌊", replacementRange: selectedRange())
+  }
+}
+
 extension ExactMacAppDelegate {
   @MainActor func exerciseWindow() {
     applicationDidFinishLaunching(Notification(name: NSApplication.didFinishLaunchingNotification))
@@ -96,5 +106,37 @@ extension ExactMacAppDelegate {
     press("clear")
     until("clear") { area.string.isEmpty }
     check(50)
+
+    let probe = PasteArea(nodeId: id, frame: NSRect(x: 0, y: 0, width: 200, height: 80))
+    host.addSubview(probe)
+    defer { probe.removeFromSuperview() }
+    probe.string = "a draft"
+    func pasteKey(_ flags: NSEvent.ModifierFlags) -> NSEvent {
+      NSEvent.keyEvent(
+        with: .keyDown, location: .zero, modifierFlags: flags,
+        timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
+        context: nil, characters: "V", charactersIgnoringModifiers: "V", isARepeat: false,
+        keyCode: 9)!
+    }
+    let shortcut = pasteKey([.command, .shift])
+    precondition(window.makeFirstResponder(area))
+    precondition(!probe.performKeyEquivalent(with: shortcut))
+    precondition(window.makeFirstResponder(probe))
+    probe.setSelectedRange(NSRange(location: 2, length: 5))
+    probe.isEditable = false
+    _ = probe.performKeyEquivalent(with: shortcut)
+    probe.isEditable = true
+    _ = probe.performKeyEquivalent(with: pasteKey([.command, .control, .shift]))
+    precondition(probe.pastes == 0)
+    probe.setSelectedRange(NSRange(location: 2, length: 5))
+    guard probe.performKeyEquivalent(with: shortcut), probe.pastes == 1,
+      probe.string == "a plain 🌊", probe.selectedRange().location == probe.string.utf16.count
+    else { fatalError("plain paste did not replace the selection") }
+    until("paste undo") { probe.editorUndo.canUndo }
+    probe.undo(nil)
+    precondition(probe.string == "a draft")
+    probe.setSelectedRange(NSRange(location: 2, length: 5))
+    probe.keyDown(with: shortcut)
+    precondition(probe.pastes == 2 && probe.string == "a plain 🌊")
   }
 }

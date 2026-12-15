@@ -1,7 +1,7 @@
 import AppKit
 import Foundation
 
-@inline(__always) func refreshNavigationInsets<T: NSView>(_: T) {}
+@inline(__always) func refreshNavigationInsets<T: NSView>(_: T, route: UInt32? = nil) {}
 
 /// Flipped, layer-backed AppKit host view owning one Exact 3 session (`LLP 1252` D1/D3, `P12`).
 /// Installs strictly ONE viewport-level `NSTrackingArea` (never per-node tracking areas or

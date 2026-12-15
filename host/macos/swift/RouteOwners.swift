@@ -53,26 +53,28 @@ struct AppRouteOwners {
     pending = pending.filter { mounted($0.value) }
   }
 
+  // A skipped sample has no result. A submitted sample can return zero
+  // and still change how much scroll clearance the document supplies.
   @discardableResult
   mutating func update(
     _ host: SessionView, _ id: ExactContentOwnerId, content: NSView?, cover: Bool
-  ) -> Int32 {
+  ) -> Int32? {
     guard let session = host.session, !host.retired,
       host.snapshot?.node(id.node)?.generation == id.generation
-    else { return 0 }
+    else { return nil }
     var allocation: Allocation?
     if let content {
       let size = content.bounds.size
       let safe = content.safeAreaInsets
       guard size.width > safe.left + safe.right, size.height > safe.top + safe.bottom else {
-        return 0
+        return nil
       }
       allocation = Allocation(size: size, safe: safe, cover: cover)
     }
     let previous = admitted[id.node]
     let last = previous?.id.generation == id.generation ? previous?.allocation : nil
     pending[id.node] = nil
-    guard allocation != last else { return 0 }
+    guard allocation != last else { return nil }
     return send(Report(id: id, allocation: allocation), session)
   }
 

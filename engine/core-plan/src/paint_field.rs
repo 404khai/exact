@@ -16,7 +16,6 @@ pub enum PaintField {
     ForegroundBlur,
     Fill,
     Stroke,
-    VectorMetric(u8),
     Translate,
     TranslatePercent,
     TranslateZ,
@@ -38,6 +37,7 @@ pub enum PaintField {
     ScrollEdgeHidden,
     Border(u8),
     Corner(u8),
+    VectorMetric(u8),
 }
 
 impl PaintField {
@@ -65,7 +65,7 @@ impl PaintField {
 }
 
 /// The physical side/corner order used by Paint. The schema supplies every field name.
-pub fn field(name: &str) -> Option<PaintField> {
+pub fn field<const VECTOR_METRICS: bool>(name: &str) -> Option<PaintField> {
     const SIDES: [&str; 4] = ["top", "right", "bottom", "left"];
     const CORNERS: [&str; 4] = ["top_left", "top_right", "bottom_right", "bottom_left"];
     if name == "background_color" {
@@ -92,11 +92,11 @@ pub fn field(name: &str) -> Option<PaintField> {
         Some(PaintField::ObjectFit)
     } else if name == "fill" {
         Some(PaintField::Fill)
-    } else if name == "r" {
+    } else if VECTOR_METRICS && name == "r" {
         Some(PaintField::VectorMetric(0))
-    } else if name == "stroke_width" {
+    } else if VECTOR_METRICS && name == "stroke_width" {
         Some(PaintField::VectorMetric(1))
-    } else if name == "stroke_opacity" {
+    } else if VECTOR_METRICS && name == "stroke_opacity" {
         Some(PaintField::VectorMetric(2))
     } else if name == "stroke" {
         Some(PaintField::Stroke)

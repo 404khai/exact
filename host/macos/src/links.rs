@@ -273,9 +273,9 @@ func createAppSession(_ b: UnsafePointer<UInt8>?, _ n: Int, _ id: UInt64, _ w: F
                 );
                 swift.push_str("let exact_session_viewport_cover = exact_worker_viewport_cover\n");
                 if selected.nav_chrome {
-                    header.push_str("bool exact_worker_scroll_clearance(void *, uint64_t, uint32_t, ExactScrollClearance *);\n");
+                    header.push_str("bool exact_worker_navigation_clearance(void *, uint64_t, uint32_t, ExactNavigationClearance *);\n");
                     swift.push_str(
-                        "let exact_session_scroll_clearance = exact_worker_scroll_clearance\n",
+                        "let exact_session_navigation_clearance = exact_worker_navigation_clearance\n",
                     );
                 }
             }

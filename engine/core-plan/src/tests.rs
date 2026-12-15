@@ -522,7 +522,11 @@ component App:
             classified.count(k.clone(), 1, supported);
         }
         for key in ["style.r", "style.stroke_width", "style.stroke_opacity"] {
-            assert!(matches!(lookup(key), Some(Lower::Paint(_))), "{key}");
+            if cfg!(any(not(exact_core_product), exact_vectors)) {
+                assert!(matches!(lookup(key), Some(Lower::Paint(_))), "{key}");
+            } else {
+                assert!(lookup(key).is_none(), "{key}");
+            }
         }
         let mut expected = positive.clone();
         let apple = matches!(host, AdmissionHost::UIKit | AdmissionHost::AppKit);
@@ -1020,6 +1024,16 @@ fn catalog_roles_match_scene_role_ordinals() {
 }
 
 #[test]
+fn shape_metrics_follow_the_vector_catalogue_in_app_products() {
+    let enabled = cfg!(any(not(exact_core_product), exact_vectors));
+    for name in ["r", "stroke_width", "stroke_opacity"] {
+        assert!(crate::paint_field::field::<false>(name).is_none(), "{name}");
+        assert_eq!(paint::field(name).is_some(), enabled, "{name}");
+        assert_eq!(support::lookup(&format!("style.{name}")).is_some(), enabled);
+    }
+}
+
+#[test]
 fn spellcheck_selects_the_native_field_reader() {
     let readers = |attr| {
         let plan = contract::compile(&format!(
@@ -1122,7 +1136,7 @@ fn only_uikit_dialog_sheets_admit_closed_heights_and_grabbers() {
 }
 
 /// LLP 1172.008.001, Delivery 1: `wakelock` is admitted only where a consumer of the wake
-/// result is linked, UIKit or a hostless test, and every other host keeps refusing it.
+/// result is linked and the target delivers it.
 #[test]
 fn wakelock_is_admitted_only_beside_a_linked_consumer() {
     let plan = contract::compile(
@@ -1143,7 +1157,7 @@ fn wakelock_is_admitted_only_beside_a_linked_consumer() {
                 .unwrap()
                 .missing
                 .contains_key("prop.wakelock");
-            let admitted = linked && matches!(host, AdmissionHost::UIKit | AdmissionHost::Portable);
+            let admitted = linked && host != AdmissionHost::AppKit;
             assert_eq!(missing, !admitted, "{name} linked={linked}");
         }
     }

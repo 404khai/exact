@@ -183,12 +183,21 @@ struct Lowering<'a> {
     node_ids: Vec<Option<String>>,
     /// Dedupes rows by (site, what).
     rows: BTreeMap<(u32, u8), u16>,
+    bound_shapes: bool,
     node_limit_refused: bool,
     row_limit_refused: bool,
 }
 
-/// Lower every `svg` in the plan. A refused `svg` yields no record.
+/// Lower every `svg` in the plan for UIKit. A refused `svg` yields no record.
 pub fn lower_plan<'a>(plan: &'a Plan, seed: Option<&'a dyn Fn(&str) -> String>) -> (Vec<Lowered>, Vec<Refusal>) {
+    lower_catalogue(plan, seed, true)
+}
+
+pub(crate) fn lower_catalogue<'a>(
+    plan: &'a Plan,
+    seed: Option<&'a dyn Fn(&str) -> String>,
+    bound_shapes: bool,
+) -> (Vec<Lowered>, Vec<Refusal>) {
     let mut children: BTreeMap<u32, Vec<(u32, u32)>> = BTreeMap::new();
     for i in 0..plan.nodes.len() as u32 {
         if let Some(p) = plan.node(NodesId(i)).parent {
@@ -234,6 +243,7 @@ pub fn lower_plan<'a>(plan: &'a Plan, seed: Option<&'a dyn Fn(&str) -> String>) 
             },
             node_ids: vec![],
             rows: BTreeMap::new(),
+            bound_shapes,
             node_limit_refused: false,
             row_limit_refused: false,
         };
@@ -377,7 +387,7 @@ impl Lowering<'_> {
             // record draws inside it.
         }
         for what in self.regions.get(&site).cloned().unwrap_or_default() {
-            self.refuse(site, what, "Choose SVG children with literal component arguments and constants; bind path data, fill, stroke or color at runtime");
+            self.refuse(site, what, "Choose SVG children with literal component arguments and constants.");
         }
         let inherited = self.paint(site, &b, &Inherited::default());
         for child in self.children.get(&site).cloned().unwrap_or_default() {
@@ -420,13 +430,14 @@ impl Lowering<'_> {
             );
         }
         for what in self.regions.get(&site).cloned().unwrap_or_default() {
-            self.refuse(site, what, "Choose SVG children with literal component arguments and constants; bind path data, fill, stroke or color at runtime");
+            self.refuse(site, what, "Choose SVG children with literal component arguments and constants.");
         }
         let mut b = bindings(plan, site);
         // Scalar updates target a retained shape. Inherited group metrics still
         // require literals because one group can feed many descendants.
+        let metrics = self.bound_shapes && ty != NodeType::SvgGroup;
         let mut take_metric = |style| {
-            if ty != NodeType::SvgGroup && b.styles.get(&(style as u16)) == Some(&Value::Bound) {
+            if metrics && b.styles.get(&(style as u16)) == Some(&Value::Bound) {
                 b.styles.remove(&(style as u16));
                 true
             } else {
@@ -443,7 +454,7 @@ impl Lowering<'_> {
             match PropId::from_wire(id) {
                 Some(PropId::TestId) => test_id = str_of(v),
                 Some(p @ (PropId::D | PropId::Points | PropId::X1 | PropId::Y1 | PropId::X2 | PropId::Y2)) => match v {
-                    Value::Bound if ty == NodeType::SvgPath && p == PropId::D => live_path = true,
+                    Value::Bound if self.bound_shapes && ty == NodeType::SvgPath && p == PropId::D => live_path = true,
                     Value::Bound => self.dynamic(
                         site,
                         BindingKind::Prop,

@@ -1049,19 +1049,24 @@ fn emit_chrome_material_and_scope_links(selected: &SelectedPlan, swift: &mut Str
   }
   refreshNavigationInsets(host)
 }
-func refreshNavigationInsets(_ host: SessionView) {
+func refreshNavigationInsets(_ host: SessionView, route: UInt32? = nil) {
   guard let th = host.toolbarHostStorage as? MacToolbarHost,
     let session = host.session, let snapshot = host.snapshot else { return }
-  for id in th.primaryScrolls.values {
-    guard let scroll = host.views[id] as? SceneScrollView else { continue }
-    var measured = ExactScrollClearance()
-    guard exact_session_scroll_clearance(session, snapshot.header.revision, id, &measured) else { continue }
+  func refresh(_ id: UInt32) {
+    guard let scroll = host.views[id] as? SceneScrollView else { return }
+    var measured = ExactNavigationClearance()
+    guard exact_session_navigation_clearance(session, snapshot.header.revision, id, &measured) else { return }
     func edges(_ value: ExactSafeAreaInsets) -> NSEdgeInsets {
       NSEdgeInsets(top: CGFloat(value.top), left: CGFloat(value.left),
         bottom: CGFloat(value.bottom), right: CGFloat(value.right))
     }
     scroll.setNavigationInsets(primary: true, creditLimit: edges(measured.credit),
-      padding: edges(measured.padding))
+      padding: edges(measured.padding), readsInset: measured.edges != 0)
+  }
+  if let route {
+    if let id = th.primaryScrolls[route] { refresh(id) }
+  } else {
+    for id in th.primaryScrolls.values { refresh(id) }
   }
 }
 "#,
