@@ -343,6 +343,20 @@ Switch the picker between all and recent addresses on the same visit.
 The page and actions change while the sheet retains its window and
 responds to local inset and size changes. Exercise a generation-only
 removal separately at the host boundary.
+
+A route sheet follows its presenter's explicit window appearance for
+the life of the presentation. When the presenter clears the override,
+clear it on the sheet so AppKit can follow the application. A nested
+sheet follows its own presenter. Release the observation on dismissal.
+
+Before taking the next scripted step or reporting a sheet, wait for
+presentation, deferred measurements and the resulting local work.
+A new sheet may still have the document's allocation on its first
+turn. Capture the front route sheet at its own size and appearance.
+As nested sheets close, return to the presenting sheet and finally to
+the document. Capture only the content view. Exclude the system
+window frame and toolbar.
+
 These offscreen checks do not establish frontmost VoiceOver behavior.
 
 #### Opacity keyframes

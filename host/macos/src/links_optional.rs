@@ -601,6 +601,7 @@ fn emit_router_and_href_links(selected: &SelectedPlan, swift: &mut String) {
   @inline(__always) var toolbar: AnyObject? { nil }
   @inline(__always) func prepare(_ entries: [ExactSceneEntry]) -> Bool { false }
   @inline(__always) var transitioning: Bool { false }
+  @inline(__always) var probePending: Bool { false }
   @inline(__always) func deferTake() -> Bool { false }
   @inline(__always) func settle(_ host: SessionView) {}
   @inline(__always) func changedChrome() {}
