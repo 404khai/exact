@@ -128,3 +128,42 @@ test "copy the card":
         }
     }
 }
+
+#[test]
+fn check_pairs_unsupported_bindings_with_their_own_repairs() {
+    let source = r#"component App:
+  view:
+    column wakelock="screen" orientationlock="current":
+      textarea aria-label="Message" field-sizing="content"
+      button "Save" -exact-control-size="small"
+      list virtualized=true height=100 scroll-start="end":
+        for i in range(80) key=i:
+          text i
+"#;
+    for host in ["ios", "macos", "android"] {
+        let (report, _) = run(
+            &format!("exact check {host}"),
+            &[("app.contract", source.as_bytes())],
+        );
+        for (key, spelling, hint) in [
+            ("style.field_sizing", "field-sizing", "rows"),
+            ("style.control_size", "-exact-control-size", "default size"),
+            ("prop.wakelock", "wakelock", "awake"),
+            ("prop.orientationlock", "orientationlock", "orientation"),
+            ("list.window-policy", "scroll-start", "start"),
+        ] {
+            let diagnostic = report
+                .findings
+                .iter()
+                .find(|d| d.actual.as_deref() == Some(key))
+                .unwrap_or_else(|| panic!("{host} {key} {report:?}"));
+            let range = diagnostic.range.as_ref().unwrap();
+            assert_eq!(&source[range.start..range.end], spelling, "{host} {key}");
+            let repair = diagnostic.expected.as_deref().unwrap_or_default();
+            assert!(
+                repair.contains(hint) && diagnostic.message.contains(repair),
+                "{host} {key} {diagnostic:?}"
+            );
+        }
+    }
+}
