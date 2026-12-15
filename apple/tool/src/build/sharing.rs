@@ -114,6 +114,7 @@ fn a_share_without_a_field_selects_one_acknowledged_command_drain() {
             assert_eq!(header.matches(name).count(), 1);
             assert_eq!(registry.matches(name).count(), 1);
         }
+        assert_eq!(registry.matches("func applyWindowScheme(").count(), 1);
         assert!(!sources.iter().any(|path| path.ends_with("Field.swift")));
     }
 }
@@ -131,6 +132,7 @@ fn a_reveal_without_fields_or_sharing_selects_the_session_drain() {
         &mut header,
         &mut registry,
     );
+    assert!(!registry.contains("applyWindowScheme"));
     assert_eq!(sources.len(), 2);
     assert!(sources.iter().any(|p| p.ends_with("Reveal.swift")));
     assert!(sources.iter().any(|p| p.ends_with("FieldCommands.swift")));
