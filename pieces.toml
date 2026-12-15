@@ -1098,6 +1098,7 @@ grow = [
   [18, "Keep the shared UIKit split stable until compact layout settles. LLP 1263.001 D1 and LLP 1212.003 D2."],
   [1, "Encode the resolved Mac field selection in the ordered host command stream. LLP 1258.001 D3."],
   [-11, "Share the catalogue recipe for standalone UIKit select sizing and optional session features."],
+  [21, "Keep scroll insets and origin with the live controller as a group moves. LLP 1245.000 S3."],
 ]
 
 [[piece]]
