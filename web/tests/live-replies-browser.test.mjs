@@ -905,3 +905,91 @@ test('a routed live reader does not enable event streams', () => {
     rmSync(app, {recursive: true, force: true});
   }
 });
+
+for (const shell of [true, false]) test('a late transcript cannot replace the active visit across Back and Forward, shell=' + shell, async () => {
+  const app = mkdtempSync(join(tmpdir(), 'exact-routed-visits-'));
+  const out = join(app, 'site');
+  let browser;
+  const held = Promise.withResolvers();
+  try {
+    const config = JSON.parse(readFileSync('apps/hello/app.json', 'utf8'));
+    writeFileSync(join(app, 'app.json'), JSON.stringify({...config, web_live_markdown: true, ...(shell ? {web_routes: {client_shell: true}} : {})}));
+    writeFileSync(join(app, 'app.contract'), `routes nav:
+  home "/"
+    detail "/other"
+type Message = { id: string, text: string }
+type Feed = { entries: Message[] }
+source feed(room: string) -> Feed:
+  origin serving
+  url "/feed/{room}"
+  method "GET"
+component App:
+  resource replies = feed(top(nav).name) as shape Feed else empty()
+  action visit:
+    nav = push(nav, "/other")
+  view:
+    main:
+      button "Visit" press=visit
+      text top(nav).name testId="room"
+      for entry in replies.entries key=entry.id:
+        text entry.text markup="markdown" testId="reply"
+`);
+    const result = Bun.spawnSync([cli, '--static-web', 'build', '.', '--out', out, '--json'], {cwd:app});
+    expect(result.exitCode, result.stdout.toString().slice(0, 1200)).toBe(0);
+    writeFileSync(out + '.json', result.stdout);
+    const serve = staticPublication(out);
+    browser = await suiteBrowser();
+    const page = await browser.newPage();
+    page.setDefaultTimeout(4500);
+    const errors = [];
+    page.on('pageerror', e => errors.push(e.message));
+    let first = true;
+    const started = Promise.withResolvers();
+    const finished = Promise.withResolvers();
+    await page.route('https://transcript.example/**', async route => {
+      const path = new URL(route.request().url()).pathname;
+      if (path.startsWith('/feed/')) {
+        const delay = path === '/feed/home' && first;
+        if (delay) {
+          first = false;
+          started.resolve();
+          await held.promise;
+        }
+        const text = delay ? 'stale' : path.slice('/feed/'.length);
+        try {
+          await route.fulfill({json:{entries:[{id:'same',text:'**' + text + '**'}]}});
+        } finally {
+          if (delay) finished.resolve();
+        }
+        return;
+      }
+      const {found} = await serve(path);
+      if (!found) return route.abort();
+      const headers = {'Content-Type':found.policy?'text/html; charset=utf-8':'text/javascript'};
+      if (found.policy) headers['Content-Security-Policy'] = found.policy;
+      await route.fulfill({body:found.body,headers});
+    });
+    await page.goto('https://transcript.example/');
+    await started.promise;
+    const show = async (name, path) => {
+      await page.waitForURL('https://transcript.example' + path);
+      await page.getByTestId('reply').locator('span').filter({hasText:name}).first().waitFor();
+      expect(await page.getByTestId('room').textContent()).toBe(name);
+      expect(await page.getByTestId('reply').allTextContents()).toEqual([name]);
+    };
+    await page.getByRole('button',{name:'Visit'}).click();
+    await show('detail','/other');
+    held.resolve();
+    await finished.promise;
+    await show('detail','/other');
+    await page.goBack();
+    await show('home','/');
+    await page.goForward();
+    await show('detail','/other');
+    expect(errors).toEqual([]);
+  } finally {
+    held.resolve();
+    await browser?.close();
+    rmSync(app,{recursive:true,force:true});
+  }
+},30000);

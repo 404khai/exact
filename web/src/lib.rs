@@ -851,7 +851,9 @@ fn prepare_inner(
     let mut tabs_by_document = BTreeMap::new();
     let mut document_files = std::collections::BTreeSet::new();
     let client_shell = plan.facts.route_options.client_shell;
-    let full_documents = !client_shell
+    // Live readers use a per-document policy. Split regions require a separate module policy.
+    let can_split = !client_shell && !plan.facts.replies.enabled();
+    let full_documents = can_split
         && options.fragment.is_none()
         && census.embed.is_none()
         && snapshot.is_none()
@@ -878,7 +880,7 @@ fn prepare_inner(
         literal_regions,
         request_regions,
     ) && !uses_sdui
-        && !client_shell;
+        && can_split;
     census.tx_split = tx_split;
     let release_single_session = tx_opt::release_single_session(&plan, options, census, tx_split);
     census.data_regions = full_documents
