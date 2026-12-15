@@ -442,7 +442,7 @@ func bindLinkDestination(_: SessionView, _: UIView) {}
   guard revision == 9 && (node == 11 || node == 12) else { return nil }
   return ExactScrollClearance(padding: view.used ?? view.padding, credit: view.padding)
 }
-@MainActor func usesScrollTerms(_ view: SessionView) -> Bool { true }
+@MainActor func usesScrollTerms(_ view: SessionView) -> Bool { view.reportsTerms }
 @MainActor func scrollTermsHook(_ view: SessionView, _ revision: UInt64, _ node: UInt32) -> ExactScrollTerms? {
   view.queries.append(node)
   return revision == 9 && (node == 11 || node == 12) ? view.terms : nil
@@ -452,6 +452,7 @@ struct ReorderClearance: Equatable { let edges: UIEdgeInsets }
 final class SessionView: UIView {
   var observed: CGRect?
   var scrollInsets = ViewportScrollInsets()
+  var reportsTerms = true
   var terms = ExactScrollTerms()
   var padding = ExactSafeAreaInsets()
   var used: ExactSafeAreaInsets?
@@ -1058,6 +1059,7 @@ struct FoldHostProbeMain {
       check(native.contentInset.top == 3 && native.adjustedContentInset.top == top + 3, "top counted twice")
       check(writes == (native.contentWrites, native.indicatorWrites), "moving native edge rewrote insets")
     }
+    nestedStrip(native, controller: child)
     let paid = native.safeAreaInsets.top
     session.padding.top = 4
     session.applyReportedInsets()
@@ -1368,6 +1370,7 @@ fn fold_host_and_viewport_verify_regions_segments_and_w1_seeds_on_simulator_1245
         .unwrap()
         .0;
     let probe = include_str!("navigation/HeaderSearchOrigin.swift");
+    let strips = include_str!("navigation/InsetStrips.swift");
     let (geometry, _) = include_str!("../../swift/GestureBridge.swift")
         .split_once("@MainActor\nprivate func resizeHeightDrag")
         .unwrap();
@@ -1390,7 +1393,7 @@ fn fold_host_and_viewport_verify_regions_segments_and_w1_seeds_on_simulator_1245
     let hinge = source.ends_with("FoldHinge.swift");
     fs::write(
         &harness_path,
-        format!("{geometry}\n{FOLD_HOST_HARNESS}\n{search}\n{probe}\nprivate let hasHingeSDK = {hinge}\n"),
+        format!("{geometry}\n{FOLD_HOST_HARNESS}\n{search}\n{probe}\n{strips}\nprivate let hasHingeSDK = {hinge}\n"),
     )
     .unwrap();
     let compile = |fold: &Path, out: &Path| {
