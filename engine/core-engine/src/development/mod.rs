@@ -478,6 +478,7 @@ where
                     exact_scene::NativeEvent::Load => EventKind::Load,
                     exact_scene::NativeEvent::ImageError => EventKind::Error,
                     exact_scene::NativeEvent::Message => EventKind::Message,
+                    exact_scene::NativeEvent::IntrinsicSize => return None,
                     exact_scene::NativeEvent::Submit => EventKind::Submit,
                     exact_scene::NativeEvent::Refresh => EventKind::Refresh,
                 },

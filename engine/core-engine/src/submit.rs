@@ -262,6 +262,56 @@ impl<const DATA: bool, const EDITS: bool, const ROUTES: bool, const SELECT: u32>
 where
     Self: DataPath,
 {
+    // A disabled or covered native view still contributes to layout. Its
+    // measurement belongs to this mount, independently of input eligibility.
+    #[cfg(exact_native)]
+    pub(super) fn dispatch_native_size(
+        &mut self,
+        target: Target,
+        request: u64,
+        value: &str,
+    ) -> Verdict {
+        if request != 0 || value.len() > 64 {
+            return Verdict::AppRefused;
+        }
+        let Some((width, height)) = value
+            .split_once(',')
+            .and_then(|(w, h)| Some((w.parse::<f32>().ok()?, h.parse::<f32>().ok()?)))
+        else {
+            return Verdict::AppRefused;
+        };
+        let size = if width == 0. && height == 0. {
+            None
+        } else if width.is_finite() && height.is_finite() && width > 0. && height > 0. {
+            Some((width, height))
+        } else {
+            return Verdict::AppRefused;
+        };
+        let Some(id) = self.displayed(target, |scene, t| {
+            t.revision != 0
+                && t.revision == scene.header.revision
+                && self
+                    .receiver
+                    .refused
+                    .binary_search(&target.revision)
+                    .is_err()
+                && scene.item(t.node).is_some_and(|item| {
+                    item.node.generation == t.generation
+                        && item.node.kind == Kind::NativeView as u32
+                })
+        }) else {
+            return Verdict::Dropped;
+        };
+        let Some(session) = self.session.as_mut() else {
+            return Verdict::Ended;
+        };
+        if session.set_intrinsic_size(id, size).is_err() {
+            return Verdict::AppRefused;
+        }
+        self.view.status.changed(false);
+        Verdict::Accepted
+    }
+
     /// Live node slot for native callback dispatch after target validation (or in legacy mode).
     #[cfg(exact_native)]
     pub(super) fn live_native_slot(
@@ -619,6 +669,11 @@ where
             }
             #[cfg(exact_native)]
             Event::Native { target, kind, .. } if captured => {
+                if kind == exact_scene::NativeEvent::IntrinsicSize {
+                    return (revision == target.revision && generation == target.generation)
+                        .then_some(*input)
+                        .ok_or(Verdict::Dropped);
+                }
                 if kind == exact_scene::NativeEvent::Key && !self.view.key_receiver_installed {
                     return Err(Verdict::AppRefused);
                 }

@@ -856,3 +856,122 @@ fn selectable_paragraph_survives_a_text_update_without_affecting_other_labels() 
         apply_next(&mut engine, &mut scene);
     }
 }
+
+#[test]
+fn native_view_uses_reported_size_only_on_the_current_mount_and_auto_axes() {
+    use exact_engine_api::{ShownInput, ShownInputs};
+    let plan = compile_app(
+        r#"{"name":"Panel","app":{"id":"dev.exact.panel","name":"Panel"},"modules":["native-toggle"]}"#,
+        r#"component App:
+  view:
+    column align-items="flex-start":
+      native-toggle testId="toggle"
+      native-toggle testId="fixed" width=82 height=38
+      native-toggle testId="wide" inert=true width=122
+      text "Other" testId="label"
+"#,
+    ).unwrap();
+    let mut engine = CoreEngine::new(
+        plan,
+        1,
+        HostInputs {
+            viewport: exact_engine_api::DEFAULT_VIEWPORT,
+            platform: Box::new(FixedMeasure),
+            column: StyleColumn::Web,
+        },
+    )
+    .unwrap();
+    let mut scene = Snapshot::default();
+    engine.open("/").unwrap();
+    apply_next(&mut engine, &mut scene);
+    let identity = engine.shown_identity();
+    let mut find = |id: &str| {
+        let Ok(Answered::Node(Some(node))) = engine.sync(Question::Find { test_id: id.into() })
+        else {
+            panic!("missing {id}")
+        };
+        node
+    };
+    let toggle = find("toggle");
+    let fixed = find("fixed");
+    let wide = find("wide");
+    let label = find("label");
+    let target = |scene: &Snapshot, node| {
+        Target::new(
+            scene.header.revision,
+            node,
+            scene.item(node).unwrap().node.generation,
+        )
+    };
+    let size = |scene: &Snapshot, node| {
+        let n = &scene.item(node).unwrap().node;
+        (n.width, n.height)
+    };
+    let send = |engine: &mut CoreEngine, target: Target, request, value: &str| {
+        let post = engine.post_shown(
+            identity,
+            target.revision,
+            target.generation,
+            ShownInput::from(Event::Native {
+                target,
+                kind: NativeEvent::IntrinsicSize,
+                request,
+                value: value.into(),
+            }),
+        );
+        if post == Verdict::Queued {
+            engine.run()
+        } else {
+            post
+        }
+    };
+    let initial = target(&scene, toggle);
+    assert_eq!(size(&scene, toggle), (0., 0.));
+    assert_eq!(send(&mut engine, initial, 0, "61,28"), Verdict::Accepted);
+    apply_next(&mut engine, &mut scene);
+    assert_eq!(size(&scene, toggle), (61., 28.));
+    assert_eq!(send(&mut engine, initial, 0, "90,30"), Verdict::Dropped);
+    let mut stale = target(&scene, toggle);
+    stale.generation += 1;
+    assert_eq!(send(&mut engine, stale, 0, "90,30"), Verdict::Dropped);
+    assert_eq!(
+        send(&mut engine, target(&scene, label), 0, "90,30"),
+        Verdict::Dropped
+    );
+    for malformed in [
+        "",
+        "61",
+        "61,28,1",
+        "NaN,28",
+        "61,inf",
+        "-1,2",
+        "0,28",
+        "61,0",
+        &"7".repeat(65),
+    ] {
+        assert_eq!(
+            send(&mut engine, target(&scene, toggle), 0, malformed),
+            Verdict::AppRefused,
+            "{malformed}"
+        );
+    }
+    assert_eq!(
+        send(&mut engine, target(&scene, toggle), 1, "61,28"),
+        Verdict::AppRefused
+    );
+    apply_next(&mut engine, &mut scene);
+    assert_eq!(size(&scene, toggle), (61., 28.));
+    for (node, value, expected) in [
+        (fixed, "61,28", (82., 38.)),
+        (wide, "61,28", (122., 56.)),
+        (toggle, "71.5,32.25", (71.5, 32.25)),
+        (toggle, "0,0", (0., 0.)),
+    ] {
+        assert_eq!(
+            send(&mut engine, target(&scene, node), 0, value),
+            Verdict::Accepted
+        );
+        apply_next(&mut engine, &mut scene);
+        assert_eq!(size(&scene, node), expected);
+    }
+}
