@@ -622,7 +622,7 @@ extension SessionView {
       return
     }
 
-    if configureMacFieldView(view, id, node, snapshot, self, disabled, inert, testIds[id])
+    if configureMacFieldView(view, id, node, snapshot, self, disabled, inert, testIds[id], &fonts)
       || configureMacFormControlView(view, id, node, snapshot, self, disabled, inert, testIds[id])
     {
       // AppKit exposes the cell of a field or button, but the view of a switch or text area.
