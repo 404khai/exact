@@ -19,7 +19,7 @@ pub use catalog::IMAGE_NODES;
 pub use catalog::{AdmissionHost, CATALOGUE};
 pub mod baked;
 pub use code::{
-    clipboard_writer_required, derive_evaluation_order, native_action_entries,
+    clipboard_command, clipboard_writer_required, derive_evaluation_order, native_action_entries,
     resource_evaluation_order,
 };
 mod code;
