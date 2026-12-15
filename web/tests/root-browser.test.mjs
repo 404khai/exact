@@ -319,6 +319,41 @@ function seededPublication(site, edit) {
   };
 }
 
+test('product links and departing visits use the opening query', async () => {
+  const {buildPublication, servePublication} = await import('./bar-driver.mjs');
+  const build = await buildPublication();
+  let browser, server;
+  try {
+    ({server} = servePublication(build.site));
+    browser = await suiteBrowser();
+    const page = await browser.newPage();
+    await page.addInitScript(countDoors);
+    for (const query of ['storage', 'absent']) {
+      const entry = '/products/fold-box?category=' + query;
+      const list = '/products?category=' + query;
+      await page.goto(new URL(entry, server.url).href);
+      await page.waitForFunction(() => self.doors > 0, null, {timeout: 5000});
+      const link = page.getByTestId('product-return');
+      expect(await link.getAttribute('href')).toBe(list);
+      await page.getByTestId('cart-add').click();
+      await link.click();
+      await page.getByTestId('product-list').waitFor({state: 'attached', timeout: 5000});
+      expect(page.url()).toBe(new URL(list, server.url).href);
+      expect(await page.getByTestId('cart-badge').textContent()).toBe('Cart: 1');
+      const departure = await page.evaluate(() => navigation.entries().at(-2).getState().router.stack.at(-1));
+      expect(departure[2]).toBe(entry);
+      await page.goBack();
+      await page.getByTestId('product-detail').waitFor({timeout: 5000});
+      expect(page.url()).toBe(new URL(entry, server.url).href);
+      expect(await link.getAttribute('href')).toBe(list);
+    }
+  } finally {
+    await browser?.close();
+    server?.stop(true);
+    build.close();
+  }
+}, 120000);
+
 test('routed href fragments retain native anchor scrolling in the same document',async()=>{
   const dir=mkdtempSync(resolve(tmpdir(),'exact-root-fragments-'));let browser,server,mutate=s=>s;
   try{const site=resolve(dir,'site'),child=Bun.spawn(['cargo','test','-q','-p','exact-static-web','--test','root-full'],{cwd:root,env:{...process.env,CARGO_INCREMENTAL:'0',EXACT_ROOT_SITE:site},stdout:'inherit',stderr:'inherit'});expect(await child.exited).toBe(0);const table=JSON.parse(readFileSync(resolve(site,'routes.json'),'utf8'));const{documentFor}=await import('./routes-publication.mjs');
