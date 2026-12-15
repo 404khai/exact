@@ -860,6 +860,69 @@ fn motion(generation: u32, revision: u64, offset: f64) -> Event {
     Event::Observed { record, value }
 }
 
+#[cfg(exact_host_appkit)]
+#[test]
+fn scroll_coalesce_publishes_the_finished_position_while_the_next_is_queued() {
+    let h = harness(5, true, Seed::None);
+    let first = h.worker.post_scroll_or_wake(motion(1, 4, 120.)).unwrap();
+    h.entered.recv_timeout(Duration::from_secs(2)).unwrap();
+    let second = h.worker.post_scroll_or_wake(motion(1, 4, 240.)).unwrap();
+    assert_eq!(
+        h.worker.post_scroll_or_wake(motion(1, 4, 360.)).unwrap(),
+        second
+    );
+    for value in [1, 2] {
+        h.sibling
+            .send(Revision {
+                utf8: vec![value],
+                ..Revision::default()
+            })
+            .unwrap();
+    }
+    h.release.send(()).unwrap();
+    for (value, sequence) in [(1, first), (2, second)] {
+        h.wakes.recv_timeout(Duration::from_secs(2)).unwrap();
+        let shown = h.worker.drain();
+        assert_eq!(shown.revision_through, sequence);
+        assert_eq!(shown.revision.unwrap().unwrap().utf8, [value]);
+    }
+    assert_eq!(
+        h.log.try_iter().collect::<Vec<_>>(),
+        [
+            format!("{:?}", motion(1, 4, 120.)),
+            format!("{:?}", motion(1, 4, 360.))
+        ]
+    );
+}
+
+#[test]
+fn scroll_coalesce_keeps_a_different_batch_together() {
+    let target = exact_scene::Target::new(4, 7, 1);
+    let (record, value) = scroll_observation(1, 1, target, 40., 900., true);
+    for (next, barrier) in [
+        (motion(2, 5, 40.), false),
+        (motion(1, 3, 40.), false),
+        (Event::Observed { record, value }, false),
+        (motion(1, 5, 40.), true),
+        #[cfg(not(exact_host_appkit))]
+        (motion(1, 4, 40.), false),
+    ] {
+        let h = harness(5, true, Seed::None);
+        h.worker.post_scroll_or_wake(motion(1, 4, 20.)).unwrap();
+        h.entered.recv_timeout(Duration::from_secs(2)).unwrap();
+        let mut last = h.worker.post_scroll_or_wake(next).unwrap();
+        if barrier {
+            last = h.worker.post(Event::Back).unwrap();
+        }
+        h.sibling.send(Revision::default()).unwrap();
+        h.release.send(()).unwrap();
+        h.wakes.recv_timeout(Duration::from_secs(2)).unwrap();
+        let shown = h.worker.drain();
+        assert_eq!(shown.revision_through, last);
+        assert!(shown.revision.unwrap().is_some());
+    }
+}
+
 #[test]
 fn scroll_coalesce_keeps_publication_generations_apart() {
     let h = harness(4, true, Seed::None);
