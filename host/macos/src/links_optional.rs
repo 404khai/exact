@@ -572,9 +572,12 @@ func adoptAppRecycledViews(_ host: SessionView, _ detached: MacRecycledViews) {
 fn emit_router_and_href_links(selected: &SelectedPlan, swift: &mut String) {
     if selected.route_sheets && selected.captured.is_some() && !selected.origin {
         swift.push_str(include_str!("../swift/RouteOwners.swift"));
+        swift.push_str(include_str!("../swift/RoutePlacement.swift"));
     } else {
         swift.push_str(
             r#"struct AppRouteOwners {
+  @inline(__always) var hasMounts: Bool { false }
+  @inline(__always) func pane(_ id: UInt32, _ generation: UInt32) -> NSView? { nil }
   @inline(__always) func retainMounted(_ snapshot: Snapshot) {}
   @inline(__always) func retry(_ session: UnsafeMutableRawPointer) {}
 }

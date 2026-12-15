@@ -328,9 +328,25 @@ extension ExactMacAppDelegate {
     let paneWindow = NSWindow(
       contentRect: allocation, styleMask: [.titled], backing: .buffered, defer: true)
     paneWindow.isReleasedWhenClosed = false
-    let pane = NSView(frame: allocation)
+    let pane = AppRoutePane(frame: allocation)
     paneWindow.contentView = pane
     let parentInsets = host.additionalSafeAreaInsets
+    precondition(!host.attachRoute(owner, to: pane))
+    var completed = false
+    window.beginSheet(paneWindow) { _ in completed = true }
+    until("sheet attachment") { paneWindow.sheetParent === window }
+    precondition(host.attachRoute(owner, to: pane))
+    precondition(editor.window === paneWindow)
+    func attach(_ name: String, to content: AppRoutePane) {
+      let id = find(name)!
+      let key = ExactContentOwnerId(node: id, generation: host.snapshot!.node(id)!.generation)
+      let page = host.views[id]!
+      precondition(host.attachRoute(key, to: content))
+      host.routeOwners.update(host, key, content: content, cover: true)
+      host.take()
+      until("page allocation") { page.bounds.size == content.bounds.size }
+      precondition(page.superview === content && page.frame.origin == .zero)
+    }
     func checkEdges(_ top: CGFloat, _ size: CGSize) {
       until("local top \(top) in \(size)") {
         guard let local = host.snapshot?.node(find("local-top")!),
@@ -354,6 +370,7 @@ extension ExactMacAppDelegate {
       precondition(pane.safeAreaInsets.top == local)
       report(pane)
       checkEdges(local, allocation.size)
+      precondition(editor.superview === pane && editor.window === paneWindow)
       let revision = host.snapshot!.header.revision
       precondition(host.routeOwners.update(host, owner, content: pane, cover: true) == 0)
       host.take()
@@ -365,12 +382,12 @@ extension ExactMacAppDelegate {
     checkEdges(pane.safeAreaInsets.top, allocation.size)
     var stale = owner
     stale.generation &+= 1
+    precondition(!host.detachRoute(stale, from: pane))
+    precondition(!host.attachRoute(stale, to: pane))
     precondition(host.routeOwners.update(host, stale, content: nil, cover: true) == 0)
     host.take()
     checkEdges(pane.safeAreaInsets.top, allocation.size)
-    report(nil)
-    checkEdges(host.safeAreaInsets.top, host.bounds.size)
-    paneWindow.close()
+    precondition(editor.superview === pane)
     func labels() -> [String] { window.toolbar?.items.map(\.label) ?? [] }
     precondition(labels().contains("Save"), "missing sheet action \(labels())")
     precondition(host.performAccessiblePress(find("choose")!))
@@ -379,12 +396,44 @@ extension ExactMacAppDelegate {
       fatalError("covered modal page hidden=\(editor.isHidden), toolbar \(labels())")
     }
     let address = mounted("address")!
+    let addressKey = ExactContentOwnerId(
+      node: find("address")!, generation: host.snapshot!.node(find("address")!)!.generation)
+    let pixel = mounted("pixel")!
+    let beforeMove = pixel.frame
+    let scale = PixelGrid(scale: host.textScale)
+    let localX = scale.snap(0.3125)
+    precondition(
+      beforeMove.minX != localX,
+      "need fractional offset \(address.frame) \(beforeMove) \(host.textScale)")
+    precondition(host.attachRoute(addressKey, to: pane))
+    precondition(pixel.frame.minX == localX, "old pixel origin after attach")
+    precondition(host.detachRoute(addressKey, from: pane))
+    precondition(pixel.frame == beforeMove, "sheet pixel origin after detach")
+    attach("address", to: pane)
+    precondition(editor.isHidden && editor.superview === pane)
     precondition(labels().contains("Back"))
     precondition(host.performAccessiblePress(find("confirm-link")!))
     until("nested sheet") { mounted("confirmation") != nil }
+    let innerFrame = NSRect(x: 0, y: 0, width: 272, height: 172)
+    let inner = NSWindow(
+      contentRect: innerFrame, styleMask: [.titled], backing: .buffered, defer: true)
+    inner.isReleasedWhenClosed = false
+    let nested = AppRoutePane(frame: innerFrame)
+    inner.contentView = nested
+    var childDone = false
+    paneWindow.beginSheet(inner) { _ in childDone = true }
+    until("nested attachment") { inner.sheetParent === paneWindow }
+    attach("confirmation", to: nested)
+    precondition(!host.attachRoute(owner, to: nested))
+    precondition(!host.detachRoute(owner, from: nested))
+    precondition(address.superview === pane && editor.superview === pane)
     precondition(labels() == ["Close"], "nested sheet toolbar \(labels())")
     precondition(host.performNavigationBack())
     until("restore address") { find("confirmation") == nil }
+    paneWindow.endSheet(inner)
+    until("nested dismissal") { childDone }
+    inner.close()
+    precondition(address.superview === pane && editor.superview === pane)
     precondition(mounted("address") === address && labels().contains("Accept") && editor.isHidden)
     precondition(host.performAccessiblePress(find("lock")!))
     until("disabled modal Back") { appToolbarBack(host)?.enabled == false }
@@ -399,6 +448,15 @@ extension ExactMacAppDelegate {
     precondition(host.performNavigationBack())
     until("restore sheet") { find("address") == nil && !editor.isHidden }
     precondition(mounted("editor") === editor && labels().contains("Save"))
+    precondition(editor.superview === pane && editor.window === paneWindow)
+    checkEdges(pane.safeAreaInsets.top, allocation.size)
+    precondition(host.detachRoute(owner, from: pane))
+    report(nil)
+    checkEdges(host.safeAreaInsets.top, host.bounds.size)
+    precondition(editor.window === window)
+    window.endSheet(paneWindow)
+    until("sheet dismissal") { completed }
+    paneWindow.close()
     precondition(host.performNavigationBack())
     until("close sheet") { find("editor") == nil && !list.isHiddenOrHasHiddenAncestor }
     print("Checked list navigation, window cover, toolbar clearance, overlay hits and Back")
