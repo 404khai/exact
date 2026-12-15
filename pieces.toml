@@ -398,6 +398,7 @@ grow = [
   [21, "Locate unsupported translation calls and locale catalogs in host admission findings."],
   [14, "Report unavailable build hosts as environment findings with the setup reason."],
   [1, "Report the rejected distribution profile on build and push."],
+  [7, "Locate rejected Contract tools at their declared names."],
 ]
 
 [[piece]]
@@ -3179,6 +3180,7 @@ grow = [
   [27, "Start Tab traversal from the Mac window and content view while preserving app key handlers (LLP 1252 D3)."],
   [16, "Visit shared ancestors once per button search state in Mac view updates (LLP 1253.000 D1)."],
   [26, "Fit native button bezels to large titles and symbols and reserve the full symbol height (LLP 1258.003 D1)."],
+  [10, "Report the size of a retained image to each new generation without redrawing matching pixels (LLP 1252 section 8)."],
 ]
 
 [[piece]]
