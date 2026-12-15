@@ -1742,6 +1742,7 @@ grow = [
   [14, "Place AppKit split entries at their physical column origin. LLP 1212.003 D1."],
   [30, "Omit plain passive boxes from display metadata and detect opacity changes across missing rows (LLP 1211 D3)."],
   [107, "Reserve only retained keyed bindings and omit blank ordinary properties from section records (LLP 1190 C3 and C4)."],
+  [17, "Select computed z-index and read signed paint levels or auto in generated products (LLP 1190 C7)."],
 ]
 
 [[piece]]
