@@ -178,6 +178,9 @@ pub(crate) fn product_refusals(plan: &Plan, has_canvas: bool, has_world: bool) -
     if has_canvas && crate::selection::native(plan, "Switch") {
         refusals.push("a switch control alongside a Canvas 2D drawer".into());
     }
+    if has_canvas && crate::selection::native(plan, "Date") {
+        refusals.push("a date input alongside a Canvas 2D drawer".into());
+    }
     if has_canvas && exact_core_link::plan_uses_video(plan) {
         refusals.push("plans combining Canvas and <video> are not yet supported on Apple".into());
     }
@@ -274,7 +277,15 @@ pub fn check_ios_plan(
     let select_control = crate::selection::select_control(plan, canvas, false);
     let slider = crate::selection::slider(plan, canvas, false);
     let switch_control = crate::selection::switch_control(plan, canvas, false);
-    check_uikit_nodes(plan, select_control, slider, switch_control, &mut refusals);
+    let date_picker = !canvas && crate::selection::native(plan, "Date");
+    check_uikit_nodes(
+        plan,
+        select_control,
+        slider,
+        switch_control,
+        date_picker,
+        &mut refusals,
+    );
     if !check_links {
         return refusals.is_empty().then_some(()).ok_or(refusals);
     }
@@ -288,6 +299,7 @@ pub fn check_ios_plan(
         || select_control
         || slider
         || switch_control
+        || date_picker
         || plan
             .bindings
             .iter()
@@ -693,6 +705,7 @@ fn check_uikit_nodes(
     select_control: bool,
     slider: bool,
     switch_control: bool,
+    date_picker: bool,
     refusals: &mut Vec<IosAdmissionRefusal>,
 ) {
     // UIKit (`Host::Uikit`) does not present certain form controls, ARIA roles (`scene/tables/scene.json`),
@@ -749,6 +762,7 @@ fn check_uikit_nodes(
                             exact_scene::Kind::Select => select_control,
                             exact_scene::Kind::Range => slider,
                             exact_scene::Kind::Switch => switch_control,
+                            exact_scene::Kind::Date => date_picker,
                             _ => return k.presented(exact_scene::Host::Uikit),
                         };
                         native_role = Some(k.role());

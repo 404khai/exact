@@ -35,6 +35,7 @@ impl CapturedInputs {
             || crate::selection::native(plan, "Field")
             || crate::selection::native(plan, "Range")
             || crate::selection::native(plan, "Switch")
+            || crate::selection::native(plan, "Date")
             || exact_core_link::plan_uses_native_views(plan)
             || exact_core_link::plan_uses_refresh(plan)
             || plan.handlers.iter().any(|h| {
@@ -441,6 +442,18 @@ impl DialogEntries {
             );
         }
     }
+}
+
+#[test]
+fn date_picker_in_a_scroll_without_handlers_needs_shown_input() {
+    let plan = contract::compile(
+        "component App:\n  view:\n    scroll height=120:\n      input type=\"date\" aria-label=\"Due\"\n",
+    )
+    .unwrap();
+    let scroll = crate::selection::native(&plan, "Scroll");
+    assert!(scroll && plan.handlers.is_empty());
+    let captured = CapturedInputs::for_plan(&plan, false, scroll, false, false).unwrap();
+    assert!(captured.shown);
 }
 
 #[test]
@@ -1145,8 +1158,8 @@ mod field_observation_selection {
             "bool {NATIVE}(void *, const ExactSceneTarget *, const ExactShownIdentity *"
         )));
         assert!(canvas_call.contains(&format!("{NATIVE}(")));
-        assert!(FIELD_SWIFT.contains("textInputFocus(field, SceneNativeEvent.focus)"));
-        assert!(FIELD_SWIFT.contains("textInputFocus(field, SceneNativeEvent.blur)"));
+        assert!(FIELD_SWIFT.contains("textInputFocus(input, SceneNativeEvent.focus)"));
+        assert!(FIELD_SWIFT.contains("textInputFocus(input, SceneNativeEvent.blur)"));
         let plan_source = r#"component App
   state text = ""
   action edit(value: string)

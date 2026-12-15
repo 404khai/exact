@@ -19,6 +19,35 @@ fn compile_ios_plan(source: &str) -> (tempfile::TempDir, exact_plan::Plan) {
 }
 
 #[test]
+fn date_picker_admits_a_controlled_date_and_refuses_canvas() {
+    let source = r#"component App:
+  state day = "2024-02-29"
+  action choose(v: string):
+    day = v
+  view:
+    main:
+      input type="date" value=day input=choose change=choose aria-label="Sample date"
+"#;
+    let (dir, plan) = compile_ios_plan(source);
+    admit_ios_plan(&plan, dir.path(), false).unwrap();
+    check_ios_plan(&plan, dir.path(), false, false).unwrap();
+
+    let (_, canvas) = compile_ios_plan(&format!(
+        "{source}      canvas surface=rectangle(20,\"#14954a\") width=40 height=32\n"
+    ));
+    let drawers = crate::root().join("apple/tool/tests/canvas/resident");
+    let refusals = admit_ios_plan(&canvas, &drawers, false).unwrap_err();
+    assert_eq!(
+        refusals[0].key.as_deref(),
+        Some("host.ios.unpresented-control.date")
+    );
+    assert_eq!(refusals[0].nodes, [NodesId(1)]);
+    assert!(product_refusals(&canvas, true, false)
+        .iter()
+        .any(|r| r.contains("date")));
+}
+
+#[test]
 fn select_uses_the_native_control_catalogue_during_admission() {
     let (dir, plan) = compile_ios_plan(
         r#"component App:
@@ -336,9 +365,7 @@ fn refuses_uikit_unpresented_popovers_and_admits_alertdialog_close_and_dialogs()
         "orphan literal popovertarget alongside dynamic alertdialog ID must be refused"
     );
 
-    // Unpresented form controls outside checkbox/range/radio (date, file, time, datetime-local) are also refused.
     for (ty, expected_key) in [
-        ("date", "host.ios.unpresented-control.date"),
         ("time", "host.ios.unpresented-control.time"),
         (
             "datetime-local",

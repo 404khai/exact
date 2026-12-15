@@ -1,0 +1,25 @@
+use super::SwiftHooks;
+use std::fmt::Write;
+
+impl SwiftHooks {
+    pub(super) fn emit_control_hooks(&self, out: &mut String) {
+        if self.select_control {
+            let deliver = if self.captured_shown || self.canvas_field_events {
+                "guard let shown = snapshot.shown(target) else { return }; var t = shown.target; var queued = false; let ok = Array(value.utf8).withUnsafeBufferPointer { exact_session_text(session, &t, shown.authority.raw, $0.baseAddress, $0.count, &queued) }; if !ok { refuse(sessionError()) }; if queued { runPosted(shown: true) }"
+            } else {
+                "var t = target; let ok = Array(value.utf8).withUnsafeBufferPointer { exact_session_text(session, &t, $0.baseAddress, $0.count) }; if !ok { refuse(sessionError()) }; runPosted()"
+            };
+            let _ = writeln!(
+                out,
+                "@MainActor @inline(__always) func selectViewType(_ view: SessionView) -> UIView.Type? {{ SceneSelect.self }}\n                 @MainActor @inline(__always) func makeSelectViewHook(_ view: SessionView, _ type: UIView.Type) -> UIView? {{ guard type == SceneSelect.self else {{ return nil }}; let s = SceneSelect(type: .system); s.host = view; return s }}\n                 @MainActor @inline(__always) func selectFaceHook(_ view: SessionView, _ id: UInt32) {{ view.syncSelectFace(id) }}\n                 @MainActor @inline(__always) func resetRecycledSelectHook(_ view: SessionView, _ child: UIView) {{ view.resetRecycledSelect(child) }}\n                 extension SessionView {{ func deliverSelectValue(_ id: UInt32, _ value: String) {{ guard let session, let snapshot, let n = snapshot.node(id), !snapshot.inert(n.node), n.flags & SceneFlag.disabled == 0 else {{ return }}; let target = ExactSceneTarget(revision: snapshot.header.revision, node: n.node, generation: n.generation); {deliver} }} }}"
+            );
+        }
+        if self.date_picker {
+            out.push_str(
+                "@MainActor @inline(__always) func datePickerType(_ view: SessionView) -> UIView.Type? { SceneDatePicker.self }\n\
+                 @MainActor @inline(__always) func datePickerFace(_ view: SessionView, _ id: UInt32) { view.syncDatePicker(id) }\n\
+                 @MainActor @inline(__always) func isDatePicker(_ view: SessionView, _ child: UIView) -> Bool { child is SceneDatePicker }\n",
+            );
+        }
+    }
+}

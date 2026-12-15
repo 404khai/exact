@@ -1,0 +1,80 @@
+#![cfg(target_os = "macos")]
+
+use exact_apple_tool::build::{self, Options};
+use std::{fs, process::Command};
+
+#[test]
+fn date_picker_release_links_only_for_date_inputs() {
+    let dir = tempfile::tempdir().unwrap();
+    let source = dir.path().join("app.contract");
+    fs::write(&source, r#"component App:
+  state day = "2024-02-29"
+  action choose(v: string):
+    day = v
+  view:
+    input type="date" value=day min="2024-01-01" max="2024-12-31" input=choose change=choose aria-label="Sample date"
+"#).unwrap();
+    for (name, entry, selected) in [
+        (
+            "date-plain",
+            exact_apple_tool::root().join("apps/hello/app.contract"),
+            false,
+        ),
+        ("date-control", source, true),
+    ] {
+        build::compile_app_from(
+            Options {
+                simulator: false,
+                development: false,
+                reference: false,
+            },
+            name,
+            &entry,
+        )
+        .unwrap();
+        let obj = build::product_directory("compile-only")
+            .join(format!("device-{name}-release/ExactHello.o"));
+        let nm = Command::new("xcrun").arg("nm").arg(&obj).output().unwrap();
+        assert!(nm.status.success());
+        let symbols = String::from_utf8(nm.stdout).unwrap();
+        for symbol in ["UIDatePicker", "SceneDatePicker"] {
+            assert_eq!(symbols.contains(symbol), selected, "{name}: {symbol}");
+        }
+    }
+}
+
+#[test]
+fn date_picker_round_trips_iso_days_without_feedback() {
+    let dir = tempfile::tempdir().unwrap();
+    let source = dir.path().join("main.swift");
+    let picker =
+        fs::read_to_string(exact_apple_tool::root().join("apple/swift/DatePicker.swift")).unwrap();
+    fs::write(
+        &source,
+        picker.replace("import UIKit", include_str!("DatePickerHarness.swift")),
+    )
+    .unwrap();
+    let binary = dir.path().join("date-test");
+    assert!(Command::new("xcrun")
+        .arg("swiftc")
+        .arg(&source)
+        .arg("-o")
+        .arg(&binary)
+        .status()
+        .unwrap()
+        .success());
+    for zone in [
+        "America/Los_Angeles",
+        "Pacific/Kiritimati",
+        "Pacific/Pago_Pago",
+    ] {
+        assert!(
+            Command::new(&binary)
+                .env("TZ", zone)
+                .status()
+                .unwrap()
+                .success(),
+            "{zone}"
+        );
+    }
+}

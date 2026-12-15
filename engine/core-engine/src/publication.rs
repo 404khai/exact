@@ -1138,7 +1138,11 @@ impl<const SELECT: u32> Sites<SELECT> {
         let mut fields = row
             .display_fields(
                 kind == Kind::Text,
-                matches!(kind, Kind::Field | Kind::Select),
+                matches!(kind, Kind::Field | Kind::Select)
+                    || (cfg!(all(
+                        exact_native,
+                        any(not(exact_core_product), exact_date_input)
+                    )) && kind == Kind::Date),
             )
             .map_err(fault)?;
         if kind == Kind::Text
