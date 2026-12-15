@@ -2011,6 +2011,10 @@ If a dense list needs to extend the buffer during a fast movement,
 doing all the work in one refill can delay the rows needed first.
 Away from the ends, Core can spread the growth across two movements
 while keeping the next two steps covered within the lead limit.
+As a dense list slows into an edge, keep the measured rows that fit in
+the clipped part of the three-step buffer. A return can accelerate before
+the worker replies. Carry the reserve forward for up to three current
+steps and release it as movement slows (LLP 1190 C10).
 AppKit continues to report the actual clip position.
 
 The mail test holds the quiet interval fixed near the end of the list.
