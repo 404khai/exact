@@ -684,3 +684,20 @@ fn press_migration_refuses_the_conflicting_paint_in_the_authored_file() {
         assert_eq!((error.span.line, error.span.col), (row as u32 + 1, col));
     }
 }
+
+#[test]
+fn action_calls_named_like_test_steps_migrate_their_arguments() {
+    let source = r#"component App:
+  state busy = false
+  state ready = true
+  action press(enabled: bool):
+    busy = enabled
+  action toggle:
+    press(ready || !busy)
+  view:
+    text "press or tap"
+"#;
+    let old = source.replace("ready || !busy", "ready or not busy");
+    assert_eq!(migrate(&old).unwrap(), source);
+    assert_eq!(migrate(source).unwrap(), source);
+}
