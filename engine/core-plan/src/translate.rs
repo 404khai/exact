@@ -172,7 +172,9 @@ fn binding_in<const SELECT: u32>(
                 Value::Str(s) => {
                     let raw = plan.str(s);
                     let named = links.theme.and_then(|t| {
-                        if t.contextual {
+                        if id == StylePropId::FIELD_SIZING {
+                            None
+                        } else if t.contextual {
                             (t.colour)(plan, raw)
                         } else if id == StylePropId::COLOR {
                             (t.colour)(plan, raw)

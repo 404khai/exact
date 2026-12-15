@@ -99,7 +99,7 @@ fn content_sized_textarea_publishes_the_editors_height_in_the_edit_revision() {
     draft = v
   view:
     column align-items="flex-start":
-      textarea aria-label="Composer" width="100%" font-size=16 min-height=20 max-height=58 field-sizing="content" value=draft input=edit placeholder="One\nTwo\nThree"
+      textarea aria-label="Composer" width="100%" font-size=16 min-height=20 max-height=58 value=draft input=edit placeholder="One\nTwo\nThree" field-sizing="content"
       text "After" font-size=16
 "#;
     let plan = contract::compile(source).unwrap();
@@ -140,6 +140,46 @@ fn content_sized_textarea_publishes_the_editors_height_in_the_edit_revision() {
     let kids = &scene.item(scene.tables().roots[0]).unwrap().children;
     assert_eq!(scene.item(kids[0]).unwrap().node.height, 58.);
     assert_eq!(scene.item(kids[1]).unwrap().node.y, 58.);
+}
+
+#[cfg(exact_native)]
+#[test]
+fn content_sizing_measures_a_saved_value_when_a_region_opens() {
+    let dir = tempfile::tempdir().unwrap();
+    let entry = dir.path().join("app.contract");
+    std::fs::write(
+        dir.path().join("app.forma"),
+        "forma palette\n\ntheme\n  content = light-dark(#FFFFFF, #222222)\n",
+    )
+    .unwrap();
+    std::fs::write(&entry, r#"component App:
+  state visible = false
+  state draft = "A\nB"
+  action open:
+    visible = true
+  action edit(v: string):
+    draft = v
+  view:
+    column align-items="flex-start" background-color="content":
+      button "Open" press=open
+      if visible:
+        textarea aria-label="Composer" value=draft input=edit field-sizing="content" rows=1 width="100%" padding=0 font-size=16
+"#).unwrap();
+    let plan = contract::compile_path(&entry).unwrap();
+    let mut inputs = host(sample(80.));
+    inputs.column = exact_core_plan::StyleColumn::Ios;
+    let mut engine = exact_core_engine::CoreEngine::new(plan, 1, inputs).unwrap();
+    engine.open("/").unwrap();
+    let mut scene = Snapshot::default();
+    let ack = received(&mut engine, &mut scene);
+    assert_eq!(engine.acknowledge(ack), Verdict::Accepted);
+    let root = scene.tables().roots[0];
+    let node = scene.item(root).unwrap().children[0];
+    assert_eq!(engine.post(Event::Press { node }), Verdict::Queued);
+    assert_eq!(engine.run(), Verdict::Accepted);
+    received(&mut engine, &mut scene);
+    let field = scene.item(root).unwrap().children[1];
+    assert_eq!(scene.item(field).unwrap().node.height, 32.);
 }
 
 #[cfg(exact_native)]

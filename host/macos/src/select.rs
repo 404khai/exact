@@ -38,6 +38,7 @@ pub struct SelectedPlan {
     pub recipient_fields: bool,
     pub markdown_editor: bool,
     pub textarea: bool,
+    pub growing_textarea: bool,
     pub form_controls: bool,
     pub tab_strips: bool,
     pub radio_strips: bool,
@@ -423,7 +424,9 @@ pub(crate) fn select_with_modules(
             .nodes
             .iter()
             .any(|node| exact_core_plan::suppress_focus_ring::<{ u32::MAX }>(plan, &node));
+    let growing_textarea = selection::growing_textarea(plan);
     let native_hints = native_views
+        || growing_textarea
         || focus_ring_override
         || markdown_editor
         || selection::native_hints(plan)
@@ -640,6 +643,7 @@ pub(crate) fn select_with_modules(
         recipient_fields: text_input_has(PropId::Multiple),
         markdown_editor,
         textarea,
+        growing_textarea,
         form_controls,
         tab_strips: plan_uses_segments(plan, "tablist", "tab", PropId::AccessibilitySelected),
         radio_strips: plan_uses_segments(plan, "radiogroup", "radio", PropId::AccessibilityChecked),
@@ -782,6 +786,7 @@ pub(crate) fn dynamic_dev_selection(minimum_os: &str) -> SelectedPlan {
         recipient_fields: true,
         markdown_editor: true,
         textarea: true,
+        growing_textarea: true,
         form_controls: true,
         tab_strips: true,
         radio_strips: true,

@@ -292,6 +292,21 @@ pub enum Field {
 const _: () = assert!(core::mem::size_of::<Field>() == 4);
 
 impl Field {
+    /// A controlled editor projects its value and placeholder into layout only
+    /// after its literal sizing mode is known, in both static and keyed mounts.
+    pub fn push_binding<T>(self, fields: &mut Vec<T>, binding: T) {
+        if cfg!(exact_native)
+            && matches!(
+                self,
+                Self::Style(crate::style_ir::StylePropId::FIELD_SIZING, _)
+            )
+        {
+            fields.insert(0, binding);
+        } else {
+            fields.push(binding);
+        }
+    }
+
     pub fn border(ordinal: u16, p: crate::style_ir::StylePropId, written: bool) -> Option<Self> {
         if p.border_width_side().is_none() && p.border_style_side().is_none() {
             return None;

@@ -90,6 +90,9 @@ pub fn fixed_literal<'p>(p: &'p Plan, name: &str) -> Option<&'p str> {
 /// A text colour, font family, scalar or shadow naming a fixed theme entry, as the entry's value.
 pub fn themed(p: &Plan, field: Field, v: Value) -> Value {
     match field {
+        // Admission fixes this mode to a literal keyword, even when the
+        // document also has a colour named "content".
+        Field::Style(StylePropId::FIELD_SIZING, _) => v,
         Field::Style(StylePropId::COLOR, _) => match v.as_str().and_then(|name| colour(p, name)) {
             Some(value) => Value::str(value),
             None => v,
@@ -136,6 +139,9 @@ pub fn any_token<'p>(p: &'p Plan, name: &str) -> Option<&'p str> {
 
 /// Resolve any style field whose value names a theme entry (for contextual/development hosts).
 pub fn themed_full(p: &Plan, field: Field, v: Value) -> Value {
+    if matches!(field, Field::Style(StylePropId::FIELD_SIZING, _)) {
+        return v;
+    }
     if matches!(field, Field::Style(..) | Field::HostStyle(..)) {
         if let Some(resolved) = v.as_str().and_then(|name| any_token(p, name)) {
             return Value::str(resolved);
