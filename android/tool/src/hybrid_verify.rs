@@ -1123,6 +1123,7 @@ pub(crate) fn verify_hybrid_with(
     } else if let Some(app) = options.app_dir.as_deref() {
         routes = exact_module_schema::local::protocol_routes(app)?;
     }
+    crate::native_views::protocol::validate(&decoded_plan, &routes)?;
     {
         let plan = &decoded_plan;
         let needs_vectors = exact_core_link::plan_uses_vectors(plan);

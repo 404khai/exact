@@ -416,7 +416,6 @@ fn build_compiled(
         && !selected.origin
         && !selected.worlds
         && !config.store
-        && !selected.archive_plan.clipboard_writer
         && launch_sources.is_empty()
         && delivery_json.is_none()
         && packages.can_reuse_host();
@@ -718,6 +717,7 @@ fn build_compiled(
     )
     .map_err(|e| format!("query macOS Swift compiler: {e:?}"))?;
     let mut clipboard_args = Vec::new();
+    let mut clipboard_links = Vec::new();
     if selected.archive_plan.clipboard_writer {
         exact_apple_tool::build::clipboard::attach(
             &work_dir,
@@ -725,6 +725,7 @@ fn build_compiled(
             &swift_triple,
             &work_dir,
             &mut clipboard_args,
+            reuse_host.then_some(&mut clipboard_links),
         )
         .map_err(|e| format!("compile macOS clipboard adapter: {e:?}"))?;
         swift_sources.push(ws.join("apple/clipboard/ClipboardCommands.swift"));
@@ -833,6 +834,7 @@ fn build_compiled(
             "_exact_apple_origin_start",
         ]));
     }
+    swift_args.extend(clipboard_links);
     swift_args.extend(package_links);
     swift_args.push(clock_o.display().to_string());
     swift_args.push(archive.display().to_string());

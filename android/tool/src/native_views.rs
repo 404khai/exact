@@ -208,6 +208,7 @@ pub fn stage_android_native_views(
     let mut sources = 0;
     let has_views = exact_core_link::plan_uses_native_views(plan);
     let routes = local::protocol_routes(app)?;
+    protocol::validate(plan, &routes)?;
     let has_local = packages.values().any(|id| id.starts_with("local/"));
     if !has_views && !has_local && routes.is_empty() {
         return Ok(0);
