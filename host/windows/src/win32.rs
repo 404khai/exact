@@ -1,6 +1,6 @@
 //! The window thread owns the STA and posts input, including during native
 //! move and resize loops. It neither calls the engine nor borrows its state.
-use crate::{dispatch_layers, Animation, Frame, Held, Host, Input, Quad};
+use crate::{dispatch_composed, dispatch_layers, Animation, Frame, Held, Host, Input, Quad};
 use exact_plan::Plan;
 use std::{
     ptr::{null, null_mut},
@@ -323,16 +323,11 @@ fn engine(
             if let Input::Size(w, h) = input {
                 minimized = w == 0 || h == 0;
             }
-            let running = match (&mut app.animation, &mut batch) {
-                (Some(animation), Some(batch)) => animation.dispatch(
-                    &mut host,
-                    input,
-                    start.elapsed(),
-                    &mut spare,
-                    batch,
-                    &show,
-                )?,
-                _ => dispatch_layers(&mut host, input, &mut spare, batch.as_mut(), &show)?,
+            let running = if let Some(batch) = &mut batch {
+                let animation = app.animation.as_mut().map(|a| (a, start.elapsed()));
+                dispatch_composed(&mut host, input, &mut spare, batch, animation, &show)?
+            } else {
+                dispatch_layers(&mut host, input, &mut spare, None, &show)?
             };
             if !running {
                 break;

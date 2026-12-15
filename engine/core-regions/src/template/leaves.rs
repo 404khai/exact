@@ -80,7 +80,8 @@ impl Styles<'_> {
         scope: &mut dyn Scope,
         item: &Value,
         index: usize,
-        fields: &mut [(Field, Option<Value>)],
+        fields: &[(Field, Option<Value>)],
+        values: &mut Vec<f64>,
     ) -> Result<bool, Trap> {
         if fields.len() != self.fields.len() {
             return Ok(false);
@@ -95,15 +96,16 @@ impl Styles<'_> {
                 .scratch
                 .run(body, p, &mut frame)
                 .map_err(|e| e.at(ReadSite::Binding(*bid)))?;
-            if !matches!(value, Value::Number(_)) {
+            let Value::Number(number) = exact_core_eval::one_nan(value) else {
                 return Ok(false);
-            }
-            fields[i].1 = Some(exact_core_eval::one_nan(value));
+            };
+            values.push(number);
         }
         Ok(true)
     }
 
-    pub fn bindings(&self) -> usize {
-        self.dynamic.len()
+    /// The order of the numbers appended by each successful refresh.
+    pub fn bindings(&self) -> impl ExactSizeIterator<Item = (usize, Field)> + '_ {
+        self.dynamic.iter().map(|&i| (i, self.fields[i].0))
     }
 }

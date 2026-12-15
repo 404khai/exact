@@ -747,6 +747,18 @@ at commit. A refused turn keeps the previous group. Compare replayed
 pixels with ordinary layout across clipping and a fractional move
 (`seeded_contract_motion_tracks_layout_and_reverts_whole_groups`).
 
+Stage one number per dynamic binding in row order. Keep an independent
+read set for a row only if its subscriptions change. An empty set may
+reuse storage across rows, never a previous read. Materialize fields
+from the original rows and staged numbers on the ordinary path.
+For two moving axes, growing a group from 8 to 256 boxes adds at most
+four allocations and 32 bytes per added row in the second turn
+(`projected_numeric_updates_share_storage_across_rows`). A fixed axis
+stays at its original coordinate. If even the last displacement exceeds
+the signed 16-bit range, every field and computed style must agree with
+ordinary publication on this turn and the next
+(`projected_single_axis_restores_every_row_on_a_late_overflow`).
+
 A window may separate the reads of a direct style binding from the
 other reads of its row. Choose at most one such binding per mounted row,
 before any other cell is read and outside arms with local initializers.

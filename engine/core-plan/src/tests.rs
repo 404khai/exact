@@ -528,11 +528,19 @@ component App:
         let apple = matches!(host, AdmissionHost::UIKit | AdmissionHost::AppKit);
         if !apple {
             assert!(matches!(lookup("style.transition"), Some(Lower::Metadata)));
-            assert!(expected.remove("style.background_image"));
-            assert!(lookup("style.background_image").is_none());
+            for key in ["style.background_image", "style.field_sizing"] {
+                assert!(expected.remove(key), "{key}");
+                assert!(lookup(key).is_none(), "{key}");
+            }
         } else {
             expected.extend(pan.map(String::from));
             assert!(matches!(lookup("style.transition"), Some(Lower::Paint(_))));
+            assert!(matches!(
+                lookup("style.field_sizing"),
+                Some(Lower::Style(
+                    exact_core::style_ir::StylePropId::FIELD_SIZING
+                ))
+            ));
         }
         if host == AdmissionHost::Portable {
             for key in [
@@ -554,17 +562,11 @@ component App:
                 lookup("style.press_haptic"),
                 Some(Lower::Metadata)
             ));
-            for key in ["style.filter", "style.field_sizing", "style.control_size"] {
+            for key in ["style.filter", "style.control_size"] {
                 assert!(expected.remove(key), "{key}");
                 assert!(lookup(key).is_none(), "{key}");
             }
         } else {
-            assert!(matches!(
-                lookup("style.field_sizing"),
-                Some(Lower::Style(
-                    exact_core::style_ir::StylePropId::FIELD_SIZING
-                ))
-            ));
             assert!(matches!(
                 lookup("style.control_size"),
                 Some(Lower::Style(
@@ -574,6 +576,10 @@ component App:
         }
         if host != AdmissionHost::AppKit {
             assert!(expected.remove("style.caret_color"));
+            assert!(expected.remove("style.resize"));
+            assert!(lookup("style.resize").is_none());
+        } else {
+            assert!(matches!(lookup("style.resize"), Some(Lower::Metadata)));
         }
         if !apple {
             for edge in ["top", "right", "bottom", "left"] {

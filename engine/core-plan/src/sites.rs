@@ -354,7 +354,11 @@ pub(super) fn editor_sizing(
     {
         return false;
     }
-    match crate::direct(plan.code(binding.expr), Opcode::Str).map(|s| plan.str(StrId(s))) {
+    let value = crate::direct(plan.code(binding.expr), Opcode::Str).map(|s| plan.str(StrId(s)));
+    if binding.id == crate::vocab::StyleId::Resize as u16 {
+        return value == Some("none");
+    }
+    match value {
         Some("fixed") => true,
         Some("content") => {
             node.bindings

@@ -115,7 +115,8 @@ pub(crate) fn lookup_for(key: &str, uikit: bool, host: crate::AdmissionHost) -> 
     let apple = uikit || host == crate::AdmissionHost::AppKit;
     match key {
         "style.transition" if !apple => Some(Metadata),
-        "style.field_sizing" if !uikit => None,
+        "style.field_sizing" if !apple => None,
+        "style.resize" if host != crate::AdmissionHost::AppKit => None,
         "style.background_image" if !apple => None,
         "style.layout_transition" | "style.rotate" | "style.rotate_axis"
             if !apple && host != crate::AdmissionHost::AndroidCanvas =>

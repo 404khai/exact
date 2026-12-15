@@ -1132,11 +1132,12 @@ fn inspect_rows<const DATA: bool, const SELECT: u32>(
                 refuse(location, "value.style.control_size".into());
             }
             if b.kind == BindingKind::Style
-                && b.id == exact_schema::StyleId::FieldSizing as u16
-                && native_tables::uikit_scene(host, links.style_column)
+                && (b.id == exact_schema::StyleId::FieldSizing as u16
+                    || b.id == exact_schema::StyleId::Resize as u16)
+                && bindings[id.0 as usize].rule.is_some()
                 && !sites::editor_sizing(p, &n, &b)
             {
-                refuse(location, "value.style.field_sizing".into());
+                refuse(location, format!("value.{}", bindings[id.0 as usize].name));
             }
             if bindings[id.0 as usize].check_press_target
                 && (name != Some("Text") || crate::has_press_action(p, &n))

@@ -204,7 +204,7 @@ fn check_pairs_unsupported_bindings_with_their_own_repairs() {
     let source = r#"component App:
   view:
     column wakelock="screen" orientationlock="current":
-      textarea aria-label="Message" field-sizing="content"
+      textarea aria-label="Message" field-sizing="content" resize="vertical"
       button "Save" -exact-control-size="small"
       list virtualized=true height=100 scroll-start="end":
         for i in range(80) key=i:
@@ -237,7 +237,7 @@ fn check_pairs_unsupported_bindings_with_their_own_repairs() {
             );
         }
         for (key, spelling, hint) in [
-            if host == "ios" {
+            if matches!(host, "ios" | "macos") {
                 (
                     "value.style.field_sizing",
                     "field-sizing",
@@ -249,6 +249,7 @@ fn check_pairs_unsupported_bindings_with_their_own_repairs() {
             ("prop.orientationlock", "orientationlock", "orientation"),
         ]
         .into_iter()
+        .chain((host == "macos").then_some(("value.style.resize", "resize", "textarea")))
         .chain(ios_only.into_iter().filter(|_| host != "ios"))
         {
             let diagnostic = report

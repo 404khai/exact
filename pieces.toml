@@ -1173,6 +1173,7 @@ grow = [
   [7, "Keep an active document import distinct from a dismissed UIKit picker and match callbacks to their request (LLP 1172.015 E8)."],
   [22, "Respect explicit iOS scene destinations across restoration. LLP 1212.003."],
   [120, "Decode bound outlines and metrics on existing layers, exercising Core Graphics and device object generation (LLP 1177.019)."],
+  [1, "Point unsupported editor resize values to a handle-free textarea (LLP 1245.001 D1)."],
 ]
 
 [[piece]]
@@ -1790,7 +1791,9 @@ grow = [
   [45, "Reuse solver inputs when only pixel offsets of an absolute container change (LLP 1190 C4)."],
   [220, "Stage integral offsets for passive clipped leaves and fall back as one group (LLP 1190 C9.2)."],
   [1, "Distinguish a URL reply from an AppKit open request (LLP 1258.001 D3)."],
+  [141, "Stage numeric bindings together, bound per-row storage and verify complete publication after an overflowing offset (LLP 1190 C9.2)."],
   [70, "Publish bounded path records and numeric paint with vector paint updates and test retained revisions (LLP 1177.019)."],
+  [27, "Keep AppKit sizing keywords independent of theme names and apply them before initial text in static and keyed editors (LLP 1245.001 D1)."],
 ]
 
 [[piece]]
@@ -3147,6 +3150,7 @@ grow = [
   [285, "Present opaque fills through one hardware instance buffer and replay them on expose (LLP 1197 D4)."],
   [121, "Schedule presentation samples with the window clock and commit them after display (LLP 1197 D4)."],
   [34, "Present committed Contract offsets on a changed sample or scene revision (LLP 1197 D4)."],
+  [107, "Use the hardware clear for complete fill batches and verify the transition to a CPU upload (LLP 1197 D4)."],
 ]
 
 [[piece]]
@@ -3170,6 +3174,7 @@ grow = [
   [73, "Collect ordered opaque fills with a single-walk CPU fallback (LLP 1231 D3)."],
   [43, "Apply sampled translation and background in the paint and input walk (LLP 1231 D3)."],
   [14, "Reuse fixed companion metadata while presenting passive row offsets (LLP 1231 D3)."],
+  [63, "Defer the uniform ground until the first CPU draw and preserve frame reads and replay (LLP 1231 D3)."],
 ]
 
 [[piece]]
@@ -3463,6 +3468,7 @@ grow = [
   [2, "Leave UIKit button measurements out of both AppKit archive recipes (LLP 1258.004)."],
   [27, "Check the Mac store library during admission and select it for local builds. LLP 1252 D1."],
   [60, "Deliver URL commands in both AppKit drains and share the external link policy (LLP 1258.001 D3)."],
+  [57, "Align the growing TextKit document and placeholder with the measured line height and insets (LLP 1245.001 D2)."],
 ]
 
 [[piece]]
