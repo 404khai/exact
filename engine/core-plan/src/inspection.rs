@@ -1143,13 +1143,14 @@ fn inspect_rows<const DATA: bool, const SELECT: u32>(
                 mapped(key.into(), 1);
             }
             if b.kind == BindingKind::Style
-                && b.id == exact_schema::StyleId::FieldSizing as u16
-                && native_tables::uikit_scene(host, links.style_column)
+                && (b.id == exact_schema::StyleId::FieldSizing as u16
+                    || b.id == exact_schema::StyleId::Resize as u16)
+                && bindings[id.0 as usize].rule.is_some()
                 && !sites::editor_sizing(p, &n, &b)
             {
-                let key = "value.style.field_sizing";
-                site(location, key);
-                mapped(key.into(), 1);
+                let key = format!("value.{}", bindings[id.0 as usize].name);
+                site(location, &key);
+                mapped(key, 1);
             }
             if bindings[id.0 as usize].check_press_target
                 && (name != Some("Text") || crate::has_press_action(p, &n))
@@ -1381,6 +1382,9 @@ fn inspect_rows<const DATA: bool, const SELECT: u32>(
     );
     for (key, &n) in &a.used {
         if (duplicate_layout && key == "style-binding.duplicate-computed")
+            || (host == AdmissionHost::AppKit
+                && key == "command.stopPropagation"
+                && code::non_key_stop(p))
             || !links.supports::<DATA, SELECT>(key, &lookup, p.router.is_some(), controls())
         {
             a.missing.insert(key.clone(), n);

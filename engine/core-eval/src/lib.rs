@@ -551,7 +551,7 @@ impl<'a> Frame<'a> {
             .ok_or(Trap::Malformed { pc: s.pc })
     }
     fn pop(&mut self, pc: usize) -> Result<Value, Trap> {
-        self.stack.pop().ok_or(Trap::StackUnderflow { pc })
+        self.stack.pop().ok_or_else(|| Trap::StackUnderflow { pc })
     }
 }
 
@@ -943,7 +943,7 @@ handlers! {
 pub fn instruction(r: &mut Reader<'_>) -> Result<(Opcode, [u64; 3]), Trap> {
     let pc = r.position();
     let malformed = |_| Trap::Malformed { pc };
-    let op = Opcode::from_wire(r.u8().map_err(malformed)?).ok_or(Trap::Malformed { pc })?;
+    let op = Opcode::from_wire(r.u8().map_err(malformed)?).ok_or_else(|| Trap::Malformed { pc })?;
     let mut args = [0; 3];
     for (arg, operand) in args.iter_mut().zip(op.operands()) {
         *arg = match operand {
@@ -956,7 +956,7 @@ pub fn instruction(r: &mut Reader<'_>) -> Result<(Opcode, [u64; 3]), Trap> {
     Ok((op, args))
 }
 
-fn resolve(bytes: &[u8]) -> Result<Vec<(Step, &'static str)>, String> {
+fn resolve(bytes: &[u8], mut symbol: impl FnMut(&'static str)) -> Result<Vec<Step>, String> {
     let mut r = Reader::new(bytes);
     let mut steps = Vec::new();
     let mut jumps = Vec::new();
@@ -988,28 +988,31 @@ fn resolve(bytes: &[u8]) -> Result<Vec<(Step, &'static str)>, String> {
             Opcode::Command => (args[0] << 16) | (args[1] & 0xffff),
             _ => operand,
         };
-        steps.push((Step { run, pc, operand }, name));
+        symbol(name);
+        steps.push(Step { run, pc, operand });
     }
     for index in jumps {
-        let target = steps[index].0.operand as usize;
-        if target <= steps[index].0.pc {
-            return Err(format!("backward jump at {}", steps[index].0.pc));
+        let target = steps[index].operand as usize;
+        if target <= steps[index].pc {
+            return Err(format!("backward jump at {}", steps[index].pc));
         }
         let next = if target == bytes.len() {
             steps.len()
         } else {
             steps
-                .binary_search_by_key(&target, |(s, _)| s.pc)
+                .binary_search_by_key(&target, |s| s.pc)
                 .map_err(|_| format!("invalid jump target {target}"))?
         };
-        steps[index].0.operand = next as u64;
+        steps[index].operand = next as u64;
     }
     Ok(steps)
 }
 
 /// Dynamic loading for the hostless plan adapter.
 pub fn lower(bytes: &[u8]) -> Result<Vec<Step>, String> {
-    Ok(resolve(bytes)?.into_iter().map(|(step, _)| step).collect())
+    let mut steps = resolve(bytes, |_| {})?;
+    steps.shrink_to_fit();
+    Ok(steps)
 }
 
 /// A compiler emits the selected roots as a Rust expression. A product
@@ -1017,7 +1020,9 @@ pub fn lower(bytes: &[u8]) -> Result<Vec<Step>, String> {
 pub fn linked_body(bytes: &[u8]) -> Result<String, String> {
     use core::fmt::Write;
     let mut source = String::from("&[\n");
-    for (step, name) in resolve(bytes)? {
+    let mut names = Vec::new();
+    let steps = resolve(bytes, |name| names.push(name))?;
+    for (step, name) in steps.iter().zip(names) {
         writeln!(
             source,
             "    exact_core_eval::Step {{ run: exact_core_eval::{name}, pc: {}, operand: {} }},",

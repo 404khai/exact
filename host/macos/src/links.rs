@@ -121,6 +121,9 @@ func workerTextFrame(
     } else if selected.field {
         swift.push_str("@inline(__always) func macFieldSettled(_ host: SessionView, _ node: ExactSceneNode) -> Bool { true }\n");
     }
+    if selected.growing_textarea {
+        swift.push_str(include_str!("../swift/GrowingEditor.swift"));
+    }
     emit_field_and_tier2_links(selected, &mut swift);
     emit_media_and_vector_links(selected, &mut header, &mut swift);
     crate::reader::emit(selected, &mut header, &mut swift);
@@ -270,9 +273,9 @@ func createAppSession(_ b: UnsafePointer<UInt8>?, _ n: Int, _ id: UInt64, _ w: F
                 );
                 swift.push_str("let exact_session_viewport_cover = exact_worker_viewport_cover\n");
                 if selected.nav_chrome {
-                    header.push_str("bool exact_worker_scroll_clearance(void *, uint64_t, uint32_t, ExactScrollClearance *);\n");
+                    header.push_str("bool exact_worker_navigation_clearance(void *, uint64_t, uint32_t, ExactNavigationClearance *);\n");
                     swift.push_str(
-                        "let exact_session_scroll_clearance = exact_worker_scroll_clearance\n",
+                        "let exact_session_navigation_clearance = exact_worker_navigation_clearance\n",
                     );
                 }
             }
@@ -935,6 +938,7 @@ fn emit_field_and_tier2_links(selected: &SelectedPlan, swift: &mut String) {
   let correctionOff: UInt32
   let spellingOff: UInt32
   let substitutionsOff: UInt32
+  var contentSizing: UInt32 = 0
 }
 "#,
     );
@@ -952,7 +956,7 @@ func snapshotFieldHints(_ snapshot: Snapshot, _ id: UInt32) -> MacFieldHints? {
   return MacFieldHints(
     placeholder: placeholder, coloured: row.coloured, light: row.light, dark: row.dark,
     secure: row.secure, multiple: row.multiple, correctionOff: row.correction_off, spellingOff: row.spelling_off,
-    substitutionsOff: row.substitutions_off)
+    substitutionsOff: row.substitutions_off, contentSizing: row.content_sizing)
 }
 "#,
         );
@@ -1115,11 +1119,11 @@ func deliverAppFieldFocus(_ host: SessionView, _ id: UInt32, _ focused: Bool) {
             );
         }
         swift.push_str(
-            r#"    applyMacFieldBox(areaScroll, node, snapshot, dark)
+            r#"    let hints = snapshotFieldHints(snapshot, id)
+    applyMacFieldBox(areaScroll, node, snapshot, dark, growing: hints?.contentSizing == 1)
     if macFieldSettled(host, node) { area.applyControlledValue(snapshot.text(id)) }
     let alignment = macTextAlignment(ts)
     if area.alignment != alignment { area.alignment = alignment }
-    let hints = snapshotFieldHints(snapshot, id)
     areaScroll.writingSettings = MacWritingSettings(hints)
     if let hints {
       let phColor: NSColor? =
@@ -1128,7 +1132,13 @@ func deliverAppFieldFocus(_ host: SessionView, _ id: UInt32, _ focused: Bool) {
     } else {
       area.applyPlaceholder("", colour: nil)
     }
-    let name = snapshot.name(id)
+"#,
+        );
+        if selected.growing_textarea {
+            swift.push_str("    if hints?.contentSizing == 1 { area.applyGrowingEditor(ts) }\n");
+        }
+        swift.push_str(
+            r#"    let name = snapshot.name(id)
     area.setAccessibilityLabel(name.isEmpty ? nil : name)
     areaScroll.setAccessibilityIdentifier(testId ?? "")
     return true

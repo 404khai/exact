@@ -106,7 +106,7 @@ impl CoreLayoutDriver {
     fn padding_lengths(
         &mut self,
         values: [StyleValue; 4],
-        limits: &mut [i32; 4],
+        limits: &mut [Option<i32>; 4],
     ) -> Result<[LengthValue; 4], CoreFault> {
         let initial = LengthValue::Px(0.);
         let mut padding = [initial; 4];
@@ -229,7 +229,7 @@ impl CoreLayoutDriver {
                 aspect_ratio = Some(AspectRatio::new(2.0, 1.0));
             }
         }
-        let mut limits = [0; 4];
+        let mut limits = [None; 4];
         let mut out = BoxStyle {
             display,
             position,

@@ -288,3 +288,47 @@ fn filtering_reads_the_predicate_once_per_original_item() {
         assert_eq!(bound(inputs.reads), Err((2 * n, n)));
     }
 }
+
+#[test]
+fn lowered_steps_keep_only_execution_storage_and_resolve_forward_targets() {
+    use Opcode::*;
+    let mut wire = vec![Bool as u8, 0, JumpIfFalse as u8, 0, 0, 0, 0];
+    wire.extend([Unit as u8; 1025]);
+    let target = wire.len() as u32;
+    wire[3..7].copy_from_slice(&target.to_le_bytes());
+    wire.extend([Bool as u8, 1, Return as u8]);
+    let steps = lower(&wire).unwrap();
+    assert_eq!(steps.len(), 1029);
+    assert_eq!(steps[1].operand, 1027);
+    assert!(linked_body(&wire).unwrap().contains("pc: 2, operand: 1027"));
+    assert_eq!(run(&steps, &plan(), &mut Snapshot), Ok(Value::Bool(true)));
+    assert_eq!(steps.capacity(), steps.len());
+    wire[3..7].copy_from_slice(&(target + 1).to_le_bytes());
+    assert!(lower(&wire).is_err());
+    assert!(linked_body(&wire).is_err());
+}
+
+#[test]
+fn seeded_short_and_mistyped_operands_trap_at_the_read() {
+    use Opcode::*;
+    let p = plan();
+    let eval = |bytes: &[u8]| run(&lower(bytes).unwrap(), &p, &mut Snapshot);
+    for op in [Add, Sub, Mul, Div, Rem] {
+        assert_eq!(
+            eval(&[Unit as u8, op as u8]),
+            Err(Trap::StackUnderflow { pc: 1 })
+        );
+        assert_eq!(
+            eval(&[Unit as u8, Unit as u8, op as u8]),
+            Err(Trap::TypeMismatch { pc: 2, op })
+        );
+    }
+    assert_eq!(
+        eval(&[Unit as u8, LoadLocal as u8, 1, 0]),
+        Err(Trap::BadScope { pc: 1, depth: 1 })
+    );
+    assert_eq!(
+        eval(&[DropLocal as u8]),
+        Err(Trap::StackUnderflow { pc: 0 })
+    );
+}

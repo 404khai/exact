@@ -287,9 +287,10 @@ pub trait LayoutDriver: core::any::Any {
     ) -> Result<(), CoreFault> {
         Ok(())
     }
-    /// Settled padding and the matching math inset limits, in 1/64 px.
-    fn scroll_padding(&self, _id: SlotId) -> ([i32; 4], [i32; 4]) {
-        ([0; 4], [0; 4])
+    /// Settled padding and matching math inset limits, in 1/64 px.
+    /// A matching source remains present while its inset is zero.
+    fn scroll_padding(&self, _id: SlotId) -> ([i32; 4], [Option<i32>; 4]) {
+        ([0; 4], [None; 4])
     }
     /// The root used by box lengths in rem, independent of inherited text size.
     fn set_root_font(&mut self, body: crate::style_ir::BodyFont) -> Result<bool, CoreFault>;

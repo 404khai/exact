@@ -495,13 +495,24 @@ component App:
             assert!(matches!(lookup(key), Some(Lower::Paint(_))), "{key}");
         }
         let mut expected = positive.clone();
-        if host == AdmissionHost::UIKit {
+        if host != AdmissionHost::AppKit {
+            assert!(expected.remove("style.resize"));
+            assert!(lookup("style.resize").is_none());
+        } else {
+            assert!(matches!(lookup("style.resize"), Some(Lower::Metadata)));
+        }
+        if host != AdmissionHost::Portable {
             assert!(matches!(
                 lookup("style.field_sizing"),
                 Some(Lower::Style(
                     exact_core::style_ir::StylePropId::FIELD_SIZING
                 ))
             ));
+        } else {
+            assert!(expected.remove("style.field_sizing"));
+            assert!(lookup("style.field_sizing").is_none());
+        }
+        if host == AdmissionHost::UIKit {
             assert!(matches!(
                 lookup("style.control_size"),
                 Some(Lower::Style(
@@ -515,8 +526,6 @@ component App:
                 Some(Lower::Paint(_))
             ));
         } else {
-            assert!(expected.remove("style.field_sizing"));
-            assert!(lookup("style.field_sizing").is_none());
             assert!(expected.remove("style.control_size"));
             assert!(lookup("style.control_size").is_none());
             if host == AdmissionHost::AppKit {
@@ -1083,7 +1092,7 @@ fn only_uikit_dialog_sheets_admit_closed_heights_and_grabbers() {
 }
 
 /// LLP 1172.008.001, Delivery 1: `wakelock` is admitted only where a consumer of the wake
-/// result is linked, UIKit or a hostless test, and every other host keeps refusing it.
+/// result is linked and the target delivers it.
 #[test]
 fn wakelock_is_admitted_only_beside_a_linked_consumer() {
     let plan = contract::compile(
@@ -1104,7 +1113,7 @@ fn wakelock_is_admitted_only_beside_a_linked_consumer() {
                 .unwrap()
                 .missing
                 .contains_key("prop.wakelock");
-            let admitted = linked && matches!(host, AdmissionHost::UIKit | AdmissionHost::Portable);
+            let admitted = linked && host != AdmissionHost::AppKit;
             assert_eq!(missing, !admitted, "{name} linked={linked}");
         }
     }

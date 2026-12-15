@@ -405,7 +405,11 @@ impl WorkerCore {
         };
         let mut changed = None;
         for (index, &(node, previous)) in frame.clearance.iter().enumerate() {
-            let Some(next) = self.loaded.engine.scroll_clearance(frame.revision, node) else {
+            let Some(next) = self
+                .loaded
+                .engine
+                .navigation_clearance(frame.revision, node)
+            else {
                 return;
             };
             if next != previous {
@@ -787,7 +791,7 @@ pub(super) struct Frame {
     #[cfg(exact_native)]
     cover: bool,
     #[cfg(exact_native)]
-    clearance: Vec<(u32, ScrollClearance)>,
+    clearance: Vec<(u32, exact_apple_session::NavigationClearance)>,
     pub(super) shown: Option<ShownIdentity>,
     #[cfg(exact_mac_reader)]
     readers: Readers,
@@ -1225,11 +1229,11 @@ pub unsafe extern "C" fn exact_worker_frame_resized(raw: *mut c_void) -> bool {
 /// The session is live and out is writable for one clearance result.
 #[cfg(exact_native)]
 #[no_mangle]
-pub unsafe extern "C" fn exact_worker_scroll_clearance(
+pub unsafe extern "C" fn exact_worker_navigation_clearance(
     raw: *mut c_void,
     revision: u64,
     node: u32,
-    out: *mut ScrollClearance,
+    out: *mut exact_apple_session::NavigationClearance,
 ) -> bool {
     let session = &*raw.cast::<WorkerSession>();
     let meta = session.meta.0.lock().unwrap();

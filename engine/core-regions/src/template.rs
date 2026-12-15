@@ -667,7 +667,7 @@ impl Template {
             let mut fields = Vec::new();
             for b in n.bindings.iter() {
                 if let Some(f) = field(&p.binding(b))? {
-                    fields.push((f, b));
+                    f.push_binding(&mut fields, (f, b));
                 }
             }
             Ok::<_, &'static str>((kind, fields))

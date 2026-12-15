@@ -487,7 +487,7 @@ where
         pixels: Vec<u32>,
         mut native: impl FnMut(u32, Kind, Rect) -> bool,
     ) -> Painted {
-        paint_with(&self.view(), pixels, &mut native, None, &|_| {
+        paint_with::<false>(&self.view(), pixels, &mut native, None, &|_| {
             Effect::default()
         })
     }
@@ -513,7 +513,18 @@ where
         quads: &mut Vec<crate::paint::Quad>,
         effect: impl Fn(u32) -> Effect,
     ) -> Painted {
-        paint_with(
+        self.stage_layers::<false>(pixels, quads, effect)
+    }
+
+    /// With a hardware clear, a nonempty batch carries only the dimensions
+    /// of its base. An empty batch always carries the complete CPU image.
+    pub fn stage_layers<const HARDWARE: bool>(
+        &self,
+        pixels: Vec<u32>,
+        quads: &mut Vec<crate::paint::Quad>,
+        effect: impl Fn(u32) -> Effect,
+    ) -> Painted {
+        paint_with::<HARDWARE>(
             &self.view(),
             pixels,
             &mut |_, _, _| false,

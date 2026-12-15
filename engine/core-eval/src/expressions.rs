@@ -22,27 +22,27 @@ pub fn param(f: &mut Frame<'_>, s: &Step) -> Result<(), Trap> {
     f.stack.push(f.scope.param(s.operand as u16, s.pc)?);
     Ok(())
 }
+fn scope_depth(f: &Frame<'_>, s: &Step) -> Result<u16, Trap> {
+    f.cut
+        .checked_add(s.operand as u16)
+        .ok_or_else(|| Trap::BadScope {
+            pc: s.pc,
+            depth: u16::MAX,
+        })
+}
+
 pub fn index(f: &mut Frame<'_>, s: &Step) -> Result<(), Trap> {
-    let depth = f.cut.checked_add(s.operand as u16).ok_or(Trap::BadScope {
-        pc: s.pc,
-        depth: u16::MAX,
-    })?;
+    let depth = scope_depth(f, s)?;
     f.stack.push(f.scope.index(depth, s.pc)?);
     Ok(())
 }
 pub fn item(f: &mut Frame<'_>, s: &Step) -> Result<(), Trap> {
-    let depth = f.cut.checked_add(s.operand as u16).ok_or(Trap::BadScope {
-        pc: s.pc,
-        depth: u16::MAX,
-    })?;
+    let depth = scope_depth(f, s)?;
     f.stack.push(f.scope.item(depth, s.pc)?);
     Ok(())
 }
 pub fn bound(f: &mut Frame<'_>, s: &Step) -> Result<(), Trap> {
-    let depth = f.cut.checked_add(s.operand as u16).ok_or(Trap::BadScope {
-        pc: s.pc,
-        depth: u16::MAX,
-    })?;
+    let depth = scope_depth(f, s)?;
     f.stack.push(f.scope.bound(depth, s.pc)?);
     Ok(())
 }
@@ -56,7 +56,7 @@ pub fn field(f: &mut Frame<'_>, s: &Step) -> Result<(), Trap> {
         fields
             .get(index as usize)
             .cloned()
-            .ok_or(Trap::BadField { pc: s.pc, index })?,
+            .ok_or_else(|| Trap::BadField { pc: s.pc, index })?,
     );
     Ok(())
 }
@@ -92,10 +92,13 @@ fn arithmetic(
     binary: fn(f64, f64) -> f64,
 ) -> Result<(), Trap> {
     let b = f.pop(s.pc)?;
-    let (Value::Number(a), Value::Number(b)) = (f.pop(s.pc)?, b) else {
+    let Some(a) = f.stack.last_mut() else {
+        return Err(Trap::StackUnderflow { pc: s.pc });
+    };
+    let (Value::Number(a), Value::Number(b)) = (a, b) else {
         return Err(s.mismatch(op));
     };
-    f.stack.push(Value::Number(binary(a, b)));
+    *a = binary(*a, b);
     Ok(())
 }
 pub fn add(f: &mut Frame<'_>, s: &Step) -> Result<(), Trap> {
@@ -110,7 +113,10 @@ pub fn div(f: &mut Frame<'_>, s: &Step) -> Result<(), Trap> {
     arithmetic(f, s, Opcode::Div, |a, b| a / b)
 }
 pub fn neg(f: &mut Frame<'_>, s: &Step) -> Result<(), Trap> {
-    let n = f.pop(s.pc)?.as_number().ok_or(s.mismatch(Opcode::Neg))?;
+    let n = f
+        .pop(s.pc)?
+        .as_number()
+        .ok_or_else(|| s.mismatch(Opcode::Neg))?;
     f.stack.push(Value::Number(-n));
     Ok(())
 }
@@ -123,7 +129,7 @@ pub fn equal(f: &mut Frame<'_>, s: &Step) -> Result<(), Trap> {
     };
     let b = f.pop(s.pc)?;
     let a = f.pop(s.pc)?;
-    let same = compare(&a, &b, false).ok_or(s.mismatch(op))?;
+    let same = compare(&a, &b, false).ok_or_else(|| s.mismatch(op))?;
     f.stack.push(Value::Bool(same == same_requested));
     Ok(())
 }
@@ -193,7 +199,7 @@ fn collect(
         .stack
         .len()
         .checked_sub(count)
-        .ok_or(Trap::StackUnderflow { pc })?;
+        .ok_or_else(|| Trap::StackUnderflow { pc })?;
     let value = build(f.stack.drain(at..).into());
     bounds::check(&value, pc)?;
     f.stack.push(value);
@@ -201,7 +207,7 @@ fn collect(
 }
 pub fn record(f: &mut Frame<'_>, s: &Step) -> Result<(), Trap> {
     let ty = f.plan.types.get(s.operand as usize);
-    let n = ty.ok_or(Trap::Malformed { pc: s.pc })?.fields.len as usize;
+    let n = ty.ok_or_else(|| Trap::Malformed { pc: s.pc })?.fields.len as usize;
     collect(f, s.pc, n, Value::Record)
 }
 pub fn list(f: &mut Frame<'_>, s: &Step) -> Result<(), Trap> {
@@ -219,7 +225,11 @@ pub fn not(f: &mut Frame<'_>, s: &Step) -> Result<(), Trap> {
     Ok(())
 }
 pub fn if_none(f: &mut Frame<'_>, s: &Step) -> Result<(), Trap> {
-    match f.stack.last().ok_or(Trap::StackUnderflow { pc: s.pc })? {
+    match f
+        .stack
+        .last()
+        .ok_or_else(|| Trap::StackUnderflow { pc: s.pc })?
+    {
         Value::Option(None) => jump(f, s),
         Value::Option(Some(_)) => Ok(()),
         _ => Err(s.mismatch(Opcode::JumpIfNone)),
@@ -277,8 +287,8 @@ fn ordered(
     let holds = match (&left, &right) {
         (Value::Number(a), Value::Number(b)) => numbers(a, b),
         _ => texts(strings::order(
-            left.as_str().ok_or(s.mismatch(op))?,
-            right.as_str().ok_or(s.mismatch(op))?,
+            left.as_str().ok_or_else(|| s.mismatch(op))?,
+            right.as_str().ok_or_else(|| s.mismatch(op))?,
         )),
     };
     f.stack.push(Value::Bool(holds));

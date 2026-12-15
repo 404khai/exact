@@ -60,6 +60,23 @@ fn layout_pan_selects_captured_input_without_pointer_handlers() {
 }
 
 #[test]
+fn stopping_a_key_is_local_to_appkit_keyboard_dispatch() {
+    let config = MacosAppConfig::defaults_for("Keys");
+    for (event, allowed) in [("keydown", true), ("keycapture", true), ("press", false)] {
+        let arg = if allowed { "(k: string)" } else { "" };
+        let plan = contract::compile(&format!(
+            "component App:\n  action stop{arg}:\n    stopPropagation()\n  view:\n    button \"Run\" {event}=stop\n"
+        )).unwrap();
+        let selected = select_for_plan(&plan, &config, true);
+        let result =
+            exact_core_link::emit_appkit(&plan, false, false, true, selected.scene_admission);
+        assert_eq!(result.is_ok(), allowed, "{event}: {:?}", result.err());
+        assert!(exact_core_link::admit_ios(&plan, false).is_err());
+        assert!(!selected.host_commands);
+    }
+}
+
+#[test]
 fn mac_capture_links_for_a_panel_without_field_keydown() {
     let config = MacosAppConfig::defaults_for("Palette");
     for (tag, editor) in [
@@ -839,7 +856,7 @@ fn routed_lists_post_navigation_and_read_only_the_shown_viewport() {
             "native",
             "resize_with_insets",
             "update_owner",
-            "scroll_clearance",
+            "navigation_clearance",
             "viewport_cover",
         ] {
             let symbol = format!("exact_worker_{entry}");
@@ -1069,4 +1086,86 @@ fn worker_opens_only_a_literal_cover_root_before_the_first_frame() {
     assert!(swift.contains(&format!(
         "{entry} {{ exact_session_viewport_cover(session) }}"
     )));
+}
+
+#[test]
+fn only_controlled_content_editors_link_mac_growth() {
+    let config = MacosAppConfig::defaults_for("Compose");
+    for (style, growing) in [
+        ("", false),
+        (r#"field-sizing="fixed""#, false),
+        (r#"resize="none""#, false),
+        (r#"field-sizing="content""#, true),
+        (r#"field-sizing="content" resize="none""#, true),
+    ] {
+        let plan = contract::compile(&format!(
+            r#"component App:
+  state draft = ""
+  action edit(v: string):
+    draft = v
+  view:
+    textarea aria-label="Reply" value=draft input=edit {style}
+"#
+        ))
+        .unwrap();
+        let selection = select_for_plan(&plan, &config, true);
+        let (_, swift) = emit_links(&selection);
+        exact_core_link::emit_appkit(
+            &plan,
+            false,
+            false,
+            selection.native_hints,
+            selection.scene_admission,
+        )
+        .unwrap_or_else(|error| panic!("{style}: {error}"));
+        assert_eq!(swift.contains("applyGrowingEditor("), growing);
+        if growing {
+            assert!(selection.native_hints);
+        }
+    }
+}
+
+#[test]
+fn mac_editor_refuses_uncontrolled_sizing_and_drag_handles() {
+    for (field, reason) in [
+        (
+            r#"textarea field-sizing="content" input=edit"#,
+            "field_sizing",
+        ),
+        (
+            r#"textarea field-sizing="content" value=draft change=edit"#,
+            "field_sizing",
+        ),
+        (
+            r#"input field-sizing="content" value=draft input=edit"#,
+            "field_sizing",
+        ),
+        (
+            r#"textarea field-sizing=mode value=draft input=edit"#,
+            "field_sizing",
+        ),
+        (r#"textarea resize="vertical""#, "resize"),
+        (r#"input resize="none""#, "resize"),
+        (r#"textarea resize="both""#, "resize"),
+    ] {
+        let plan = contract::compile(&format!(
+            r#"component App:
+  state draft = ""
+  state mode = "content"
+  action edit(v: string):
+    draft = v
+  view:
+    {field} aria-label="Reply"
+"#
+        ))
+        .unwrap();
+        let missing = exact_core_link::DYNAMIC
+            .admit_appkit(&plan)
+            .unwrap()
+            .missing;
+        assert!(
+            missing.contains_key(&format!("value.style.{reason}")),
+            "{field}: {missing:?}"
+        );
+    }
 }

@@ -58,9 +58,10 @@ struct MacWritingSettings: Equatable {
 }
 
 @MainActor func applyMacFieldBox(
-  _ view: MacBorderSurface, _ node: ExactSceneNode, _ snapshot: Snapshot, _ dark: Bool
+  _ view: MacBorderSurface, _ node: ExactSceneNode, _ snapshot: Snapshot, _ dark: Bool,
+  growing: Bool = false
 ) {
-  let bare = node.flags & SceneFlag.fieldBare != 0
+  let bare = growing || node.flags & SceneFlag.fieldBare != 0
   let edges = macFieldInsets(snapshot, node.node)
   let restoreNative: Bool
   if let field = view as? NSTextField {
@@ -386,7 +387,7 @@ class SceneTextAreaView: NSTextView {
   var pendingValue: String?
   var lastAuthoredValue: String = ""
   var changeOnly = false
-  fileprivate var placeholderField: NSTextField?
+  var placeholderField: NSTextField?
   private var contentEdges: NSEdgeInsets?
 
   override var textContainerOrigin: NSPoint {
@@ -505,18 +506,33 @@ class SceneTextAreaView: NSTextView {
 
   private var acceptsHistory: Bool { isEditable && !hasMarkedText() && !writingValue }
 
+  // Use the same responder action as Paste and Match Style. A window can
+  // ask every child about an equivalent, including editors in other panes.
+  private func ownsShortcut(_ event: NSEvent) -> Bool {
+    guard let window, window.firstResponder === self,
+      NSApp.keyWindow == nil || NSApp.keyWindow === window,
+      event.window == nil || event.window === window
+    else { return false }
+    return acceptsHistory
+  }
+
+  private func plainPaste(_ event: NSEvent, _ modifiers: NSEvent.ModifierFlags) -> Bool {
+    guard modifiers == [.command, .shift],
+      event.charactersIgnoringModifiers?.lowercased() == "v", ownsShortcut(event)
+    else { return false }
+    pasteAsPlainText(nil)
+    return true
+  }
+
   override func performKeyEquivalent(with event: NSEvent) -> Bool {
     let modifiers = event.modifierFlags.intersection([.command, .shift, .option, .control])
     guard modifiers == .command || modifiers == [.command, .shift] else {
       return super.performKeyEquivalent(with: event)
     }
+    if plainPaste(event, modifiers) { return true }
     let history = event.charactersIgnoringModifiers?.lowercased() == "z"
     if !history && formatting == nil { return super.performKeyEquivalent(with: event) }
-    // A window can ask every child about a key equivalent. Only the focused editor may consume it.
-    guard let window, window.firstResponder === self,
-      NSApp.keyWindow == nil || NSApp.keyWindow === window,
-      event.window == nil || event.window === window, acceptsHistory
-    else { return false }
+    guard ownsShortcut(event) else { return false }
     if !history {
       if formatting?.handle(event) == true { return true }
       return super.performKeyEquivalent(with: event)
@@ -533,6 +549,7 @@ class SceneTextAreaView: NSTextView {
 
   override func keyDown(with event: NSEvent) {
     let modifiers = event.modifierFlags.intersection([.command, .shift, .option, .control])
+    if plainPaste(event, modifiers) { return }
     if event.keyCode == 48 && (modifiers == .control || modifiers == [.control, .shift]) {
       if modifiers.contains(.shift) {
         window?.selectKeyView(preceding: self)
