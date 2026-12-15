@@ -452,20 +452,28 @@ extension ExactMacAppDelegate {
     precondition(address.superview === pane && editor.superview === pane)
     precondition(paneWindow.firstResponder === lock, "Lost focus after nested sheet")
     precondition(mounted("address") === address && labels().contains("Accept") && editor.isHidden)
-    // Seed the previous generation's binding. Clear the page allocation to force
-    // a root geometry update without pushing or popping a route.
     let visit = host.snapshot!.entries.first { $0.node == addressKey.node }!.visit
-    host.routeOwners.mounts[addressKey.node] = .init(
-      generation: addressKey.generation &- 1, pane: pane)
-    precondition(host.routeOwners.update(host, addressKey, content: nil, cover: true) > 0)
-    host.take()
-    until("same-visit replacement in sheet") {
-      host.routeOwners.pane(addressKey.node, addressKey.generation) === pane
-        && address.bounds.size == allocation.size
+
+    // A generation-only replacement retains its entry and removes the old node.
+    // Supply the prior attachment and the removal that precedes this snapshot.
+    let prior = addressKey.generation &- 1
+    let key = UInt64(prior) << 32 | UInt64(addressKey.node)
+    func applyRemoval(_ table: SceneTable, _ value: UInt64) {
+      let removal = ExactSceneRemoval(key: value, table: table.rawValue)
+      _ = [removal].withUnsafeBufferPointer { rows in
+        host.routeRoots.update(host, host.snapshot!, entriesChanged: false, removals: rows)
+      }
     }
-    guard host.snapshot!.entries.first(where: { $0.node == addressKey.node })?.visit == visit,
+    applyRemoval(.paint, UInt64(addressKey.node))
+    applyRemoval(.node, UInt64(find("lock")!))
+    precondition(!host.routeSheets.transitioning, "unrelated removal reconciled sheets")
+    host.routeOwners.mounts[addressKey.node] = .init(generation: prior, pane: pane)
+    address.removeFromSuperview()
+    applyRemoval(.node, key)
+    host.routeSheets.settle(host)
+    guard host.routeOwners.pane(addressKey.node, addressKey.generation) === pane,
       address.superview === pane, address.window === paneWindow
-    else { fatalError("same-visit replacement lost its sheet") }
+    else { fatalError("replacement without an entry delta lost its sheet") }
     let resized = NSSize(width: 410, height: 285)
     paneWindow.setContentSize(resized)
     paneWindow.layoutIfNeeded()
@@ -483,6 +491,46 @@ extension ExactMacAppDelegate {
     until("enabled modal Back") { appToolbarBack(host)?.enabled == true }
     paneWindow.toolbar?.validateVisibleItems()
     precondition(paneWindow.toolbar?.items.first === item && item.isEnabled)
+    let retiredAccept = button(paneWindow, "Accept")
+    precondition(host.performAccessiblePress(find("use-recent")!))
+    until("replace the address page") {
+      mounted("recent")?.bounds.size == allocation.size && find("address") == nil
+    }
+    let recent = mounted("recent")!
+    let recentID = find("recent")!
+    guard let replacement = host.snapshot!.entries.first(where: { $0.visit == visit }),
+      recentID != addressKey.node, replacement.node == recentID, recent.superview === pane,
+      recent.window === paneWindow,
+      address.window == nil, host.routeOwners.pane(addressKey.node, addressKey.generation) == nil,
+      paneWindow.title == "Recent", labels().contains("All"), !labels().contains("Accept")
+    else { fatalError("same visit failed to transfer the address page") }
+    precondition(
+      host.routeOwners.pane(recentID, host.snapshot!.node(recentID)!.generation) === pane)
+    precondition(host.routeOwners.update(host, addressKey, content: nil, cover: true) == 0)
+    _ = NSApp.sendAction(retiredAccept.action!, to: retiredAccept.target, from: retiredAccept)
+    paneWindow.setContentSize(resized)
+    pane.additionalSafeAreaInsets = NSEdgeInsets(top: 17, left: 0, bottom: 0, right: 0)
+    paneWindow.layoutIfNeeded()
+    until("resize the new page in the original sheet") {
+      guard let top = find("recent-top") else { return false }
+      return recent.bounds.size == resized && host.snapshot?.node(top)?.height == 17
+    }
+    button(paneWindow, "All").performClick(nil)
+    until("return to all addresses") {
+      mounted("address")?.bounds.size == resized && find("recent") == nil
+    }
+    guard let restored = find("address"), restored != addressKey.node,
+      host.snapshot!.entries.first(where: { $0.visit == visit })?.node == restored,
+      let current = host.snapshot!.node(restored),
+      host.routeOwners.pane(restored, current.generation) === pane,
+      mounted("address")?.window === paneWindow, recent.window == nil
+    else { fatalError("returning to all addresses lost the sheet") }
+    precondition(paneWindow.title == "Address" && labels().contains("Accept"))
+    paneWindow.setContentSize(allocation.size)
+    paneWindow.layoutIfNeeded()
+    until("restore allocation for all addresses") {
+      mounted("address")?.bounds.size == allocation.size
+    }
     paneWindow.cancelOperation(nil)
     until("restore sheet") { find("address") == nil && !editor.isHidden }
     precondition(mounted("editor") === editor && labels().contains("Save"))

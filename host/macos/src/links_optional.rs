@@ -606,7 +606,6 @@ fn emit_router_and_href_links(selected: &SelectedPlan, swift: &mut String) {
 }
 struct AppRouteOwners {
   @inline(__always) var hasMounts: Bool { false }
-  @inline(__always) func replacedMount(in revision: Revision) -> Bool { false }
   @inline(__always) func pane(_ id: UInt32, _ generation: UInt32) -> NSView? { nil }
   @inline(__always) func retainMounted(_ snapshot: Snapshot) {}
   @inline(__always) func retry(_ session: UnsafeMutableRawPointer) {}

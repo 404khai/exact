@@ -14,6 +14,9 @@ component App:
   action compose(value: string):
     draft = value
     editing = value == "海"
+  state recent = false
+  action switchSource:
+    recent = !recent
   state paused = false
   action pause:
     paused = !paused
@@ -83,7 +86,14 @@ component App:
               button press=previous testId="close-receipt":
                 text "Close"
             text "Message sent"
-        if e.name == "address":
+        if e.name == "address" && recent:
+          column navigationKey=`${e.id}` position="absolute" inset=0 testId="recent":
+            header:
+              h1 "Recent"
+              button press=switchSource testId="all":
+                text "All"
+            column testId="recent-top" width=4 height="var(--exact-safe-area-inset-top, 0px)"
+        if e.name == "address" && !recent:
           column navigationKey=`${e.id}` position="absolute" top=0 bottom=0 left=0.3125 width="100%" testId="address":
             header:
               button id="back" press=previous disabled=paused testId="cancel":
@@ -94,6 +104,8 @@ component App:
             column position="absolute" left=0.3125 top=100 width=8 height=8 background-color="red" testId="pixel"
             button press=pause testId="lock":
               text "Toggle Back"
+            button press=switchSource testId="use-recent":
+              text "Recent"
             link href="/compose/address/confirm" testId="confirm-link":
               text "Confirm address"
         if e.name == "confirm":
