@@ -201,7 +201,23 @@ private final class LabelLayer: CALayer {
   badge.top_dark = 0x0000_ffff
   badge.top_light = badge.top_dark
   badge.top = 2
+  badge.right = 2
+  badge.bottom = 2
+  badge.left = 2
+  badge.left_light = badge.top_light
+  badge.right_light = badge.top_light
+  badge.bottom_light = badge.top_light
+  badge.left_dark = badge.top_dark
+  badge.right_dark = badge.top_dark
+  badge.bottom_dark = badge.top_dark
   badge.top_left_x = 5
+  badge.top_left_y = 5
+  badge.top_right_x = 5
+  badge.top_right_y = 5
+  badge.bottom_left_x = 5
+  badge.bottom_left_y = 5
+  badge.bottom_right_x = 5
+  badge.bottom_right_y = 5
   for reuse in [false, true] {
     bind(badge)
     label.updateLayer()
@@ -212,6 +228,31 @@ private final class LabelLayer: CALayer {
     if reuse { label.resetForRecycle() } else { label.updateLayer() }
     checkClear()
   }
+  var mark = ExactScenePaint()
+  mark.bottom = 1
+  mark.bottom_light = 0xff00_00ff
+  mark.bottom_dark = mark.bottom_light
+  bind(mark)
+  label.updateLayer()
+  guard let underline = layer.sublayers?.last,
+    underline.frame == CGRect(x: 0, y: 23, width: 72, height: 1), layer.borderWidth == 0
+  else { fatalError("label lost its underline") }
+  let glyphs = layer.contents as AnyObject?
+  mark.bottom_light = 0x00ff_00ff
+  mark.bottom_dark = mark.bottom_light
+  bind(mark)
+  label.updateLayer()
+  precondition(underline.superlayer == nil)
+  guard layer.sublayers?.last?.backgroundColor == packedNSColor(mark.bottom_light).cgColor,
+    glyphs != nil, layer.contents as AnyObject? === glyphs
+  else { fatalError("changing the underline replaced the glyphs or kept the old color") }
+  label.frame.size.width = 96
+  label.layout()
+  label.updateLayer()
+  precondition(layer.sublayers?.last?.frame.width == 96)
+  label.resetForRecycle()
+  checkClear()
+  precondition(layer.sublayers?.isEmpty != false)
   layer.writes = 0
   bind(nil)
   label.updateLayer()

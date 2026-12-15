@@ -2391,10 +2391,30 @@
           ]
         ],
         [
-          "title",
+          "has_detents",
+          "u32",
+          [
+            0,
+            1
+          ]
+        ],
+        [
+          "grabber",
+          "u32",
+          [
+            0,
+            2
+          ]
+        ],
+        [
+          "title_or_detents",
           "str"
         ]
       ],
+      "rules": {
+        "has_detents": "Only a sheet with explicit heights sets this bit. Its string holds the space-separated heights. Otherwise the string holds the title.",
+        "grabber": "0 follows the number of sheet heights, 1 shows the grabber and 2 hides it."
+      },
       "raises": {
         "uikit": "View",
         "appkit": "View",
@@ -2949,7 +2969,7 @@
         ]
       ],
       "rules": {
-        "flags": "bit 0 paused, bit 1 loop, bit 2 muted, bit 3 playsinline, bit 4 bundled asset (vs URL)"
+        "flags": "bit 0 paused, bit 1 loop, bit 2 muted, bit 3 playsinline, bit 4 bundled asset (vs URL), bit 5 native playback controls"
       }
     },
     {
@@ -4854,8 +4874,8 @@
       "strikethroughStyle"
     ]
   },
-  "native_version": 109,
-  "admission_version": 110,
+  "native_version": 111,
+  "admission_version": 112,
   "field_traits": {
     "content": [
       [
@@ -5480,8 +5500,8 @@
   },
   "vector_version": 147,
   "typography_vector_version": 191,
-  "native_vector_version": 194,
-  "admission_vector_version": 195,
+  "native_vector_version": 196,
+  "admission_vector_version": 197,
   "vector_kinds": [
     {
       "name": "Svg",

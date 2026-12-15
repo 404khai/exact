@@ -1031,7 +1031,7 @@ func deliverAppFieldFocus(_ host: SessionView, _ id: UInt32, _ focused: Bool) {
     && (!hasPolicy
       || (node.flags & (SceneFlag.fieldEditable | SceneFlag.fieldInput | SceneFlag.fieldChange)) != 0)
   let changeOnly = hasPolicy && (node.flags & SceneFlag.fieldInput) == 0 && (node.flags & SceneFlag.fieldChange) != 0
-  func configureLine(_ field: NSTextField) -> MacFieldHints? {
+  func configureLine(_ field: NSTextField & MacBorderSurface) -> MacFieldHints? {
     field.isEnabled = !disabled && !inert
     field.isEditable = permitsEdit
     if disabled && field.alphaValue == 1 { field.alphaValue = 0.45 }
@@ -1306,18 +1306,10 @@ func configureMacImageView(
   let sessionId = snapshot.header.session
   let gen = node.generation
   let paint: ExactScenePaint? = snapshot.row(id, .paint)
-  let cornerRadius = CGFloat(paint?.top_left_x ?? 0)
-  let bgRgba = paint.map {{ dark ? $0.background_dark : $0.background_light }} ?? 0
-  let bgColor: CGColor? = (bgRgba & 255) != 0 ? packedNSColor(bgRgba).cgColor : nil
-  let borderWidth = paint.map {{ CGFloat(max($0.top, max($0.right, max($0.bottom, $0.left)))) }} ?? 0
-  let borderRgba = paint.map {{ dark ? $0.top_dark : $0.top_light }} ?? 0
-  let borderColor: CGColor? = (borderWidth > 0 && (borderRgba & 255) != 0) ? packedNSColor(borderRgba).cgColor : nil
   imgView.axHidden = snapshot.isAccessibilityHidden(id)
   imgView.symbolPaintConfiguration = symbolPaint(style, tint)
   imgView.imageEdges = style?.extend ?? 0
-  imgView.applyBoxChrome(
-    cornerRadius: cornerRadius, backgroundColor: bgColor, borderWidth: borderWidth,
-    borderColor: borderColor)
+  imgView.applyBoxChrome(paint, dark: dark)
   imgView.configure(
     source: source, kind: row?.kind ?? 0, fit: style?.fit ?? 0, tint: tint, drawing: drawing, generation: gen,
     label: snapshot.name(id), symbolPointSize: row?.kind == 2 ? snapshot.font(id).map {{ CGFloat($0) }} : nil,

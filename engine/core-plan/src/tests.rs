@@ -492,6 +492,12 @@ component App:
         }
         let mut expected = positive.clone();
         if host == AdmissionHost::UIKit {
+            assert!(matches!(
+                lookup("style.field_sizing"),
+                Some(Lower::Style(
+                    exact_core::style_ir::StylePropId::FIELD_SIZING
+                ))
+            ));
             expected.extend(apple_keys.map(String::from));
             assert!(matches!(lookup("style.transition"), Some(Lower::Paint(_))));
             assert!(matches!(
@@ -499,6 +505,8 @@ component App:
                 Some(Lower::Paint(_))
             ));
         } else {
+            assert!(expected.remove("style.field_sizing"));
+            assert!(lookup("style.field_sizing").is_none());
             if host == AdmissionHost::AppKit {
                 expected.extend(apple_keys.map(String::from));
                 assert!(matches!(lookup("style.transition"), Some(Lower::Paint(_))));
@@ -745,7 +753,8 @@ fn each_schema_property_reaches_its_wire_disposition() {
         assert_eq!(plan.bindings.get(0).unwrap().id, id);
         report.used.get(&key) == Some(&1)
             && report.missing.contains_key(&key)
-                == (support::lookup(&key).is_none() && support::carried(id).is_none())
+                == (matches!(name, "navigationDetent" | "navigationGrabber")
+                    || support::lookup(&key).is_none() && support::carried(id).is_none())
     };
     let schema: serde_json::Value =
         serde_json::from_str(include_str!("../../../kernel/tables/schema.json")).unwrap();
@@ -973,4 +982,90 @@ fn spellcheck_selects_the_native_field_reader() {
     assert_ne!(default, field);
     assert_eq!(readers("spellcheck=false"), field);
     assert_eq!(readers(r#"spellcheck="true""#), field);
+}
+
+#[test]
+fn only_uikit_dialog_sheets_admit_closed_heights_and_grabbers() {
+    let compile = |node: &str, attrs: &str| {
+        contract::compile(&format!(
+            "component App\n  view\n    column\n      {node} {attrs}\n        text \"Contents\"\n"
+        ))
+        .unwrap()
+    };
+    let inspect = |plan: &Plan, host| DYNAMIC.admit_on(host, plan, |_, _| {}).unwrap().missing;
+    let dialog = r#"dialog id="sheet""#;
+    let uikit = AdmissionHost::UIKit;
+    let mask = |attrs| native_tables::selection_for_native(&compile(dialog, attrs), false);
+    let reader = mask(r#"closedby="none""#);
+    assert_ne!(mask(""), reader);
+    assert_eq!(mask(r#"navigationGrabber="visible""#), reader);
+    assert_eq!(mask(r#"navigationDetent="large""#), reader);
+    for heights in [
+        "",
+        "medium large",
+        "  medium   large  ",
+        "fit-content",
+        "fit-content large",
+        "20% medium 100%",
+        "128.5 300 large",
+    ] {
+        let plan = compile(
+            dialog,
+            &format!(r#"navigationDetent="{heights}" navigationGrabber="auto""#),
+        );
+        let gaps = inspect(&plan, uikit);
+        assert!(gaps.is_empty(), "{heights}: {gaps:?}");
+    }
+    let attrs = r#"navigationDetent="medium large" navigationGrabber="hidden""#;
+    for (node, host) in [
+        ("column", uikit),
+        (r#"column navigationKey="route""#, uikit),
+        (dialog, AdmissionHost::AppKit),
+        (dialog, AdmissionHost::AndroidCanvas),
+    ] {
+        let gaps = inspect(&compile(node, attrs), host);
+        for key in ["prop.navigationDetent", "prop.navigationGrabber"] {
+            assert_eq!(gaps.get(key), Some(&1), "{node}: {gaps:?}");
+        }
+    }
+    let mut branch = contract::compile(
+        r#"component App
+  state compact = false
+  action toggle
+    compact = !compact
+  view
+    column
+      button "Toggle" press=toggle
+      dialog id="sheet" navigationDetent=(compact ? "240" : "medium large")
+        text "Contents"
+"#,
+    )
+    .unwrap();
+    let index = branch.strings.iter().position(|s| s == "240").unwrap();
+    branch.strings.set(index, "-1");
+    assert_eq!(
+        inspect(&branch, uikit).get("value.prop.navigationDetent"),
+        Some(&1)
+    );
+    // Seed malformed plan literals after lowering, which also checks authored literals.
+    let plan = compile(dialog, attrs);
+    let reject = |word: &str, bad: &str, key: &str| {
+        let mut seeded = plan.clone();
+        let index = plan.strings.iter().position(|s| s == word).unwrap();
+        seeded.strings.set(index, bad);
+        let gaps = inspect(&seeded, uikit);
+        assert_eq!(gaps.get(key), Some(&1), "{bad}: {gaps:?}");
+    };
+    for bad in [
+        "medium, large",
+        "300px",
+        "300pt",
+        "large medium",
+        "0%",
+        "101%",
+        "fit-content medium",
+    ] {
+        reject("medium large", bad, "value.prop.navigationDetent");
+    }
+    reject("hidden", "shown", "value.prop.navigationGrabber");
 }

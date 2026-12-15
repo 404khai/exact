@@ -828,8 +828,8 @@ fn build_macos(
     )
 }
 
-/// `exact push [--profile <...>] [--recovery <json>] [--candidate <json>]`: validates E7 profile
-/// and E4 Beta/GA persisted-state evolution admission before publishing a signed OTA update.
+/// Validate a profile and optional recovery pair. Only an explicit preflight
+/// may pass while this CLI lacks a signed OTA publisher (LLP 1209.002 D2).
 pub fn push(request: &Request) -> Outcome {
     let profile_raw = request.string("profile").unwrap_or("app-store");
     let profile = match DistributionProfile::parse(profile_raw) {
@@ -837,6 +837,12 @@ pub fn push(request: &Request) -> Outcome {
         Err(refusal) => return profile_refusal(profile_raw, refusal),
     };
     let mut verdict = "admitted-no-evolution-check";
+    if request.path("recovery").is_some() != request.path("candidate").is_some() {
+        return Outcome::refused(vec![Diagnostic::new(
+            ids::CLI_MISSING_ARGUMENT,
+            "Pass both --recovery and --candidate to check rollback safety.",
+        )]);
+    }
     if let (Some(rec_path), Some(cand_path)) = (request.path("recovery"), request.path("candidate"))
     {
         let read = |p: &std::path::Path| -> Result<EvolutionManifest, String> {
@@ -846,7 +852,12 @@ pub fn push(request: &Request) -> Outcome {
         let (rec, cand) = match (read(&rec_path), read(&cand_path)) {
             (Ok(r), Ok(c)) => (r, c),
             (Err(e), _) | (_, Err(e)) => {
-                return Outcome::refused(vec![Diagnostic::new(ids::CLI_INTERNAL, e)]);
+                return Outcome::refused(vec![Diagnostic::new(ids::CLI_ARGUMENT_MALFORMED, e)
+                    .fix(Fix::command(
+                        "Show OTA manifest options",
+                        Applicability::None,
+                        ["exact", "help", "push"],
+                    ))]);
             }
         };
         if let Err(refusal) = check_beta_ota_evolution(&rec, &cand) {
@@ -854,25 +865,50 @@ pub fn push(request: &Request) -> Outcome {
                 json!({
                     "profile": profile.as_str(),
                     "admitted": false,
+                    "published": false,
                     "verdict": format!("{refusal:?}"),
                 }),
                 format!("push refused: {refusal:?}"),
             );
-            out.findings.push(Diagnostic::new(
-                ids::CLI_INTERNAL,
-                format!("OTA evolution refused: {refusal:?}"),
-            ));
+            out.findings.push(
+                Diagnostic::new(
+                    ids::PUSH_EVOLUTION_REFUSED,
+                    format!(
+                        "The candidate failed the persisted-state compatibility check: {refusal:?}"
+                    ),
+                )
+                .fix(Fix::command(
+                    "Show OTA check options",
+                    Applicability::None,
+                    ["exact", "help", "push"],
+                )),
+            );
             return out;
         }
         verdict = "rollback-safe";
+    }
+    if !request.flag("check") {
+        return Outcome::refused(vec![Diagnostic::new(
+            ids::PUSH_UNAVAILABLE,
+            "This CLI cannot publish over-the-air updates. No update was uploaded.",
+        )
+        .fix(Fix::command(
+            "Check the distribution profile locally without publishing",
+            Applicability::PossiblyWrong,
+            ["exact", "push", "--check", "--profile", profile.as_str()],
+        ))]);
     }
     Outcome::new(
         json!({
             "profile": profile.as_str(),
             "admitted": true,
+            "published": false,
             "verdict": verdict,
         }),
-        format!("push ({}): {verdict}", profile.as_str()),
+        format!(
+            "Local check ({}) completed with {verdict}. No update was published.",
+            profile.as_str()
+        ),
     )
 }
 

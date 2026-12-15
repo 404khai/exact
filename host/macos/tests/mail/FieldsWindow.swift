@@ -37,6 +37,31 @@ extension ExactMacAppDelegate {
       let area = (host.views[find("note")!] as? SceneTextAreaScroll)?.textArea,
       let secure = host.views[find("code")!] as? SceneSecureTextField
     else { fatalError("missing editors") }
+    func checkUnderline(_ view: NSView, dark: Bool, thickness: Int) {
+      window.layoutIfNeeded()
+      let w = Int(view.bounds.width * 2)
+      let h = Int(view.bounds.height * 2)
+      let ctx = CGContext(
+        data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w * 4,
+        space: CGColorSpace(name: CGColorSpace.sRGB)!,
+        bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+      ctx.translateBy(x: 0, y: CGFloat(h))
+      ctx.scaleBy(x: 2, y: -2)
+      view.layer!.render(in: ctx)
+      let pixels = ctx.data!.assumingMemoryBound(to: UInt8.self)
+      func pixel(_ x: Int, _ y: Int) -> [UInt8] {
+        Array(UnsafeBufferPointer(start: pixels + (y * w + x) * 4, count: 4))
+      }
+      let ink: [UInt8] = dark ? [0, 0, 255, 255] : [255, 0, 0, 255]
+      guard pixel(4, h - 1) == ink, pixel(w - 5, h - 1) == ink,
+        pixel(4, h - thickness) == ink, pixel(4, h - thickness - 1)[3] == 0, pixel(4, 0)[3] == 0,
+        pixel(0, h / 2)[3] == 0, pixel(w - 1, h / 2)[3] == 0
+      else {
+        fatalError(
+          "wrong field underline at \(w)px: top \(pixel(4, 0)), bottom \(pixel(4, h - 1)), side \(pixel(0, h/2))"
+        )
+      }
+    }
     func contentBox(_ phase: Int) {
       window.layoutIfNeeded()
       let inset = phase == 1
@@ -91,6 +116,8 @@ extension ExactMacAppDelegate {
     for dark in [false, true, false] {
       window.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
       host.refreshAllAppearances()
+      checkUnderline(secure, dark: dark, thickness: 1)
+      checkUnderline(area.enclosingScrollView!, dark: false, thickness: 2)
       checkHint(packedNSColor(dark ? 0x33df_76bf : 0xcc22_2299))
     }
     window.appearance = before
@@ -360,6 +387,7 @@ extension ExactMacAppDelegate {
     func order(_ phase: Int) {
       if phase < 3 {
         contentBox(phase)
+        checkUnderline(secure, dark: macViewIsDark(secure), thickness: 1)
         precondition(
           secure.alignment == (phase == 1 ? .center : .right), "stale password alignment")
       }
@@ -763,6 +791,19 @@ extension ExactMacAppDelegate {
     until("draft address") { text("addresses") == red }
     precondition(addressEditor.alignment == .center, "address editor ignored alignment change")
     checkEditor(to, addressEditor, inset: 14)
+    window.layoutIfNeeded()
+    func blueEdge() -> CAShapeLayer? {
+      to.layer?.sublayers?.compactMap { $0 as? CAShapeLayer }.first {
+        $0.fillColor == packedNSColor(0x0088_ffff).cgColor
+      }
+    }
+    guard let outline = (to.layer?.mask as? CAShapeLayer)?.path,
+      !outline.contains(CGPoint(x: 2, y: 2)),
+      outline.contains(CGPoint(x: to.bounds.width - 2, y: 2)),
+      let bottom = blueEdge()
+    else { fatalError("missing edited recipient corner or bottom border") }
+    host.refreshAllAppearances()
+    guard blueEdge() === bottom else { fatalError("unchanged edge was replaced") }
     guard to.currentEditor() === addressEditor, addressEditor.string == red,
       addressEditor.selectedRange() == NSRange(location: red.utf16.count, length: 0)
     else { fatalError("insetting the recipient editor committed its draft or lost the selection") }
@@ -803,7 +844,8 @@ extension ExactMacAppDelegate {
       entered.selectedRange() == NSRange(location: 0, length: 0), text("addresses") == ""
     else { fatalError("expected a reused token field with no prior draft") }
     let standard = NSTokenField(frame: to.bounds)
-    guard to.isBezeled, to.bezelStyle == standard.bezelStyle,
+    guard bottom.superlayer == nil, to.layer?.mask == nil, blueEdge() == nil,
+      to.isBezeled, to.bezelStyle == standard.bezelStyle,
       to.alignment == .natural, entered.alignment == .natural,
       to.drawsBackground == standard.drawsBackground,
       to.layer?.borderWidth == 0, to.layer?.cornerRadius == 0,

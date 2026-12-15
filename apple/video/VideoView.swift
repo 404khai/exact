@@ -12,6 +12,8 @@ import UIKit
 final class SceneVideoView: UIView {
   private let playerLayer = AVPlayerLayer()
   private var player: AVQueuePlayer?
+  private var controls: UIViewController?
+  private var wantsControls = false
   private var looper: AVPlayerLooper?
   private var foregroundObserver: NSObjectProtocol?
   private var currentItemObserver: NSKeyValueObservation?
@@ -28,7 +30,6 @@ final class SceneVideoView: UIView {
 
   override init(frame: CGRect) {
     super.init(frame: frame)
-    isUserInteractionEnabled = false
     clipsToBounds = true
     playerLayer.videoGravity = .resizeAspect
     playerLayer.frame = bounds
@@ -40,9 +41,19 @@ final class SceneVideoView: UIView {
     fatalError("init(coder:) has not been implemented")
   }
 
-  // Never intercept touches unless a higher-level pressable/gesture host explicitly handles them.
+  // A decorative video passes touches to its enclosing link or gesture.
   override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
-    nil
+    controls == nil ? nil : super.hitTest(point, with: event)
+  }
+
+  override func didMoveToSuperview() {
+    super.didMoveToSuperview()
+    updateVideoLayout()
+  }
+
+  override func didMoveToWindow() {
+    super.didMoveToWindow()
+    if window != nil { updateVideoLayout() }
   }
 
   override func layoutSubviews() {
@@ -75,16 +86,12 @@ final class SceneVideoView: UIView {
     let muted = (flags & (1 << 2)) != 0
     let bundled = (flags & (1 << 4)) != 0
 
-    let axLabel = label.isEmpty ? nil : label
-    if accessibilityLabel != axLabel {
-      accessibilityLabel = axLabel
-      isAccessibilityElement = axLabel != nil
-    }
-
-    if self.fit != fit {
-      self.fit = fit
-      updateVideoLayout()
-    }
+    let interactive = (flags & (1 << 5)) != 0
+    let layoutChanged = wantsControls != interactive || self.fit != fit
+    wantsControls = interactive
+    self.fit = fit
+    accessibilityLabel = label.isEmpty ? nil : label
+    isAccessibilityElement = !interactive && !label.isEmpty
 
     let sourceChanged = self.source != source || self.isBundled != bundled
     let loopChanged = self.isLooping != loop
@@ -106,6 +113,7 @@ final class SceneVideoView: UIView {
         (current != nil && current!.isValid && current!.isNumeric) ? current : nil
       rebuildPlayer(seekTo: validTime)
     } else if let player {
+      if layoutChanged { updateVideoLayout() }
       if mutedChanged {
         player.isMuted = muted
       }
@@ -160,6 +168,7 @@ final class SceneVideoView: UIView {
     stop()
     source = ""
     isBundled = false
+    wantsControls = false
     isPaused = true
     isLooping = false
     isMuted = true
@@ -273,6 +282,12 @@ final class SceneVideoView: UIView {
     if playerLayer.frame != layout.frame {
       playerLayer.frame = layout.frame
     }
+    let interactive = wantsControls && superview != nil
+    controls = presentVideoControls(self, controls, interactive ? player : nil, playerLayer)
+    if controls == nil {
+      if playerLayer.superlayer !== layer { layer.addSublayer(playerLayer) }
+      if playerLayer.player !== player { playerLayer.player = player }
+    }
     CATransaction.commit()
   }
 
@@ -323,7 +338,9 @@ final class SceneVideoView: UIView {
       object: nil,
       queue: .main
     ) { [weak self] _ in
-      guard let self, !self.isPaused, let player = self.player else { return }
+      // AVKit owns transport state while its controls are active. The authored default
+      // does not track a pause made with the system controls.
+      guard let self, self.controls == nil, !self.isPaused, let player = self.player else { return }
       player.play()
     }
   }
@@ -337,7 +354,8 @@ final class SceneVideoView: UIView {
   private func installPlayer(_ url: URL, seekTo: CMTime?) {
     let item = AVPlayerItem(url: url)
     let queuePlayer = AVQueuePlayer()
-    queuePlayer.actionAtItemEnd = .none
+    // Keep a finished item available for replay and let the system transport show Play.
+    queuePlayer.actionAtItemEnd = isLooping ? .advance : .pause
     queuePlayer.isMuted = isMuted
     if isLooping {
       looper = AVPlayerLooper(player: queuePlayer, templateItem: item)
@@ -345,7 +363,7 @@ final class SceneVideoView: UIView {
       queuePlayer.insert(item, after: nil)
     }
     player = queuePlayer
-    playerLayer.player = queuePlayer
+    updateVideoLayout()
     currentItemObserver = queuePlayer.observe(\.currentItem, options: [.initial, .new]) {
       [weak self] player, _ in
       DispatchQueue.main.async {
@@ -372,6 +390,12 @@ final class SceneVideoView: UIView {
     try? session.setActive(true)
   }
 }
+
+// The overload for SceneVideoView is linked only for plans with native controls.
+@MainActor
+private func presentVideoControls<T: UIView>(
+  _ host: T, _ current: UIViewController?, _ player: AVPlayer?, _ picture: AVPlayerLayer
+) -> UIViewController? { nil }
 
 extension SessionView {
   func syncVideoFace(_ id: UInt32) {

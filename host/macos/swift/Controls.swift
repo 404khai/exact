@@ -145,52 +145,6 @@ class SceneBoxView: SceneIdentifiedView {
     borderLayers.removeAll(keepingCapacity: true)
   }
 
-  private func suppress(_ l: CALayer) {
-    l.actions = [
-      "position": NSNull(), "bounds": NSNull(), "frame": NSNull(),
-      "backgroundColor": NSNull(), "borderColor": NSNull(), "borderWidth": NSNull(),
-      "cornerRadius": NSNull(), "path": NSNull(), "fillColor": NSNull(), "strokeColor": NSNull(),
-      "mask": NSNull(), "opacity": NSNull(), "zPosition": NSNull(),
-    ]
-  }
-
-  private static func roundedBoxPath(
-    _ x: CGFloat, _ y: CGFloat, _ w: CGFloat, _ h: CGFloat, _ raw: [(CGFloat, CGFloat)]
-  ) -> CGPath {
-    let f = min(
-      1,
-      w / max(0.001, max(raw[0].0 + raw[1].0, raw[3].0 + raw[2].0)),
-      h / max(0.001, max(raw[0].1 + raw[3].1, raw[1].1 + raw[2].1)))
-    let r = raw.map { ($0.0 * f, $0.1 * f) }
-    let m: CGFloat = 1.0 - 0.552284749831
-    let x1 = x + w
-    let y1 = y + h
-    let p = CGMutablePath()
-    p.move(to: CGPoint(x: x + r[0].0, y: y))
-    p.addLine(to: CGPoint(x: x1 - r[1].0, y: y))
-    p.addCurve(
-      to: CGPoint(x: x1, y: y + r[1].1),
-      control1: CGPoint(x: x1 - r[1].0 * m, y: y),
-      control2: CGPoint(x: x1, y: y + r[1].1 * m))
-    p.addLine(to: CGPoint(x: x1, y: y1 - r[2].1))
-    p.addCurve(
-      to: CGPoint(x: x1 - r[2].0, y: y1),
-      control1: CGPoint(x: x1, y: y1 - r[2].1 * m),
-      control2: CGPoint(x: x1 - r[2].0 * m, y: y1))
-    p.addLine(to: CGPoint(x: x + r[3].0, y: y1))
-    p.addCurve(
-      to: CGPoint(x: x, y: y1 - r[3].1),
-      control1: CGPoint(x: x + r[3].0 * m, y: y1),
-      control2: CGPoint(x: x, y: y1 - r[3].1 * m))
-    p.addLine(to: CGPoint(x: x, y: y + r[0].1))
-    p.addCurve(
-      to: CGPoint(x: x + r[0].0, y: y),
-      control1: CGPoint(x: x, y: y + r[0].1 * m),
-      control2: CGPoint(x: x + r[0].0 * m, y: y))
-    p.closeSubpath()
-    return p
-  }
-
   override func updateLayer() {
     guard let layer else { return }
     CATransaction.begin()
@@ -220,40 +174,15 @@ class SceneBoxView: SceneIdentifiedView {
     let bg = dark ? p.background_dark : p.background_light
     let bgColor: CGColor? = (bg & 255) == 0 ? nil : packedNSColor(bg).cgColor
 
-    let widths: [CGFloat] = [
-      CGFloat(max(0, p.top)), CGFloat(max(0, p.right)),
-      CGFloat(max(0, p.bottom)), CGFloat(max(0, p.left)),
-    ]
-    let (t, rt, b, l) = (widths[0], widths[1], widths[2], widths[3])
-    let radii: [(CGFloat, CGFloat)] = [
-      (CGFloat(max(0, p.top_left_x)), CGFloat(max(0, p.top_left_y))),
-      (CGFloat(max(0, p.top_right_x)), CGFloat(max(0, p.top_right_y))),
-      (CGFloat(max(0, p.bottom_right_x)), CGFloat(max(0, p.bottom_right_y))),
-      (CGFloat(max(0, p.bottom_left_x)), CGFloat(max(0, p.bottom_left_y))),
-    ]
-    let sideRgba: [UInt32] = [
-      dark ? p.top_dark : p.top_light,
-      dark ? p.right_dark : p.right_light,
-      dark ? p.bottom_dark : p.bottom_light,
-      dark ? p.left_dark : p.left_light,
-    ]
-    let anyRadius = radii.contains { $0.0 > 0 || $0.1 > 0 }
-    let maxRadius = radii.map { max($0.0, $0.1) }.max() ?? 0
-    let uniformCircularRadii = radii.allSatisfy {
-      $0.0 == $0.1 && ($0.0 == 0 || $0.0 == maxRadius)
-    }
-    let allFourSameRadius =
-      uniformCircularRadii && radii.allSatisfy { $0.0 == maxRadius }
-    let activeSides = widths.indices.filter { widths[$0] > 0 }
-    let uniformWidth = t == rt && rt == b && b == l
-    let uniformColor =
-      activeSides.isEmpty || activeSides.allSatisfy { sideRgba[$0] == sideRgba[activeSides[0]] }
+    let border = MacBoxBorder(p, dark: dark)
+    let t = border.widths[0]
+    let sideRgba = border.sideRgba
     let clips = layer.masksToBounds || clipMaskLayer != nil
 
     // Fast path 1: uniform circular corner radius & uniform border (zero extra shape layers).
-    if allFourSameRadius && uniformWidth && uniformColor {
+    if border.uniform {
       clearBorderLayers()
-      let clampedR = min(maxRadius, min(w, h) * 0.5)
+      let clampedR = min(border.maxRadius, min(w, h) * 0.5)
       if clampedR > 0 && !clips {
         // Unclipped rounded box: paint fill+border on an underlying `fillLayer` so AppKit's
         // backing layer does not force `masksToBounds = true` on overflowing children (`Trap 20`).
@@ -262,7 +191,7 @@ class SceneBoxView: SceneIdentifiedView {
         layer.borderColor = nil
         layer.cornerRadius = 0
         let fill = (fillLayer != nil && !(fillLayer is CAShapeLayer)) ? fillLayer! : CALayer()
-        suppress(fill)
+        MacBoxBorder.suppress(fill)
         fill.frame = bounds
         fill.backgroundColor = bgColor
         fill.cornerRadius = clampedR
@@ -294,19 +223,19 @@ class SceneBoxView: SceneIdentifiedView {
     if bgColor != nil || backgroundTransition.active || NativeGradient.current(self) != nil, w > 0,
       h > 0
     {
-      if anyRadius {
+      if border.anyRadius {
         let shape = (fillLayer as? CAShapeLayer) ?? CAShapeLayer()
-        suppress(shape)
+        MacBoxBorder.suppress(shape)
         shape.frame = bounds
         shape.contentsScale = scale
-        shape.path = Self.roundedBoxPath(0, 0, w, h, radii)
+        shape.path = border.outerPath(bounds.size)
         shape.fillColor = bgColor
         shape.strokeColor = nil
         if shape.superlayer !== layer { layer.insertSublayer(shape, at: 0) }
         fillLayer = shape
       } else {
         let fill = (fillLayer != nil && !(fillLayer is CAShapeLayer)) ? fillLayer! : CALayer()
-        suppress(fill)
+        MacBoxBorder.suppress(fill)
         fill.frame = bounds
         fill.backgroundColor = bgColor
         fill.cornerRadius = 0
@@ -319,122 +248,7 @@ class SceneBoxView: SceneIdentifiedView {
       fillLayer = nil
     }
 
-    guard !activeSides.isEmpty, w > 0, h > 0 else { return }
-
-    // Fast path 2: square per-side borders (e.g. `border-bottom: 1px solid #e5e5ea`, dividers, tabs).
-    if !anyRadius {
-      let topH = min(t, max(0, h - b))
-      let botH = min(b, max(0, h - t))
-      let leftW = min(l, max(0, w - rt))
-      let rightW = min(rt, max(0, w - l))
-      let midH = max(0, h - topH - botH)
-      let rects = [
-        CGRect(x: 0, y: 0, width: w, height: topH),
-        CGRect(x: w - rightW, y: topH, width: rightW, height: midH),
-        CGRect(x: 0, y: h - botH, width: w, height: botH),
-        CGRect(x: 0, y: topH, width: leftW, height: midH),
-      ]
-      for side in activeSides {
-        let rgba = sideRgba[side]
-        guard (rgba & 255) != 0, rects[side].width > 0, rects[side].height > 0 else { continue }
-        let edge = CALayer()
-        suppress(edge)
-        edge.frame = rects[side]
-        edge.backgroundColor = packedNSColor(rgba).cgColor
-        edge.contentsScale = scale
-        layer.addSublayer(edge)
-        borderLayers.append(edge)
-      }
-      return
-    }
-
-    // Full path: rounded per-corner + per-side mitered border ring (matching `apple/swift/Style.swift`).
-    let innerRadii: [(CGFloat, CGFloat)] = [
-      (max(0, radii[0].0 - l), max(0, radii[0].1 - t)),
-      (max(0, radii[1].0 - rt), max(0, radii[1].1 - t)),
-      (max(0, radii[2].0 - rt), max(0, radii[2].1 - b)),
-      (max(0, radii[3].0 - l), max(0, radii[3].1 - b)),
-    ]
-    let ring = CGMutablePath()
-    ring.addPath(Self.roundedBoxPath(0, 0, w, h, radii))
-    if w > l + rt && h > t + b {
-      ring.addPath(Self.roundedBoxPath(l, t, w - l - rt, h - t - b, innerRadii))
-    }
-    if uniformColor {
-      let rgba = sideRgba[activeSides[0]]
-      if (rgba & 255) != 0 {
-        let edge = CAShapeLayer()
-        suppress(edge)
-        edge.frame = bounds
-        edge.contentsScale = scale
-        edge.path = ring
-        edge.fillRule = .evenOdd
-        edge.fillColor = packedNSColor(rgba).cgColor
-        layer.addSublayer(edge)
-        borderLayers.append(edge)
-      }
-      return
-    }
-    let across = max(0.001, l + rt)
-    let down = max(0.001, t + b)
-    let fullRect = [
-      CGPoint(x: 0, y: 0), CGPoint(x: w, y: 0), CGPoint(x: w, y: h), CGPoint(x: 0, y: h),
-    ]
-    let quads: [[CGPoint]] = [
-      l + rt == 0
-        ? fullRect
-        : [
-          CGPoint(x: 0, y: 0), CGPoint(x: w, y: 0), CGPoint(x: l * w / across, y: t * w / across),
-        ],
-      t + b == 0
-        ? fullRect
-        : [
-          CGPoint(x: w, y: 0), CGPoint(x: w, y: h), CGPoint(x: w - rt * h / down, y: t * h / down),
-        ],
-      l + rt == 0
-        ? fullRect
-        : [
-          CGPoint(x: w, y: h), CGPoint(x: 0, y: h),
-          CGPoint(x: l * w / across, y: h - b * w / across),
-        ],
-      t + b == 0
-        ? fullRect
-        : [CGPoint(x: 0, y: h), CGPoint(x: 0, y: 0), CGPoint(x: l * h / down, y: t * h / down)],
-    ]
-    // A wedge reaches past the box's middle when it is wider than tall; clip each side layer to
-    // its own opposite-band region matching iOS `apple/swift/Style.swift` (`Wave 4b B2`).
-    let own: [CGRect] = [
-      CGRect(x: 0, y: 0, width: w, height: max(0, h - b)),
-      CGRect(x: min(l, w), y: 0, width: max(0, w - l), height: h),
-      CGRect(x: 0, y: min(t, h), width: w, height: max(0, h - t)),
-      CGRect(x: 0, y: 0, width: max(0, w - rt), height: h),
-    ]
-    for side in activeSides {
-      let rgba = sideRgba[side]
-      guard (rgba & 255) != 0 else { continue }
-      let edge = CAShapeLayer()
-      let wedgeMask = CAShapeLayer()
-      suppress(edge)
-      suppress(wedgeMask)
-      let g = CGMutablePath()
-      g.addLines(between: quads[side])
-      g.closeSubpath()
-      let clip = own[side]
-      edge.frame = clip
-      edge.bounds = clip
-      edge.masksToBounds = true
-      edge.contentsScale = scale
-      edge.path = ring
-      edge.fillRule = .evenOdd
-      edge.fillColor = packedNSColor(rgba).cgColor
-      wedgeMask.frame = clip
-      wedgeMask.bounds = clip
-      wedgeMask.contentsScale = scale
-      wedgeMask.path = g
-      edge.mask = wedgeMask
-      layer.addSublayer(edge)
-      borderLayers.append(edge)
-    }
+    border.draw(on: layer, bounds: bounds, scale: scale, layers: &borderLayers)
   }
 
   override func viewDidChangeEffectiveAppearance() {
@@ -465,7 +279,7 @@ class SceneBoxView: SceneIdentifiedView {
         ),
         (CGFloat(max(0, p.bottom_left_x - p.left)), CGFloat(max(0, p.bottom_left_y - p.bottom))),
       ]
-      return Self.roundedBoxPath(
+      return MacBoxBorder.roundedBoxPath(
         CGFloat(c.x), CGFloat(c.y), CGFloat(c.width), CGFloat(c.height), radii)
     } else {
       return CGPath(
@@ -480,7 +294,7 @@ class SceneBoxView: SceneIdentifiedView {
     if let c = clip {
       layer.masksToBounds = true
       let mask = clipMaskLayer ?? CAShapeLayer()
-      suppress(mask)
+      MacBoxBorder.suppress(mask)
       mask.frame = bounds
       mask.path = Self.clipPath(c, paint: paint)
       if let scale = window?.backingScaleFactor { mask.contentsScale = scale }
