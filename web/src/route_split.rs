@@ -396,6 +396,7 @@ pub(crate) fn style_for(plan: &Plan, embed: bool) -> String {
     style.push('}');
     if bound(plan) {
         style.push_str(concat!(
+            "[data-route-top=false]:not([data-route-width],[data-route-list],:has(+[data-route-top=true][navigationpresentation=modal])){visibility:hidden!important;& *{visibility:hidden!important}}",
             "[data-route-width]{visibility:visible;position:absolute!important;box-sizing:border-box;inline-size:var(--route-width)!important;inset-inline-end:auto!important}",
             "[data-route-width]~[data-route-top=true]:not([data-route-modal]){position:absolute!important;inset-inline-start:var(--route-width)!important}",
             "[data-route-split-empty]{display:none!important}",

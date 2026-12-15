@@ -98,4 +98,13 @@ The publisher includes the shared Rust reader only for a changing binding. The b
 
 Use `textarea markup="markdown"` for source edits. The field's `selectionchange` handler receives an `InputEvent` with UTF-16 offsets. Its `select` handler receives a `MarkdownSelection`. To apply a toolbar command, use `format("draft", "bold")` with the field's ID. The editor needs WebAssembly and accepts up to 128 KiB of source and command text per edit. Without WebAssembly, the field still accepts plain text.
 
-With `web_live_markdown` enabled, an editor page can also preview changing text in keyed rows and routes. The preview keeps the reader's size limits and never activates links. Its `selectionchange` handler receives offsets in the source.
+Declare `markdown-paragraphs` in the manifest's `data` list and set `data-markdown-paragraphs="true"` on the field to start a new paragraph with Enter. Shift+Enter inserts a line break. In a list or quote, both keys continue the block.
+
+With `web_live_markdown` enabled, an editor page can also preview changing text in keyed rows and routes. The reader accepts up to 64 KiB and 512 pieces when one of the options below is active. Its `selectionchange` handler receives UTF-16 source offsets, even inside a table cell.
+
+Declare any of the following data keys in the app manifest and set the attribute to `"true"` on the Markdown text.
+
+- `data-markdown-links` enables HTTP, HTTPS and root-relative links. They open in a new tab without an opener or referrer.
+- `data-markdown-tables` draws pipe tables with column headers.
+- `data-markdown-source-selection` reports a caret on click or tap and a range after a mouse drag. Use it to open the editor at the selected text. Links keep their own actions.
+- `data-markdown-preview` shows only the first line as plain text. It overrides links and reduces a table to its headings.

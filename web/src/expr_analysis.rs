@@ -3,6 +3,35 @@ use crate::plan::Plan;
 use exact_plan::{Code, Opcode, Value};
 use std::collections::{BTreeMap, BTreeSet};
 
+// Root writes already go through the turn journal. Private rows write directly,
+// so delay them when a later read (including an inlined let) can see the edit.
+pub(super) fn defer_writes(
+    plan: &Plan,
+    ops: &[exact_plan::bytecode::Instruction],
+    ordered: bool,
+    transactional: bool,
+) -> bool {
+    let mut reads = false;
+    let mut numeric = false;
+    for i in ops.iter().rev() {
+        match i.op {
+            Opcode::LoadSlot | Opcode::LoadDerive | Opcode::LoadLocal => reads = true,
+            Opcode::StoreSlot => {
+                let slot = &plan.slots[i.args[0] as usize];
+                if transactional && reads && slot.owner.is_some() {
+                    return true;
+                }
+                numeric |= crate::active::numeric(plan, slot.ty);
+            }
+            _ => {}
+        }
+    }
+    ordered
+        && numeric
+        && super::guarded(plan, None)
+        && ops.iter().any(|i| super::printer::can_refuse(plan, i))
+}
+
 pub(crate) fn capture_thunk(plan: &Plan, derive: &exact_plan::DerivesRow) -> bool {
     derive.unsettled
         && crate::active::numeric(plan, derive.ty)

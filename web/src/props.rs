@@ -494,6 +494,10 @@ fn publisher_data_names_are_reserved() {
     let mut emitted = BTreeSet::new();
     data_words(&html, &mut emitted);
     assert!(emitted.contains(ACTIVE_SITE_WORD), "{html}");
+    // These are authored Markdown options. The publisher reads but never writes them.
+    for option in crate::live_replies::AUTHOR_OPTIONS {
+        words.remove(&format!("markdown-{option}"));
+    }
     words.extend(emitted);
     assert!(words.len() >= 30, "publisher markers collected: {words:?}");
 

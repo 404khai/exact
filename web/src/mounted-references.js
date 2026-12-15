@@ -2,10 +2,16 @@ const refNames=['aria-controls','aria-describedby','aria-labelledby','aria-activ
 const refAttrs=refNames.map(name=>'data-exact-ref-'+name);
 const refSelector=refAttrs.map(name=>'['+name+']').join(',');
 
+// Covered visits keep their own fields. Unscoped commands and public IDs
+// belong to a single live mount, even if Back still owns hidden copies.
+function liveTargets(nodes){
+  if(nodes.size<2)return nodes;
+  return new Set([...nodes].filter(node=>!node.closest('[data-route-top="false"][inert]')));
+}
 function mountedTarget(id,key){
   const group=focusTargets.get(id);
   if(!group||!r.isConnected)return;
-  const targets=focusRowTargets(group.rows,key)??group.nodes;
+  const targets=focusRowTargets(group.rows,key)??liveTargets(group.nodes);
   if(targets.size!==1)return;
   const node=targets.values().next().value;
   if(r.getRootNode().getElementById(node.id)===node)return node;
@@ -23,15 +29,15 @@ const scopedIds=new WeakMap();
 function mountedIds(){
   const root=r.getRootNode();
   for(const [id,{nodes}] of focusTargets){
+    const live=liveTargets(nodes);
+    const target=live.size===1?live.values().next().value:null;
     for(const node of nodes){
-      if(!focusRows.get(node)?.[0])continue;
       const scoped=scopedIds.get(node);
-      if(nodes.size!==1){
-        if(scoped){node.id=scoped;scopedIds.delete(node);}
-      }else if(node.id!==id&&!root.getElementById(id)){
-        scopedIds.set(node,node.id);
-        node.id=id;
-      }
+      if(scoped&&node!==target){node.id=scoped;scopedIds.delete(node);}
+    }
+    if(target&&focusRows.get(target)?.[0]&&target.id!==id&&!root.getElementById(id)){
+      scopedIds.set(target,target.id);
+      target.id=id;
     }
   }
 }
@@ -62,5 +68,5 @@ function mountedReferences(records){
     if(index>=0&&!target.hasAttribute(attributeName))target.removeAttribute(refNames[index]);
   }
 }
-new MutationObserver(mountedReferences).observe(r,{subtree:true,childList:true,attributes:true,attributeFilter:['id',...refAttrs]});
+new MutationObserver(mountedReferences).observe(r,{subtree:true,childList:true,attributes:true,attributeFilter:['id','inert','data-route-top',...refAttrs]});
 mountedReferences([]);

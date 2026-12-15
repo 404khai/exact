@@ -564,7 +564,7 @@ test('an app stream keeps its identity during refresh and retires on close', asy
     }`);
     writeFileSync(join(app, 'app.json'), JSON.stringify({ app: { id: 'dev.example.notes', name: 'Notes' }, modules: ['app-sources'] }));
     writeFileSync(join(app, 'app.contract'), `type Reply = { text: string, error: string }
-type Page = { platform: string, visibilityState: string, onLine: bool }
+type Page = { platform: string, navigationType: string, visibilityState: string, onLine: bool }
 type Clock = { epochAtZero: number }
 type Viewport = { keyboardHeight: number, safeAreaBottom: number, displayMode: string, prefersReducedTransparency: bool }
 component App:
@@ -573,7 +573,7 @@ component App:
   resource page = exactPage() as shape Page
   resource clock = exactTime() as shape Clock
   resource viewport = exactViewport() as shape Viewport
-  derive online = current(page) && page.onLine && page.visibilityState == "visible" && current(clock) && clock.epochAtZero > 0
+  derive online = current(page) && page.navigationType != "" && page.onLine && page.visibilityState == "visible" && current(clock) && clock.epochAtZero > 0
   resource reply = watch(revision < 2 ? "first" : "next") with revision when online as shape Reply else empty() transient
   task remember when current(reply) key=reply.text:
     change(countReply)
@@ -595,6 +595,7 @@ component App:
     await show('first');
     await show('browser');
     await page.evaluate(() => {
+      performance.getEntriesByType = () => [];
       Object.defineProperty(visualViewport, "height", { value: innerHeight - 200 });
       visualViewport.dispatchEvent(new Event("resize"));
     });
@@ -620,6 +621,12 @@ component App:
     await show('stale');
     await page.evaluate(() => window.reply('resumed'));
     await show('resumed');
+    await page.evaluate(() => {
+      Object.defineProperty(document, 'visibilityState', { value: 'hidden' });
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+    await show('stale');
+    expect(await page.evaluate(() => window.live.size)).toBe(0);
   } finally {
     await browser?.close();
     rmSync(app, { recursive: true, force: true });

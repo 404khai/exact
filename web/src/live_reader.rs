@@ -15,20 +15,27 @@ pub extern "C" fn prepare(size: usize) -> *mut u8 {
     })
 }
 #[no_mangle]
-pub extern "C" fn parse() -> *const u8 {
+pub extern "C" fn parse(#[cfg(editor)] links: u32) -> *const u8 {
+    #[cfg(not(editor))]
+    let links = 0;
     OUTPUT.with_borrow_mut(|out| {
         INPUT.with_borrow(|input| {
             out.clear();
             let Ok(text) = std::str::from_utf8(input) else {
                 return std::ptr::null();
             };
-            if text.contains('[') && !exact_markdown::style(text, None).links.is_empty() {
+            if links == 0
+                && text.contains('[')
+                && !exact_markdown::style(text, None).links.is_empty()
+            {
                 return std::ptr::null();
             }
             let pieces = exact_markdown::pieces(text);
             if pieces.len() > 512
                 || pieces.iter().any(|p| {
-                    !p.href.is_empty() || p.atom.is_some() || p.role == exact_markdown::Role::Link
+                    p.atom.is_some()
+                        || links == 0
+                            && (!p.href.is_empty() || p.role == exact_markdown::Role::Link)
                 })
             {
                 return std::ptr::null();
@@ -42,6 +49,15 @@ pub extern "C" fn parse() -> *const u8 {
                 {
                     out.extend_from_slice(&p.source.map_or(u32::MAX, |r| r.start).to_le_bytes());
                     out.extend_from_slice(&p.source.map_or(u32::MAX, |r| r.end).to_le_bytes());
+                    if links == 2 {
+                        let href = if p.role == exact_markdown::Role::Link {
+                            p.href.as_str()
+                        } else {
+                            ""
+                        };
+                        out.extend_from_slice(&(href.len() as u32).to_le_bytes());
+                        out.extend_from_slice(href.as_bytes());
+                    }
                 }
                 out.extend_from_slice(p.text.as_bytes());
             }
@@ -78,6 +94,57 @@ pub extern "C" fn edit(start: u32, end: u32, split: usize, argument: usize) -> *
         };
         OUTPUT.with_borrow_mut(|out| {
             *out = result.into_bytes();
+            out.as_ptr()
+        })
+    })
+}
+
+// Table cells and the surrounding prose borrow slices of the source. Emit
+// their UTF-16 ranges so the client can use the same reader for each one.
+#[cfg(editor)]
+#[no_mangle]
+pub extern "C" fn tables() -> *const u8 {
+    use exact_markdown::Segment;
+    INPUT.with_borrow(|bytes| {
+        let Ok(text) = std::str::from_utf8(bytes) else {
+            return std::ptr::null();
+        };
+        let parts = exact_markdown::segments(text, 0);
+        if !parts.iter().any(|p| matches!(p, Segment::Table { .. })) {
+            return std::ptr::null();
+        }
+        let mut offset = 0;
+        let mut units = 0u32;
+        let mut range = |s: &str| {
+            let at = s.as_ptr() as usize - text.as_ptr() as usize;
+            units += text[offset..at].encode_utf16().count() as u32;
+            let start = units;
+            units += s.encode_utf16().count() as u32;
+            offset = at + s.len();
+            [start, units]
+        };
+        let mut ranges = Vec::new();
+        for p in parts {
+            match p {
+                Segment::Text(s) => {
+                    ranges.push(0u32);
+                    ranges.extend(range(s));
+                }
+                Segment::Table { rows } => {
+                    ranges.push(rows.len() as u32);
+                    for row in rows {
+                        ranges.push(row.len() as u32);
+                        for cell in row {
+                            ranges.extend(range(cell));
+                        }
+                    }
+                }
+                _ => return std::ptr::null(),
+            }
+        }
+        OUTPUT.with_borrow_mut(|out| {
+            out.clear();
+            out.extend(ranges.iter().flat_map(|n| n.to_le_bytes()));
             out.as_ptr()
         })
     })

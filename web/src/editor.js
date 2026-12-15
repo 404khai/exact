@@ -11,28 +11,31 @@ function editorFacts(node,command='',arg=''){
   if(result)return JSON.parse(new TextDecoder().decode(new Uint8Array(liveReader.memory.buffer,result,liveReader.size())));
 }
 function formatEditor(node,name,arg){
-  if(!node.hasAttribute('data-exact-editor')||node.readOnly||node.disabled)return;
+  if(!node.hasAttribute('data-exact-editor')||node.readOnly||node.disabled||node.composing||node._eventComposing)return;
   const edit=editorFacts(node,name,arg);
   if(!edit?.replacements?.length)return;
+  const first=edit.replacements[0][0],last=edit.replacements.at(-1)[1];
   let text=node.value;
   for(const [from,to,replacement] of edit.replacements.reverse())
     text=text.slice(0,from)+replacement+text.slice(to);
-  replaceEditor(node,text,edit.selection);
+  replaceEditor(node,text,edit.selection,first,last);
   return true;
 }
 // A browser insertion keeps one undo step, even for a multi-line edit.
 // Restore the requested selection before the action receives input.
-function replaceEditor(node,text,[start,end]){
+function replaceEditor(node,text,[start,end],first,last){
   if(node.maxLength>=0&&text.length>node.maxLength)return;
   node.focus({preventScroll:true});
   if(document.activeElement!==node)return;
-  node.setSelectionRange(0,node.value.length);
+  // Native undo restores this range. Keep untouched text outside it.
+  node.setSelectionRange(first,last);
+  const insert=text.slice(node.selectionStart,text.length-(node.value.length-node.selectionEnd));
   let inserted=false;
   function select(e){
     if(e.target===node){inserted=true;node.setSelectionRange(start,end)}
   }
   window.addEventListener('input',select,true);
-  try{document.execCommand?.('insertText',false,text)}
+  try{document.execCommand?.('insertText',false,insert)}
   finally{window.removeEventListener('input',select,true)}
   if(!inserted){
     node.value=text;
@@ -43,12 +46,23 @@ function replaceEditor(node,text,[start,end]){
 
 // Run after the field's own key handler so an app can cancel any shortcut.
 function editorKey(e){
-  if(e.defaultPrevented||e.isComposing||e.altKey||e.target.composing)return;
+  if(e.defaultPrevented||e.isComposing||e.keyCode===229||e.altKey)return;
   const mod=e.ctrlKey!==e.metaKey,key=e.key.toLowerCase();
   const command=mod?(e.shiftKey?(key==='x'&&'strike'):(key==='b'?'bold':key==='i'&&'italic')):
-    !e.ctrlKey&&!e.shiftKey&&key==='enter'&&'newline';
+    !e.ctrlKey&&key==='enter'&&(e.shiftKey?'newline':editorReturn(e.target));
   if(command&&formatEditor(e.target,command))e.preventDefault();
 }
+function editorReturn(field){
+  return field.dataset.markdownParagraphs==='true'?'paragraph':'newline';
+}
+// A virtual keyboard may send a textarea line break without a key event.
+function editorBreak(e){
+  if(!e.cancelable||e.defaultPrevented||e.isComposing)return;
+  if(e.inputType!=='insertParagraph'&&e.inputType!=='insertLineBreak')return;
+  if(formatEditor(e.target,editorReturn(e.target)))e.preventDefault();
+}
 r.addEventListener('focusin',e=>{
-  if(e.target.hasAttribute('data-exact-editor'))e.target.addEventListener('keydown',editorKey);
+  if(!e.target.hasAttribute('data-exact-editor'))return;
+  e.target.addEventListener('keydown',editorKey);
+  e.target.addEventListener('beforeinput',editorBreak);
 },true);

@@ -90,6 +90,30 @@ export function registerDialogRegressions({modes, page, publish, publisher, pres
     });
   }, 30000);
 
+  test('an open popover focuses its new field when the button that owned focus unmounts', async () => {
+    const source = `component App:
+  state edit = false
+  action reveal:
+    showPopover("menu", source="launch")
+  action choose:
+    edit = true
+    showPopover("menu", source="launch")
+  view:
+    column:
+      button "Open" id="launch" press=reveal
+      column id="menu" popover="auto":
+        if edit:
+          input autofocus=true id="query" aria-label="Search"
+        else:
+          button "Edit" id="pick" autofocus=true press=choose
+`;
+    await page('release', source, async p => {
+      await press(p, '#launch');
+      await press(p, '#pick');
+      expect(await p.evaluate("document.activeElement.id")).toBe('query');
+    });
+  });
+
   test('mounted references follow one dynamic target and decline missing or ambiguous IDs', async () => {
     const source = `component App:
   state group = 1
@@ -132,6 +156,14 @@ export function registerDialogRegressions({modes, page, publish, publisher, pres
       const inspect = () => p.evaluate("[document.getElementById('value')?.textContent??null,swap.getAttribute('aria-controls'),new Set(Array.from(document.querySelectorAll('[id^=value]'),n=>n.id)).size]");
       expect(await inspect()).toEqual(['a','value',1]);
       await press(p, '#swap');
+      expect(await inspect()).toEqual([null,null,2]);
+      // Route stacks retain inert visits. Only a live copy may own the public ID.
+      await p.evaluate(`const [a,b]=document.querySelectorAll('[id^=value]');
+        a.dataset.routeTop='false'; a.inert=true;`);
+      expect(await inspect()).toEqual(['b','value',2]);
+      await p.evaluate("b.dataset.routeTop='false'; b.inert=true; a.inert=false");
+      expect(await inspect()).toEqual(['a','value',2]);
+      await p.evaluate("b.inert=false");
       expect(await inspect()).toEqual([null,null,2]);
       await press(p, '#swap');
       expect(await inspect()).toEqual(['a','value',1]);

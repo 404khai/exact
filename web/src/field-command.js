@@ -12,7 +12,7 @@ function fieldCommand([method,id,...args],key){
       copy.value=node.value;
       copy.setSelectionRange(node.selectionStart,node.selectionEnd);
       copy.setRangeText(text,start,end,mode);
-      replaceEditor(node,copy.value,[copy.selectionStart,copy.selectionEnd]);
+      replaceEditor(node,copy.value,[copy.selectionStart,copy.selectionEnd],start,end);
     }else{
       node.setRangeText(text,start,end,mode);
       node.dispatchEvent(new InputEvent('input',{bubbles:true,inputType:'insertReplacementText',data:text}));

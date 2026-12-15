@@ -684,6 +684,7 @@ pub(crate) fn wire(
                 || selection.element_command
                 || selection.range
                 || selection.field_command,
+            plan.facts.mounted_refs,
         )?);
         if plan.facts.mounted_refs {
             script.push_str(include_str!("mounted-references.js"));

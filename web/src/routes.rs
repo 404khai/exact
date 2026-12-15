@@ -1326,7 +1326,9 @@ pub(crate) fn session(
     .concat();
     // A navigationSplit push moves focus into the detail. Adaptive columns
     // keep focus in an interactive list while its selected detail changes.
-    let covered = if !plan.route_splits.is_empty() {
+    let covered = if split::bound(plan) {
+        ",[data-route-top=false]:not([data-route-width]),[data-route-top=false]:not([data-route-width]) *"
+    } else if !plan.route_splits.is_empty() {
         ",[data-route-top=false]:not([data-route-list]),[data-route-top=false]:not([data-route-list]) *"
     } else if split::selected(plan) {
         ",[data-route-top=false],[data-route-top=false] *"

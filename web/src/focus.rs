@@ -148,11 +148,20 @@ pub(crate) fn runtime(
     reveal: bool,
     geometry: bool,
     target_action: bool,
+    mounted: bool,
 ) -> Result<String, String> {
     let custom = select_text || reveal || geometry || target_action;
     let mut script = crate::control_emission::parts(
         include_str!("focus-target.js"),
         &[
+            (
+                "targets",
+                if mounted {
+                    "liveTargets(group.nodes)"
+                } else {
+                    "group.nodes"
+                },
+            ),
             ("target-arg", if custom { ",apply" } else { "" }),
             (
                 "target-action",

@@ -474,10 +474,10 @@ for(const dev of [false,true])test('Markdown editing preserves UTF-16 ranges, un
   const app=mkdtempSync(join(tmpdir(),'exact-editor-')),out=join(app,'site');
   let browser;
   try{
-    writeFileSync(join(app,'app.json'),JSON.stringify({name:'Editor',app:{name:'Editor',id:'dev.exact.editor'},web_live_markdown:true}));
+    writeFileSync(join(app,'app.json'),JSON.stringify({name:'Editor',app:{name:'Editor',id:'dev.exact.editor'},data:['markdown-source-selection','markdown-paragraphs','markdown-links','markdown-preview','markdown-tables'],web_live_markdown:true}));
     writeFileSync(join(app,'app.contract'),`
 routes nav:
-  home "/":
+  tab home "/":
     item "/item/:id"
 
 component App:
@@ -506,16 +506,31 @@ component App:
   view:
     column:
       text top(nav).name
-      textarea id="draft" aria-label="Draft" value=body markup="markdown" input=edit select=inspect selectionchange=move
+      textarea id="draft" aria-label="Draft" value=body markup="markdown" data-markdown-paragraphs="true" input=edit select=inspect selectionchange=move
       button "Bold" press=bold
       button "Open" press=follow
       button "Share" press=sendLink
       for name in ["reader"] key=name:
-        text body testId=name markup="markdown" selectionchange=pick
+        text body testId=name markup="markdown" selectionchange=pick data-markdown-links="true" data-markdown-tables="true" data-markdown-source-selection=(body == "**drag**!" ? "true" : "false") user-select="text"
+      for entry in stack(nav) key=entry.id:
+        column navigationKey=entry.id.toString():
+          LinkTool()
+      text body markup="markdown" testId="caption" data-markdown-preview="true" data-markdown-links="true" data-markdown-tables="true"
       text offset.toString() testId="offset"
       text range testId="range"
       text facts testId="facts"
       text selected testId="selected"
+
+component LinkTool:
+  state armed = true
+  action apply:
+    let insert = armed
+    armed = false
+    if insert:
+      format("draft", "link", "https://example.org/plan")
+  view:
+    button "Apply link" press=apply
+
 `);
     const built=Bun.spawnSync([cli,'--static-web','build',app,...dev?['--dev']:[],'--out',out,'--json']);
     expect(built.exitCode,built.stdout.toString().slice(0,1400)).toBe(0);
@@ -564,6 +579,29 @@ component App:
     await field.fill('- task');
     await field.press('Enter');
     expect(await field.inputValue()).toBe('- task\n- ');
+    await field.fill('🐱');
+    await field.press('Enter');
+    expect(await field.inputValue()).toBe('🐱\n\n');
+    await show('offset','4');
+    await field.press('ControlOrMeta+z');
+    expect(await field.inputValue()).toBe('🐱');
+    expect(await field.evaluate(n=>[n.selectionStart,n.selectionEnd])).toEqual([2,2]);
+    await field.press('Shift+Enter');
+    expect(await field.inputValue()).toBe('🐱\n');
+    const virtualReturn=isComposing=>field.evaluate((n,isComposing)=>
+      n.dispatchEvent(new InputEvent('beforeinput',{cancelable:true,isComposing,inputType:'insertLineBreak'})),isComposing);
+    expect(await virtualReturn(true)).toBe(true);
+    expect(await virtualReturn(false)).toBe(false);
+    expect(await field.inputValue()).toBe('🐱\n\n\n');
+    await field.fill('**drag**!');
+    const box=await reader.locator('span').first().boundingBox(),y=box.y+box.height/2;
+    await page.mouse.click(box.x+1,y);
+    await show('selected','2/2');
+    await page.mouse.down();
+    await page.mouse.move(box.x+box.width-1,y,{steps:4});
+    expect(await page.getByTestId('selected').textContent()).toBe('2/2');
+    await page.mouse.up();
+    await show('selected','2/6');
     await page.evaluate(()=>{
       window.targets=[];
       window.open=(...args)=>targets.push(args);
@@ -578,6 +616,37 @@ component App:
       ['https://editor.example/item/1','_blank','noopener,noreferrer'],
       {title:'Draft',url:'https://editor.example/item/1'}
     ]);
+    await field.fill('Reference');
+    await field.press('Control+a');
+    const apply=page.getByRole('button',{name:'Apply link'});
+    await apply.click();
+    expect(await field.inputValue()).toBe('[Reference](https://example.org/plan)');
+    await field.fill('Other');
+    await apply.click();
+    expect(await field.inputValue()).toBe('Other');
+    const caption=page.getByTestId('caption');
+    for(const href of ['javascript:alert(1)','data:text/html,hi','//bad.test','https://a:b@bad.test']){
+      await field.fill('[label]('+href+')');
+      expect(await reader.locator('a').count()).toBe(0);
+    }
+    await field.fill('[<img src=x>](https://example.org/plan)\n\nMore');
+    const link=reader.getByRole('link');
+    expect(await link.getAttribute('href')).toBe('https://example.org/plan');
+    expect(await link.getAttribute('rel')).toContain('noopener');
+    expect(await reader.locator('img').count()).toBe(0);
+    expect(await caption.locator('a').count()).toBe(0);
+    await show('caption','<img src=x>');
+    await field.fill('**'+'海'.repeat(6000)+'**');
+    expect((await reader.textContent()).length).toBe(6000);
+    const table='| Area | Cost |\n| --- | ---: |\n| 😀 | **10** |';
+    await field.fill(table);
+    expect(await reader.locator('.exact-markdown-table th').allTextContents()).toEqual(['Area','Cost']);
+    expect(await reader.locator('td').allTextContents()).toEqual(['😀','10']);
+    expect(await reader.locator('td').last().evaluate(node=>node.style.textAlign)).toBe('right');
+    await show('caption','Area · Cost');
+    await reader.locator('td').last().evaluate(node=>getSelection().selectAllChildren(node));
+    const start=table.indexOf('10');
+    await show('selected',start+'/'+(start+2));
     expect(errors).toEqual([]);
   }finally{
     await browser?.close();

@@ -662,21 +662,24 @@ pub extern "C" fn m_order_sample(kind: u32, row: u32, x: f64, y: f64, now: f64) 
     {
         return 0;
     }
-    let Some(v) = session.lifted_visual(engine) else {
-        return 0;
-    };
     let out = unsafe { &mut OPS };
     out.clear();
-    out.extend([
-        v.target_list_node as f64,
-        v.target_before_key
-            .and_then(|s| s.parse::<f64>().ok())
-            .unwrap_or(0.),
-        v.origin_rect[0] + v.dx,
-        v.origin_rect[1] + v.dy,
-        v.scale,
-        session.autoscroll_hint().map_or(0., |h| h.velocity_dp_s),
-    ]);
+    if let Some([x, y]) = session.key_position() {
+        out.extend([0., 0., x, y, 1., 0.]);
+    } else if let Some(v) = session.lifted_visual(engine) {
+        out.extend([
+            v.target_list_node as f64,
+            v.target_before_key
+                .and_then(|s| s.parse::<f64>().ok())
+                .unwrap_or(0.),
+            v.origin_rect[0] + v.dx,
+            v.origin_rect[1] + v.dy,
+            v.scale,
+            session.autoscroll_hint().map_or(0., |h| h.velocity_dp_s),
+        ]);
+    } else {
+        return 0;
+    }
     for node in session.active_sibling_nodes() {
         out.extend([node as f64, session.sibling_offset(node, engine)]);
     }

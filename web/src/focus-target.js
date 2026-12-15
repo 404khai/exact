@@ -76,7 +76,7 @@ function focusById(id,key/*control.target-arg*/){
   refreshFocusRecords(focusObserver.takeRecords());
   const group=focusTargets.get(id);
   if(!group||!r.isConnected){/*control.focus-missing*/}
-  const nodes=focusRowTargets(group.rows,key)||group.nodes;
+  const nodes=focusRowTargets(group.rows,key)||/*control.targets*/;
   if(nodes.size!==1){/*control.focus-ambiguous*/}
   const node=nodes.values().next().value;
   for(let parent=node;;parent=parent.parentElement){

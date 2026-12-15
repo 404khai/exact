@@ -716,7 +716,10 @@ function bindReorder(w, root) {
     cancelAnimationFrame(frame);
     frame = 0;
     clear();
-    drag.grip.removeAttribute('aria-pressed');
+    if (drag.pressed !== undefined) {
+      if (drag.pressed === null) drag.grip.removeAttribute('aria-pressed');
+      else drag.grip.setAttribute('aria-pressed',drag.pressed);
+    }
     if (drag.pointer != null && root.hasPointerCapture(drag.pointer)) root.releasePointerCapture(drag.pointer);
     drag = null;
     ids.clear();
@@ -772,7 +775,10 @@ function bindReorder(w, root) {
       if (root.contains(to)) to.$reorderdrop(item,neighbor,{from:from.id,to:to.id});
       return;
     }
-    grip.setAttribute('aria-pressed','true');
+    if (drag.pressed === undefined) {
+      drag.pressed = grip.getAttribute('aria-pressed');
+      grip.setAttribute('aria-pressed','true');
+    }
     paint(row,{position:'fixed',left:x+'px',right:'auto',top:y+'px',width:drag.width+'px',
       scale:String(scale),zIndex:'2147483647',boxShadow:'0 4px 20px #0003',pointerEvents:'none'});
     for (let i=6;i<count;i+=2) {

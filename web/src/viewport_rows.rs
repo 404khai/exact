@@ -173,7 +173,7 @@ fn page_platform(plan: &Plan, row: &exact_plan::ResourcesRow) -> Checked<String>
             ("platform", TypeKind::String) => ("'web'", "'web'"),
             ("visibilityState", TypeKind::String) => ("document.visibilityState", "'visible'"),
             ("navigationType", TypeKind::String) => (
-                "performance.getEntriesByType('navigation')[0]?.type??''",
+                "performance.getEntriesByType?.('navigation')[0]?.type??'navigate'",
                 "''",
             ),
             ("canShare", TypeKind::Bool) => ("typeof navigator.share==='function'", "false"),
@@ -519,11 +519,11 @@ pub(super) fn platform_wire(plan: &Plan, mut runtime: String) -> Checked<String>
     }
     if page {
         // A hidden document may stop delivering animation frames.
-        runtime.push_str("const pageEvents=['focus','blur','visibilitychange','online','offline'],pageChanged=()=>platformSample();for(const e of pageEvents)addEventListener(e,pageChanged);");
+        runtime.push_str("const pageEvents=['focus','blur','visibilitychange','online','offline'],pageChanged=()=>platformSample();for(const e of pageEvents)(e==='visibilitychange'?document:window).addEventListener(e,pageChanged);");
     }
     runtime.push_str(PLATFORM_RETIRE);
     if page {
-        runtime.push_str("for(const e of pageEvents)removeEventListener(e,pageChanged);");
+        runtime.push_str("for(const e of pageEvents)(e==='visibilitychange'?document:window).removeEventListener(e,pageChanged);");
     }
     if wall_events.is_some() {
         runtime.push_str("wallStop();");

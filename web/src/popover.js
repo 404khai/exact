@@ -6,6 +6,9 @@ function popoverCommand([method,id,source],key){
     if(method==='hidePopover'||open&&method==='togglePopover'){
       if(open)node.hidePopover();
     }else if(!open)node.showPopover(anchor?{source:anchor}:undefined);
+    else if(node.ownerDocument.activeElement===node.ownerDocument.body){
+      node.querySelector('[autofocus]:not(:disabled)')?.focus({preventScroll:true});
+    }
     return node;
   });
 }

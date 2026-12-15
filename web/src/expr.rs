@@ -564,14 +564,7 @@ fn lower_checked(
     if scope.page {
         printer::page_budget(&ops, &mut statements);
     }
-    let defer_writes = ordered
-        && action
-        && guarded(plan, None)
-        && ops.iter().any(|i| {
-            i.op == Opcode::StoreSlot
-                && crate::active::numeric(plan, plan.slots[i.args[0] as usize].ty)
-        })
-        && ops.iter().any(|i| printer::can_refuse(plan, i));
+    let defer_writes = action && analysis::defer_writes(plan, &ops, ordered, transactional);
     let materialize = |name: String, value: &mut Entry, out: &mut String| {
         out.push_str(&format!("var {name}={};", value.js));
         value.js = name;

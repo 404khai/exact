@@ -148,7 +148,7 @@ component App:
         if entry.name == "home":
           column testId="list" navigationKey=entry.id.toString() navigationSplit=(viewport.width >= 769 ? size.toString() : "none"):
             button "Show" press=show
-            button "Resize" press=resize
+            button "Resize" visibility="visible" testId="resize" press=resize
             column navigationSplit="placeholder" testId="empty":
               text "Select an item"
         if entry.name == "item":
@@ -169,10 +169,13 @@ component App:
         expect(await empty.isVisible()).toBe(false);
         expect((await list.boundingBox()).width).toBe(330);
         expect((await detail.boundingBox()).x).toBe(330);
+        await page.evaluate(() => new Promise(requestAnimationFrame));
+        expect(await list.locator(':focus').allTextContents()).toEqual(['Show']);
         await page.getByRole('button',{name:'Resize'}).click();
         expect((await detail.boundingBox()).x).toBe(360);
         await page.setViewportSize({width:480,height:640});
         await list.waitFor({state:'hidden'});
+        expect(await page.getByTestId('resize').isVisible()).toBe(false);
         expect(new URL(page.url()).pathname).toBe('/items/123');
         expect(await detail.isVisible()).toBe(true);
         await page.setViewportSize({width:1200,height:640});
@@ -234,7 +237,10 @@ component App:
   action follow(url: string):
     arrived = url
     nav = go(nav, url)
+  action menu:
+    showPopover("picker", source="trigger")
   action show:
+    hidePopover("picker")
     nav = open(nav, "/items/new?tag-12=%26two#details")
   view:
     main navigationKey=top(nav).id.toString() navigate=follow:
@@ -242,12 +248,15 @@ component App:
       text top(nav).url testId="address"
       text arrived testId="arrived"
       text fragment(top(nav)) testId="hash"
+      if top(nav).name == "create" && viewport.width > 0:
+        text "Details" id="details"
       text searchParam(top(nav), "tag")
-      button "Show" press=show
+      button "Choose" id="trigger" press=menu
       for entry in stack(nav) key=entry.id:
         column navigationKey=entry.id.toString() testId=entry.name:
           text entry.name
       column popover="manual" id="picker":
+        button "Show" press=show
         text viewport.width.toString()
 `;
       const manifest = {name:'Catalog',app:{id:'dev.exact.catalog',name:'Catalog'},web_routes:{client_shell:true,reserved_literals:true,preserve_query_order:true,numbered_queries:['tag']}};
@@ -264,14 +273,18 @@ component App:
         expect(await page.locator('#picker').count()).toBe(1);
         expect(await read(page,'address')).toBe('/items/newer?tag-99=old&tag=first');
         expect(await read(page,'hash')).toBe('first');
+        await page.getByRole('button',{name:'Choose'}).click();
         await page.getByRole('button',{name:'Show'}).click();
         expect(await read(page,'route')).toBe('create');
         expect(await read(page,'hash')).toBe('details');
+        await page.locator('#details:focus').waitFor();
         expect(new URL(page.url()).hash).toBe('#details');
         await page.reload();
         expect(await read(page,'route')).toBe('create');
         expect(await read(page,'hash')).toBe('details');
+        await page.locator('#details:focus').waitFor();
         await page.goBack();
+        expect(await page.evaluate(() => document.activeElement.id)).toBe('trigger');
         expect(await read(page,'hash')).toBe('first');
         expect(await read(page,'arrived')).toBe('/items/newer?tag-99=old&tag=first#first');
         expect(await page.locator('[data-route-traverse]').count()).toBe(0);

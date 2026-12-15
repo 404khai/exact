@@ -4,6 +4,15 @@ use base64::Engine;
 use exact_plan::{ActionsId, Code, Opcode, ResourcesId, StrId};
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 
+#[cfg(test)]
+pub(crate) const AUTHOR_OPTIONS: [&str; 5] = [
+    "links",
+    "paragraphs",
+    "preview",
+    "source-selection",
+    "tables",
+];
+
 #[derive(Default, Clone)]
 pub(crate) struct Replies {
     pub live: bool,

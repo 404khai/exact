@@ -116,6 +116,7 @@ pub fn command(name: &str, argument: &str) -> Option<Command> {
         "outdent" => Command::Outdent,
         "toggleTask" => Command::ToggleTask,
         "newline" => Command::Newline,
+        "paragraph" => Command::Paragraph,
         _ => return None,
     })
 }
