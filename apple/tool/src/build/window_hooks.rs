@@ -701,7 +701,7 @@ pub(crate) fn attach_effect_hosts(
         sources.push(crate::root().join("apple/gradient/NativeGradient.swift"));
         sources.push(crate::root().join("apple/gradient/UIKitGradient.swift"));
     }
-    if !canvas && (reloadable || exact_core_link::plan_uses_border_patterns(plan)) {
+    if reloadable || exact_core_link::plan_uses_border_patterns(plan) {
         sources.push(crate::root().join("apple/border/BorderPatterns.swift"));
     }
     let box_shadow = !canvas && (reloadable || exact_core_link::plan_uses_box_shadow(plan));

@@ -205,7 +205,23 @@ fn development_templates_link_the_native_effects_a_stamped_plan_can_use() {
     assert_eq!(readers(&painted, false, false, false), files[3..]);
     assert_eq!(readers(&plain, false, true, false), files);
     assert_eq!(readers(&plain, false, false, true), files);
-    assert!(readers(&painted, true, false, false).is_empty());
+    let mixed = contract::compile(
+        r##"component App:
+  view:
+    column:
+      canvas surface=world() width=100 height=40
+      view width=100 height=1 border-top="1px dashed #112233"
+"##,
+    )
+    .unwrap();
+    assert!(crate::selection::style_refusals_for_product(&mixed, false, true).is_empty());
+    assert_eq!(
+        readers(&mixed, true, false, false),
+        ["BorderPatterns.swift"]
+    );
+    assert_eq!(readers(&plain, true, true, false), ["BorderPatterns.swift"]);
+    assert_eq!(readers(&plain, true, false, true), ["BorderPatterns.swift"]);
+    assert!(readers(&plain, true, false, false).is_empty());
     assert!(readers(&selectable, true, false, false).is_empty());
 }
 
