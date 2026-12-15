@@ -141,3 +141,56 @@ fn removing_owed_seed_is_refused_while_engine_is_interim() {
         336896
     );
 }
+
+/// Crates the Rust distribution links into a product; `Cargo.lock` names none of them.
+const DISTRIBUTED: &[&str] = &[
+    "___rust",
+    "addr2line",
+    "alloc",
+    "compiler_builtins",
+    "core",
+    "gimli",
+    "object",
+    "rustc_demangle",
+    "std",
+    "std_detect",
+];
+
+/// Ledger rows naming a Rust crate that neither `lock` nor the Rust distribution holds:
+/// ceilings for code no build can link (LLP 1047.001.002 D1).
+fn rows_for_absent_crates(limits: &BTreeMap<String, ProductLimit>, lock: &str) -> Vec<String> {
+    let held: Vec<String> = lock
+        .lines()
+        .filter_map(|line| line.strip_prefix("name = \"")?.strip_suffix('"'))
+        .map(|name| name.replace('-', "_"))
+        .collect();
+    let mut absent = Vec::new();
+    for (app, limit) in limits {
+        for name in limit
+            .groups
+            .keys()
+            .filter_map(|group| group.strip_prefix("rust:"))
+        {
+            if !DISTRIBUTED.contains(&name) && !held.iter().any(|crate_name| crate_name == name) {
+                absent.push(format!("{app} rust:{name}"));
+            }
+        }
+    }
+    absent
+}
+
+#[test]
+fn ledger_rows_name_crates_the_lock_holds() {
+    let lock = include_str!("../../../Cargo.lock");
+    let recorded = rows_for_absent_crates(&device_limits().unwrap(), lock);
+    assert!(
+        recorded.is_empty(),
+        "remove from apple/ledger.toml: {recorded:?}"
+    );
+    let seeded = "[hello]\nexecutable_bytes = 32768\nbundle_bytes = 36864\n\"rust:core\" = 4096\n\"rust:deleted_crate\" = 4096\n";
+    let seeded = parse_device_limits(seeded).unwrap();
+    assert_eq!(
+        rows_for_absent_crates(&seeded, lock),
+        ["hello rust:deleted_crate"]
+    );
+}

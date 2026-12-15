@@ -1197,6 +1197,7 @@ grow = [
   [18, "Share safe-area style selection between UIKit and AppKit. LLP 1252 D3."],
   [47, "Validate and select the declared route for fresh UIKit windows. LLP 1212.003."],
   [14, "Notify AppKit of changed worker deadlines even without a new revision (LLP 1250.001 D3)."],
+  [12, "Compile the reference app again: its session carries the members every scene calls and its registry omits the engine's session open (LLP 1047.001.002 D1)."],
   [20, "Link displayed subtree capture only for UIKit products with motion and box shadows (LLP 1258.003 D2)."],
   [174, "Cache and draw fitted UIKit dashes and dots for selected plans and scene fixtures (LLP 1172.023.000)."],
 ]
