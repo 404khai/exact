@@ -55,8 +55,9 @@ final class ButtonEnvironment {
   static func install(_ view: SessionView, _ raw: UnsafeMutableRawPointer, _ open: Bool) throws {
     let environment = ButtonEnvironment()
     guard environment.update(view, raw) == true else {
-      throw NSError(
-        domain: "Could not capture native button measurements for this session", code: 1)
+      let refusal = stringBytes { exact_session_error(raw, $0) }
+      let fallback = "Could not capture native button measurements for this session"
+      throw NSError(domain: refusal.isEmpty ? fallback : refusal, code: 1)
     }
     objc_setAssociatedObject(view, key(), environment, .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
     environment.observer = NotificationCenter.default.addObserver(
