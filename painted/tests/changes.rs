@@ -83,6 +83,9 @@ fn switching_patterns_leaves_paint_alone_and_retires_the_last_pattern() {
             change.header.tables,
             Header::table_bit(Table::BorderPattern as u32)
         );
+        assert!(change.raising().is_empty());
+        assert_eq!(app.snapshot().tier(id, Host::Uikit), Some(Tier::View));
+        assert_eq!(app.snapshot().tier(id, Host::Painted), Some(Tier::Layer));
         assert!(change.paints.is_empty());
         assert_eq!(paint(&app), first);
         assert_eq!(styles(&app), expected);

@@ -4239,11 +4239,6 @@
       "key": [
         "node"
       ],
-      "raises": {
-        "uikit": "Layer",
-        "painted": "Layer",
-        "android": "Nothing"
-      },
       "fields": [
         [
           "node",
