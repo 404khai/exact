@@ -1022,7 +1022,7 @@ func deliverAppFieldFocus(_ host: SessionView, _ id: UInt32, _ focused: Bool) {
     && (!hasPolicy
       || (node.flags & (SceneFlag.fieldEditable | SceneFlag.fieldInput | SceneFlag.fieldChange)) != 0)
   let changeOnly = hasPolicy && (node.flags & SceneFlag.fieldInput) == 0 && (node.flags & SceneFlag.fieldChange) != 0
-  func configureLine(_ field: NSTextField) -> MacFieldHints? {
+  func configureLine(_ field: NSTextField & MacFieldSurface) -> MacFieldHints? {
     field.isEnabled = !disabled && !inert
     field.isEditable = permitsEdit
     if disabled && field.alphaValue == 1 { field.alphaValue = 0.45 }
