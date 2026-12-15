@@ -120,6 +120,20 @@ export async function followingHints(build, visit) {
       expect(box.y).toBeGreaterThanOrEqual(target.y + target.height);
       expect(box.x).toBeGreaterThanOrEqual(6);
     };
+    const change = async text => tip.evaluate((node, text) => new Promise(resolve => {
+      const observer = new ResizeObserver(() => {
+        observer.disconnect();
+        resolve();
+      });
+      observer.observe(node);
+      node.textContent = text;
+    }), text);
+    const update = async (anchor, offset) => {
+      await change('Saved the updated graph');
+      await center(anchor, offset);
+      await change('OK');
+      await center(anchor, offset);
+    };
     for (const modal of [false,true]) {
       const anchor = modal ? page.getByTestId('zoom') : page.getByRole('button',{name:'Read help'});
       if (modal) await page.getByRole('button',{name:'Open'}).press('Enter');
@@ -138,6 +152,7 @@ export async function followingHints(build, visit) {
       await page.evaluate(() => window.resized);
       expect(await anchor.evaluate(n=>document.activeElement===n)).toBe(true);
       await center(anchor);
+      await update(anchor);
       if (modal) {
         await page.keyboard.press('Escape');
         expect(await page.locator('dialog:modal').count()).toBe(0);
@@ -152,6 +167,7 @@ export async function followingHints(build, visit) {
           expect(await tip.count()).toBe(0);
           await page.clock.runFor(1);
           await center(anchor,width===160 ? undefined : 10);
+          await update(anchor, width===160 ? undefined : 10);
           await page.mouse.move(1,599);
         }
         await anchor.hover();
