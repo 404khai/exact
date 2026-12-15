@@ -132,6 +132,12 @@ fn ios_press_feedback_and_keyframes_app_compiles_with_motion_symbols() {
         host_count > 0 && wire_count > 0,
         "motion app object must link MotionHost (>0, got {host_count}) and MotionWire (>0, got {wire_count})"
     );
+    let capture = b"drawViewHierarchyInRect:afterScreenUpdates:";
+    let bytes = fs::read(obj).unwrap();
+    assert!(
+        !bytes.windows(capture.len()).any(|word| word == capture),
+        "motion without box shadows must omit hierarchy capture"
+    );
 }
 
 #[test]
