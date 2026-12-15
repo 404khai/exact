@@ -1144,6 +1144,7 @@ grow = [
   [1, "Point unsupported editor resize values to a handle-free textarea (LLP 1245.001 D1)."],
   [14, "Expose the navigation padding sources with their measured clearance. LLP 1245.000."],
   [2, "Keep unmatched select values visible and check action ownership when the menu changes (LLP 1258.003)."],
+  [146, "Draw fitted dashes and dots on UIKit paint layers selected by the plan (LLP 1172.023.000)."],
 ]
 
 [[piece]]
@@ -1726,6 +1727,7 @@ grow = [
   [61, "Keep symbols out of dynamic steps and check jump resolution, numeric operands and read failures (LLP 1190)."],
   [17, "Remove shape metrics from paint inputs, companion rows and admission in products without vectors (LLP 1177.019)."],
   [9, "Publish each drawn side’s dash or dot style in its paint row (LLP 1172.023.000)."],
+  [33, "Select the patterned border reader for open styles and plans that draw dots or dashes."],
 ]
 
 [[piece]]

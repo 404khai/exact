@@ -82,6 +82,40 @@ pub fn plan_uses_box_shadow(p: &Plan) -> bool {
     uses_layers(p, StyleId::BoxShadow)
 }
 
+/// A reloadable host or an open declaration can switch patterns after the first paint.
+pub fn plan_uses_border_patterns(p: &Plan) -> bool {
+    use exact_core_plan::{Declaration, StyleValue};
+    use exact_scene::KernelBorderStyle;
+    p.bindings.iter().any(|b| {
+        b.kind == exact_plan::BindingKind::Style
+            && matches!(
+                StyleId::from_bit(b.id.into()),
+                Some(
+                    StyleId::BorderStyleTop
+                        | StyleId::BorderStyleRight
+                        | StyleId::BorderStyleBottom
+                        | StyleId::BorderStyleLeft
+                )
+            )
+            && super::super::binding_closed_values(p, &b, |value| {
+                if matches!(value, Value::Option(None)) {
+                    return Some(());
+                }
+                match super::parse(p, &b, &value)? {
+                    Declaration::Clear => Some(()),
+                    Declaration::Set(StyleValue::Keyword(k)) => {
+                        match KernelBorderStyle::of(k.into())? {
+                            KernelBorderStyle::Dashed | KernelBorderStyle::Dotted => None,
+                            _ => Some(()),
+                        }
+                    }
+                    _ => None,
+                }
+            })
+            .is_none()
+    })
+}
+
 pub fn plan_uses_gradient(p: &Plan) -> bool {
     uses_layers(p, StyleId::BackgroundImage)
 }

@@ -1,8 +1,9 @@
 #![cfg(target_os = "macos")]
 
-//! Regression test for borderless `solidDirect` `SceneBox` corner radius in `Style.swift`.
+//! Box paint and style changes in the production UIKit reader.
 //!
-//! Compiles the production `apple/swift/Style.swift` for `iphonesimulator` and verifies that a
+//! The pattern probe checks retained layers offscreen on Mac Catalyst.
+//! The simulator probe compiles the production `apple/swift/Style.swift` for `iphonesimulator` and verifies that a
 //! borderless `SceneBox` with uniform `border-radius` and no `ClipRect` retains its layer
 //! `cornerRadius` and clears it when paint is removed or replaced by a bordered painted layer,
 //! paired with a W1 negative-control seed.
@@ -15,25 +16,38 @@ use std::fs;
 use std::path::Path;
 use std::process::Command;
 
-fn sim_target() -> String {
+fn target(catalyst: bool) -> String {
     let swift_arch = if std::env::consts::ARCH == "aarch64" {
         "arm64"
     } else {
         "x86_64"
     };
-    format!("{swift_arch}-apple-ios16.0-simulator")
+    if catalyst {
+        format!("{swift_arch}-apple-ios17.0-macabi")
+    } else {
+        format!("{swift_arch}-apple-ios16.0-simulator")
+    }
 }
 
-fn compile_swift(files: &[&Path], defines: &[&str], out: &Path) {
+fn compile_swift(files: &[&Path], out: &Path, catalyst: bool) {
+    let platform = if catalyst {
+        "macosx"
+    } else {
+        "iphonesimulator"
+    };
     let sdk = String::from_utf8(
         Command::new("xcrun")
-            .args(["--sdk", "iphonesimulator", "--show-sdk-path"])
+            .args(["--sdk", platform, "--show-sdk-path"])
             .output()
             .expect("xcrun --show-sdk-path")
             .stdout,
     )
     .unwrap();
-    let target = sim_target();
+    let target = target(catalyst);
+    let header = out.with_extension("h");
+    let scene = out.with_extension("swift");
+    fs::write(&header, exact_scene::C_HEADER).unwrap();
+    fs::write(&scene, exact_scene::SWIFT).unwrap();
     let mut cmd = Command::new("xcrun");
     cmd.args([
         "swiftc",
@@ -45,12 +59,16 @@ fn compile_swift(files: &[&Path], defines: &[&str], out: &Path) {
         "-o",
         out.to_str().unwrap(),
     ]);
-    for d in defines {
-        cmd.arg(format!("-D{d}"));
+    if catalyst {
+        let ios = Path::new(sdk.trim()).join("System/iOSSupport");
+        cmd.arg("-Fsystem")
+            .arg(ios.join("System/Library/Frameworks"));
+        cmd.arg("-L").arg(ios.join("usr/lib"));
     }
-    for f in files {
-        cmd.arg(f);
-    }
+    cmd.args(["-DBOX_PAINT", "-import-objc-header"])
+        .arg(header)
+        .arg(scene)
+        .args(files);
     let res = cmd.output().expect("swiftc");
     assert!(
         res.status.success(),
@@ -60,7 +78,7 @@ fn compile_swift(files: &[&Path], defines: &[&str], out: &Path) {
     );
 }
 
-const SOLID_DIRECT_HARNESS: &str = r#"
+const BOX_HOST: &str = r#"
 import Foundation
 import UIKit
 
@@ -68,32 +86,8 @@ typealias SceneScrollBase = UIScrollView
 func isSceneScrollSurface(_ view: UIView) -> Bool { view is SceneScroll }
 func hasGestureBridge(_ view: UIView) -> Bool { false }
 
-struct ExactScenePaintOrder { var node: UInt32 = 0; var rank: Int32 = 0 }
-struct ExactSceneClipRect { var x: Float = 0; var y: Float = 0; var width: Float = 0; var height: Float = 0 }
-struct ExactSceneSlop { var top: Float = 0; var left: Float = 0; var bottom: Float = 0; var right: Float = 0 }
-struct ExactSceneTextColour { var light: UInt32 = 0; var dark: UInt32 = 0 }
-struct ExactScenePaint {
-  var background_light: UInt32 = 0; var background_dark: UInt32 = 0
-  var top: Float = 0; var right: Float = 0; var bottom: Float = 0; var left: Float = 0
-  var top_light: UInt32 = 0; var top_dark: UInt32 = 0
-  var right_light: UInt32 = 0; var right_dark: UInt32 = 0
-  var bottom_light: UInt32 = 0; var bottom_dark: UInt32 = 0
-  var left_light: UInt32 = 0; var left_dark: UInt32 = 0
-  var top_left_x: Float = 0; var top_left_y: Float = 0
-  var top_right_x: Float = 0; var top_right_y: Float = 0
-  var bottom_right_x: Float = 0; var bottom_right_y: Float = 0
-  var bottom_left_x: Float = 0; var bottom_left_y: Float = 0
-}
-enum SceneTable { case paintorder, cliprect, slop, textcolour, paint }
-enum SceneFlag {
-  static let pressable: UInt32 = 1 << 0
-  static let editable: UInt32 = 1 << 1
-  static let stickyTopHeader: UInt32 = 1 << 30
-}
-struct ExactSceneNode {
-  var node: UInt32
-  var flags: UInt32
-  var frame: CGRect
+extension SceneBox {
+  func refreshScopedPaint(after _: UITraitCollection?) {}
 }
 final class Snapshot {
   var nodes: [UInt32: ExactSceneNode] = [:]
@@ -128,6 +122,9 @@ final class SessionView: UIView {
   }
 }
 
+"#;
+
+const SOLID_DIRECT_HARNESS: &str = r#"
 @main
 @MainActor
 struct SolidDirectCornerMain {
@@ -147,7 +144,11 @@ struct SolidDirectCornerMain {
     box.tag = 1
     host.views[1] = box
     host.addSubview(box)
-    s.nodes[1] = ExactSceneNode(node: 1, flags: 0, frame: box.frame)
+    var node = ExactSceneNode()
+    node.node = 1
+    node.width = 120
+    node.height = 80
+    s.nodes[1] = node
 
     var rounded = ExactScenePaint()
     rounded.background_light = 0x153f6aff
@@ -193,6 +194,33 @@ struct SolidDirectCornerMain {
 "#;
 
 #[test]
+fn border_patterns_paint_and_reset_on_a_retained_layer() {
+    let temp = tempfile::tempdir().unwrap();
+    let harness = temp.path().join("Probe.swift");
+    let bin = temp.path().join("border_patterns");
+    fs::write(
+        &harness,
+        [BOX_HOST, include_str!("PatternedBorderProbe.swift")].concat(),
+    )
+    .unwrap();
+    compile_swift(
+        &[
+            &root().join("apple/swift/Style.swift"),
+            &root().join("apple/border/BorderPatterns.swift"),
+            &harness,
+        ],
+        &bin,
+        true,
+    );
+    let run = Command::new(bin).output().unwrap();
+    assert!(
+        run.status.success(),
+        "{}",
+        String::from_utf8_lossy(&run.stderr)
+    );
+}
+
+#[test]
 #[ignore = "runs the production and seeded styles on a dedicated iOS simulator"]
 fn solid_direct_borderless_scene_box_preserves_corner_radius_with_w1_seed() {
     let style_src = fs::read_to_string(root().join("apple/swift/Style.swift")).unwrap();
@@ -202,8 +230,8 @@ fn solid_direct_borderless_scene_box_preserves_corner_radius_with_w1_seed() {
     let bin = tmp.path().join("solid_direct_corner_radius");
 
     fs::write(&style_path, &style_src).unwrap();
-    fs::write(&harness_path, SOLID_DIRECT_HARNESS).unwrap();
-    compile_swift(&[&style_path, &harness_path], &["BOX_PAINT"], &bin);
+    fs::write(&harness_path, [BOX_HOST, SOLID_DIRECT_HARNESS].concat()).unwrap();
+    compile_swift(&[&style_path, &harness_path], &bin, false);
 
     let seeded_style = style_src.replacen(
         "clipBoxCorners(id, nil, fallbackRadius: r)",
@@ -217,7 +245,7 @@ fn solid_direct_borderless_scene_box_preserves_corner_radius_with_w1_seed() {
     let seeded_path = tmp.path().join("StyleSeed.swift");
     let seeded_bin = tmp.path().join("solid_direct_corner_radius_seed");
     fs::write(&seeded_path, &seeded_style).unwrap();
-    compile_swift(&[&seeded_path, &harness_path], &["BOX_PAINT"], &seeded_bin);
+    compile_swift(&[&seeded_path, &harness_path], &seeded_bin, false);
 
     let sim = Simulator::fresh_named("solid-direct-radius").expect("owned simulator");
     let run = |path: &Path| simctl(&["spawn", &sim.id, path.to_str().unwrap()]);
