@@ -10,6 +10,7 @@ use crate::scene_delta::Field;
 pub struct Declaration<T> {
     kind: LayoutKind,
     fields: Vec<(Field, T)>,
+    stored: usize,
 }
 pub struct Declarations<T>(alloc::collections::BTreeMap<u32, Declaration<T>>);
 impl<T> Declarations<T> {
@@ -20,7 +21,23 @@ impl<T> Declarations<T> {
         let mut nodes = alloc::collections::BTreeMap::new();
         for id in sites {
             let (kind, fields) = read(id)?;
-            nodes.insert(id, Declaration { kind, fields });
+            let stored = fields
+                .iter()
+                .filter(|(field, _)| {
+                    !matches!(
+                        field,
+                        Field::Text | Field::String(crate::scene_delta::StringProperty::TestId)
+                    )
+                })
+                .count();
+            nodes.insert(
+                id,
+                Declaration {
+                    kind,
+                    fields,
+                    stored,
+                },
+            );
         }
         Ok(Self(nodes))
     }
@@ -40,6 +57,7 @@ impl<T> Declarations<T> {
                 Declaration {
                     kind: n.kind,
                     fields,
+                    stored: n.stored,
                 },
             );
         }
@@ -60,7 +78,7 @@ impl<T> Declarations<T> {
             text: None,
             test_id: None,
         };
-        let mut fields = Vec::new();
+        let mut fields = Vec::with_capacity(n.stored);
         for (f, body) in &n.fields {
             let value = evaluate(*f, body)?;
             match f {

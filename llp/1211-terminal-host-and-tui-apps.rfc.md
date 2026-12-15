@@ -75,6 +75,7 @@ Instead, `host/terminal` follows `scene/focus`'s separate-crate companion patter
   - per-node optional metadata (`id`, `test_id`, `href`, `aria_keyshortcuts`, `placeholder`, `secure`, `value`, `role_log`, `aria_busy`, `markup_markdown`, `image_source`),
   - per-node terminal visual decorations (`border_style`, `opacity`, `text_decoration`, `font_slant`, `white_space`, `text_overflow`, `z_index`),
   - per-scroller content bounds (`content_width`, `content_height`) for scroll clamping and scrollbar rendering.
+- The terminal keeps the complete node map. A pixel display can omit an opaque passive box with no other metadata (LLP 1231 D3). Compare a later metadata-only update to the omitted defaults so changing opacity alone can publish a revision.
 - `host/terminal` applies `(Revision, TerminalCompanion)` as one atomic pair, paints into `Grid` + `Painted`, flushes the ANSI bytes (or `vt100` stream), and only *after* flush activates the new `Painted` hit map and acknowledges `revision`.
 
 ### D4. Rich text without an inline-layout engine rewrite

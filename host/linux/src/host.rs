@@ -234,6 +234,7 @@ where
         &self.snapshot
     }
 
+    /// Plain passive boxes have no entry. Use the snapshot for node membership.
     pub fn companion(&self) -> &TerminalCompanion {
         &self.companion
     }
@@ -375,7 +376,7 @@ where
             self.engine.take_revision()?.map(|rev| (rev, None))
         } else {
             self.engine
-                .take_revision_with_terminal(Some(&self.companion))?
+                .take_revision_with_display(Some(&self.companion))?
                 .map(|(rev, meta)| (rev, Some(meta)))
         };
         if let Some((revision, companion)) = taken {
