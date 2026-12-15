@@ -414,6 +414,22 @@ pub fn value_in(
             .iter()
             .position(|&word| word == s)
             .map(|i| V::Keyword(i as u16)),
+        (P::TEXT_BOX_TRIM, Literal::Str(s)) => ["none", "trim-start", "trim-end", "trim-both"]
+            .iter()
+            .position(|&word| word == s)
+            .map(|i| V::Keyword(i as u16)),
+        (P::TEXT_BOX_EDGE, Literal::Str(s)) => [
+            "auto",
+            "text",
+            "cap",
+            "ex",
+            "text-alphabetic",
+            "cap-alphabetic",
+            "ex-alphabetic",
+        ]
+        .iter()
+        .position(|&word| word == s)
+        .map(|i| V::Keyword(i as u16)),
         (P::TEXT_WRAP_STYLE, Literal::Str(s)) => ["auto", "balance"]
             .iter()
             .position(|&word| word == s)

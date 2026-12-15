@@ -256,6 +256,7 @@ extension SessionView {
         entries: navChanged ? Array(entryNodes) : [],
         inert: inertRoots ?? [])
     #endif
+    if !whole { addTextBoxFrames(self, revision, &geometry) }
     #if DEVELOPMENT && COLOUR_SCOPES
       if appliesScopes {
         try snapshot.applyMeasuring(revision, &scopeTraversals)
@@ -904,6 +905,7 @@ extension SessionView {
         {
           type = PlainTypographyLabel.self
         }
+        type = textBoxType(self, id, type)
       #endif
       if n.kind == SceneKind.text.rawValue { type = selectableParagraphType(self, id, type) }
       type = foregroundTextType(self, id, type)
@@ -1156,7 +1158,7 @@ extension SessionView {
       }
       if framing {
         worked("framed", id)
-        frameView(object, frame)
+        frameView(object, labelFrame(self, id, object, frame))
       }
       if object is UIScrollView { locateScrollInset(id, under: target) }
     }
@@ -1249,6 +1251,15 @@ private func retireMaterial<T: UIView>(_: T, _: UInt32, _: UIView, keepingDispla
   _: T, _: UInt32, _: UIView, _: CGRect, _: Bool
 ) -> Bool { false }
 @inline(__always) private func retireTabBarAccessoryHook<T: UIView>(_: T, _: UInt32) {}
+@inline(__always) private func textBoxType<T: UIView>(_: T, _: UInt32, _ type: UIView.Type)
+  -> UIView.Type
+{ type }
+@inline(__always) private func labelFrame<T: UIView>(_: T, _: UInt32, _: UIView, _ f: CGRect)
+  -> CGRect
+{ f }
+@inline(__always) private func addTextBoxFrames<T: UIView>(
+  _: T, _: SceneRevision, _: inout [UInt32]
+) {}
 @inline(__always) private func paragraphOwner<T: UIView>(_: T, _: UInt32) -> Bool { false }
 @inline(__always) private func retireBoxShadowHook<T: UIView>(_: T, _: UInt32) {}
 @inline(__always) private func mountBoxShadowHook<T: UIView>(_: T, _: UInt32) {}

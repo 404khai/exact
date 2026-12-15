@@ -805,7 +805,7 @@ fn build_at(
             || crate::selection::text_styles(&plan)
             || typography;
         typography |= canvas;
-        swift_link::text_sources(&mut sources, text_styles, typography);
+        swift_link::text_sources(&mut sources, text_styles, typography, &plan, reloadable);
         if paragraphs {
             registry += include_str!("../../swift/InlineParagraph.swift");
         }

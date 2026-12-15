@@ -382,9 +382,14 @@ final class StyledTextMeasurer {
     _ runs: UnsafeBufferPointer<ExactSceneMeasureRun>, _ paragraph: ExactSceneMeasureParagraph,
     _ bytes: UnsafeBufferPointer<UInt8>, _ width: Float
   ) -> ExactSceneMetrics {
-    resources.measure(runs, paragraph, bytes, width) { self.font($0, bytes) }
+    let metrics = resources.measure(runs, paragraph, bytes, width) { self.font($0, bytes) }
+    return trimMetrics(paragraph, metrics, font(paragraph.strut, bytes))
   }
 }
+
+@inline(__always) private func trimMetrics<P>(
+  _: P, _ metrics: ExactSceneMetrics, _: @autoclosure () -> UIFont
+) -> ExactSceneMetrics { metrics }
 
 // The ring lives in insertion order. Bucket links refer to its slots, so a key
 // has just one allocation and evicting the oldest entry never probes a bucket.

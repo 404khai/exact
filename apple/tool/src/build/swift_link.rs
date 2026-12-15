@@ -24,7 +24,13 @@ impl swift_hooks::SwiftHooks {
     }
 }
 
-pub(super) fn text_sources(sources: &mut Vec<PathBuf>, text_styles: bool, typography: bool) {
+pub(super) fn text_sources(
+    sources: &mut Vec<PathBuf>,
+    text_styles: bool,
+    typography: bool,
+    plan: &exact_plan::Plan,
+    reloadable: bool,
+) {
     if text_styles {
         sources.extend(
             ["TextStyle", "TextMeasurement"]
@@ -39,6 +45,14 @@ pub(super) fn text_sources(sources: &mut Vec<PathBuf>, text_styles: bool, typogr
     }
     if typography {
         sources.push(root().join("apple/swift/Typography.swift"));
+        if reloadable
+            || plan.bindings.iter().any(|b| {
+                b.kind == exact_plan::BindingKind::Style
+                    && b.id == exact_schema::StyleId::TextBoxTrim as u16
+            })
+        {
+            sources.push(root().join("apple/swift/TextBox.swift"));
+        }
     }
 }
 
