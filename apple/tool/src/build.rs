@@ -42,58 +42,9 @@ pub fn prebuild_ibex_carrier(simulator: bool) -> Result<()> {
 pub(crate) use catalogue::prepare as prepare_catalogue;
 pub use catalogue::prepare_host as prebuild_host;
 #[cfg(test)]
-pub(crate) fn core_product_tier2_plan_check(
-    plan: &exact_plan::Plan,
-) -> (bool, bool, bool, String, Vec<PathBuf>) {
-    let mut own = core_product::Selected::of(&BuildAction::LinkOwn(core_product::Own::Core));
-    let promotions = crate::selection::tier2_text_promotions(plan);
-    if !promotions.is_empty() && !own.is_tier2() {
-        let _ = own.promote_tier2();
-    }
-    let vectors = exact_apple_stamp::vectors::needed(plan);
-    let images = crate::selection::native(plan, "Image");
-    let typography = crate::selection::typography(plan);
-    let native_hints = crate::selection::native_hints(plan);
-    let scene_admission = crate::selection::native(plan, "Head")
-        || crate::selection::landmarks(plan)
-        || crate::selection::colour_scopes(plan);
-    let (h, swift) = scene_headers::scene_headers(
-        scene_admission,
-        vectors,
-        native_hints,
-        typography,
-        images,
-        own.is_tier2(),
-    );
-    let expected_idx = if scene_admission {
-        3
-    } else if native_hints {
-        2
-    } else if typography {
-        1
-    } else {
-        0
-    };
-    let uses_vectors_tier2_headers = own.is_tier2()
-        && vectors
-        && (h, swift) == exact_scene_images::TIER2_VECTORS_HEADERS[expected_idx];
-    let mut links_swift = String::new();
-    swift_hooks::SwiftHooks {
-        tier2_text: own.is_tier2(),
-        tier2_stress_lab: own.has_tier2_stress_lab(),
-        ..Default::default()
-    }
-    .emit(&mut links_swift);
-    let mut sources = Vec::new();
-    own.mark(&mut sources);
-    (
-        own.is_tier2(),
-        own.has_tier2_stress_lab(),
-        uses_vectors_tier2_headers,
-        links_swift,
-        sources,
-    )
-}
+mod tier2_plan_check;
+#[cfg(test)]
+pub(crate) use tier2_plan_check::core_product_tier2_plan_check;
 
 #[cfg(all(test, any(target_os = "linux", target_os = "macos")))]
 pub(crate) use catalogue::device_cargo;
@@ -479,7 +430,7 @@ fn build_at(
     let mut video = false;
     let mut image_load = false;
     let mut native_views = false;
-    let mut select_control = false;
+    let (mut select_control, mut switch_control) = (false, false);
     let mut material = false;
     let mut box_shadow = false;
     let mut transform = false;
@@ -587,7 +538,7 @@ fn build_at(
         )?;
         video = hosts.video;
         native_views = hosts.native_views;
-        select_control = hosts.select_control;
+        (select_control, switch_control) = (hosts.select_control, hosts.switch_control);
         material = hosts.material;
         box_shadow = hosts.box_shadow;
         let uses_transform = hosts.uses_transform;
@@ -729,7 +680,11 @@ fn build_at(
             &plan,
             field && origin.is_none(),
             reloadable || canvas_field_events,
-            native_interactions || canvas_field_events || native_views || image_load,
+            native_interactions
+                || canvas_field_events
+                || native_views
+                || image_load
+                || switch_control,
         );
         native_hints |= crate::selection::native_hints(&plan)
             || padded_fields
@@ -746,6 +701,7 @@ fn build_at(
             || video
             || native_views
             || select_control
+            || switch_control
             || material
             || box_shadow
             || transform
@@ -867,6 +823,7 @@ fn build_at(
             && !native_views
             && !image_load
             && !select_control
+            && !switch_control
             && !share
             && !material
             && !box_shadow
@@ -1140,6 +1097,7 @@ fn build_at(
             video,
             native_views,
             select_control,
+            switch_control,
             material,
             box_shadow,
             transform,
@@ -1416,6 +1374,7 @@ fn build_at(
             video,
             native_views,
             select_control,
+            switch_control,
             material,
             box_shadow,
             transform,

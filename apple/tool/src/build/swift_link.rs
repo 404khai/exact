@@ -44,11 +44,29 @@ pub(super) const REFRESH_HOOKS: &str = "\
 @MainActor @inline(__always) func closeRefreshHost(_ view: SessionView) { view.detachRefreshHost() }
 ";
 
+/// `Switch.swift`'s hooks. The nearest authored `accent-color` tints the on track, and
+/// `auto` keeps the system's; a product without colour scopes reads none.
+pub(super) fn switch_hooks(colour_scopes: bool) -> String {
+    let accent = if colour_scopes {
+        "var at = Int64(id); while at >= 0 { if let scope: ExactSceneColourScope = snapshot.row(UInt32(at), .colourscope), let accent = SceneScopeAccent(rawValue: scope.accent), accent != .inherit { return accent == .rgba ? packedControlColour(scope.light, scope.dark) : nil }; at = snapshot.parent(at) }; return nil"
+    } else {
+        "nil"
+    };
+    format!(
+        "@MainActor @inline(__always) func switchViewType(_ view: SessionView) -> UIView.Type? {{ SceneSwitch.self }}
+@MainActor @inline(__always) func makeSwitchViewHook(_ view: SessionView, _ type: UIView.Type) -> UIView? {{ guard type == SceneSwitch.self else {{ return nil }}; let s = SceneSwitch(); s.host = view; return s }}
+@MainActor @inline(__always) func switchFaceHook(_ view: SessionView, _ id: UInt32) {{ view.syncSwitchFace(id) }}
+extension SessionView {{ func switchAccent(_ snapshot: Snapshot, _ id: UInt32) -> UIColor? {{ {accent} }} }}
+"
+    )
+}
+
 #[derive(Default)]
 pub(super) struct OptInHosts {
     pub video: bool,
     pub native_views: bool,
     pub select_control: bool,
+    pub switch_control: bool,
     pub material: bool,
     pub box_shadow: bool,
     pub uses_transform: bool,
@@ -85,6 +103,10 @@ pub(super) fn select_opt_in_hosts(
     let select_control = crate::selection::select_control(plan, canvas, resident || dynamic_core);
     if select_control {
         sources.push(root().join("apple/swift/Select.swift"));
+    }
+    let switch_control = crate::selection::switch_control(plan, canvas, resident || dynamic_core);
+    if switch_control {
+        sources.push(root().join("apple/swift/Switch.swift"));
     }
     let uses_material = exact_core_link::plan_uses_material(plan);
     if canvas && uses_material {
@@ -140,6 +162,7 @@ pub(super) fn select_opt_in_hosts(
         video,
         native_views,
         select_control,
+        switch_control,
         material,
         box_shadow,
         uses_transform,
@@ -208,6 +231,7 @@ pub(super) struct SwiftLinkInputs<'a> {
     pub video: bool,
     pub native_views: bool,
     pub select_control: bool,
+    pub switch_control: bool,
     pub material: bool,
     pub box_shadow: bool,
     pub transform: bool,
@@ -765,6 +789,11 @@ fn link_and_finalize(
             "an app without <select> reaches {select_roots:?}; select Select.swift only by use"
         )
         .into());
+    }
+    if !ctx.switch_control && symbols.contains("SceneSwitch") {
+        return Err(
+            "an app without a switch reaches SceneSwitch; select Switch.swift only by use".into(),
+        );
     }
     if !ctx.video && !video_roots.is_empty() {
         return Err(format!("an app without video reaches {video_roots:?}; select VideoView.swift and AVFoundation only by use").into());

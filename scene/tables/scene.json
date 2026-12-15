@@ -671,7 +671,7 @@
     },
     {
       "name": "switch",
-      "uikit": null,
+      "uikit": "button",
       "appkit": "button",
       "name_from": "content",
       "control": true
@@ -1161,13 +1161,10 @@
         "android": "Nothing"
       },
       "presented": [
-        "appkit"
+        "appkit",
+        "uikit"
       ],
-      "uikit_refusal": {
-        "key": "host.ios.unpresented-control.Switch",
-        "description": "Switch (`role=\"switch\"` control)",
-        "guidance": "Use a `button role=\"switch\"` or add UIKit Switch presentation."
-      }
+      "uikit_catalogue": "native"
     },
     {
       "name": "Radio",

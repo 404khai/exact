@@ -272,6 +272,7 @@ pub(super) struct SwiftHooks {
     pub video: bool,
     pub native_views: bool,
     pub select_control: bool,
+    pub switch_control: bool,
     pub material: bool,
     pub box_shadow: bool,
     pub transform: bool,
@@ -1037,6 +1038,9 @@ impl SwiftHooks {
                 out,
                 "@MainActor @inline(__always) func selectViewType(_ view: SessionView) -> UIView.Type? {{ SceneSelect.self }}\n                 @MainActor @inline(__always) func makeSelectViewHook(_ view: SessionView, _ type: UIView.Type) -> UIView? {{ guard type == SceneSelect.self else {{ return nil }}; let s = SceneSelect(type: .system); s.host = view; return s }}\n                 @MainActor @inline(__always) func selectFaceHook(_ view: SessionView, _ id: UInt32) {{ view.syncSelectFace(id) }}\n                 @MainActor @inline(__always) func resetRecycledSelectHook(_ view: SessionView, _ child: UIView) {{ view.resetRecycledSelect(child) }}\n                 extension SessionView {{ func deliverSelectValue(_ id: UInt32, _ value: String) {{ guard let session, let snapshot, let n = snapshot.node(id), !snapshot.inert(n.node), n.flags & SceneFlag.disabled == 0 else {{ return }}; let target = ExactSceneTarget(revision: snapshot.header.revision, node: n.node, generation: n.generation); {deliver} }} }}"
             );
+        }
+        if self.switch_control {
+            out.push_str(&super::swift_link::switch_hooks(self.colour_scopes));
         }
         if self.video {
             out.push_str(

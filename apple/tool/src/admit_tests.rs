@@ -77,6 +77,42 @@ fn select_uses_the_native_control_catalogue_during_admission() {
 }
 
 #[test]
+fn a_switch_is_admitted_as_a_native_control_and_its_role_stays_with_it() {
+    let switch = r#"component App:
+  state on = false
+  action toggle(v: bool):
+    on = v
+  view:
+    main:
+      input type="checkbox" switch checked=on change=toggle aria-label="Wi-Fi"
+"#;
+    let (dir, plan) = compile_ios_plan(switch);
+    admit_ios_plan(&plan, dir.path(), false).unwrap();
+    check_ios_plan(&plan, dir.path(), false, false).unwrap();
+    assert!(product_refusals(&plan, false, false).is_empty());
+    let build = product_refusals(&plan, true, false);
+    assert!(build.len() == 1 && build[0].contains("switch"), "{build:?}");
+
+    let (dir, button) = compile_ios_plan(
+        r#"component App:
+  state on = false
+  action flip:
+    on = !on
+  view:
+    main:
+      button role="switch" aria-checked=on press=flip:
+        text "Wi-Fi"
+"#,
+    );
+    let refused = admit_ios_plan(&button, dir.path(), false).unwrap_err();
+    assert_eq!(refused.len(), 1, "{refused:?}");
+    assert_eq!(
+        refused[0].key.as_deref(),
+        Some("host.ios.unpresented-role.switch")
+    );
+}
+
+#[test]
 fn refuses_uikit_unpresented_aria_roles_and_admits_presented_roles() {
     let (dir, alert_plan) = compile_ios_plan(
         "component App:\n  view:\n    main:\n      row(role=\"alert\"):\n        text(\"Failed\")\n",
