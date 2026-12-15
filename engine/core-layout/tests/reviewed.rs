@@ -1038,3 +1038,106 @@ fn sticky_position_preserves_sticky_style_insets_and_constraints_without_relativ
     let abs_rect = out.iter().rfind(|delta| delta.id == abs).unwrap().rect;
     assert_eq!(abs_rect, in_px(7, 5, 20, 10));
 }
+
+#[test]
+fn tile_caption_uses_its_own_positioned_button_in_a_row() {
+    let mut s = CoreSession::new(1);
+    let shaper = Rc::new(RefCell::new(exact_layout::DeterministicShaper::default()));
+    s.set_layout_driver(Some(exact_core_layout::driver_all_with_inline(shaper)));
+    let tile = |width| {
+        site(&[
+            (StylePropId::WIDTH, width),
+            (StylePropId::HEIGHT, px(96)),
+            (StylePropId::POSITION, StyleValue::Keyword(1)),
+        ])
+    };
+    let (button, caption) = s
+        .turn(|t| {
+            let row = t.layout_node(
+                "",
+                None,
+                LayoutKind::Container,
+                Constraints::new(360 * 64, 100 * 64),
+                site(&[
+                    (StylePropId::DISPLAY, StyleValue::Display(Display::Flex)),
+                    (
+                        StylePropId::FLEX_DIRECTION,
+                        StyleValue::FlexDirection(FlexDirection::Row),
+                    ),
+                ]),
+            )?;
+            t.layout_node(
+                "",
+                Some(row),
+                LayoutKind::Container,
+                NONE,
+                site(&[(StylePropId::WIDTH, px(90))]),
+            )?;
+            let button = t.layout_node("", Some(row), LayoutKind::ButtonBox, NONE, tile(px(90)))?;
+            let caption = t.layout_node(
+                "Cell",
+                Some(button),
+                LayoutKind::Text,
+                NONE,
+                site(&[
+                    (StylePropId::POSITION, StyleValue::Keyword(2)),
+                    (StylePropId::LEFT, px(4)),
+                    (StylePropId::TOP, px(6)),
+                ]),
+            )?;
+            Ok((button, caption))
+        })
+        .unwrap();
+    assert_eq!(rect(&s, button), in_px(90, 0, 90, 96));
+    let label = rect(&s, caption);
+    assert_eq!((label.x, label.y), (4 * 64, 6 * 64));
+    assert!(label.width > 0 && label.height > 0);
+    assert!(s.glyph_lines(caption).is_some());
+    // A static button cannot supply the caption's containing block.
+    let unpositioned = site(&[(StylePropId::WIDTH, px(90)), (StylePropId::HEIGHT, px(96))]);
+    assert!(matches!(
+        s.turn(|t| t.set_layout_style(button, unpositioned)),
+        Err(CoreVerdict::Refused(RefusalCause::Fault(
+            CoreFault::LayoutRefused(LayoutRefusalKey::Fragmentation)
+        )))
+    ));
+    assert_eq!(rect(&s, caption), label);
+}
+
+#[test]
+fn tile_caption_recomputes_its_percentage_from_the_fixed_button() {
+    let mut s = CoreSession::new(1);
+    let shaper = Rc::new(RefCell::new(exact_layout::DeterministicShaper::default()));
+    s.set_layout_driver(Some(exact_core_layout::driver_all_with_inline(shaper)));
+    let tile = |width| site(&[(StylePropId::WIDTH, width), (StylePropId::HEIGHT, px(96))]);
+    let (button, caption) = s
+        .turn(|t| {
+            let button = t.layout_node(
+                "",
+                None,
+                LayoutKind::ButtonBox,
+                Constraints::new(360 * 64, 120 * 64),
+                tile(px(160)),
+            )?;
+            let caption = t.layout_node(
+                "One two three",
+                Some(button),
+                LayoutKind::Text,
+                NONE,
+                site(&[(StylePropId::WIDTH, StyleValue::Percent(5000))]),
+            )?;
+            Ok((button, caption))
+        })
+        .unwrap();
+    assert_eq!(rect(&s, caption).width, 80 * 64);
+    s.turn(|t| t.set_layout_style(button, tile(px(100))))
+        .unwrap();
+    assert_eq!(rect(&s, caption).width, 50 * 64);
+    assert!(matches!(
+        s.turn(|t| t.set_layout_style(button, tile(StyleValue::Auto))),
+        Err(CoreVerdict::Refused(RefusalCause::Fault(
+            CoreFault::LayoutRefused(LayoutRefusalKey::Fragmentation)
+        )))
+    ));
+    assert_eq!(rect(&s, caption).width, 50 * 64);
+}
