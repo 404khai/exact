@@ -1651,8 +1651,7 @@ grow = [
   [11, "Spread growth of the dense AppKit list buffer across two fast refills (LLP 1190 C10)."],
   [41, "Select the built-in or package clipboard admission check only for products that declare it."],
   [13, "Keep measured rows through accelerating returns in dense AppKit lists and split the next refill (LLP 1190 C10)."],
-  [258, "Drive each windowed list's placement planner before publication, publish its requests and read host answers (LLP 1172.002.001 D1, D2, D3)."],
-  [1, "Match host answers to the current list placement before acknowledging them (LLP 1172.002.001 D2)."],
+  [415, "Publish placement requests from the surviving row shift and match host replies to the active windowed list (LLP 1172.002.001 D1 to D3)."],
 ]
 
 [[piece]]
@@ -3397,5 +3396,4 @@ path = "engine/scroll-placement"
 check = "cargo test -p exact-scroll-placement"
 seeded = "cargo test -p exact-scroll-placement seeded_"
 interface = "engine/scroll-placement/src/lib.rs"
-ceiling = 320
-grow = [[11, "Restore the exact displacement when a host echoes the scene's rounded total (LLP 1172.002.001 D2)."]]
+ceiling = 329
