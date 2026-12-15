@@ -364,7 +364,9 @@ for(const mode of ['direct','forwarded','siblings','guarded'])test('live Markdow
           if e.assistant:
             text e.text markup="markdown" testId=e.id
           else:
-            text e.text`:`${siblings?'text e.id\n        ':''}text e.text markup="markdown" testId="reply"${siblings?'\n        text "**plain**"':''}`;
+            text e.text`:siblings?`text e.id
+        text e.text markup="markdown" testId="reply"
+        text "**plain**"`:'text e.text markup="markdown" testId="reply"';
   const app=mkdtempSync(join(tmpdir(),'exact-live-transcript-'));
   const out=join(app,'site');
   let browser;
@@ -421,6 +423,14 @@ component Transcript:
     expect(rejected.exitCode).toBe(1);
     expect(rejected.stdout.toString()).toContain(forwarded?'component property':guarded||siblings?'second node':'not baked');
     writeFileSync(join(app,'app.json'),JSON.stringify({...config,web_live_markdown:true}));
+    if(siblings){
+      for(const extra of ['text e.text markup="markdown"','button "Change" press=change']){
+        writeFileSync(join(app,'app.contract'),source.replace('text "**plain**"',extra));
+        const invalid=check();
+        expect(invalid.exitCode).toBe(1);
+        expect(invalid.stdout.toString()).toContain('row has a second node');
+      }
+    }
     const computed=source.replace('reply.entries','reply.entries.filter(e => e.id != "")');
     writeFileSync(join(app,'app.contract'),computed);
     expect(check().stdout.toString()).toContain('Row Markdown list');

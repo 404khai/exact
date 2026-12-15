@@ -340,6 +340,7 @@ grow = [
   [19, "Correlate game send refusals and wake the current Contract canvas once when input capacity returns (LLP 1183.011 B9)."],
   [3, "Watch the web TypeScript entry and its relative imports through publication (LLP 1199 D4)."],
   [19, "Keep date and time values in the native control session from the first edit through publication (LLP 1172.011.000 D2)."],
+  [60, "Distinguish live Markdown rows from precomputed rows and validate the selected text, wrapper and plain neighbors (LLP 1264.002 D4)."],
 ]
 
 [[piece]]

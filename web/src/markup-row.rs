@@ -238,14 +238,11 @@ impl Authored<'_> {
         if written_path(key) != Some(var) {
             return Err(KEY.into());
         }
-        if live
-            && file == node_file
-            && !matches!(body.as_slice(), [Node::Element { span, .. }] if *span == node_span)
-        {
-            return live_row(body, node_span, var).map(|()| true);
-        }
-        let [node] = body.as_slice() else {
-            return Err(SECOND.into());
+        let (node, live_only) = match body.as_slice() {
+            [node] if node.span() == node_span => (node, false),
+            nodes if live && file == node_file => (live_row(nodes, var)?, true),
+            [node] => (node, false),
+            _ => return Err(SECOND.into()),
         };
         let Node::Element {
             tag,
@@ -272,13 +269,13 @@ impl Authored<'_> {
         {
             return Err("text is not a row field path".into());
         }
-        Ok(false)
+        Ok(live_only)
     }
 }
 
 // The normal live renderer handles the layout, condition and plain text.
 // Only the one direct field at the selected site gets the Markdown reader.
-fn live_row(body: &[Node], site: Span, var: &str) -> Result<(), String> {
+fn live_row<'a>(body: &'a [Node], var: &str) -> Result<&'a Node, String> {
     let body = match body {
         [Node::Element {
             tag,
@@ -302,31 +299,22 @@ fn live_row(body: &[Node], site: Span, var: &str) -> Result<(), String> {
                 && matches!(positional.as_slice(), [expr] if matches!(expr, Expr::Str(..)) || written_path(expr) == Some(var))
         )
     };
-    let mut found = false;
-    for node in body {
-        if plain(node) {
-            continue;
-        }
-        let selected = match node {
-            Node::When {
-                then, otherwise, ..
-            } if otherwise.iter().all(plain) => {
-                let [text] = then.as_slice() else {
-                    return Err(SECOND.into());
-                };
-                text
-            }
-            _ => node,
-        };
-        if !matches!(selected, Node::Element { span, tag, positional, children, .. }
-            if *span == site && tag == "text" && children.is_empty()
-                && positional.first().and_then(written_path) == Some(var))
-        {
-            return Err(SECOND.into());
-        }
-        found = true;
+    let mut candidates = body.iter().filter(|node| !plain(node));
+    let selected = candidates.next().ok_or(SECOND)?;
+    if candidates.next().is_some() {
+        return Err(SECOND.into());
     }
-    found.then_some(()).ok_or_else(|| SECOND.into())
+    match selected {
+        Node::When {
+            then, otherwise, ..
+        } if otherwise.iter().all(plain) => {
+            let [text] = then.as_slice() else {
+                return Err(SECOND.into());
+            };
+            Ok(text)
+        }
+        _ => Ok(selected),
+    }
 }
 
 fn derive_refusal(name: &str) -> String {
