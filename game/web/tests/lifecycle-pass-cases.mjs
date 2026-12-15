@@ -9,8 +9,7 @@ export const cases = {
     for (const limit of ['messages', 'bytes']) {
       const h = await pageHost(s.host, {
         flags: { EMBED: true, BRIDGE: true }, embed: s.embed,
-        env: { bridgeWire: {}, decode: () => [{ kind: 5 }] },
-        inputs: { ...codec, messagesIn: shapes },
+        env: { ...codec, messagesIn: shapes, bridgeWire: {}, decode: () => [{ kind: 5 }] },
       });
       const receive = data => h.instance().onmessage({ data });
       const inputs = () => h.messages.filter(m => m.type === 'input');
@@ -25,7 +24,7 @@ export const cases = {
         let wake, notified = 0;
         for (const text of ['first', 'last']) for (const topic of Object.keys(shapes)) {
           const e = await rejected(topic, text);
-          check(e.code === 'GAME_INPUT_FULL' && e.limit === limit, 'typed refusal for ' + limit);
+          check(e.code === 'game.input-capacity' && e.topic === topic && e.limit === limit, 'typed refusal for ' + limit);
           check(e.message.includes('wait') && !e.message.includes('shape'), 'capacity guidance');
           if (!wake) { wake = e.ready; wake.then(() => notified++); }
           check(e.ready === wake, 'one capacity signal per blocked batch');
@@ -44,11 +43,11 @@ export const cases = {
           check(item.topic === topic && new TextDecoder().decode(Uint8Array.from(item.payload).slice(4)) === 'last', 'newest value for ' + topic);
         }
         const bad = await rejected('left', 42);
-        check(!bad.ready && bad.message.includes('shape'), 'invalid payload cannot become retryable');
+        check(bad.code === 'game.invalid-input' && !bad.ready && bad.message.includes('shape'), 'invalid payload cannot become retryable');
         const large = await rejected('right', 'x'.repeat(65536));
-        check(!large.ready, 'a message that never fits cannot wait for capacity');
+        check(large.code === 'game.invalid-input' && !large.ready, 'a message that never fits cannot wait for capacity');
         check(inputs().length === count + 2, 'only the selected retries reached the worker');
-      } finally { h.game.close(); h.remove(); }
+      } finally { await h.game.close(); h.remove(); }
     }
   },
   async refusals(s) {

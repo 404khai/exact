@@ -176,17 +176,24 @@ export async function open(canvas, options = {}) {
       press: name => action(name, true), release: name => action(name, false),
       send: (topic, value) => {
         if (closing) return Promise.reject(Error('session closed; fix: open a new game'));
-        const blocked = (limit, reason) => {
+        const refusal = (code, message) => Object.assign(Error(`${topic}: ${message}`), { code, topic });
+        const blocked = (limit, message) => {
           capacity ??= Promise.withResolvers();
-          throw Object.assign(Error(`${topic}: ${reason}; fix: wait for input capacity`), { code: 'GAME_INPUT_FULL', limit, ready: capacity.promise });
+          throw Object.assign(refusal('game.input-capacity', message), { limit, ready: capacity.promise });
         };
-        if (!Object.hasOwn(messagesIn, topic)) throw Error(`${topic}: declare its shape; fix: use a declared topic`);
-        if (sends.size >= 64) blocked('messages', '64 messages wait for a tick');
-        let size;
-        try { size = encodedSize(value, messagesIn[topic], 65536); }
-        catch (error) { throw Error(`${topic}: ${error.message}; fix: use the declared message shape`); }
-        if (size + [...sends.values()].reduce((a, b) => a + b, 0) > 65536) blocked('bytes', 'payload budget');
-        const payload = [...encode(value, messagesIn[topic])], id = sequence + 1;
+        if (!Object.hasOwn(messagesIn, topic)) throw refusal('game.invalid-input', 'unknown topic; fix: declare its shape');
+        if (sends.size >= 64) blocked('messages', '64 messages wait for a tick; fix: wait for a tick');
+        const available = 65536 - [...sends.values()].reduce((a, b) => a + b, 0);
+        let payload, size;
+        try {
+          size = encodedSize(value, messagesIn[topic], 65536);
+          if (size <= available) payload = [...encode(value, messagesIn[topic])];
+        } catch (error) {
+          const message = error instanceof TypeError ? `${error.message}; fix: use the declared message shape` : String(error?.message ?? error);
+          throw refusal('game.invalid-input', message);
+        }
+        if (size > available) blocked('bytes', 'payload budget for this tick; fix: wait for a tick');
+        const id = sequence + 1;
         sends.set(id, size);
         return request('input', { kind: { name: 'Message', 0: { topic, payload } }, at: performance.now() }).catch(error => { if (sends.delete(id)) released(); throw error; });
       },

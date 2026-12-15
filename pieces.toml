@@ -336,6 +336,7 @@ grow = [
   [89, "Report the files read by web publication and return the edited preview’s diagnostics (LLP 1199 D4)."],
   [65, "Check session buffers, preserve pending reads and account replies, and parse large inspector tables as JSON"],
   [40, "Admit fixed preview origins and update the frame source after a scalar action (LLP 1241)."],
+  [5, "Expose the game send refusal code on its world resource and the original error on the canvas (LLP 1183.011 B9)."],
 ]
 
 [[piece]]
@@ -1041,6 +1042,7 @@ grow = [
   [102, "Link native playback controls only for UIKit video plans that can show them and preserve the paused playhead when moving between outputs (LLP 1042)."],
   [45, "Refresh UIKit paint when a route inherits a new scheme and apply selected window scheme commands (LLP 1258.001 D3 and 1258.003 D4)."],
   [17, "Use the first nonempty UIKit button caption for its title font and trim caption fragments as core layout does (LLP 1258.003 D1)."],
+  [16, "Let UIKit adjust nested strips under the route policy and preserve the reader at the right edge. LLP 1245.000 S3."],
 ]
 
 [[piece]]
@@ -2290,6 +2292,7 @@ grow = [
     [-6, "Queue the device callback with its captured input so delivery needs no payload downcast (LLP 1183.008 F5)."],
     [22, "Expose pipeline hints after first frame commit and omit warmup from games without the export."],
   [1, "Expose available development frame reports on the mounted game handle (LLP 1183.011 B4)."],
+    [7, "Distinguish a full game input tick from invalid or oversized messages before encoding (LLP 1183.011 B9)."],
 ]
 
 [[piece]]

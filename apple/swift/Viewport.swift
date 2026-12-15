@@ -155,13 +155,23 @@ import UIKit
     // Apply the change in our contribution, retaining the scroll view's own
     // content and indicator insets. Keep a scrolled reader on the same row.
     func applyReportedInsets(
-      _ positions: [UInt32: ViewportScrollInsets.Position] = [:], within owner: UIView? = nil
+      _ positions: [UInt32: ViewportScrollInsets.Position] = [:], within owner: UIView? = nil,
+      policies: Set<UInt32> = []
     ) {
       guard let revision = snapshot?.header.revision, revision != 0 else { return }
       for (id, route) in scrollInsets.routes {
         guard let scroll = views[id] as? UIScrollView, !(scroll is UITextView) else { continue }
         // A pane can move a mounted group without remounting its scroll views.
         if let owner, !scroll.isDescendant(of: owner) { continue }
+        // A reported band can transfer to UIKit in the same pass. Resolve
+        // the origin only once, after the final contribution is known.
+        var returning =
+          policies.contains(id) ? setScrollPolicy(scroll, id, route, positions[id]) : nil
+        defer {
+          if let returning {
+            restoreScrollOrigin(scroll, returning, rebasingFrom: scroll.contentInset)
+          }
+        }
         let reported = scrollTermsHook(self, revision, id)
         if usesScrollTerms(self) && reported == nil { continue }
         let terms = reported ?? ExactScrollTerms()
@@ -232,37 +242,21 @@ import UIKit
         let old = scrollInsets.applied[id] ?? .init()
         guard old != next else { continue }
         let position =
-          scrollInsets.beforeWindowChange.removeValue(forKey: id) ?? positions[id] ?? .init(scroll)
-        let offset = position.offset
+          scrollInsets.beforeWindowChange.removeValue(forKey: id) ?? returning ?? positions[id]
+          ?? .init(scroll)
         scrollInsets.applied[id] = next == .init() ? nil : next
         next.replace(old, on: scroll)
         guard next.content != old.content || padding != old.padding else { continue }
+        let basis = returning == nil ? nil : own
+        returning = nil
         let floatingY = next.keyboard && !old.keyboard ? takeFloatingSearch(id, scroll) : nil
         let searchY =
           terms.keyboard.bottom > 0 && content.bottom > old.content.bottom
           ? takeSearchOrigin(self, id, scroll) ?? floatingY : nil
-        // Leave a live pull or momentum with UIKit, including elastic offsets.
-        guard !scroll.isTracking, !scroll.isDragging, !scroll.isDecelerating else { continue }
-        let after = scroll.adjustedContentInset
-        // Moving clearance into the document shifts every row. Keep the
-        // reading position independent of that shift on both axes.
-        func resolve(_ value: CGFloat, _ start: Bool, _ end: Bool, _ low: CGFloat, _ high: CGFloat)
-          -> CGFloat
-        {
-          if start { return low }
-          if end { return max(low, high) }
-          return max(low, min(high, value))
-        }
-        let origin = position.bottom ? searchY : nil
-        let restored = CGPoint(
-          x: resolve(
-            offset.x + (padding.left - old.padding.left), position.left, position.right,
-            -after.left, scroll.contentSize.width + after.right - scroll.bounds.width),
-          y: resolve(
-            (origin ?? offset.y) + (padding.top - old.padding.top), position.top,
-            position.bottom && origin == nil,
-            -after.top, scroll.contentSize.height + after.bottom - scroll.bounds.height))
-        if restored != scroll.contentOffset { scroll.contentOffset = restored }
+        restoreScrollOrigin(
+          scroll, position, rebasingFrom: basis,
+          shift: CGPoint(x: padding.left - old.padding.left, y: padding.top - old.padding.top),
+          searchY: searchY)
       }
       if owner == nil { scrollInsets.mounted.removeAll(keepingCapacity: true) }
     }
@@ -284,57 +278,79 @@ import UIKit
       for route in barChanges where cover || scrollInsets.cover {
         if let ids = scrollInsets.scrolls[route] { affected.formUnion(ids) }
       }
+      scrollInsets.cover = cover
+      if (snapshot?.header.revision ?? 0) != 0,
+        usesScrollTerms(self)
+          || (usesScrollPadding(self) && (cover || !scrollInsets.applied.isEmpty))
+      {
+        applyReportedInsets(positions, policies: affected)
+        return
+      }
       for id in affected {
         guard let scroll = views[id] as? UIScrollView, !(scroll is UITextView),
           let route = scrollInsets.routes[id]
-        else {
-          continue
-        }
-        let nestedHorizontal = isNestedHorizontalScroll(scroll)
-        let never = nestedHorizontal || (cover && !hasScrollInsetBar(route))
-        let policy: UIScrollView.ContentInsetAdjustmentBehavior = never ? .never : .automatic
-        let created = scrollInsets.mounted[id] == true
-        if created || scroll.contentInsetAdjustmentBehavior != policy {
-          let previous = scroll.contentOffset
-          scroll.contentInsetAdjustmentBehavior = policy
-          if !created && policy == .automatic {
-            // UIKit changes the inset basis while keeping the raw offset.
-            let own = scroll.contentInset
-            let adjusted = scroll.adjustedContentInset
-            let offset = CGPoint(
-              x: previous.x + own.left - adjusted.left,
-              y: previous.y + own.top - adjusted.top)
-            if scroll.contentOffset != offset {
-              scroll.contentOffset = offset
-              #if DEVELOPMENT
-                operationWork["scroll-origin-writes", default: 0] += 1
-              #endif
-            }
-          }
-          #if DEVELOPMENT
-            operationWork["scroll-inset-writes", default: 0] += 1
-          #endif
+        else { continue }
+        if let previous = setScrollPolicy(scroll, id, route, positions[id]) {
+          restoreScrollOrigin(scroll, previous, rebasingFrom: scroll.contentInset)
         }
       }
       scrollInsets.mounted.removeAll(keepingCapacity: true)
-      scrollInsets.cover = cover
-      if usesScrollTerms(self)
-        || (usesScrollPadding(self) && (cover || !scrollInsets.applied.isEmpty))
-      {
-        applyReportedInsets(positions)
-      }
     }
-    private func isNestedHorizontalScroll(_ scroll: UIScrollView) -> Bool {
-      let horizontal =
-        scroll.contentSize.width > scroll.bounds.width
-        && scroll.contentSize.height <= scroll.bounds.height
-      guard horizontal else { return false }
-      var parent = scroll.superview
-      while let view = parent, view !== self {
-        if view is UIScrollView { return true }
-        parent = view.superview
+    private func setScrollPolicy(
+      _ scroll: UIScrollView, _ id: UInt32, _ route: UInt32?,
+      _ saved: ViewportScrollInsets.Position?
+    ) -> ViewportScrollInsets.Position? {
+      let cover = scrollInsets.cover
+      let never = cover && !hasScrollInsetBar(route)
+      let policy: UIScrollView.ContentInsetAdjustmentBehavior = never ? .never : .automatic
+      let created = scrollInsets.mounted[id] == true
+      guard created || scroll.contentInsetAdjustmentBehavior != policy else { return nil }
+      let returning = !created && policy == .automatic
+      let previous = returning ? (saved ?? .init(scroll)) : nil
+      scroll.contentInsetAdjustmentBehavior = policy
+      #if DEVELOPMENT
+        operationWork["scroll-inset-writes", default: 0] += 1
+      #endif
+      return previous
+    }
+    private func restoreScrollOrigin(
+      _ scroll: UIScrollView, _ position: ViewportScrollInsets.Position,
+      rebasingFrom basis: UIEdgeInsets?, shift: CGPoint = .zero, searchY: CGFloat? = nil
+    ) {
+      // Leave a live pull or momentum with UIKit, including elastic offsets.
+      guard !scroll.isTracking, !scroll.isDragging, !scroll.isDecelerating else { return }
+      let after = scroll.adjustedContentInset
+      var offset = position.offset
+      if let basis {
+        // The previous policy was .never. Its authored and reported
+        // insets supplied the entire leading offset on each axis.
+        offset.x += basis.left - after.left
+        offset.y += basis.top - after.top
       }
-      return false
+      // Moving clearance into the document shifts every row. Keep the
+      // reading position independent of that shift on both axes.
+      func resolve(_ value: CGFloat, _ start: Bool, _ end: Bool, _ low: CGFloat, _ high: CGFloat)
+        -> CGFloat
+      {
+        if start { return low }
+        if end { return max(low, high) }
+        return max(low, min(high, value))
+      }
+      let origin = position.bottom ? searchY : nil
+      let restored = CGPoint(
+        x: resolve(
+          offset.x + shift.x, position.left, position.right,
+          -after.left, scroll.contentSize.width + after.right - scroll.bounds.width),
+        y: resolve(
+          (origin ?? offset.y) + shift.y, position.top,
+          position.bottom && origin == nil,
+          -after.top, scroll.contentSize.height + after.bottom - scroll.bounds.height))
+      if restored != scroll.contentOffset {
+        scroll.contentOffset = restored
+        #if DEVELOPMENT
+          if basis != nil { operationWork["scroll-origin-writes", default: 0] += 1 }
+        #endif
+      }
     }
   }
 #endif

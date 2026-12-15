@@ -3,7 +3,7 @@ function gameSend(name,[topic,value,requestId]){
   if(!state?.ready){gameStatus(name,false,'The world is not ready');return;}
   function refused(error){
     if(requestId===undefined)return state.refused(error);
-    if(error?.code!=='GAME_INPUT_FULL'||!error.ready){
+    if(error?.code!=='game.input-capacity'||!error.ready){
       state.input({type:'inputRefused',topic,requestId});
       return state.refused(error);
     }

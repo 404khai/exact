@@ -101,6 +101,7 @@ component App:
         ${grouped ? 'for slot in slots key=slot:\n          text slot.toString() testId="neighbor"' : ''}
       ${viewport ? 'text screen.devicePixelRatio.toString() testId="ratio"' : ''}
       text hud.count.toString() testId="count"
+      text (match failure(hud) { case some(why) => why.code, case none => "" }) testId="failure-code"
       text (match pixels.pixelWidth { case some(w) => w, case none => 0 }).toString() testId="pixels"
       text event testId="event"
       text errorText testId="error"
@@ -115,6 +116,7 @@ component App:
         ['sendGameMessage("world", "zoom", "large")','does not match game shape'],
         ['sendGameMessage("world", "edit", Patch(value=3))','different fields'],
         ['sendGameMessage("world", event, 7)','literal nonempty topic'],
+        ['sendGameMessage("world", "zoom", 0.5, 17)','request ID must be a string'],
       ]){
         writeFileSync(contract,original.replace('sendGameMessage("world", "zoom", 0.5, revision.toString())',call));
         const refused=Bun.spawnSync([webPublisher(process.env.EXACT_WEB_PUBLISHER),'--static-web','build',tmp,'--out',join(tmp,'refused'),'--json']);
@@ -125,10 +127,12 @@ component App:
     }
     let firstMarker;
     const requested=new Promise(resolve=>{firstMarker=resolve;});
-    server=Bun.serve({hostname:'127.0.0.1',port:0,fetch(req){
+    server=Bun.serve({hostname:'127.0.0.1',port:0,async fetch(req){
       const path=new URL(req.url).pathname;
       if(path.startsWith('/worlds/ready/'))firstMarker(path);
-      return new Response(Bun.file(join(out,path==='/'?'index.html':path)),{headers:{'Content-Type':path.endsWith('.mjs')?'text/javascript':'text/html'}});
+      const file=Bun.file(join(out,path==='/'?'index.html':path));
+      if(!await file.exists())return new Response(null,{status:404});
+      return new Response(file,{headers:{'Content-Type':path.endsWith('.mjs')?'text/javascript':'text/html'}});
     }});
     browser=await cdpBrowser();
     const {sessionId}=await browser.page('about:blank');
@@ -234,7 +238,7 @@ component App:
     await evaluate("mounts[1].options.onMessage('invalid',[Infinity])");
     expect(await evaluate("id('error').textContent")).toContain('finite number');
     const blocked = `const w=mounts[1]; w.reject(Object.assign(Error('wait for capacity'),{
-      code:'GAME_INPUT_FULL',limit:'messages',ready:new Promise(resolve=>w.release=resolve)
+      code:'game.input-capacity',topic:'zoom',limit:'messages',ready:new Promise(resolve=>w.release=resolve)
     }))`;
     await evaluate('(()=>{'+blocked+'})()');
     await wait('correlated refusal', "id('event').textContent.includes('inputBlocked')");
@@ -243,9 +247,10 @@ component App:
     await evaluate("mounts[1].release()");
     await wait('Contract explicitly retries', 'mounts[1].posts.length===4');
     expect(await evaluate("mounts[1].posts[3]")).toEqual(['zoom',0.25]);
-    await evaluate("mounts[1].reject(Error('zoom refused'))");
+    await evaluate("wrapper.addEventListener('error',event=>window.refusedTopic=event.error?.topic,{once:true});mounts[1].reject(Object.assign(Error('zoom refused'),{code:'game.invalid-input',topic:'zoom'}))");
     await wait('send refusal', "id('error').textContent.includes('zoom refused')");
     expect(await evaluate("JSON.parse(id('event').textContent)")).toEqual({type:'inputRefused',topic:'zoom',requestId:'retry'});
+    expect(await evaluate("[id('failure-code').textContent,window.refusedTopic]")).toEqual(['game.invalid-input','zoom']);
     const liveError=await evaluate("id('error').textContent");
     await evaluate("id('post').click()");
     await evaluate('(()=>{'+blocked+'})()');
@@ -262,7 +267,7 @@ component App:
     expect(await evaluate('[mounts[1].closes,mounts[2].canvas.parentElement.inert]')).toEqual([1,false]);
   }finally{
     await browser?.close();
-    server?.stop(true);
+    await server?.stop(true);
     rmSync(tmp,{recursive:true,force:true});
   }
 },45000);

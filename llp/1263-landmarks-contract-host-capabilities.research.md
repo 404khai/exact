@@ -47,6 +47,12 @@ A 466 × 678 headless Chromium fixture with explicit local CSS variables exercis
 
 An open Duo search list can scroll its section while the header stays visible. The section’s committed frame and the header’s normal slot bound its travel. UIKit already has the adjusted edge and the active gesture. A lightweight header can have no view of its own, leaving its label in the section beside the rows. Mount the header when eligible so the hit target follows the drawing. LLP 1263.004 defines this case.
 
+### R5. The last card in a nested strip
+
+On the iOS 27.1 Duo simulator, a controller reserved 84 points on the right. Its vertical list had zero adjusted right inset. UIKit gave a full-width horizontal strip inside that list 84 points, and a strip ending at the safe edge zero. The full-width strip also received zero when its contents fit exactly. Growing the contents restored the 84 points.
+
+After a switch from cover to automatic fit, a strip with 256 points of overflow could keep an offset of 256 even though the last card now needed 340. Restore the right edge only for a reader who was there already. When both the controller and the host report the same 84 points, writing the offset before crediting UIKit can move the reader from 340 to 424 and back. The probe in `s1_fold_host` records each write during the transfer. It also checks an interior reader and a drag. LLP 1245.000 S3 governs the policy.
+
 ## Confidence and exit criteria
 
 Confidence is high for the reported diagnostics and the measured frames. Other applications and host versions need independent checks. Track each original scenario as unchanged, migrated with a stated equivalence test, or pending. A native screen can serve as an oracle while a declaration is being implemented. Remove that screen only after the same inputs drive the same observable results through Contract. Keep compiler acceptance, emitted host behavior and device evidence separate.
