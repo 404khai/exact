@@ -1272,6 +1272,14 @@ different pixel sizes for the same avatar. The first mailbox switch
 checks every visible sender and bitmap before row edits can warm a
 second size in the image cache.
 
+Measure launch from process start. Record the first laid-out rows
+(`launch_rows_ms`), then send J without waiting for image decoding.
+Record `launch_first_key_ms` when the cursor has moved and its row is
+visible. Record `launch_ready_ms` once the header has its natural size,
+the first avatar has pixels and no images are pending. Check that the
+same selection is still visible. Use this last time for the combined
+launch budget.
+
 A list can use `focus`, `blur` and `setScheme` on the worker (LLP 1258.001 D3).
 The mail test opens the palette with Command-K and search with slash.
 It waits for the new input to own the window's field editor and inserts
