@@ -467,3 +467,38 @@ fn seeded_hardware_retries_a_mixed_frame_without_losing_the_old_batch() {
         assert_eq!(shown.frame.pixels.is_empty(), attempt != 2);
     }
 }
+
+#[path = "../src/offsets.rs"]
+mod offsets;
+
+#[test]
+fn seeded_dense_offsets_borrow_only_unbroken_runs() {
+    let mut map = std::collections::HashMap::new();
+    let top = u32::MAX;
+    for (ids, dense) in [
+        ([17, 18, 19], true),
+        ([top - 2, top - 1, top], true),
+        ([17, 19, 20], false),
+        ([17, 19, 18], false),
+        ([17, 17, 19], false),
+        ([top, 0, 1], false),
+    ] {
+        if dense {
+            map = std::collections::HashMap::new();
+        }
+        let rows = [(ids[0], -1, 7), (ids[1], 0, 4), (ids[2], 9, -3)];
+        map.clear();
+        let effects = offsets::Effects::rows(&rows, &mut map);
+        for id in [0, 1, 16, 17, 18, 19, 20, top - 2, top - 1, top] {
+            let effect = effects.get(id);
+            let expected = rows
+                .iter()
+                .rev()
+                .find(|r| r.0 == id)
+                .map_or((0, 0), |r| (r.1, r.2));
+            assert_eq!((effect.dx, effect.dy), expected, "{ids:?} at {id}");
+            assert_eq!(effect.background, None);
+        }
+        assert_eq!(map.capacity() == 0, dense);
+    }
+}

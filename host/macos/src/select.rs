@@ -95,6 +95,7 @@ pub struct SelectedPlan {
     pub focus_ring_override: bool,
     pub video: bool,
     pub webview: bool,
+    pub reader_loads: Vec<usize>,
     pub native_views: bool,
     pub launch: Vec<String>,
     pub worlds: bool,
@@ -379,8 +380,9 @@ pub(crate) fn select_with_modules(
         });
     let native_views = local_views || exact_core_link::plan_uses_native_views(plan);
     let webview = crate::reader::selected(plan);
+    let reader_loads = crate::reader::load_listeners(plan);
     let video = exact_core_link::plan_uses_video(plan);
-    let viewport = selection::viewport(plan);
+    let viewport = selection::appkit_viewport(plan);
     let pointer = plan.handlers.iter().any(|h| {
         use exact_plan::EventKind::{Pan, Pointerdown, Pointermove, Pointerup};
         matches!(h.event, Pan | Pointerdown | Pointermove | Pointerup)
@@ -714,6 +716,7 @@ pub(crate) fn select_with_modules(
         focus_ring_override,
         video,
         webview,
+        reader_loads,
         native_views,
         launch: config.launch.clone(),
         worlds: false,
@@ -845,6 +848,7 @@ pub(crate) fn dynamic_dev_selection(minimum_os: &str) -> SelectedPlan {
         focus_ring_override: true,
         video: true,
         webview: false,
+        reader_loads: Vec::new(),
         native_views: false,
         launch: Vec::new(),
         worlds: false,

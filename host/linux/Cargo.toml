@@ -8,9 +8,7 @@ license.workspace = true
 description = "Linux host: the scene painted in whole pixels into a Wayland surface, or headless into a frame"
 publish = false
 
-# The tests are in `tests/`: the library has none of its own to build a binary for.
 [lib]
-test = false
 bench = false
 
 [dependencies]
