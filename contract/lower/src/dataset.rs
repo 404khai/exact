@@ -573,6 +573,20 @@ mod tests {
     use super::{is_word, reserved};
 
     #[test]
+    fn thumb_transition_is_one_literal_shadow_easing() {
+        assert!(super::part_value("transition", "box-shadow 110ms ease"));
+        for other in [
+            "all 1s",
+            "width 1s",
+            "box-shadow 1s, opacity 1s",
+            "box-shadow 1s; color:red",
+            "box-shadow 1s\n",
+        ] {
+            assert!(!super::part_value("transition", other), "{other}");
+        }
+    }
+
+    #[test]
     fn words_are_lowercase_html_data_names() {
         for ok in ["title", "trailing", "large-title", "h1", "a-b2-c"] {
             assert!(is_word(ok), "{ok}");
