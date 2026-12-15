@@ -179,3 +179,37 @@ fn check_pairs_unsupported_bindings_with_their_own_repairs() {
         }
     }
 }
+
+#[test]
+fn ios_vector_refusals_locate_each_dynamic_operand() {
+    let source = r#"component App:
+  state d = "M0 0 L100 100"
+  state w = 7
+  state on = true
+  view:
+    svg width=40 height=40 viewBox="0 0 100 100":
+      path fill="gray" d=d stroke-width=w stroke-opacity=(on ? 0.4 : 1)
+      circle cx=50 cy=50 r=w fill=(on ? "red" : "blue")
+"#;
+    let (report, _) = run("exact check ios", &[("app.contract", source.as_bytes())]);
+    let mut operands = Vec::new();
+    for diagnostic in &report.findings {
+        if diagnostic.actual.as_deref() != Some("host.ios.vector") {
+            continue;
+        }
+        let range = diagnostic.range.as_ref().unwrap();
+        let attr = &source[range.start..range.end];
+        assert!(
+            diagnostic.message.contains(&format!("dynamic {attr}")),
+            "{diagnostic:?}"
+        );
+        assert!(diagnostic.expected.as_ref().unwrap().contains("literal"));
+        operands.push(attr);
+    }
+    operands.sort_unstable();
+    assert_eq!(
+        operands,
+        ["d", "r", "stroke-opacity", "stroke-width"],
+        "{report:?}"
+    );
+}
