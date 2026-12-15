@@ -187,6 +187,7 @@ component App:
     expect(await evaluate(`const backing=mounts[1].canvas, wrapper=backing.parentElement;
       backing.focus(); [backing.matches(':focus-visible'), getComputedStyle(wrapper).boxShadow.includes('rgb(51, 102, 153)')]`)).toEqual([true,true]);
     expect(await evaluate("[getComputedStyle(wrapper).outlineStyle,getComputedStyle(wrapper).outlineOffset]")).toEqual(['solid','2px']);
+    expect(await evaluate('getComputedStyle(backing).outlineStyle')).toBe('none');
     const point=await evaluate(`const rect=backing.getBoundingClientRect(), x=rect.right-8, y=rect.bottom-8;
       [x,y,document.elementFromPoint(x,y)===backing]`);
     expect(point[2]).toBe(true);

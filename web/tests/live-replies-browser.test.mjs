@@ -1,5 +1,5 @@
 import {expect, test} from 'bun:test';
-import {mkdtempSync, readFileSync, rmSync, writeFileSync} from 'node:fs';
+import {mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {suiteBrowser} from '../../tools/browser/launch.mjs';
@@ -464,6 +464,63 @@ component Transcript:
     await click('Change');
     await show(['World','café'],6);
     expect(errors).toEqual([]);
+  }finally{
+    await browser?.close();
+    rmSync(app,{recursive:true,force:true});
+  }
+},30000);
+
+test('a stream callback alone can send ordered world messages',async()=>{
+  const app=mkdtempSync(join(tmpdir(),'exact-stream-world-'));
+  const out=join(app,'site');
+  let browser;
+  try{
+    writeFileSync(join(app,'app.json'),JSON.stringify({
+      app:{id:'dev.exact.stream',name:'Stream'},name:'Stream',
+      event_streams:{row:{on_event:'sendEdit'}},web_worlds:{world:{dir:'world'}},
+    }));
+    writeFileSync(join(app,'app.contract'),`type Row = { text: string }
+type Game = { live: bool }
+source edits() -> Row:
+  origin serving
+  url "/edits"
+component App:
+  resource game = exactSurface("world") as shape Game
+  resource row = edits() when game.live as shape Row else empty()
+  action sendEdit:
+    sendGameMessage("world", "edit", row.text)
+  view:
+    canvas surface=world() width=100 height=100 aria-label="Preview"
+`);
+    mkdirSync(join(app,'world'));
+    writeFileSync(join(app,'world/bridge.json'),JSON.stringify({files:['embed.mjs'],messagesIn:{edit:'Str'}}));
+    writeFileSync(join(app,'world/embed.mjs'),`export function mount(canvas,{onRecord}){
+      window.log=[];
+      return {
+        ready:Promise.resolve().then(()=>{onRecord({live:true},1);return true}),
+        send(topic,value){log.push([topic,value])},
+        close(){}
+      }
+    }`);
+    const built=Bun.spawnSync([cli,'--static-web','build',app,'--out',out,'--json']);
+    expect(built.exitCode,built.stdout.toString().slice(0,1000)).toBe(0);
+    writeFileSync(out+'.json',built.stdout);
+    const serve=staticPublication(out);
+    browser=await suiteBrowser();
+    const page=await browser.newPage();
+    const errors=[];
+    page.on('pageerror',e=>errors.push(e.message));
+    await page.route('**/*',async route=>{
+      const path=new URL(route.request().url()).pathname;
+      if(path==='/edits')return route.fulfill({contentType:'text/event-stream',body:frame('first')+frame('second')});
+      const {found}=await serve(path);
+      if(!found)return route.abort();
+      return route.fulfill({contentType:path==='/'?'text/html':'text/javascript',body:found.body});
+    });
+    await page.goto('https://stream.example/');
+    await until(async()=>errors.length || await page.evaluate(()=>window.log?.length>=2),'both messages');
+    expect(errors).toEqual([]);
+    expect(await page.evaluate(()=>window.log)).toEqual([['edit','first'],['edit','second']]);
   }finally{
     await browser?.close();
     rmSync(app,{recursive:true,force:true});
