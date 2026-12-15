@@ -788,6 +788,33 @@ test('element geometry tracks border boxes, transformed frames and natural heigh
   });
 });
 
+test('a capped list reveals a keyed row taller than its estimate', async () => {
+  const html = publish('capped-reveal', `component App:
+  state items = range(100)
+  action jump:
+    scrollIntoView("choices", "99", block="nearest", behavior="instant")
+  view:
+    column:
+      button "Jump" press=jump
+      list id="choices" virtualized=true min-height=0 max-height="min(10rem, 50vh)" estimated-item-height=32:
+        for item in items key=item.toString():
+          row height=(item >= 80 ? 51 : 32) id=\`choice-\${item}\`:
+            text item.toString()
+`, false);
+  await visit(html, async (page, url) => {
+    await page.goto(url.href);
+    await page.locator('#choice-0').waitFor();
+    const last = page.locator('#choice-99');
+    expect(await last.count()).toBe(0);
+    await page.getByRole('button').click();
+    await page.evaluate(() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))));
+    const port = await page.locator('#choices').boundingBox();
+    const row = await last.boundingBox();
+    expect(row.y).toBeGreaterThanOrEqual(port.y);
+    expect(row.y + row.height).toBeLessThanOrEqual(port.y + port.height);
+  });
+});
+
 test('scroll commands see newly mounted cards and leave visible cards in place', async () => {
   const html = publish('reveal', `component App:
   state count = 3

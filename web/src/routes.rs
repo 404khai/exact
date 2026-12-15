@@ -1266,6 +1266,12 @@ pub(crate) fn session(
     );
     let source = select_template(&source, "route-delivery", !deferred_local);
     let source = select_template(&source, "tab-focus", plan.routes.iter().any(|r| r.tab));
+    let autofocus = plan.facts.route_options.client_shell
+        && plan.view_bindings().any(|b| {
+            b.kind == exact_plan::BindingKind::Prop
+                && b.id == exact_kernel_style::PropId::Autofocus as u16
+        });
+    let source = select_template(&source, "arrival-autofocus", autofocus);
     let visit_params = parameterized || has_continuation;
     let source = select_template(&source, "path-params", parameterized);
     let source = select_template(&source, "visit-params", visit_params);

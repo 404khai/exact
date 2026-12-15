@@ -202,7 +202,9 @@ fn admit(plan: &Plan, id: NodesId, node: &NodesRow) -> Option<Window> {
         return None;
     }
     let port = style(node, Height).and_then(fixed_pixels);
-    let flex_port = style(node, FlexGrow).and_then(positive).is_some()
+    let capped = has_style(node, MaxHeight)
+        && style(node, MaxHeight).as_ref().and_then(Value::as_str) != Some("none");
+    let flex_port = (style(node, FlexGrow).and_then(positive).is_some() || capped)
         && matches!(style(node, MinHeight), Some(Value::Number(0.0)));
     let document = port.is_none() && !flex_port;
     if document {
@@ -244,7 +246,7 @@ fn admit(plan: &Plan, id: NodesId, node: &NodesRow) -> Option<Window> {
                 arm = region.arm;
             }
         }
-    } else if has_style(node, MaxHeight) || flex_port && has_style(node, Height) && port.is_none() {
+    } else if has_style(node, Height) && port.is_none() {
         return None;
     }
     let keep = binding(plan, node, BindingKind::Prop, PropId::KeepMounted as u16).map(|b| b.expr);

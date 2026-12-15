@@ -4,7 +4,12 @@ function routeArrive(visit){
     const active=/*embed{*/r.getRootNode()/*}else{*/document/*}embed*/.activeElement;
     if(routeTop()!==visit||historyEntry()!==/*native-pop{*/entry/*}else{*/entry/*}native-pop*/||active?.isConnected&&!active.matches('body,[inert],[inert] */*arrival.cover*/')/*arrival.overlay*/)return;
     const pane=/*arrival.pane*/;
-    const heading=pane?.querySelector(':scope>header :is(h1,h2,h3,h4,h5,h6,[role=heading])');
+    /*arrival-autofocus{*/for(const el of pane?.querySelectorAll('[autofocus]:not(:disabled)')??[]){
+      if(!routeVisible(el))continue;
+      el.focus({preventScroll:true});
+      if(el.matches(':focus'))return;
+    }
+    /*}else{*//*}arrival-autofocus*/const heading=pane?.querySelector(':scope>header :is(h1,h2,h3,h4,h5,h6,[role=heading])');
     const node=routeVisible(heading)?heading:pane;
     if(routeVisible(node)){
       if(!node.hasAttribute('tabindex'))node.tabIndex=-1;

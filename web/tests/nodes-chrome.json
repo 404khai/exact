@@ -1405,7 +1405,7 @@
   "same": true
  },
  "retainFocus=true": {
-  "generated": "<div id=\"target\"><button type=\"button\" data-exact-retain-focus></button></div><script>(()=>{const script=document.currentScript,r=script.parentElement;\nscript.remove();\nr.addEventListener('pointerdown',event=>{\n  const target=event.target,button=target.closest?.('button[data-exact-retain-focus]');\n  if(button&&r.contains(button)&&!target.isContentEditable&&!target.closest('input,textarea,select'))\n    event.preventDefault();\n});\n})();</script>",
+  "generated": "<div id=\"target\"><button type=\"button\" data-exact-retain-focus></button></div><script>(()=>{const script=document.currentScript,r=script.parentElement;\nscript.remove();\nr.addEventListener('pointerdown',event=>{\n  const target=event.target,button=target.closest?.('button[data-exact-retain-focus]');\n  if(button&&r.contains(button)&&!target.isContentEditable&&!target.closest('input,textarea,select'))\n    event.preventDefault();\n},true);\n})();</script>",
   "live": "[{tag:'div',key:'n0'+k,attrs:{id:\"target\"},children:[{tag:'button',key:'n1'+k,attrs:{'data-exact-retain-focus':\"\",type:\"button\"},children:[]}]}]",
   "reference": "<div id=\"target\"><button data-exact-retain-focus type=\"button\"></button></div>",
   "same": true

@@ -642,7 +642,7 @@ pub(crate) fn script(
     } else {
         runtime.replace("args.forEach(finite);", "")
     };
-    let blur = retire && kinds.contains(&exact_plan::EventKind::Blur);
+    let blur = retire && events::focus_loss(&kinds);
     let runtime = crate::active::events::retirement_turn(
         runtime,
         hover,

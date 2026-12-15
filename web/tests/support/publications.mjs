@@ -252,7 +252,7 @@ component App:
             button "Show" press=show
         if entry.name == "add":
           column navigationKey=entry.id.toString() navigationPresentation=(entry.name == "add" ? "modal" : "") navigationDetent=(viewport.width >= 840 ? "fit-content large" : "large"):
-            input aria-label="Name" keydown=save testId="entry"
+            input aria-label="Name" autofocus=true keydown=save testId="entry"
 `;
       const config = {name:'Catalog',app:{id:'dev.exact.catalog',name:'Catalog'},web_routes:{client_shell:true}};
       const {result,out} = build(`split-sheet-${dev}`, source, dev, {'app.json':JSON.stringify(config)});
@@ -273,7 +273,8 @@ component App:
         expect(new URL(page.url()).pathname).toBe('/');
         expect(await page.getByTestId('list').getAttribute('inert')).toBeNull();
         await page.getByRole('button',{name:'Show'}).click();
-        await page.getByTestId('entry').press('Enter');
+        await page.locator('[data-testid=entry]:focus').waitFor();
+        await page.keyboard.press('Enter');
         expect(new URL(page.url()).pathname).toBe('/');
         expect(new URL(page.url()).search).toBe('?saved=yes');
       }, path => path.startsWith('/assets/session.') ? new Response(Bun.file(join(out,path))) : undefined);
@@ -294,6 +295,9 @@ component App:
   action menu:
     showPopover("picker", source="trigger")
   state previous = ""
+  action detached(event: FocusEvent):
+    if viewport.width < 900 && event.relatedTarget == none:
+      focus("other")
   action nextPage:
     nav = push(nav, "/items/new")
   action refine:
@@ -311,6 +315,9 @@ component App:
       text previous testId="previous"
       button "Next page" id="visit" press=nextPage
       button "Refine" press=refine
+      if viewport.width >= 900:
+        row focusout=detached:
+          button "Sort" id="sort" pointerdown=menu
       text fragment(top(nav)) testId="hash"
       if top(nav).name == "create" && viewport.width > 0:
         scroll height=80 testId="detail-scroll":
@@ -349,6 +356,10 @@ component App:
         expect(await read(page,'address')).toBe('/items/newer?tag-99=old&tag=first');
         expect(await read(page,'hash')).toBe('first');
         const resize=width=>page.setViewportSize({width,height:720});
+        await resize(1200);
+        await page.locator('#sort').focus();
+        await resize(800);
+        await page.locator('#other:focus').waitFor({timeout:1200});
         const actions=page.getByTestId('actions');
         await resize(1200);
         await actions.focus();

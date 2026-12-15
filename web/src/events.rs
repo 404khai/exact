@@ -458,7 +458,8 @@ fn runtime_for(
         .collect();
     let hover = rows.iter().any(|row| row.attachment == Attachment::Hover);
     let pointers = rows.iter().any(|row| row.attachment == Attachment::Pointer);
-    let blur = retire && kinds.contains(&EventKind::Blur);
+    let blur = retire && focus_loss(kinds);
+    let focusout = retire && kinds.contains(&EventKind::Focusout);
     let mut removal = String::new();
     if kinds.contains(&EventKind::Wheel) {
         removal.push_str(include_str!("wheel.js"));
@@ -491,7 +492,25 @@ fn runtime_for(
             } else {
                 ("", "")
             };
-            format!("if(node._retireBlur&&document.activeElement===node){{const blur=node._retireBlur{owner};retiredBlur=()=>{guard}blur.call(node,{{target:node,stopPropagation(){{}}}});}}")
+            if focusout {
+                // Retirement walks parents first. Replay only listeners that could not
+                // receive the native event on this branch, after the turn commits.
+                format!(
+                    r#"if(node===document.activeElement){{
+                    const out=[];
+                    for(let p=node;p?._retired;p=p.parentElement)
+                        if(p._retireOut)out.push(p._retireOut.bind(p));
+                    const blur=node._retireBlur{owner};
+                    if(blur||out.length)retiredBlur=()=>{{
+                        {guard}blur?.call(node,{{target:node,stopPropagation(){{}}}});
+                        const e={{target:node,relatedTarget:null,stopPropagation(){{this.cancelBubble=true}}}};
+                        for(const run of out)if({guard}!e.cancelBubble)run(e);
+                    }};
+                }}"#
+                )
+            } else {
+                format!("if(node._retireBlur&&document.activeElement===node){{const blur=node._retireBlur{owner};retiredBlur=()=>{guard}blur.call(node,{{target:node,stopPropagation(){{}}}});}}")
+            }
         } else {
             String::new()
         };
@@ -584,6 +603,9 @@ fn runtime_for(
     };
     if kinds.contains(&EventKind::Blur) && (retire || route_blur && !multi) {
         out.push_str("if(row.event[0]==='blur')n._retireBlur=row.press;");
+    }
+    if focusout {
+        out.push_str("if(row.event[0]==='focusout')n._retireOut=row.press;");
     }
     if kinds.contains(&EventKind::Error) {
         out.push_str("if(row.event[0]==='error')n._mediaError=row.press;");
@@ -697,6 +719,10 @@ fn runtime_for(
     }
     removal + &out
 }
+pub(crate) fn focus_loss(kinds: &[EventKind]) -> bool {
+    kinds.contains(&EventKind::Blur) || kinds.contains(&EventKind::Focusout)
+}
+
 pub(crate) fn retirement_turn(
     mut runtime: String,
     hover: bool,

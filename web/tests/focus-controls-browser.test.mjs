@@ -397,6 +397,7 @@ for (const mode of modes) {
         await selectText(p);
         expect(await read(p)).toMatchObject({active:'entry', selection:[1, 2, 'forward'], events:'focus;'});
         const before = await project(p);
+        if (act === 'mouse') await p.evaluate(`document.querySelector('[data-testid=toolbar]').addEventListener('pointerdown',e=>e.stopPropagation())`);
         const frame = await activateToolbar(p, act);
         expect(toolbarFailures(frame, hold && !keyboard), `${kind} ${hold} ${act}`).toEqual([]);
         return {before, frame, dom:await project(p)};
