@@ -69,6 +69,7 @@ mod world;
 mod world_target;
 pub use canvas::typecheck_caltrain_canvas_inputs;
 pub use world_target::{build_target_world_archive, build_target_world_archive_with_options};
+pub(crate) mod button_metrics;
 mod captured_inputs;
 pub use captured_inputs::{CapturedInputs, LinkSelection};
 #[cfg_attr(not(unix), path = "build/catalogue_remote.rs")]
@@ -270,6 +271,13 @@ fn build_at(
             standalone_drawers = crate::selection::app_canvas(&compiled.0, app_dir, compile_only)?;
         }
         let has_canvas = selected_canvas.is_some() || !standalone_drawers.is_empty();
+        if let Some(message) = button_metrics::target_error(&compiled.0, &manifest) {
+            return Err(Failure::finding(message, &fix));
+        }
+        own.select_buttons(
+            &compiled.0,
+            resident.is_none() && origin.is_none() && !has_canvas && !has_world,
+        )?;
         own.select_clipboard_writer(
             &compiled.0,
             &manifest.json,
@@ -800,9 +808,9 @@ fn build_at(
                 dialogs.is_some(),
             )
         };
-        let worker_native_hints = native_hints && !uses_transform;
+        let worker_native_hints = native_hints && !uses_transform && !own.button_metrics;
         let worker_engine = swift_hooks::worker_engine_enabled(
-            reports,
+            reports || own.button_metrics,
             uses_transform,
             clock,
             own.is_core(),
@@ -834,7 +842,7 @@ fn build_at(
             && !date_picker
             && !share
             && !open_url
-            && !material
+            && (!material || own.button_metrics)
             && !box_shadow
             && !scroll_edge
             && !refresh
@@ -853,6 +861,15 @@ fn build_at(
         if worker_engine {
             header += swift_hooks::WORKER_ENGINE_C_HEADER;
             sources.push(root().join("apple/worker/CoreTextMeasure.swift"));
+        }
+        if own.button_metrics {
+            button_metrics::emit(
+                &plan,
+                worker_engine,
+                &mut sources,
+                &mut header,
+                &mut registry,
+            );
         }
         own.emit_image_sizes(
             images,

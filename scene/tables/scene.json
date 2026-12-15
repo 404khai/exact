@@ -3060,6 +3060,15 @@
             12
           ],
           "0 default, otherwise 1 + index in kernel BUTTON_STYLES"
+        ],
+        [
+          "control_size",
+          "u32",
+          [
+            0,
+            3
+          ],
+          "0 default, 1 small, 2 regular, 3 large"
         ]
       ],
       "raises": {
@@ -5358,6 +5367,7 @@
     "color_scheme": "colour_scope",
     "placeholder_color": "fields",
     "field_sizing": "fields",
+    "control_size": "material",
     "opacity": "effects",
     "pointer_events": "effects",
     "scrollbar_width": "indicators",

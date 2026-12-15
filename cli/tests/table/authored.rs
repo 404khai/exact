@@ -164,6 +164,16 @@ fn check_pairs_unsupported_bindings_with_their_own_repairs() {
                 "scroll-start=\"start\"",
             ),
         ] {
+            if host == "ios" && key == "style.control_size" {
+                assert!(
+                    !report.findings.iter().any(|d| d
+                        .actual
+                        .as_deref()
+                        .is_some_and(|k| k.ends_with("style.control_size"))),
+                    "{report:?}"
+                );
+                continue;
+            }
             let diagnostic = report
                 .findings
                 .iter()

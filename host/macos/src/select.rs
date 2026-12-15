@@ -488,6 +488,7 @@ pub fn select_for_plan(plan: &Plan, config: &MacosAppConfig, release: bool) -> S
         bar_menus: false,
         date_picker: false,
         select_control: false,
+        button_metrics: false,
         mac_store: config.store.then(|| "store.rs".into()),
         mac_store_sources: if config.store && config.store_sources.is_empty() {
             exact_core_plan::app_sources(plan)
@@ -705,6 +706,7 @@ pub(crate) fn dynamic_dev_selection(minimum_os: &str) -> SelectedPlan {
             bar_menus: false,
             date_picker: false,
             select_control: false,
+            button_metrics: false,
             mac_store: None,
             mac_store_sources: Vec::new(),
         },

@@ -56,6 +56,7 @@ pub(super) struct Selected {
     pub(super) bar_menus: bool,
     pub(super) date_picker: bool,
     select_control: bool,
+    pub(super) button_metrics: bool,
     links: Option<String>,
 }
 
@@ -178,8 +179,24 @@ impl Selected {
             bar_menus: false,
             date_picker: false,
             select_control: false,
+            button_metrics: false,
             links: None,
         }
+    }
+
+    pub(super) fn select_buttons(
+        &mut self,
+        plan: &exact_plan::Plan,
+        standalone: bool,
+    ) -> Result<()> {
+        self.button_metrics = super::button_metrics::sized(plan);
+        if self.button_metrics {
+            if !standalone || matches!(self.own, Some(Own::Seed | Own::DynamicCore)) {
+                return Err(super::button_metrics::UNSUPPORTED.into());
+            }
+            self.own.get_or_insert(Own::Core);
+        }
+        Ok(())
     }
 
     /// Whether the product builds on the incremental core.
@@ -439,6 +456,7 @@ impl Selected {
             bar_menus: self.bar_menus,
             date_picker: self.date_picker,
             select_control: self.select_control,
+            button_metrics: self.button_metrics,
             mac_store: None,
             mac_store_sources: Vec::new(),
         }
@@ -681,6 +699,9 @@ fn recipe_for_plan(directory: &str, plan: &CoreArchivePlan, links: Option<&str>)
     }
     if let Some(links) = links {
         flags.extend(["--cfg", SELECTS]);
+        if plan.button_metrics {
+            flags.extend(["--cfg", "exact_button_metrics"]);
+        }
         if plan.select_control {
             flags.extend(["--cfg", "exact_select_control"]);
         }
@@ -814,6 +835,7 @@ pub struct CoreArchivePlan {
     pub bar_menus: bool,
     pub date_picker: bool,
     pub select_control: bool,
+    pub button_metrics: bool,
     pub mac_store: Option<PathBuf>,
     /// Names of app calls routed to the native store.
     pub mac_store_sources: Vec<String>,
@@ -825,6 +847,7 @@ impl CoreArchivePlan {
     pub fn uses_no_std(&self) -> bool {
         !self.development
             && !self.host_requires_std
+            && !self.button_metrics
             && !self.images
             && !self.worlds
             && !self.tier2
