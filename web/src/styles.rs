@@ -181,8 +181,41 @@ pub(crate) fn part(id: StyleId) -> Option<(&'static str, StyleId)> {
         StyleId::PressColor => Some((":active", StyleId::TextColor)),
         StyleId::PressCursor => Some((":active", StyleId::Cursor)),
         StyleId::PlaceholderColor => Some(("::placeholder", StyleId::TextColor)),
+        StyleId::HitSlopTop => Some(("::before", StyleId::PaddingTop)),
+        StyleId::HitSlopRight => Some(("::before", StyleId::PaddingRight)),
+        StyleId::HitSlopBottom => Some(("::before", StyleId::PaddingBottom)),
+        StyleId::HitSlopLeft => Some(("::before", StyleId::PaddingLeft)),
         _ => None,
     }
+}
+
+pub(crate) fn state_paint(
+    plan: &crate::plan::Plan,
+    site: usize,
+    property: u16,
+    choice: &str,
+    selector: &str,
+    css: &str,
+) -> String {
+    // State paint wins over inline base declarations. Plan order puts
+    // keyboard focus above hover, then press above both.
+    let declaration = css.trim_end_matches(';');
+    let world = plan
+        .facts
+        .worlds
+        .admits(plan, &plan.node(exact_plan::NodesId(site as u32)));
+    let selector = match selector {
+        ":focus-visible" if world => {
+            ":is(:focus-visible,:has(>canvas[data-exact-world]:focus-visible))"
+        }
+        ":active" if world && property == StyleId::Cursor as u16 => {
+            ":has(>canvas[data-world-pressed])"
+        }
+        _ => selector,
+    };
+    format!(
+        r#"[data-exact-control="{site}"]{choice}:not(:disabled,[aria-disabled=true]){selector}{{{declaration}!important}}"#
+    )
 }
 
 pub(crate) fn control_paint(
@@ -199,32 +232,23 @@ pub(crate) fn control_paint(
         let (css, _) =
             crate::mode::leaf(plan, &b, &value, &tuples, census).map_err(|why| (site, why))?;
         census.paired_paint |= css.paired;
-        let rule = census.control_paint.entry(site).or_default();
-        let target = format!("[data-exact-control=\"{site}\"]");
-        if selector == "::placeholder" {
-            rule.push_str(&format!("{target}{selector}{{{}opacity:1}}", css.text));
-        } else {
-            // State paint wins over inline base declarations. Plan order puts
-            // keyboard focus above hover, then press above both.
-            let declaration = css.text.trim_end_matches(';');
-            let world = plan
-                .facts
-                .worlds
-                .admits(plan, &plan.node(exact_plan::NodesId(site as u32)));
-            let selector = match selector {
-                ":focus-visible" if world => {
-                    ":is(:focus-visible,:has(>canvas[data-exact-world]:focus-visible))"
-                }
-                ":active" if world && b.id == StyleId::Cursor as u16 => {
-                    ":has(>canvas[data-world-pressed])"
-                }
-                _ => selector,
-            };
-            rule.push_str(&format!(
-                "{target}:not(:disabled,[aria-disabled=true]){selector}{{{declaration}!important}}"
-            ));
+        if selector == "::before" {
+            let (_, length) = css
+                .text
+                .split_once(':')
+                .ok_or_else(|| (site, "an explicit button gutter".to_owned()))?;
+            return Ok(Some(length.trim_end_matches(';').to_owned()));
         }
-        Ok(())
+        let rule = census.control_paint.entry(site).or_default();
+        if selector == "::placeholder" {
+            rule.push_str(&format!(
+                r#"[data-exact-control="{site}"]{selector}{{{}opacity:1}}"#,
+                css.text
+            ));
+        } else {
+            rule.push_str(&state_paint(plan, site, b.id, "", selector, &css.text));
+        }
+        Ok(None)
     };
     for look in plan.looks.iter() {
         let selector = match look.state {
@@ -237,12 +261,19 @@ pub(crate) fn control_paint(
         }
     }
     for (site, node) in plan.view_nodes() {
+        let mut slop = std::collections::BTreeMap::new();
         for id in node.bindings.iter() {
             let mut b = plan.binding(id);
             if b.kind == exact_plan::BindingKind::Style {
                 if let Some((selector, property)) = StyleId::from_bit(b.id.into()).and_then(part) {
+                    if crate::bindings::styles::live_choice(plan, &b) {
+                        // The live template selects a rule for each mounted instance.
+                        continue;
+                    }
                     b.id = property as u16;
-                    paint(census, site, selector, b)?;
+                    if let Some(length) = paint(census, site, selector, b)? {
+                        slop.insert(property, length);
+                    }
                 }
             } else if super::props::dataset(&b) {
                 for (property, value) in
@@ -252,6 +283,21 @@ pub(crate) fn control_paint(
                         .map_err(|why| (site, why))?;
                 }
             }
+        }
+        if !slop.is_empty() {
+            use StyleId::{PaddingBottom, PaddingLeft, PaddingRight, PaddingTop};
+            let [top, right, bottom, left] = [PaddingTop, PaddingRight, PaddingBottom, PaddingLeft]
+                .map(|side| slop.get(&side).map_or("0px", String::as_str));
+            let (tag, _) = super::nodes::plan_element(plan, &node).map_err(|why| (site, why))?;
+            if tag != "button" || top != bottom || left != right {
+                return Err((site, "a button with symmetric hit slop".into()));
+            }
+            let owner = format!(r#"[data-exact-control="{site}"]"#);
+            // Absolute 100% spans the padding box. Inherit the border widths
+            // and add the gutter without changing layout or covering children.
+            census.control_paint.entry(site).or_default().push_str(&format!(
+                r#":where({owner}){{position:relative;isolation:isolate}}{owner}::before{{content:"";position:absolute;z-index:-1;top:50%;left:50%;translate:-50% -50%;width:100%;height:100%;box-sizing:content-box;border:inherit;border-color:transparent;padding:{top} {left}}}"#
+            ));
         }
     }
     Ok(())
@@ -435,23 +481,23 @@ pub(crate) fn paired_shadow(style: &StyleProps) -> bool {
 pub(crate) fn paired_value(value: RowValue<'_>) -> bool {
     use exact_kernel_style::{
         svg::{Paint, PaintFallback},
-        ColorValue::LightDark,
+        ColorValue::{LightDark, Wide},
+    };
+    let paired = |color| match color {
+        LightDark(..) => true,
+        Wide(id) => exact_kernel_style::style::wide::wide(id).is_some_and(|v| v.dark.is_some()),
+        _ => false,
     };
     match value {
-        RowValue::ColorValue(LightDark(..))
-        | RowValue::Paint(
-            Paint::Color(LightDark(..)) | Paint::Url(_, PaintFallback::Color(LightDark(..))),
-        ) => true,
-        RowValue::BoxShadow(shadows) => shadows
-            .shadows()
+        RowValue::ColorValue(color) => paired(color),
+        RowValue::Paint(Paint::Color(color) | Paint::Url(_, PaintFallback::Color(color))) => {
+            paired(*color)
+        }
+        RowValue::BoxShadow(shadows) => shadows.shadows().iter().any(|shadow| paired(shadow.color)),
+        RowValue::BackgroundImage(image) | RowValue::MaskImage(image) => image
+            .layers()
             .iter()
-            .any(|shadow| matches!(shadow.color, LightDark(..))),
-        RowValue::BackgroundImage(image) => image.layers().iter().any(|layer| {
-            layer
-                .stops
-                .iter()
-                .any(|stop| matches!(stop.color, LightDark(..)))
-        }),
+            .any(|layer| layer.stops.iter().any(|stop| paired(stop.color))),
         _ => false,
     }
 }
@@ -500,7 +546,6 @@ const UNUSED: &str = "a structured value needing a dedicated CSS printer and bro
 const MOTION: &str = "motion the engine runs; a static page carries none";
 const PRESS: &str = "a pressed look the host applies while a press is held";
 const NATIVE: &str = "a native host's behaviour, with no CSS property";
-const POPOVER: &str = "popover placement needs invoker and anchor-positioning browser cases";
 
 /// The disposition of row `id`.
 #[rustfmt::skip]
@@ -525,20 +570,21 @@ pub(crate) const fn disposition(id: StyleId) -> Disposition {
         | S::BorderRadiusTopRight | S::BorderRadiusBottomRight | S::BorderRadiusBottomLeft => Print(Length),
         S::LineHeight => Print(LineHeight),
         S::FontVariantNumeric => Print(Bits),
-        S::ClipPath | S::CornerShape | S::BoxShadow | S::BackdropFilter | S::Filter | S::BackgroundImage => Print(Text),
+        S::ClipPath | S::CornerShape | S::BoxShadow | S::BackdropFilter | S::Filter | S::BackgroundImage | S::MaskImage => Print(Text),
         S::FontFamily => Print(FontStack),
 
         S::LocalInsetTop | S::LocalInsetRight | S::LocalInsetBottom | S::LocalInsetLeft => Print(Length),
         S::TintColor => Print(Color),
-        S::PositionArea => NotYet(POPOVER),
+        S::PositionArea => Print(Keyword),
+        S::PositionTryFallbacks => Print(Text),
         S::Transition | S::Animation => Print(Text),
         S::ExitAnimation | S::LayoutTransition | S::DragTimeline | S::TranslateVelocity => Behaviour(MOTION),
         S::PressScale | S::PressOpacity | S::PressOpacityTo | S::PressBackgroundColor | S::PressColor | S::PressCursor => Behaviour(PRESS),
         S::PressHaptic => Print(Keyword),
         S::HoverEffect | S::ScrollEdgeEffect | S::ScrollEdgeEffectHidden | S::SmartInvert | S::ContentTransition | S::GlassTint | S::TintAdjustment
         | S::ControlSize | S::ControlCornerStyle | S::SymbolRendering | S::SymbolPalette | S::SymbolValue
-        | S::SymbolEffect | S::Mode | S::SafeArea
-        | S::HitSlopTop | S::HitSlopRight | S::HitSlopBottom | S::HitSlopLeft => Behaviour(NATIVE),
+        | S::SymbolEffect | S::Mode | S::SafeArea => Behaviour(NATIVE),
+        S::HitSlopTop | S::HitSlopRight | S::HitSlopBottom | S::HitSlopLeft => Behaviour("a button's symmetric hit target extends through its ::before box"),
         S::Fill | S::Stroke | S::StopColor | S::FloodColor | S::LightingColor
         | S::StrokeDasharray | S::PaintOrder | S::MarkerStart | S::MarkerMid | S::MarkerEnd | S::SvgMask
         | S::AspectRatio | S::GridTemplateColumns | S::GridTemplateRows | S::GridColumn | S::GridRow
@@ -575,14 +621,15 @@ pub(crate) const fn disposition(id: StyleId) -> Disposition {
         S::OutlineColor => Print(Color),
         S::VerticalAlign | S::BaselineShift => NotYet("inline image and atom paint rows need the paragraph atom projection"),
         S::PlaceholderColor => Behaviour("the field paints its hint through ::placeholder"),
-        S::FontSmoothing => NotYet("-webkit-font-smoothing affects macOS rasterization; this browser comparison cannot qualify it on Linux"),
+        S::FontSmoothing => Print(Keyword),
         S::Rotate => Print(Text),
         S::RotateAxis => MergedInto(S::Rotate),
-        S::Translate | S::TranslatePercent | S::TranslateZ => NotYet("translation needs its pixel and percentage rows combined"),
+        S::TranslatePercent => MergedInto(S::Translate),
+        S::Translate | S::TranslateZ => NotYet("only planar translations have a static printer"),
         S::AnimationTimeline | S::AnimationRange | S::TimelineScope | S::AnimationTrigger
         | S::ScrollTimelineName | S::ViewTimelineName | S::ViewTimelineInset => NotYet("timeline values need an animated target and scroll-driven browser cases"),
         S::ShapeOutside
-        | S::TextShadow | S::MaskImage | S::PositionTryFallbacks
+        | S::TextShadow
         | S::FontVariationSettings | S::FontFeatureSettings => NotYet(UNUSED),
     }
 }
@@ -605,7 +652,9 @@ pub(crate) const fn css_name(id: StyleId) -> &'static str {
         StyleId::PressHaptic => return "--exact-press-haptic",
         StyleId::TintColor => return "color",
         StyleId::Rotate => return "rotate",
+        StyleId::Translate => return "translate",
         StyleId::LineClamp => return "-webkit-line-clamp",
+        StyleId::FontSmoothing => return "-webkit-font-smoothing",
         StyleId::TextBoxEdge => return "text-box-edge",
         StyleId::VerticalAlign | StyleId::BaselineShift => return "vertical-align",
         StyleId::ColumnCount => return "column-count",
@@ -667,16 +716,20 @@ pub(crate) fn declaration(
         return Ok(String::new());
     }
     let Disposition::Print(printer) = disposition(id) else {
-        let pixels = match (id, style.get(id)) {
-            (StyleId::Translate, _) => true,
-            (StyleId::TranslatePercent, RowValue::Vec2(v)) => v.x == 0.0 && v.y == 0.0,
-            (StyleId::TranslateZ, RowValue::Number(0.0)) => true,
-            _ => false,
-        };
-        if pixels || plan.facts.motion.enabled() {
-            if let Some(css) = motion_style_declaration(style, id) {
-                return Ok(css);
-            }
+        if id == StyleId::Translate {
+            let axis = |px, pct| {
+                if pct == 0.0 {
+                    format!("{px}px")
+                } else {
+                    format!("{pct}%")
+                }
+            };
+            let x = axis(style.translate.x, style.translate_percent.x);
+            let y = axis(style.translate.y, style.translate_percent.y);
+            return Ok(format!("translate:{x} {y};"));
+        }
+        if id == StyleId::TranslateZ && (style.translate_z == 0.0 || plan.facts.motion.enabled()) {
+            return Ok(String::new());
         }
         return Err(unsupported(id));
     };
@@ -700,6 +753,15 @@ pub(crate) fn declaration(
         return Ok(format!("display:-webkit-box;-webkit-box-orient:vertical;overflow:hidden;-webkit-line-clamp:{text};"));
     }
     let mut css = format!("{}:{text};", css_name(id));
+    if id == StyleId::FontSmoothing {
+        // On macOS Firefox calls WebKit's antialiased setting grayscale.
+        let moz = if text == "antialiased" {
+            "grayscale"
+        } else {
+            &text
+        };
+        css.push_str(&format!("-moz-osx-font-smoothing:{moz};"));
+    }
     if id == StyleId::Transition {
         if let (Some(drags), RowValue::Transitions(value)) =
             (crate::height_drag::selected(plan), style.get(id))
@@ -708,19 +770,6 @@ pub(crate) fn declaration(
         }
     }
     Ok(css)
-}
-
-fn motion_style_declaration(style: &StyleProps, id: StyleId) -> Option<String> {
-    match id {
-        StyleId::Translate => {
-            if let RowValue::Vec2(v) = style.get(StyleId::Translate) {
-                return Some(format!("translate:{}px {}px;", v.x, v.y));
-            }
-            Some("translate:0px 0px;".into())
-        }
-        StyleId::TranslatePercent | StyleId::TranslateZ => Some(String::new()),
-        _ => None,
-    }
 }
 
 pub(crate) fn value(
@@ -739,7 +788,9 @@ pub(crate) fn value(
     }
     if let Some((relative, value)) = style.relative.get(id) {
         let mut out = String::new();
-        return if exact_kernel_style::style::css::relative_into(&mut out, relative, value, None) {
+        let hairline = Some("var(--exact-hairline, 1px)");
+        return if exact_kernel_style::style::css::relative_into(&mut out, relative, value, hairline)
+        {
             Ok(out)
         } else {
             Err(format!("relative style {} projection", id.name()))
@@ -786,6 +837,7 @@ pub(crate) fn value(
                 _ => angle,
             }
         }
+        (Printer::Text, RowValue::PositionTryFallbacks(v)) => v.css(),
         (Printer::Text, RowValue::BackdropFilter(v)) => v.css(),
         (Printer::Text, RowValue::ClipPath(clip)) => {
             if clip.url().is_some() {
@@ -806,6 +858,7 @@ pub(crate) fn value(
                     shadow.color,
                     exact_kernel_style::ColorValue::Fixed(_)
                         | exact_kernel_style::ColorValue::LightDark(..)
+                        | exact_kernel_style::ColorValue::Wide(_)
                 ) {
                     return Err("box-shadow: use a plain or light-dark colour".into());
                 }
@@ -814,7 +867,9 @@ pub(crate) fn value(
         }
         (Printer::Text, RowValue::Animations(v)) => v.css(),
         (Printer::Text, RowValue::Transitions(v)) => crate::height_drag::transition_css(v, plan)?,
-        (Printer::Text, RowValue::BackgroundImage(image)) => image.css(),
+        (Printer::Text, RowValue::BackgroundImage(image) | RowValue::MaskImage(image)) => {
+            image.css()
+        }
         (Printer::Text, RowValue::Paint(v)) => v.css(),
         (Printer::Text, RowValue::DashArray(v)) => v.css(),
         (Printer::Text, RowValue::PaintOrder(v)) => v.css(),

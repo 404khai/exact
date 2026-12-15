@@ -6,7 +6,8 @@ use exact_plan::{EventKind, NodesRow};
 
 pub(crate) const SVG: &str = "http://www.w3.org/2000/svg";
 pub(crate) const HTML: &str = "http://www.w3.org/1999/xhtml";
-pub(crate) const TIME_REFUSAL: &str = "live time formatting needs locale, zone and scheduled updates; use text with formatted content";
+pub(crate) const FILE_INPUT: &str =
+    "file inputs need picker and file-record delivery; use an app web module with pickFiles";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Disposition {
@@ -76,6 +77,12 @@ pub(crate) fn is_void(tag: &str) -> bool {
 }
 
 pub(crate) fn keep_style(tag: &str, id: u16, written: bool) -> bool {
+    // Native material and safe-area ownership have no CSS effect. Web
+    // insets still come from the authored env() and local inset lengths.
+    use exact_kernel_style::StyleId;
+    if id == StyleId::GlassTint as u16 || id == StyleId::SafeArea as u16 {
+        return false;
+    }
     match (tag, written) {
         (_, true) => true,
         ("option", false) => id != exact_kernel_style::StyleId::Display as u16,
@@ -92,13 +99,8 @@ pub(crate) const fn control_row(kind: exact_kernel_style::ControlKind) -> Dispos
         Button => Element("button", HTML),
         Progress | ProgressBar => Element("progress", HTML),
         Select => Element("select", HTML),
-        Checkbox | Switch => Element("input", HTML),
-        Range => Element("input", HTML),
+        Checkbox | Switch | File | Range | Date | Time | DateTimeLocal => Element("input", HTML),
         Radio => Behaviour("radio needs controlled group selection; use a select"),
-        File => Behaviour("file needs picker and file-record delivery; use a file-capable host"),
-        Date | Time | DateTimeLocal => Behaviour(
-            "calendar inputs need their value and accessibility projection; use a text input",
-        ),
     }
 }
 
@@ -117,7 +119,14 @@ pub(crate) fn element<'a>(
     kind: NodeType,
     props: &'a PropList,
 ) -> Result<(&'a str, &'static str), String> {
-    super::props::editor_scope(kind == NodeType::Control, props.contains(PropId::Editable))?;
+    super::props::editor_scope(
+        kind == NodeType::Control
+            && !matches!(
+                props.str(PropId::Type),
+                Some("date" | "time" | "datetime-local")
+            ),
+        props.contains(PropId::Editable),
+    )?;
     let Disposition::Element(tag, ns) = disposition(kind) else {
         let why = match disposition(kind) {
             Disposition::Behaviour(why) | Disposition::NotYet(why) => why,
@@ -158,13 +167,11 @@ pub(crate) fn element<'a>(
         if semantic == "widget-surface" {
             return Ok(("div", HTML));
         }
-        if semantic == "time" {
-            return Err(TIME_REFUSAL.into());
-        }
         if ns != HTML
             || !matches!(
                 semantic,
                 "a" | "option"
+                    | "time"
                     | "hr"
                     | "main"
                     | "section"
@@ -238,6 +245,14 @@ pub(crate) fn needs_control(
         return false;
     };
     if tag != "select" && !(tag == "input" && node.node_type == NodeType::Control as u8) {
+        return false;
+    }
+    // A file change needs the real FileList, not the control writer's value snapshot.
+    if tag == "input"
+        && super::props::binding(plan, site, PropId::Type)
+            .and_then(|b| crate::routes::split::literal_value(plan, b.expr))
+            == Some("file")
+    {
         return false;
     }
     if node.handlers.iter().any(|id| {
@@ -427,7 +442,11 @@ pub(crate) fn runtime(
         )?;
     }
     let mut helpers = String::new();
-    if image_values && html.contains("$image(") {
+    let dynamic_icons = html.contains("$symbolRow(");
+    if dynamic_icons {
+        helpers.push_str(&super::props::artwork::runtime(plan));
+    }
+    if dynamic_icons || image_values && html.contains("$image(") {
         helpers.push_str(&super::props::image_runtime(plan));
     }
     if media_values && html.contains("$media(") {
@@ -472,17 +491,18 @@ pub(crate) fn runtime(
             "SVG live projection",
         )?;
     }
-    let presence = plan.view_bindings().any(|b| {
-        b.kind == exact_plan::BindingKind::Prop
-            && (PropId::from_wire(b.id).is_some_and(super::props::is_presence)
-                && (!exact_plan::bytecode::instructions(plan.code(b.expr)).all(|i| {
-                    i.is_ok_and(|i| {
-                        matches!(i.op, exact_plan::Opcode::Bool | exact_plan::Opcode::Return)
-                    })
-                }) || b.id == PropId::Inert as u16 && crate::routes::joined(plan))
-                || b.id == PropId::NavigationPresentation as u16
-                    && crate::routes::split::has_route_modal(plan))
-    });
+    let presence = crate::routes::split::bound(plan)
+        || plan.view_bindings().any(|b| {
+            b.kind == exact_plan::BindingKind::Prop
+                && (PropId::from_wire(b.id).is_some_and(super::props::is_presence)
+                    && (!exact_plan::bytecode::instructions(plan.code(b.expr)).all(|i| {
+                        i.is_ok_and(|i| {
+                            matches!(i.op, exact_plan::Opcode::Bool | exact_plan::Opcode::Return)
+                        })
+                    }) || b.id == PropId::Inert as u16 && crate::routes::joined(plan))
+                    || b.id == PropId::NavigationPresentation as u16
+                        && crate::routes::split::has_route_modal(plan))
+        });
     if presence {
         let fresh_from =
             "if(fresh||node.getAttribute(name)!==String(value))node.setAttribute(name,value);";
@@ -540,13 +560,6 @@ pub(crate) fn plan_element_in(
     node: &exact_plan::NodesRow,
     scope: Option<&crate::expr::Scope>,
 ) -> Result<(String, &'static str), String> {
-    super::props::editor_scope(
-        node.node_type == NodeType::Control as u8,
-        node.bindings.iter().any(|id| {
-            let b = plan.binding(id);
-            b.kind == exact_plan::BindingKind::Prop && b.id == PropId::Editable as u16
-        }),
-    )?;
     let mut props = PropList::new();
     for b in node
         .bindings
@@ -558,7 +571,13 @@ pub(crate) fn plan_element_in(
         if id == PropId::Href {
             props.set(id, "".into());
         }
+        if id == PropId::Editable {
+            props.set(id, exact_kernel_style::PropValue::Bool(true));
+        }
         if id == PropId::ImageSource {
+            if super::props::artwork::dynamic(plan, b.expr) {
+                return Ok(("img".into(), HTML));
+            }
             let mut symbol = None;
             if let Ok(crate::lowering::Body {
                 value: crate::lowering::Expr::Text(value),
@@ -607,6 +626,12 @@ pub(crate) fn plan_element_in(
         }
     }
     let kind = NodeType::from_wire(node.node_type).ok_or("unknown node kind")?;
+    if kind == NodeType::Control
+        && props.str(PropId::Type) == Some("file")
+        && !plan.facts.app_module.has_owned_sources()
+    {
+        return Err(FILE_INPUT.into());
+    }
     if kind == NodeType::Image
         && props.str(PropId::ImageSource).is_none()
         && node.bindings.iter().any(|id| {

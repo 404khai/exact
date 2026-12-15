@@ -368,7 +368,7 @@ fn js(t: &Term) -> String {
         Term::Literal(v) => quote(v.as_str().unwrap_or_default()),
         Term::RouteName => "routeTop()[1]".into(),
         Term::Param(k) => format!("routeTop()[4][{k}]"),
-        Term::Query(q) => format!("((u,k)=>{{const q=u.indexOf('?');if(q<0)return'';for(const p of u.slice(q+1).split('&')){{const i=p.indexOf('=');try{{if(decodeURIComponent(i<0?p:p.slice(0,i))===k)return i<0?'':decodeURIComponent(p.slice(i+1));}}catch{{}}}}return'';}})(routeTop()[2],{})", quote(q)),
+        Term::Query(q) => super::query_param("routeTop()", &quote(q)),
         Term::Eq(a, b) => format!("({}==={})", js(a), js(b)),
         Term::Not(t) => match &**t {
             Term::Eq(a, b) => format!("({}!=={})", js(a), js(b)),
@@ -480,9 +480,21 @@ const STARTUP_ACCEPTS_RELEASE: &str = concat!(
     "book.delete(entry.capability);entry.controller?.abort();return false;}",
 );
 
+/// Only the root URL has matching cold markup in a shared client shell.
+/// Other visits go through the keyed patch directly. Positional adoption
+/// would give a new pane attributes from unrelated elements of the same tag.
+pub(crate) fn adopt(plan: &crate::plan::Plan) -> &'static str {
+    if plan.facts.route_options.client_shell {
+        "if(location.pathname==='/'&&!location.search&&!location.hash&&nav.stack.length===1)adopt(r,view());"
+    } else {
+        "adopt(r,view());"
+    }
+}
+
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn startup_activation(
     js: &mut String,
+    adoption: &str,
     launch: bool,
     development: bool,
     scroll: bool,
@@ -532,7 +544,8 @@ pub(crate) fn startup_activation(
     if cold_patch {
         js.push_str("adoption=undefined;");
     } else {
-        js.push_str("adopt(r,view());adoption=undefined;");
+        js.push_str(adoption);
+        js.push_str("adoption=undefined;");
     }
     let early = controls.activates_early() || cold_press;
     if early && development {

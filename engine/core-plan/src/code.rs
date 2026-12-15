@@ -117,6 +117,14 @@ pub(super) fn derive_order<const DATA: bool, const SELECT: u32>(
     p: &exact_plan::Plan,
     track_joins: bool,
 ) -> Result<(Vec<usize>, Vec<usize>), &'static str> {
+    settlement_order::<DATA, SELECT>(p, track_joins, |_| false)
+}
+
+fn settlement_order<const DATA: bool, const SELECT: u32>(
+    p: &exact_plan::Plan,
+    track_joins: bool,
+    deferred: impl Fn(usize) -> bool,
+) -> Result<(Vec<usize>, Vec<usize>), &'static str> {
     let n = p.derives.len();
     let resources = if DATA { p.resources.len() } else { 0 };
     let mut order = exact_core::demand::bindings::DependencyOrder::new(n + resources);
@@ -125,6 +133,14 @@ pub(super) fn derive_order<const DATA: bool, const SELECT: u32>(
         Scan::default().walk(p.code(body), |s| {
             let source = match s.op {
                 Opcode::LoadDerive => s.operand as usize,
+                Opcode::LoadResource
+                | Opcode::CurrentResource
+                | Opcode::FailedResource
+                | Opcode::FailureResource
+                    if DATA && deferred(s.operand as usize) =>
+                {
+                    return
+                }
                 Opcode::LoadResource
                 | Opcode::PendingResource
                 | Opcode::FailedResource
@@ -171,6 +187,21 @@ pub(super) fn derive_order<const DATA: bool, const SELECT: u32>(
         }
     }
     Ok((order.finish().ok_or("derives.cycle")?, dependent_joins))
+}
+
+/// Rank derives followed by resources in one index space. The host may
+/// exclude prior replies from ordinary sources released only after commit.
+/// Pending state, pages, and joins still participate in cycle detection.
+pub fn deferred_evaluation_order(
+    plan: &exact_plan::Plan,
+    deferred: impl Fn(usize) -> bool,
+) -> Result<Vec<usize>, &'static str> {
+    let (order, _) = settlement_order::<true, { crate::PAGINATED }>(plan, false, |i| {
+        plan.resources[i].each.is_empty()
+            && plan.pagination(exact_plan::ResourcesId(i as u32)).is_none()
+            && deferred(i)
+    })?;
+    Ok(order)
 }
 
 /// Derive indices in settlement order, including dependencies through resources.

@@ -498,6 +498,8 @@ fn rich_codec_spec() -> CodecSpec {
             },
         ],
         shared_queries: vec![],
+        numbered_queries: vec![],
+        preserve_query_order: false,
         identity_queries: vec![],
         redirects: vec![StaticRedirect {
             from_pattern: "/legacy/:oldId".into(),
@@ -529,6 +531,14 @@ fn rich_codec_spec() -> CodecSpec {
         has_splits: false,
         has_open_window: false,
     }
+}
+
+#[test]
+fn browser_query_keeps_escaped_pluses_and_decodes_form_spaces() {
+    let mut spec = rich_codec_spec();
+    spec.routes[0].query_params[0].ty = ParamType::Text;
+    let result = eval_js_codec(&emit_codec(&spec), &[("/?tab=a+b%2Bc", true)]);
+    assert_eq!(result[0]["url"], "/?tab=a%20b%2Bc");
 }
 
 fn eval_js_codec(codec_js: &str, cases: &[(&str, bool)]) -> Vec<serde_json::Value> {
@@ -1061,4 +1071,25 @@ console.log(JSON.stringify({{
     assert_eq!(res["savedAuthGen"], "0");
     assert_eq!(res["adoptedStaleVisit"], false);
     assert_eq!(res["globalNavUntouched"], true);
+}
+
+#[test]
+fn numbered_queries_preserve_values_and_keep_other_names_closed() {
+    let mut spec = rich_codec_spec();
+    spec.shared_queries.push("tag".into());
+    spec.numbered_queries.push("tag".into());
+    let js = emit_codec(&spec);
+    let cases = [
+        ("/?tag-327=%26&tag-1=one", true),
+        ("/?tag-1=one", false),
+        ("/?tag-01=bad&tag-0=bad&other-1=bad", true),
+        ("/?tag-any=bad", false),
+        ("/?tag-2=a&tag-2=b", false),
+    ];
+    let result = eval_js_codec(&js, &cases);
+    assert_eq!(result[0]["url"], "/?tag-1=one&tag-327=%26");
+    assert_eq!(result[1]["url"], "/?tag-1=one");
+    assert_eq!(result[2]["url"], "/");
+    assert_eq!(result[3]["ok"], false);
+    assert_eq!(result[4]["ok"], false);
 }

@@ -20,6 +20,16 @@ A keyed read can use a declared HTTP source or a pure TypeScript export. Members
 
 A web action can keep `copyText(value)` when `app.json` declares the `clipboard.write` grant. See [Copy text on the web](../contract/reference/docs/recipes/native-module.md#copy-text-on-the-web).
 
+Use `openURL(url)` to open a new tab or `share(title=, text=, url=)` to ask the browser to share a link. Both need an active user gesture. URLs must use HTTP or HTTPS, or start with a single `/`. The web host rejects credentials in URLs, file shares, and completion handlers for `openURL`.
+
+### Trusted browser sources
+
+If a source needs browser APIs, opt in with `"modules": ["app-sources"]` in `app.json`. In `modules/web/index.mjs`, export `implementation()` and return an object with a method for each app source. This replaces the pure `app.ts` path for this web build. The module has the page's full origin privileges. Publish only trusted code and keep secrets out of the module and its assets.
+
+Methods take positional arguments and may return promises. Contract checks the reply shape. An ordinary read may also return a `ReadableStream` of replies. Its reader stays live until the stream ends, the request changes, its gate closes or the page retires. Implement `cancel()` to release the underlying connection. `current(read)` stays true while refreshing the same arguments, including changes to trailing `with` values.
+
+A committed reply can feed a new read, even when the two reads change roles after navigation. Exact checks each key again before dispatch. Include the team or grant in the request key and check `current(read)` and the grant in the reply before using private data. Keep each chain of requests finite. A cycle through pending flags, page gates or derives still fails the order check. See [the stream and file tests](tests/app-data-browser.test.mjs).
+
 ### Offline data on the web
 
 Run `exact check web app.contract --json` in the app directory before porting a collection. The unqualified check accepts both Notebook declarations. Host admission depends on where the rows live.
@@ -33,7 +43,7 @@ Run `exact check web app.contract --json` in the app directory before porting a 
 
 The [web publication census](src/census_tests.rs) tracks the missing origin collection port. [LLP 1172.026.006](../llp/1172.026.006-the-first-collection-an-app-reaches.spec.md) describes the native port. Until the publisher carries it, a static build stops at the collection declaration.
 
-For a small preference or draft, declare a root slot such as `state draft = "" persist`. Its default storage key includes the plan digest and its JSON save limit is 65,536 UTF-16 code units. To carry it across publications on the same origin, list `"draft": {}` in `web_settings.slots` and keep the namespace, version and slot name stable. Each stable value must fit in 16 KiB of UTF-8 JSON. Both forms support scalars, optional scalars and scalar lists. See [Sharing browser settings across publications](../contract/reference/docs/recipes/persisted-setting.md#sharing-browser-settings-across-publications).
+For a small preference or draft, declare a root slot such as `state draft = "" persist`. Its default storage key includes the plan digest and its JSON save limit is 65,536 UTF-16 code units. To carry it across publications on the same origin, list `"draft": {}` in `web_settings.slots` and keep the namespace, version and slot name stable. To keep a choice in the current tab across reloads, use `"draft": {"scope": "window"}`. This reads and writes sessionStorage, including any legacy key. Each stable value must fit in 16 KiB of UTF-8 JSON. Both forms support scalars, optional scalars and scalar lists. See [Sharing browser settings across publications](../contract/reference/docs/recipes/persisted-setting.md#sharing-browser-settings-across-publications).
 
 For an offline web editor with thousands of records, store rows in IndexedDB from an app-owned view. Declare the view tag (for example, `"modules": ["diary-editor"]`) in `app.json` and mount `diary-editor` in Contract. Implement the view in `modules/web/index.js` and keep shared calculations in pure TypeScript. The [app-owned view example](src/modules.rs#L561-L601) shows the module exports, Contract props and message handler.
 
@@ -83,3 +93,9 @@ for entry in reply.entries key=entry.id:
 Keep the text as the only node in the row. Use a stable row field as the key so changing one reply or moving it leaves the others formatted without parsing them again. Avoid filters, nested loops, windowing and handlers on the row.
 
 The publisher includes the shared Rust reader only for a changing binding. The bundled server uses the recorded script digests and `'wasm-unsafe-eval'` on this page. On an external host use its recorded `reader_policies` header. If the reader is unavailable the original text stays visible. Links, images and values above 16 KiB or 512 pieces also stay literal. Use typed runs for feeds.
+
+## Edit a Markdown document
+
+Use `textarea markup="markdown"` for source edits. The field's `selectionchange` handler receives an `InputEvent` with UTF-16 offsets. Its `select` handler receives a `MarkdownSelection`. To apply a toolbar command, use `format("draft", "bold")` with the field's ID. The editor needs WebAssembly and accepts up to 128 KiB of source and command text per edit. Without WebAssembly, the field still accepts plain text.
+
+With `web_live_markdown` enabled, an editor page can also preview changing text in keyed rows and routes. The preview keeps the reader's size limits and never activates links. Its `selectionchange` handler receives offsets in the source.

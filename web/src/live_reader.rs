@@ -1,4 +1,4 @@
-//! Wasm-only adapter. There are no imports, DOM operations, links or HTML fields.
+//! Wasm adapter for the inert reader and the optional source editor.
 use std::cell::RefCell;
 thread_local! {
     static INPUT: RefCell<Vec<u8>> = const { RefCell::new(Vec::new()) };
@@ -6,7 +6,7 @@ thread_local! {
 }
 #[no_mangle]
 pub extern "C" fn prepare(size: usize) -> *mut u8 {
-    if size > 16384 {
+    if size > if cfg!(editor) { 131072 } else { 16384 } {
         return std::ptr::null_mut();
     }
     INPUT.with_borrow_mut(|input| {
@@ -38,6 +38,11 @@ pub extern "C" fn parse() -> *const u8 {
                 out.extend_from_slice(&p.weight.to_le_bytes());
                 out.extend_from_slice(&p.scale.to_le_bytes());
                 out.extend_from_slice(&(p.text.len() as u32).to_le_bytes());
+                #[cfg(editor)]
+                {
+                    out.extend_from_slice(&p.source.map_or(u32::MAX, |r| r.start).to_le_bytes());
+                    out.extend_from_slice(&p.source.map_or(u32::MAX, |r| r.end).to_le_bytes());
+                }
                 out.extend_from_slice(p.text.as_bytes());
             }
             out.as_ptr()
@@ -47,4 +52,33 @@ pub extern "C" fn parse() -> *const u8 {
 #[no_mangle]
 pub extern "C" fn size() -> usize {
     OUTPUT.with_borrow(Vec::len)
+}
+
+// The input buffer holds source, command and argument in UTF-8. Selection
+// and replacement offsets use the browser's UTF-16 units.
+#[cfg(editor)]
+#[no_mangle]
+pub extern "C" fn edit(start: u32, end: u32, split: usize, argument: usize) -> *const u8 {
+    INPUT.with_borrow(|bytes| {
+        let Ok(data) = std::str::from_utf8(bytes) else {
+            return std::ptr::null();
+        };
+        let (Some(source), Some(name), Some(arg)) = (
+            data.get(..split),
+            data.get(split..argument),
+            data.get(argument..),
+        ) else {
+            return std::ptr::null();
+        };
+        let range = exact_markdown::Range { start, end };
+        let result = if name.is_empty() {
+            exact_markdown::wire::selection(source, range)
+        } else {
+            exact_markdown::wire::edit(source, range, name, arg)
+        };
+        OUTPUT.with_borrow_mut(|out| {
+            *out = result.into_bytes();
+            out.as_ptr()
+        })
+    })
 }

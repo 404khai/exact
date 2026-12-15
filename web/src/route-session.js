@@ -2,7 +2,7 @@
 const routeTabIndex=Object.create(null);for(let i=0,n=0;i<routeRows.length;i++)if(!routeRows[i].notfound&&routeRows[i].parent===null)routeTabIndex[routeRows[i].name]=n++;
 const routeTab=(t,k)=>{const i=routeTabIndex[k];return i!==undefined&&t[i]?.[0]===k?t[i]:t.find(x=>x[0]===k);};
 /*}else{*/const routeRoot=/*fallback.root*/;/*}tabs*/
-const routeTop=()=>nav.stack.at(-1);/*split-push{*/let routeSplitPush=false;/*}else{*//*}split-push*//*id-queries{*/const routeQ=(u,k)=>{const q=u.indexOf('?');if(q<0)return null;for(const p of u.slice(q+1).split('&')){const i=p.indexOf('=');if(i>=0&&urlDecode(p.slice(0,i))===k)return urlDecode(p.slice(i+1));}return null;};/*}else{*//*}id-queries*/
+/*shell-travel{*/const routeOpened=new WeakSet();/*}else{*//*}shell-travel*/const routeTop=()=>nav.stack.at(-1);/*split-push{*/let routeSplitPush=false;/*}else{*//*}split-push*//*id-queries{*/const routeQ=(u,k)=>{const q=u.indexOf('?');if(q<0)return null;for(const p of u.slice(q+1).split('&')){const i=p.indexOf('=');if(i>=0&&urlDecode(p.slice(0,i))===k)return urlDecode(p.slice(i+1));}return null;};/*}else{*//*}id-queries*/
 function routeMove(op,live,raw,d,arrival){
   /*split-push{*/routeSplitPush=false;/*}else{*//*}split-push*//*continuation{*//*}else{*//*route-scroll{*/d||(fresh=0);/*}else{*//*}route-scroll*//*}continuation*/routeCapture();
   const out=/*tabs{*/routeShape({tabs:live.tabs.map(t=>[...t]),tab:live.tab,next:live.next})/*}else{*/{...live}/*}tabs*/;
@@ -28,8 +28,8 @@ function routeMove(op,live,raw,d,arrival){
   }/*}redo*/
   /*tabs{*/
   /*select{*/if(op==='select'){const tab=routeTab(out.tabs,raw);if(!tab)throw Error('select needs a declared tab');if(out.tab===raw)tab[1]=tab[1].slice(0,1);out.tab=raw;/*guards{*/const curTop=tab[1].at(-1);if(curTop&&typeof routeAdmit==='function'){const cd=routeURL(curTop[2]+(curTop[5]?'#'+curTop[5]:''),true),adm=routeAdmit(cd);if(adm.redirected)return routeMove('open',out,adm.url+(adm.fragment?'#'+adm.fragment:''),adm);}/*}else{*//*}guards*/return out;}/*}else{*//*}select*/
-  /*back{*/if(op==='back'){out.stack=out.stack.slice(0,Math.max(1,out.stack.length-1));return out;}/*}else{*//*}back*/
-  /*}else{*//*}tabs*//*modal{*/if(op==='dismiss'){let cut=Math.max(1,out.stack.length-1);for(let i=out.stack.length-1;i>0;i--){const pr=routeRows.find(r=>r.name===out.stack[i][1])?.presentation;if(pr==='sheet'||pr==='fullscreen'||(pr==='modalOnCompact'&&(typeof routeSplitWidth==='function'?routeSplitWidth():(typeof r!=='undefined'&&r.clientWidth>0?r.clientWidth:(typeof matchMedia==='function'&&matchMedia('(max-width:599px)').matches?0:1024)))<600)){cut=i;break;}}out.stack=out.stack.slice(0,cut);return out;}/*}else{*//*}modal*/d??=routeURL(raw);/*guards{*/if(typeof routeAdmit==='function'){const adm=routeAdmit(d);if(adm.redirected){d=adm;if(op==='push')op='open';}}/*}else{*//*}guards*/
+  /*}else{*//*}tabs*//*back{*/if(op==='back'){out.stack=out.stack.slice(0,Math.max(1,out.stack.length-1));return out;}/*}else{*//*}back*/
+  /*modal{*/if(op==='dismiss'){let cut=Math.max(1,out.stack.length-1);for(let i=out.stack.length-1;i>0;i--){const pr=routeRows.find(r=>r.name===out.stack[i][1])?.presentation;if(pr==='sheet'||pr==='fullscreen'||(pr==='modalOnCompact'&&(typeof routeSplitWidth==='function'?routeSplitWidth():(typeof r!=='undefined'&&r.clientWidth>0?r.clientWidth:(typeof matchMedia==='function'&&matchMedia('(max-width:599px)').matches?0:1024)))<600)){cut=i;break;}}out.stack=out.stack.slice(0,cut);return out;}/*}else{*//*}modal*/d??=routeURL(raw);/*guards{*/if(typeof routeAdmit==='function'){const adm=routeAdmit(d);if(adm.redirected){d=adm;if(op==='push')op='open';}}/*}else{*//*}guards*/
   /*tabs{*//*reset{*/if(op==='reset'){out.tabs=[];/*auth-fence{*/routeFenceBump(d.url);/*}else{*//*}auth-fence*/}/*}else{*//*}reset*//*}else{*//*reset{*/if(op==='reset'){out.stack=[];/*auth-fence{*/routeFenceBump(d.url);/*}else{*//*}auth-fence*/}/*}else{*//*}reset*//*}tabs*/
   /*tabs{*/if(!out.tabs.length)for(const row of routeRows.filter(r=>!r.notfound&&r.parent===null)){/*visit-params{*/const selected=d.row===row;/*}else{*/const url=d.row===row?d.url:routePathname(row);/*}visit-params*/out.tabs.push([row.name,[mint(row,/*visit-params{*/selected?d.url:routePathname(row),selected?d.params:null/*}else{*/url/*}visit-params*/,row.name,d.row===row?d.fragment||'':'')]]);}/*}else{*//*}tabs*/
   /*other-tabs{*/let/*}else{*/const/*}other-tabs*/ stack=out.stack,found=op==='go'?stack.findLastIndex(e=>e[2]===d.url):-1;
@@ -43,7 +43,7 @@ function routeMove(op,live,raw,d,arrival){
     /*tabs{*/chain.reverse();if(op==='open'/*reset{*/||op==='reset'/*}else{*//*}reset*/)out.tab=chain[0].row.name;const previous=out.stack;/*}else{*//*}tabs*/
     out.stack=chain/*tabs{*//*}else{*/.reverse()/*}tabs*/.map(({row,/*visit-params{*/params,/*}else{*//*}visit-params*/url,fragment},i)=>
       /*tabs{*/previous/*}else{*/stack/*}tabs*/[i]?.[2]===url?/*tabs{*/previous/*}else{*/stack/*}tabs*/[i]:mint(row,url/*visit-params{*/,params/*}else{*//*}visit-params*//*tabs{*/,out.tab/*}else{*//*}tabs*/,fragment||''));
-    /*split-push{*/if(op==='open'&&out.stack.length>1&&out.stack.length===/*tabs{*/previous/*}else{*/stack/*}tabs*/.length&&/*tabs{*/previous/*}else{*/stack/*}tabs*/.at(-1)?.[0]!==out.stack.at(-1)?.[0])routeSplitPush=true;/*}else{*//*}split-push*/
+    /*shell-travel{*/if(op==='open')routeOpened.add(out.stack);/*}else{*//*}shell-travel*//*split-push{*/if(op==='open'&&out.stack.length>1&&out.stack.length===/*tabs{*/previous/*}else{*/stack/*}tabs*/.length&&/*tabs{*/previous/*}else{*/stack/*}tabs*/.at(-1)?.[0]!==out.stack.at(-1)?.[0])routeSplitPush=true;/*}else{*//*}split-push*/
   }
   /*replace{*/else if(op==='replace'){
     const last=stack.length-1,old=stack[last];
@@ -91,9 +91,13 @@ function writeRecord(fields){
   try{navigation.updateCurrentEntry({state});if(record===old)record=state;}finally{writing=false;}
 }
 /*startup{*/let routeScope;const routeAddress=/*embed{*/routeEmbedAddress/*}else{*/()=>location.pathname+location.search/*}embed*/;/*}else{*/const start=current(),routeScope=start.scope||scopeKey+crypto.randomUUID(),routeAddress=/*embed{*/routeEmbedAddress/*}else{*/()=>location.pathname+location.search/*}embed*/;/*}startup*/
-function stamp(url,push){
+/*stack-hash{*/function routeReadHash(){
+  const entry=routeTop();
+  if(entry[5]!==location.hash.slice(1))nav=routeMove('go',nav,entry[2]+location.hash);
+}
+/*}else{*//*}stack-hash*/function stamp(url,push){
   /*continuation{*/const arrival=traversing===true&&url?current():null;/*}else{*//*}continuation*/
-  if(url){/*embed{*/routeEmbedStamp(url,push);/*}else{*/history[push?'pushState':'replaceState'](null,'',/*startup{*//*continuation{*/url+(!published||traversing===true?location.hash:'')/*}else{*/published?url:url+location.hash/*}continuation*//*}else{*//*continuation{*/url+(traversing===true?location.hash:'')/*}else{*/published?url:url+location.hash/*}continuation*//*}startup*/);/*}embed*/record=null;}
+  if(url){/*embed{*/routeEmbedStamp(url,push);/*}else{*/history[push?'pushState':'replaceState'](null,'',/*stack-hash{*/url+(routeTop()[5]?'#'+routeTop()[5]:'')/*}else{*//*startup{*//*continuation{*/url+(!published||traversing===true?location.hash:'')/*}else{*/published?url:url+location.hash/*}continuation*//*}else{*//*continuation{*/url+(traversing===true?location.hash:'')/*}else{*/published?url:url+location.hash/*}continuation*//*}startup*//*}stack-hash*/);/*}embed*/record=null;}
   else if(routeTop()[2]!==routeAddress())return;
   /*stamp-skip{*/if(!url&&published&&current().router===nav/*owner-kept{*/&&!keptVersion/*}else{*//*}owner-kept*/)return;
   /*}else{*//*}stamp-skip*//*owner-kept{*/const router=nav,version=keptVersion,kept=keptCopy();/*}else{*//*}owner-kept*/
@@ -122,7 +126,7 @@ function stamp(url,push){
       /*}else{*/if(state?.scope===routeScope&&state.router?.next>nav.next){nav.next=state.router.next;}/*}fixed-root*/
     }
   }
-  /*}else{*//*}redo*/if(!nav.stack.length)nav=routeMove('open',nav,d.url,d);
+  /*}else{*//*}redo*/if(!nav.stack.length)nav=routeMove('open',nav,d.url,d);/*stack-hash{*/routeReadHash();/*}else{*//*}stack-hash*/
 }catch(refusal){
   /*development{*/r.routeCheck={entry:{status:refusal.reason==='UnknownRoute'?404:400,refusal}};/*}else{*//*}development*/
   /*continuation{*/throw refusal;/*}else{*/r.textContent=JSON.stringify(refusal);return/*startup{*/ true/*}else{*//*}startup*/;/*}continuation*/

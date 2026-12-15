@@ -53,6 +53,39 @@ pub(crate) fn width(plan: &Plan, site: usize) -> Option<f64> {
     (width > 0.0 && width.is_finite()).then_some(width)
 }
 
+pub(crate) fn bound_width(plan: &Plan, site: usize) -> bool {
+    pane(plan, site)
+        && props::binding(plan, site, PropId::NavigationSplit)
+            .is_some_and(|b| literal_value(plan, b.expr).is_none())
+}
+
+pub(crate) fn pane_width(plan: &Plan, site: usize, attrs: &mut Vec<String>) -> bool {
+    if let Some(width) = width(plan, site) {
+        attrs.push(format!("'data-route-list':splitActive?'{width}':''"));
+    } else if bound_width(plan, site) {
+        attrs.push("'data-route-width':splitActive||null".into());
+    } else {
+        return false;
+    }
+    true
+}
+
+pub(crate) fn pane_row(row: String, key: Option<String>, width: Option<String>) -> String {
+    if let Some(value) = width {
+        format!("((splitActive)=>({row}))(routeWidth({value}))")
+    } else if let Some(key) = key {
+        format!("((splitActive)=>({row}))(routeSplitRoot({key}))")
+    } else {
+        row
+    }
+}
+
+pub(crate) fn bound(plan: &Plan) -> bool {
+    *plan.facts.bound_split.get_or_init(|| {
+        has_declaration(plan) && (0..plan.nodes.len()).any(|i| bound_width(plan, i))
+    })
+}
+
 pub(crate) fn is_placeholder(plan: &Plan, site: usize) -> bool {
     literal(plan, site, PropId::NavigationSplit) == Some("placeholder")
 }
@@ -71,7 +104,8 @@ pub(crate) fn push_placeholder_attr(
 
 pub(crate) fn selected(plan: &Plan) -> bool {
     plan.router.is_some()
-        && (!plan.route_splits.is_empty()
+        && (bound(plan)
+            || !plan.route_splits.is_empty()
             || has_declaration(plan)
                 && (0..plan.nodes.len()).any(|site| width(plan, site).is_some()))
 }
@@ -130,16 +164,12 @@ pub(crate) fn owns_property(plan: &Plan, site: usize, property: PropId) -> bool 
     match property {
         PropId::NavigationSplit => {
             width(plan, site).is_some()
+                || bound_width(plan, site)
                 || is_placeholder(plan, site)
                 || pane(plan, site) && literal(plan, site, property) == Some("none")
         }
-        PropId::NavigationPresentation => pane(plan, site) && modal(plan, site),
         _ => false,
     }
-}
-
-pub(crate) fn modal(plan: &Plan, site: usize) -> bool {
-    literal(plan, site, PropId::NavigationPresentation) == Some("modal")
 }
 
 /// True when `site` is a route pane carrying a `navigationPresentation` binding (literal or
@@ -157,15 +187,36 @@ pub(crate) fn owns_modal_presentation(plan: &Plan, site: usize) -> bool {
             })
 }
 
-/// True when any route pane in `plan` authors `navigationPresentation` outside split mode.
+/// True when any route pane in `plan` authors `navigationPresentation`.
 pub(crate) fn has_route_modal(plan: &Plan) -> bool {
     plan.router.is_some() && (0..plan.nodes.len()).any(|site| owns_modal_presentation(plan, site))
 }
 
-/// Compact Escape-key dismissal runtime for non-split modal route panes (`LLP 1245`, P9: 0 B when unused).
-pub(crate) const MODAL_ESCAPE_JS: &str = "addEventListener('keydown',e=>{if(e.key!=='Escape'||e.defaultPrevented)return;if(r.querySelector('[data-route-modal]:not([inert])')){e.preventDefault();turn(()=>{nav=routeMove('back',nav);});}});";
+pub(crate) fn sheet_style(plan: &Plan) -> &'static str {
+    if plan.router.is_some()
+        && plan.view_bindings().any(|b| {
+            b.kind == exact_plan::BindingKind::Prop && b.id == PropId::NavigationDetent as u16
+        })
+    {
+        include_str!("route-sheet.css")
+    } else {
+        ""
+    }
+}
 
-/// Append cold HTML attributes for a non-split modal route pane (`data-route-modal`, `role="dialog"`, `aria-modal="true"`).
+pub(crate) fn modal_attrs(value: &str, key: &str, role: bool) -> String {
+    let dialog = if role {
+        ""
+    } else {
+        ",role:m?'dialog':null,'aria-modal':m?'true':null"
+    };
+    format!("...((v,m=v==='modal'||v==='sheet'||v==='fullscreen')=>({{navigationpresentation:v,'data-route-modal':m?{key}:null{dialog}}}))({value})")
+}
+
+/// Compact Escape-key dismissal runtime for modal route panes (`LLP 1245`, P9: 0 B when unused).
+pub(crate) const MODAL_ESCAPE_JS: &str = "addEventListener('keydown',e=>{if(e.key!=='Escape'||e.defaultPrevented||r.querySelector('dialog:modal,:popover-open'))return;if(r.querySelector('[data-route-modal]:not([inert])')){e.preventDefault();turn(()=>{nav=routeMove('back',nav);});}});";
+
+/// Append cold HTML attributes for a modal route pane (`data-route-modal`, `role="dialog"`, `aria-modal="true"`).
 pub(crate) fn append_cold_modal_attrs(
     plan: &Plan,
     site: usize,
@@ -343,6 +394,14 @@ pub(crate) fn style_for(plan: &Plan, embed: bool) -> String {
         ));
     }
     style.push('}');
+    if bound(plan) {
+        style.push_str(concat!(
+            "[data-route-width]{visibility:visible;position:absolute!important;box-sizing:border-box;inline-size:var(--route-width)!important;inset-inline-end:auto!important}",
+            "[data-route-width]~[data-route-top=true]:not([data-route-modal]){position:absolute!important;inset-inline-start:var(--route-width)!important}",
+            "[data-route-split-empty]{display:none!important}",
+            "[data-route-width][data-route-top=true]>[data-route-split-empty]{display:flex!important;position:absolute!important;box-sizing:border-box;inset-block:0;inset-inline-start:100%;inline-size:calc(100vw - var(--route-width))}"
+        ));
+    }
     style
 }
 
@@ -534,7 +593,7 @@ pub(crate) fn runtime_for(
         }
         js.push(';');
     }
-    let has_modal = (0..plan.nodes.len()).any(|site| modal(plan, site))
+    let has_modal = has_route_modal(plan)
         || plan
             .routes
             .iter()
@@ -546,6 +605,7 @@ pub(crate) fn runtime_for(
     let mut source = include_str!("route-split.js").to_owned();
     // Inner markers (`split-fold`, `split-resize`) MUST expand before enclosing `split-decl`.
     for (choice, selected) in [
+        ("split-bound", bound(plan)),
         ("split-fold", fold_enabled),
         ("split-resize", resizable),
         ("split-decl", decl_split),

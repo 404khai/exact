@@ -469,3 +469,153 @@ component Transcript:
     rmSync(app,{recursive:true,force:true});
   }
 },30000);
+
+for(const dev of [false,true])test('Markdown editing preserves UTF-16 ranges, undo and safe link sharing dev='+dev,async()=>{
+  const app=mkdtempSync(join(tmpdir(),'exact-editor-')),out=join(app,'site');
+  let browser;
+  try{
+    writeFileSync(join(app,'app.json'),JSON.stringify({name:'Editor',app:{name:'Editor',id:'dev.exact.editor'},web_live_markdown:true}));
+    writeFileSync(join(app,'app.contract'),`
+routes nav:
+  home "/":
+    item "/item/:id"
+
+component App:
+  state body = "(🐱)"
+  state offset = 0
+  state range = ""
+  state ready = false
+  state facts = ""
+  state selected = ""
+  action edit(value: string, e: InputEvent):
+    body = value
+    offset = e.selectionEnd
+  action move(e: InputEvent):
+    range = (ready ? "" : "loading ") + e.selectionStart.toString() + "/" + e.selectionEnd.toString()
+  action inspect(e: MarkdownSelection):
+    ready = true
+    facts = e.formats
+  action pick(s: Selection):
+    selected = s.start.toString() + "/" + s.end.toString()
+  action follow:
+    openURL(body)
+  action sendLink:
+    share(title="Draft", url=body)
+  action bold:
+    format("draft", "bold")
+  view:
+    column:
+      text top(nav).name
+      textarea id="draft" aria-label="Draft" value=body markup="markdown" input=edit select=inspect selectionchange=move
+      button "Bold" press=bold
+      button "Open" press=follow
+      button "Share" press=sendLink
+      for name in ["reader"] key=name:
+        text body testId=name markup="markdown" selectionchange=pick
+      text offset.toString() testId="offset"
+      text range testId="range"
+      text facts testId="facts"
+      text selected testId="selected"
+`);
+    const built=Bun.spawnSync([cli,'--static-web','build',app,...dev?['--dev']:[],'--out',out,'--json']);
+    expect(built.exitCode,built.stdout.toString().slice(0,1400)).toBe(0);
+    writeFileSync(out+'.json',built.stdout);
+    const serve=staticPublication(out);
+    browser=await suiteBrowser();
+    const page=await browser.newPage();
+    page.setDefaultTimeout(4000);
+    const errors=[];
+    page.on('pageerror',e=>errors.push(e.message));
+    await page.route('https://editor.example/**',async route=>{
+      const {found}=await serve(new URL(route.request().url()).pathname);
+      if(!found)return route.abort();
+      const headers={'Content-Type':found.policy?'text/html; charset=utf-8':'text/javascript'};
+      if(found.policy)headers['Content-Security-Policy']=found.policy;
+      await route.fulfill({body:found.body,headers});
+    });
+    await page.addInitScript(()=>{
+      const instantiate=WebAssembly.instantiate;
+      const ready=new Promise(resolve=>window.releaseEditor=resolve);
+      WebAssembly.instantiate=async(...args)=>{await ready;return instantiate(...args)};
+    });
+    await page.goto('https://editor.example/');
+    const field=page.locator('textarea'),reader=page.getByTestId('reader');
+    const show=(id,text)=>until(async()=>await page.getByTestId(id).textContent()===text,id+'='+text);
+    await field.focus();
+    await field.evaluate(n=>n.setSelectionRange(1,3));
+    await show('range','loading 1/3');
+    await page.evaluate(()=>window.releaseEditor());
+    await reader.locator('span').first().waitFor();
+    await show('range','1/3');
+    await page.getByRole('button',{name:'Bold'}).click();
+    expect(await field.inputValue()).toBe('(**🐱**)');
+    await show('offset','5');
+    await show('facts','bold');
+    await reader.evaluate(n=>getSelection().selectAllChildren(n.children[1]));
+    await show('selected','3/5');
+    await field.press('ControlOrMeta+z');
+    expect(await field.inputValue()).toBe('(🐱)');
+    await field.evaluate(n=>n.setSelectionRange(1,3));
+    await field.press('ControlOrMeta+b');
+    expect(await field.inputValue()).toBe('(**🐱**)');
+    await field.press('ControlOrMeta+z');
+    await field.press('ControlOrMeta+Shift+z');
+    expect(await field.inputValue()).toBe('(**🐱**)');
+    await field.fill('- task');
+    await field.press('Enter');
+    expect(await field.inputValue()).toBe('- task\n- ');
+    await page.evaluate(()=>{
+      window.targets=[];
+      window.open=(...args)=>targets.push(args);
+      navigator.canShare=()=>true;
+      navigator.share=async data=>targets.push(data);
+    });
+    for(const value of ['javascript:alert(1)','//example.org','/\\example.org','https://user:pass@example.org','/item/1']){
+      await field.fill(value);
+      for(const name of ['Open','Share'])await page.getByRole('button',{name,exact:true}).click();
+    }
+    expect(await page.evaluate(()=>targets)).toEqual([
+      ['https://editor.example/item/1','_blank','noopener,noreferrer'],
+      {title:'Draft',url:'https://editor.example/item/1'}
+    ]);
+    expect(errors).toEqual([]);
+  }finally{
+    await browser?.close();
+    rmSync(app,{recursive:true,force:true});
+  }
+},30000);
+
+test('a reader grants same-origin workers only with an inventoried app worker', async () => {
+  const app = mkdtempSync(join(tmpdir(), 'exact-owned-worker-'));
+  const out = join(app, 'site');
+  try {
+    await Bun.write(join(app, 'modules/web/index.mjs'),'export function implementation(){return {load:()=>"hi"}}');
+    await Bun.write(join(app, 'modules/web/work.mjs'),'postMessage("ok")');
+    writeFileSync(join(app, 'app.contract'), `component App:
+  resource content = load() as shape string
+  view:
+    text content markup="markdown"
+`);
+    function build(worker) {
+      writeFileSync(join(app, 'app.json'),JSON.stringify({
+        app:{id:'dev.test.worker',name:'Test'}, modules:['app-sources'],
+        web_live_markdown:true, web_source_worker:worker,
+      }));
+      return Bun.spawnSync([cli,'--static-web','build',app,'--out',out,'--json']);
+    }
+    for (const name of ['missing.mjs','../work.mjs','index.mjs']) {
+      const invalid = build(name);
+      expect(invalid.exitCode).not.toBe(0);
+      expect(invalid.stdout.toString()).toContain('web_source_worker');
+    }
+    const result = build('work.mjs');
+    expect(result.exitCode,result.stdout.toString().slice(0,850)).toBe(0);
+    writeFileSync(out+'.json',result.stdout);
+    const {found} = await staticPublication(out)('/');
+    expect(found.policy).toContain("worker-src 'self';");
+    const record = JSON.parse(result.stdout);
+    delete record.result.reader_worker;
+    writeFileSync(out+'.json',JSON.stringify(record));
+    expect(() => staticPublication(out)).toThrow('Invalid recorded policy');
+  } finally { rmSync(app,{recursive:true,force:true}); }
+},30000);

@@ -381,6 +381,7 @@ fn rewrite_declarations_and_blocks_slate(
             || code_trimmed.starts_with("expect ")
             || code_trimmed.starts_with("respond ")
             || (code_trimmed.contains("match ")
+                && !code_trimmed.starts_with("else if ")
                 && code_trimmed.contains('{')
                 && code_trimmed.contains('}'))
             || (code_trimmed.contains("= match ") && code_trimmed.ends_with('{'))
@@ -1222,9 +1223,14 @@ fn is_fn_return_colon(raw: &[RawToken], i: usize, src: &str) -> bool {
 
 fn is_opaque_word_line(raw: &[RawToken], i: usize, src: &str) -> bool {
     let head = line_head(raw, i);
-    // An assignment such as `open = not open` still takes an expression.
-    if next_non_ws(raw, head + 1).is_some_and(|n| raw[n].text(src) == "=") {
-        return false;
+    // Calls, assignments and HTML attributes take expressions.
+    if let Some(next) = next_non_ws(raw, head + 1) {
+        if matches!(raw[next].text(src), "(" | "=")
+            || (raw[head].text(src) == "header"
+                && next_non_ws(raw, next + 1).is_some_and(|n| raw[n].text(src) == "="))
+        {
+            return false;
+        }
     }
     matches!(
         raw[head].text(src),

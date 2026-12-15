@@ -4,9 +4,10 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { engine, mountMotion } from '../src/motion-runtime.js';
 import { webPublisher } from './support/browser.mjs';
+import { suiteBrowser } from '../../tools/browser/launch.mjs';
 
 const publisher = webPublisher();
-let html, wasmBytes;
+let html, wasmBytes, moduleText;
 
 beforeAll(() => {
   const repoRoot = resolve(import.meta.dir, '../..');
@@ -22,11 +23,40 @@ beforeAll(() => {
     expect(envelope.verdict).toBe('pass');
     expect(existsSync(join(distDir, 'exact-motion.mjs'))).toBe(true);
     wasmBytes = readFileSync(join(distDir, 'motion.wasm'));
+    moduleText = readFileSync(join(distDir, 'exact-motion.mjs'), 'utf8');
     html = readFileSync(join(distDir, 'index.html'), 'utf8');
   } finally {
     rmSync(outDir, { recursive: true, force: true });
   }
 }, 60_000);
+
+test('mounted grips cancel, reorder by key, and drag across lists into an empty lane', async () => {
+  const browser = await suiteBrowser();
+  try {
+    const page = await browser.newPage({viewport: {width: 920, height: 980}});
+    const id = name => page.getByTestId(name);
+    await page.route('http://localhost/**', route => {
+      const path = new URL(route.request().url()).pathname;
+      if (path === '/') return route.fulfill({body: html, contentType: 'text/html'});
+      if (path === '/motion.wasm') return route.fulfill({body: wasmBytes});
+      if (path === '/exact-motion.mjs') return route.fulfill({body: moduleText, contentType: 'text/javascript'});
+      return route.abort();
+    });
+    await page.goto('http://localhost/');
+    await id('tab-reorder').click();
+    const grip = page.getByRole('button', {name: 'Reorder t2', exact: true});
+    await grip.press('Space', {timeout: 5000});
+    await page.keyboard.press('ArrowUp');
+    await page.keyboard.press('Escape');
+    expect(await id('single-summary').innerText()).toContain('t1, t2');
+    await grip.press('Space');
+    await page.keyboard.press('ArrowUp');
+    await page.keyboard.press('Enter');
+    await id('single-summary').filter({hasText: 't2, t1'}).waitFor();
+    await id('board-grip-c2').dragTo(id('col-done'));
+    await id('board-summary').filter({hasText: 'Todo: c1,c3 | Done: c2'}).waitFor();
+  } finally { await browser.close(); }
+}, 45_000);
 
 function makeFakeElement(id) {
   return {

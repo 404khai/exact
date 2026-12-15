@@ -59,6 +59,24 @@ pub(crate) fn document_sheet(css: &str) -> String {
     format!("{css}{DOCUMENT_BASE_CSS}")
 }
 
+/// The shell runs the same classic script at the same position for every visit.
+pub(crate) fn cache_session(page: &mut Page, files: &mut BTreeMap<String, Vec<u8>>) {
+    let Some(script) = page
+        .activation
+        .strip_prefix("<script>")
+        .and_then(|s| s.strip_suffix("</script>"))
+        .filter(|s| !s.contains("</script>"))
+    else {
+        return;
+    };
+    let digest = format!("{:x}", Sha256::digest(script.as_bytes()));
+    let file = format!("assets/session.{}.js", &digest[..12]);
+    files.insert(file.clone(), script.as_bytes().to_vec());
+    page.html.truncate(page.html.len() - page.activation.len());
+    page.activation = format!(r#"<script src="/{file}"></script>"#);
+    page.html.push_str(&page.activation);
+}
+
 pub(crate) fn open_document(
     title: &str,
     lang: &str,
@@ -101,7 +119,18 @@ pub(crate) fn open_document(
             )
         })
         .collect();
-    format!("<!doctype html><html lang=\"{}\"><head><meta charset=\"utf-8\"><title>{}</title><meta name=\"viewport\" content=\"width=device-width,initial-scale=1{viewport}\"><link rel=\"icon\" href=\"data:,\">{preconnect}{preloads}{order}<style{editable}>{css}{DOCUMENT_BASE_CSS}</style>{description}{}</head><body{mode}>{markup}{launch}{scripts}", escape(lang), escape(title), page.host_head)
+    let app_head = &page.app_head;
+    let root = if !app_head.is_empty() && !markup.contains(r#" id="exact-root""#) {
+        r#" id="exact-root""#
+    } else {
+        ""
+    };
+    let icon = if app_head.contains(r#"<link rel="icon""#) {
+        ""
+    } else {
+        r#"<link rel="icon" href="data:,">"#
+    };
+    format!("<!doctype html><html lang=\"{}\"><head><meta charset=\"utf-8\"><title>{}</title><meta name=\"viewport\" content=\"width=device-width,initial-scale=1{viewport}\">{icon}{preconnect}{preloads}{order}<style{editable}>{css}{DOCUMENT_BASE_CSS}</style>{description}{}{app_head}</head><body{mode}{root}>{markup}{launch}{scripts}", escape(lang), escape(title), page.host_head)
 }
 
 #[cfg(test)]

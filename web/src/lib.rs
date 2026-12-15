@@ -136,7 +136,7 @@ pub struct Build {
 #[derive(Default)]
 pub(crate) struct Prepared {
     regions: Option<serde_json::Value>,
-    reader_policies: Option<serde_json::Value>,
+    reader_policies: Option<(serde_json::Value, Option<String>)>,
     /// Authored statuses of a publication without a route table, which would carry them.
     statuses: BTreeMap<String, u16>,
     files: BTreeMap<String, Vec<u8>>,
@@ -584,21 +584,10 @@ fn prepare_inner(
     plan.facts.development = options.development;
     census.app_id = manifest["app"]["id"].as_str().map(str::to_owned);
     plan.facts.app_id = census.app_id.clone();
-    census.settings = web_persist::Settings::read(manifest, &plan).map_err(|why| {
-        refusal(
-            INPUT,
-            why,
-            "Declare root persisted states in web_settings.slots in app.json",
-        )
-    })?;
-    census.tooltips = tooltip::Policy::from_manifest(manifest)?;
-    census.shortcuts = shortcuts::read(manifest, &plan).map_err(|why| {
-        refusal(
-            INPUT,
-            why,
-            "Declare web_shortcuts with optional in_editors and repeat chord lists",
-        )
-    })?;
+    routes::codec::read_options(&mut plan, manifest)
+        .map_err(|why| refusal(INPUT, why, "Check web route options in app.json"))?;
+    census.read_settings(manifest, &plan)?;
+    plan.facts.mounted_refs = census.mounted_refs;
     census.web_auth = contract::web_auth(manifest).ok().flatten();
     census.webpage_origin = manifest["app"]["origin"]
         .as_str()
@@ -615,9 +604,11 @@ fn prepare_inner(
                 .map_err(|why| refusal(INPUT, why, "Choose a cookie-safe app base path"))?,
         });
     }
+    let standalone = options.fragment.is_none() && census.embed.is_none();
     let collected = assets::collect(
         &plan,
         &app,
+        standalone.then_some(manifest),
         census.asset_cache.as_deref(),
         !census.edit_only,
     )
@@ -642,7 +633,7 @@ fn prepare_inner(
     if plan.facts.replies.enabled()
         && (snapshot.is_some()
             || options.fragment.is_some()
-            || plan.router.is_some()
+            || plan.router.is_some() && !plan.facts.replies.routed_editor()
             || static_pages::has_static_pages(&plan))
     {
         return Err(refusal(
@@ -688,7 +679,6 @@ fn prepare_inner(
     let literal_mode =
         !options.development && options.fragment.is_none() && window_mode::bare(&plan).is_some();
     let style_candidate = resource::has_live_style(&plan);
-    let standalone = options.fragment.is_none() && census.embed.is_none();
     let previews = preview::Previews::admit(&plan, manifest, map, &app, standalone)?;
     let preview_head = previews.document_head(&mut assets);
     let drag = height_drag::admit(&plan, map, &app, snapshot.is_some())?;
@@ -816,7 +806,7 @@ fn prepare_inner(
     let exact_paths = static_pages::parse_exact_paths(manifest)?;
     let routed = routes::enabled(&plan) && snapshot.is_none();
     if routed {
-        regions::admit_stack_entry(&plan)?;
+        regions::admit_stack_entry(&mut plan)?;
     }
     let (mut routes, mut route_table, shells) = if census.embed.is_some() {
         (
@@ -895,7 +885,9 @@ fn prepare_inner(
     plan.facts.authored_tab_keys.clone_from(&all_tabs.authored);
     let mut tabs_by_document = BTreeMap::new();
     let mut document_files = std::collections::BTreeSet::new();
-    let supports_regions = options.fragment.is_none()
+    let client_shell = plan.facts.route_options.client_shell;
+    let supports_regions = !client_shell
+        && options.fragment.is_none()
         && census.embed.is_none()
         && snapshot.is_none()
         && !routes::split::selected(&plan)
@@ -920,7 +912,8 @@ fn prepare_inner(
         snapshot.is_some(),
         literal_regions,
         request_regions,
-    ) && !uses_sdui;
+    ) && !uses_sdui
+        && !client_shell;
     census.tx_split = tx_split;
     let release_single_session = tx_opt::release_single_session(&plan, options, census, tx_split);
     census.data_regions = supports_regions
@@ -1020,7 +1013,8 @@ fn prepare_inner(
                 }
                 let route_draws = plan.facts.drawings.on_route(&plan, &runner)
                     || plan.facts.worlds.on_route(&plan, &runner);
-                let proof = (routed
+                let proof = (!client_shell
+                    && routed
                     && options.fragment.is_none()
                     && census.embed.is_none()
                     && (!options.development || all_tabs.enabled)
@@ -1206,6 +1200,7 @@ fn prepare_inner(
             String::new()
         };
         page.host_head.push_str(&preview_head);
+        page.app_head.clone_from(&collected.head);
         let viewport_meta = viewport_meta.as_ref().map_err(Clone::clone)?;
         if let Some(scripts) = &mut census.edit_scripts {
             scripts.route(
@@ -1281,6 +1276,9 @@ fn prepare_inner(
         } else if let Some(root) = &options.fragment {
             embed_build::fragment_document(root, scheme, &mode_css, &layout_css, &page.html)
         } else {
+            if client_shell && !options.development {
+                output::cache_session(&mut page, &mut files);
+            }
             output::open_document(
                 title,
                 lang,
@@ -1455,12 +1453,12 @@ fn prepare_inner(
     let lowering_witness = Some(witness::build_witness_for_files(&compiled, &files, &hash));
     Ok(Prepared {
         regions: census.regions.clone(),
-        reader_policies: if !plan.facts.replies.sites.is_empty() {
+        reader_policies: if plan.facts.replies.editor || !plan.facts.replies.sites.is_empty() {
+            let docs = document_files.into_iter().collect::<Vec<_>>();
             Some(
-                chunk_api::policies(&["index.html".into()], &files, &import_map, false, true)
-                    .map_err(|why| {
-                        refusal(diagnostic::STATIC, why, "Restore the standalone reader")
-                    })?,
+                chunk_api::reader_policies(&docs, &files, &import_map, &plan, manifest).map_err(|why| {
+                    refusal(diagnostic::STATIC, why, "Restore the standalone reader")
+                })?,
             )
         } else {
             None

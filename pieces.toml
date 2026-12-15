@@ -44,6 +44,7 @@ grow = [
   [159, "Retain multi-row typed captures and backtracking in RouteIndex::find and prevent double-slash custom-scheme location_of."],
   [32, "Share typed path overlap checks between route admission and location lookup."],
   [126, "Validate finite route domains and match their slugs, literal neighbors and retired redirects."],
+  [9, "Keep literal path reservations opt-in for dynamic routes."],
 ]
 
 [[piece]]
@@ -333,6 +334,7 @@ grow = [
   [63, "Publish and resolve a late game delivery through its declared app-local manifest (LLP 1183.011 B4)."],
   [37, "Dispatch typed web package calls through the checked ESM path and accept packages without a companion design (LLP 1241 D3)."],
   [40, "Admit fixed preview origins and update the frame source after a scalar action (LLP 1241)."],
+  [2065, "Emit client-routed shells with mounted actions, checked live sources, list reorder and Markdown fields, without a second browser host."],
 ]
 
 [[piece]]

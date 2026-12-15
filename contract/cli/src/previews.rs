@@ -573,6 +573,7 @@ fn fill_omitted_action_props(
                             *span,
                         );
                         stub_actions.push(Action {
+                            snapshot: false,
                             name: stub_name.clone(),
                             params,
                             requires: Vec::new(),
@@ -600,6 +601,7 @@ fn fill_omitted_action_props(
                         let stub_name = format!("__preview_noop_{}", stub_actions.len());
                         let params = stub_params_for_action(inj.ty.as_ref(), inj_ty, *span);
                         stub_actions.push(Action {
+                            snapshot: false,
                             name: stub_name.clone(),
                             params,
                             requires: Vec::new(),

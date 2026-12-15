@@ -61,22 +61,13 @@ pub(crate) fn live(
                     op.op == exact_plan::Opcode::StoreSlot && op.args[0] == u64::from(router.0)
                 })
         });
-    let mut selected = Plan::new(plan);
+    let mut selected = plan.unselected();
     let mut arms = if fixed_route {
         crate::regions::selection(plan, runner)
     } else {
         Default::default()
     };
-    for (id, region) in plan.regions.iter().enumerate() {
-        if region.kind == exact_plan::RegionKind::When {
-            let scope = super::site_scope(&selected, region.parent, region.arm);
-            if let Some(exact_plan::Value::Bool(value)) =
-                crate::expr::constant(&selected, region.subject, &scope)
-            {
-                arms.insert(id as u32, usize::from(!value));
-            }
-        }
-    }
+    crate::expr::constant_guards(&selected, &mut arms, false);
     selected.facts.route_arms = Some(arms);
     let plan = &selected;
     let mut ink = false;

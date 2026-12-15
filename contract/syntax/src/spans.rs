@@ -258,7 +258,7 @@ structs! {
     Placeholder { source, args, span }
     MutationDecl { name, shape, mode, refreshes, then, span }
     Param { name, ty, span }
-    Action { name, params, requires, body, span }
+    Action { name, params, requires, body, span, snapshot }
     Task { name, kind, gate, key, timer, options, span }
     Attr { name, value, span, written }
 }

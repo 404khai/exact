@@ -51,6 +51,7 @@ published=nav;}finally{publishing--;}
       pathFields.some(k=>JSON.stringify(prior[k])!==JSON.stringify(current()[k]))))captures.delete(key);
   }
 /*}else{*//*}private-rows*/  if(navigationType!=='traverse'){
+    /*stack-hash{*/if(navigationType&&!publishing&&routeTop()[2]===routeAddress()&&routeTop()[5]!==location.hash.slice(1))turn(routeReadHash);/*}else{*//*}stack-hash*/
     /*native-pop{*/if(!publishing&&navigationType)pending=null;/*}else{*//*}native-pop*/
     return;
   }
@@ -72,12 +73,18 @@ published=nav;}finally{publishing--;}
   }else/*}else{*//*}native-pop*/{/*native-pop{*/requests.clear();pending=null;/*}else{*//*}native-pop*/
 /*continuation{*/    /*route-scroll{*/previous=routeTop();/*}else{*//*}route-scroll*/
 /*}else{*//*}continuation*/    /*tx-split{*/const txRaw=routeAddress(),txTarget=routeURL(txRaw).row.name;
-    const txCommit=()=>{traversing=true;try{turn(()=>{nav=routeMove('go',nav,routeAddress(),undefined,current().router);});}finally{traversing=false;}routeRestore();};
+    const txCommit=()=>{traversing=true;try{turn(()=>{nav=routeMove('go',nav,routeAddress(),undefined,current().router);/*stack-hash{*/routeReadHash();/*}else{*//*}stack-hash*/});}finally{traversing=false;}routeRestore();};
     if(regionViews.has(txTarget)){txCommit();}else{const txSeq=++regionNavSeq;regionLoad(txTarget).then(()=>{if(txSeq===regionNavSeq&&!hidden)txCommit();},()=>{if(txSeq===regionNavSeq&&!hidden)location.reload();});}return;/*}else{*/traversing=true;/*auth-fence{*/let fenced=false;/*}else{*//*}auth-fence*/
-    try{turn(()=>{
+    try{/*shell-travel{*/const owner=r.querySelector('[data-route-navigate]');
+      if(owner?._navigateRun&&!owner._retired){
+        const visit=current().router?.stack?.at(-1)?.[0];
+        if(Number.isSafeInteger(visit))owner.dataset.routeTraverse=visit;
+        try{routeInput(routeAddress()+location.hash,owner);}
+        finally{delete owner.dataset.routeTraverse;}
+      }else /*}else{*//*}shell-travel*/turn(()=>{
       /*auth-fence{*/const curRec=current();fenced=typeof curRec.authGen!=='string'||curRec.authGen!==routeAuthGen;if(fenced){nav=routeMove('open',typeof routeShape==='function'?routeShape({tabs:[],tab:'',next:nav.next}):{stack:[],next:nav.next},routeAddress());return;}/*}else{*//*}auth-fence*//*continuation{*/const raw=routeAddress(),arrival=current().router,d=arrival?.stack?.at(-1)?.[2]===raw?undefined:routeURL(raw,true);
       nav=routeMove('go',nav,d?.url??raw,d,d?.redirected?undefined:arrival);
-      /*}else{*/nav=routeMove('go',nav,routeAddress(),undefined,current().router);/*}continuation*/
+      /*}else{*/nav=routeMove('go',nav,routeAddress(),undefined,current().router);/*}continuation*//*stack-hash{*/routeReadHash();/*}else{*//*}stack-hash*/
     });}finally{traversing=false;}
     /*auth-fence{*/if(fenced)return;/*}else{*//*}auth-fence*//*}tx-split*/
   }

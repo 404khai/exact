@@ -389,6 +389,7 @@ pub(crate) fn cold_patch_eligible(
     let scope_ok = plan.facts.tx_split
         || (!split_regions && !crate::routes::visit_state(plan) && plan.nodes.len() >= 48);
     scope_ok
+        && !plan.facts.route_options.client_shell
         && !development
         // Restored readers and queued gestures bind to the original nodes during adoption.
         && !restore_readers
@@ -708,6 +709,7 @@ pub(crate) fn defer_nav_eligible(
     split: bool,
 ) -> bool {
     plan.facts.tx_split
+        && !plan.facts.route_options.stack_hash
         && !development
         && !startup
         && !visit

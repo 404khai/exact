@@ -130,3 +130,24 @@ fn a_read_in_another_file_names_its_write_and_call_in_the_root_file() {
     assert!(error.message.contains("action `show`"));
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+#[test]
+fn an_action_can_explicitly_read_its_snapshot_without_changing_another_action() {
+    let source = r#"component App:
+  state n = 0
+  state m = 0
+  derive doubled = n * 2
+  action show:
+    m = doubled
+  action increment snapshot:
+    n = n + 1
+    show()
+  view:
+    button "go" press=increment
+"#;
+    let (plan, _) = contract::compile_warned(source);
+    plan.unwrap();
+    let source = source.replace("  view:", "  action reset:\n    n = 0\n    show()\n  view:");
+    let (plan, _) = contract::compile_warned(&source);
+    assert_eq!(plan.unwrap_err().id, "analyze-read-after-assign");
+}

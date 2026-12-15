@@ -684,3 +684,25 @@ fn press_migration_refuses_the_conflicting_paint_in_the_authored_file() {
         assert_eq!((error.span.line, error.span.col), (row as u32 + 1, col));
     }
 }
+
+#[test]
+fn calls_and_html_headers_are_expressions_even_if_the_head_names_a_step() {
+    let source = r#"component App
+  state a = false
+  state b = true
+  action choose
+    if a
+      open(a and b)
+    else if match some(a) { case some(value) => value, case none => false }
+      open(a or b)
+  view
+    header appearance=(a or b ? "none" : "auto")
+      text "a or b"
+"#;
+    let migrated = migrate(source).unwrap();
+    assert!(migrated.contains("a && b"));
+    assert!(migrated.contains("elif match"));
+    assert!(migrated.contains("appearance=(a || b"));
+    assert!(migrated.contains("\"a or b\""));
+    assert_eq!(migrate(&migrated).unwrap(), migrated);
+}

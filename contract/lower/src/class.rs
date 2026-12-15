@@ -5,7 +5,7 @@
 use crate::tags::{self, AttrTarget};
 use crate::{err, LowerError, Lowerer};
 use contract_syntax::state::state_of;
-use contract_syntax::{Attr, Expr, Node, Span};
+use contract_syntax::{Attr, BinOp, Expr, Node, Span};
 use exact_kernel_style::StyleId;
 
 pub(super) fn omitted_style_rows(
@@ -158,6 +158,21 @@ pub(crate) fn scroll_sheet(attrs: &[Attr], class: &[Attr], span: Span) -> Vec<At
     crate::grouped::split(&crate::grouped::side_rows(attrs, class, span)).0
 }
 
+// Inlining may reduce a variant prop to a literal. Keep its class rows
+// literal too, especially appearance and the host-applied state paints.
+fn static_choice(cond: &Expr) -> Option<bool> {
+    match cond {
+        Expr::Bool(value, _) => Some(*value),
+        Expr::Binary(op @ (BinOp::Eq | BinOp::Ne), left, right, _) => {
+            match (left.as_ref(), right.as_ref()) {
+                (Expr::Str(a, _), Expr::Str(b, _)) => Some((a == b) == (*op == BinOp::Eq)),
+                _ => None,
+            }
+        }
+        _ => None,
+    }
+}
+
 pub(crate) fn rows_mapped<'s>(
     attrs: &[Attr],
     style: &dyn Fn(&str) -> Option<&'s [Attr]>,
@@ -176,15 +191,12 @@ pub(crate) fn rows_mapped<'s>(
             span,
         })
     };
+    let named = |name: &str, rows: &[Attr]| {
+        let own_rows = rows.iter().filter(|s| !own(&s.name)).cloned().collect();
+        Some((name.to_owned(), own_rows))
+    };
     match &c.value {
-        Expr::Ident(name, _) => {
-            let rows = style(name, c.span)?
-                .iter()
-                .filter(|s| !own(&s.name))
-                .cloned()
-                .collect();
-            Ok(Some((name.clone(), rows)))
-        }
+        Expr::Ident(name, _) => Ok(named(name, style(name, c.span)?)),
         Expr::Ternary(cond, yes, no, span) => {
             let (Expr::Ident(a, _), Expr::Ident(b, _)) = (&**yes, &**no) else {
                 return err(
@@ -194,6 +206,9 @@ pub(crate) fn rows_mapped<'s>(
                 );
             };
             let (sa, sb) = (style(a, yes.span())?, style(b, no.span())?);
+            if let Some(first) = static_choice(cond) {
+                return Ok(if first { named(a, sa) } else { named(b, sb) });
+            }
             // Resolve the side defaults on each arm before pairing shorthand
             // and longhand rows. An omitted side then takes its local inset.
             let sides = match covering {

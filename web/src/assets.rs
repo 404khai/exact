@@ -13,6 +13,9 @@ use std::{
     path::{Path, PathBuf},
 };
 
+#[path = "app_head.rs"]
+mod head;
+
 pub(crate) type FileKey = (u64, u64, i64, i64);
 
 #[derive(PartialEq, Eq, Clone, Copy)]
@@ -101,6 +104,7 @@ pub(crate) type Cache = BTreeMap<String, Fingerprint>;
 
 #[derive(Default)]
 pub(crate) struct Collected {
+    pub head: String,
     pub files: BTreeMap<String, Vec<u8>>,
     pub fingerprints: Cache,
     pub reads: usize,
@@ -1124,11 +1128,13 @@ fn dynamic_asset_sources(plan: &Plan, seeds: &[(Code, Option<ArmsId>)]) -> Vec<S
 pub(crate) fn collect(
     plan: &Plan,
     app: &Path,
+    manifest: Option<&serde_json::Value>,
     installed: Option<&Cache>,
     emit: bool,
 ) -> Result<Collected, String> {
     let mut result = Collected::default();
-    let mut sources: Vec<String> = Vec::new();
+    let head = head::Head::read(manifest)?;
+    let mut sources = head.sources();
     let mut dynamic_seeds: Vec<(Code, Option<ArmsId>)> = Vec::new();
     for (site, node) in plan.view_nodes() {
         for bid in node.bindings.iter() {
@@ -1227,6 +1233,7 @@ pub(crate) fn collect(
             result.files.insert(published_path, bytes);
         }
     }
+    head.emit(&mut result);
     Ok(result)
 }
 

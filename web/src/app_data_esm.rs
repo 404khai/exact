@@ -59,7 +59,21 @@ pub(crate) struct AppModule {
     assets: BTreeMap<String, Vec<u8>>,
 }
 
+const APP_SOURCES: &str = "exact-app-modules/index.mjs";
+
 impl AppModule {
+    pub(super) fn owned(names: Vec<String>) -> Self {
+        Self {
+            asset_path: APP_SOURCES.into(),
+            exports: names.into_iter().collect(),
+            ..Self::default()
+        }
+    }
+
+    pub(crate) fn has_owned_sources(&self) -> bool {
+        self.asset_path == APP_SOURCES
+    }
+
     pub(crate) fn attach(mut self, plan: &mut Plan, assets: &mut BTreeMap<String, Vec<u8>>) {
         self.exports
             .extend(plan.facts.modules.data_operations(plan));
@@ -809,8 +823,10 @@ pub(crate) fn encode_arg(
         TypeKind::List => {
             let elem = row.elem.ok_or("list element")?;
             let inner = encode_arg(plan, elem, "v", depth + 1)?;
-            if inner == "v" && !plan.resource_pages.is_empty() {
-                // An export can sort its input. The committed page and retry cursor share it.
+            if inner == "v"
+                && (!plan.resource_pages.is_empty() || plan.facts.app_module.has_owned_sources())
+            {
+                // Browser code may sort an input shared with the committed state.
                 format!("({value}).slice()")
             } else if inner == "v" {
                 value.into()
@@ -893,21 +909,29 @@ pub(crate) fn resource_row(plan: &Plan, row: &ResourcesRow) -> Result<String, St
     // Package calls have effects, so wait for commit even when already loaded.
     // A page can close this gate. Calls sharing its module also need to
     // wait for release so a loaded export cannot jump ahead of page zero.
-    let deferred = if crate::modules::resource(plan, row)
+    let deferred = if plan.facts.app_module.has_owned_sources() {
+        format!("current:false,context:{},afterPages:true,", row.context)
+    } else if crate::modules::resource(plan, row)
         || page_calls(plan)
         || !plan.resource_pages.is_empty()
             && crate::active::walk(plan, crate::active::resource_inputs(plan, row).collect())
                 .iter()
                 .any(|step| super::reads_page(plan, step))
     {
-        "afterPages:true,"
+        "afterPages:true,".into()
     } else {
-        ""
+        String::new()
+    };
+    let gate = if plan.facts.app_module.has_owned_sources() && gates.len() == 2 {
+        // A remount starts with a placeholder, even when the old key matches.
+        crate::mutation::resource_gate(&gates, &format!("(this.answered=null,{initial})"))
+    } else {
+        crate::mutation::resource_gate(&gates, &initial)
     };
     Ok(format!(
         "{{appEsm:{},{deferred}value:{initial},pending:false,failed:false,failure:null,active:null,args:()=>[{encoded_args}],lastKey:null,seq:0,gate:{},decode:v=>{decode},source:{}}}",
         quote(source_name),
-        crate::mutation::resource_gate(&gates, &initial),
+        gate,
         quote(source_name),
     ))
 }
@@ -919,6 +943,10 @@ pub(crate) fn runtime(plan: &Plan) -> String {
     }
     let module = &plan.facts.app_module;
     let mut load = format!("import({})", quote(&format!("/{}", module.asset_path)));
+    let owned = module.has_owned_sources();
+    if owned {
+        load = "$modReady.then(h=>h.dataSources())".to_owned();
+    }
     let mut providers = Vec::new();
     for name in &module.exports {
         if let Some(row) = plan.module_named(name) {
@@ -965,7 +993,7 @@ pub(crate) fn runtime(plan: &Plan) -> String {
     } else {
         "for(const [i,seq,fnName,args,prom]of jobs){"
     };
-    let (selection, indices) = if plan.resource_pages.is_empty() {
+    let (selection, indices) = if plan.resource_pages.is_empty() && !owned {
         ("", "let i=0;i<resources.length;i++")
     } else {
         (
@@ -973,23 +1001,36 @@ pub(crate) fn runtime(plan: &Plan) -> String {
             "const i of only===undefined?resources.keys():[only]",
         )
     };
-    let (ready, before_import, before_call) = if plan.resource_pages.is_empty() && !has_provider {
-        ("", "", "")
-    } else {
-        (
-            "&&!row.afterPages",
-            "if(!prom&&(hidden||resources[i]?.seq!==seq))continue;",
-            "if(hidden||resources[i]?.seq!==seq)return;",
-        )
-    };
+    let (ready, before_import, before_call) =
+        if plan.resource_pages.is_empty() && !has_provider && !owned {
+            ("", "", "")
+        } else {
+            (
+                "&&!row.afterPages",
+                "if(!prom&&(hidden||resources[i]?.seq!==seq))continue;",
+                "if(hidden||resources[i]?.seq!==seq)return;",
+            )
+        };
     let member = if crate::resource::sources::keyed(plan) {
         "familyRows(resources[row.family]);"
     } else {
         ""
     };
+    let (stream, retire, start, close, ask, landed) = if owned {
+        (
+            include_str!("source-stream.js"),
+            "$retireSources();",
+            "$sourceResult(i,seq,v,settle)",
+            "row.current=false;row.answered=null;",
+            "row.identity=row.context?JSON.stringify(args.slice(0,-row.context)):key;row.current=row.identity===row.answered;",
+            "cur.answered=cur.identity;cur.current=true;",
+        )
+    } else {
+        ("", "", "settle(true,v)", "", "", "")
+    };
     // Rollback replaces the pending row. Mark its spent answer before the recovery snapshot.
     format!(
-        "function $appMessage(e){{try{{return String(e?.message??e)}}catch{{return 'module failure'}}}}\
+        "{stream}function $appMessage(e){{try{{return String(e?.message??e)}}catch{{return 'module failure'}}}}\
          let $appMod=null,$appModP=null,$appSeq=0,$appPending=[];\
          {dispatch}function {loader}(){{return $appMod?Promise.resolve($appMod):($appModP??={load}.then(m=>($appMod=m)).catch(e=>{{$appModP=null;throw e;}}));}}\
          function appEsmSync(clear=true{selection}){{\
@@ -999,10 +1040,10 @@ pub(crate) fn runtime(plan: &Plan) -> String {
              const row=resources[i];\
              if(!row.appEsm)continue;\
              const enabled=row.gate();\
-             if(!enabled){{if(row.enabled||row.pending||row.failed)esmChanged=true;row.enabled=false;row.pending=false;row.failed=false;row.failure=null;row.lastKey=null;row.seq=++$appSeq;continue;}}\
+             if(!enabled){{if(row.enabled||row.pending||row.failed)esmChanged=true;row.enabled=false;row.pending=false;row.failed=false;row.failure=null;row.lastKey=null;{close}row.seq=++$appSeq;continue;}}\
              const args=row.args(),key=JSON.stringify(args);\
              if(row.enabled&&!forced.has(i)&&row.lastKey===key)continue;\
-             esmChanged=true;row.enabled=true;row.lastKey=key;\
+             esmChanged=true;row.enabled=true;row.lastKey=key;{ask}\
              const seq=row.seq=++$appSeq,fnName=row.appEsm;\
              if($appMod{ready}){{\
                try{{\
@@ -1020,7 +1061,7 @@ pub(crate) fn runtime(plan: &Plan) -> String {
            return esmChanged;\
          }}\
          function appEsmRelease(){{\
-           const jobs=$appPending;$appPending=[];\
+           const jobs=$appPending;$appPending=[];{retire}\
            {release}\
              {before_import}\
              const settle=(ok,val)=>{{\
@@ -1028,7 +1069,7 @@ pub(crate) fn runtime(plan: &Plan) -> String {
                const verdict=turn(()=>{{\
                  cur.pending=false;\
                  if(ok){{\
-                   try{{cur.value=cur.decode(val);cur.failed=false;cur.failure=null;}}\
+                   try{{cur.value=cur.decode(val);{landed}cur.failed=false;cur.failure=null;}}\
                    catch(e){{cur.failed=true;cur.failure=['shape',fnName+': '+$appMessage(e),''];}}\
                  }}else{{cur.failed=true;cur.failure=['error',fnName+': '+$appMessage(val),''];}}\
                }});\
@@ -1038,7 +1079,7 @@ pub(crate) fn runtime(plan: &Plan) -> String {
                  {member}turn(()=>{{}});\
                }}\
              }};\
-             (prom||$appLoad(fnName).then(m=>{{{before_call}const fn=m[fnName];if(typeof fn!=='function')throw Error('missing export '+fnName);return fn(...args);}})).then(v=>settle(true,v),e=>settle(false,e));\
+             (prom||$appLoad(fnName).then(m=>{{{before_call}const fn=m[fnName];if(typeof fn!=='function')throw Error('missing export '+fnName);return fn(...args);}})).then(v=>{start},e=>settle(false,e));\
            }}\
          }}"
     )
@@ -1050,6 +1091,13 @@ pub(crate) fn runtime(plan: &Plan) -> String {
 pub(crate) fn wire(plan: &Plan, mut runtime: String, delivery: bool) -> Result<String, String> {
     if !enabled(plan) {
         return Ok(runtime);
+    }
+    // Small pages can skip derive validation, but trusted app requests
+    // must still reject cycles through pending gates.
+    if plan.facts.app_module.has_owned_sources()
+        && (!plan.facts.derive_cache.get() || plan.derives.len() < 2)
+    {
+        crate::derive::reply_order(plan, true)?;
     }
     let replace = crate::active::events::replace_once;
     if delivery {
@@ -1083,10 +1131,16 @@ pub(crate) fn wire(plan: &Plan, mut runtime: String, delivery: bool) -> Result<S
                 )?;
             }
         } else if crate::routes::repeat_page_gates(plan) {
-            // Each module settles in dependency order alongside HTTP rows.
+            // Settle key changes before release. A prior current() check
+            // must not send an obsolete reply under a new identity.
+            let rows = if plan.resource_pages.is_empty() {
+                "do{changed=false;for(const r of resources){"
+            } else {
+                "do{changed=false;for(const [index,r]of resources.entries()){"
+            };
             runtime = replace(
                 &runtime,
-                "do{changed=false;for(const [index,r]of resources.entries()){",
+                rows,
                 concat!(
                     "$appPending=[];do{changed=false;",
                     "for(const [index,r]of resources.entries()){",

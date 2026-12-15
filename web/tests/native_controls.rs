@@ -500,28 +500,27 @@ fn native_separator_publishes_without_script() {
 }
 
 #[test]
-fn formatted_time_keeps_a_named_clock_refusal() {
-    for attr in ["datetime=0", "datetime=0 format=\"relative\""] {
-        let temp = tempfile::tempdir().unwrap();
-        fs::write(
-            temp.path().join("app.json"),
-            include_str!("../../apps/hello/app.json"),
-        )
-        .unwrap();
-        fs::write(
-            temp.path().join("app.contract"),
-            format!("component App\n  view\n    time {attr}\n"),
-        )
-        .unwrap();
-        let result = build(&Build {
-            app: temp.path().into(),
-            out: temp.path().join("site"),
-            development: false,
-            fragment: None,
-        });
-        assert_ne!(result.exit_code, 0);
-        assert!(result.findings.iter().any(|d| d.message.contains("live time formatting needs locale, zone and scheduled updates; use text with formatted content")),"{:?}",result.findings);
-    }
+fn formatted_time_projects_epoch_and_format() {
+    let html = publish(
+        "time",
+        r#"component App
+  state epoch = 0
+  action forward
+    epoch = epoch == 0 ? 120000 : 253402300800000
+  view
+    column
+      time datetime=epoch
+        text "No date"
+      text
+        time datetime=epoch format="relative"
+      time datetime=epoch format="countdown"
+      time datetime=epoch format="timer"
+      button "Next" press=forward
+"#,
+        false,
+    );
+    assert!(html.contains("data-exact-epoch=\"0\""));
+    assert!(html.contains("data-exact-time=\"relative\""));
 }
 
 #[test]
@@ -684,9 +683,6 @@ fn unbuilt_native_control_kinds_keep_actionable_refusals() {
     for (kind, mechanism) in [
         ("radio", "controlled group selection"),
         ("file", "picker and file-record delivery"),
-        ("date", "calendar inputs"),
-        ("time", "calendar inputs"),
-        ("datetime-local", "calendar inputs"),
     ] {
         let temp = tempfile::tempdir().unwrap();
         fs::write(

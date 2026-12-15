@@ -32,7 +32,14 @@ pub(crate) struct Selection {
     pub(crate) focus: bool,
     select_text: bool,
     reveal: bool,
+    seek: bool,
     geometry: bool,
+    range: bool,
+    popover: bool,
+    pub(crate) context: bool,
+    element_command: bool,
+    field_command: bool,
+    outbound: bool,
     blur: bool,
     event_commands: bool,
     module_command: bool,
@@ -146,14 +153,30 @@ pub(crate) fn selected<'a>(plan: &'a Plan) -> &'a Selection {
                 }),
             ..Default::default()
         };
+        seen.context = plan.view_bindings().any(|b| {
+            b.kind == exact_plan::BindingKind::Prop
+                && b.id == exact_kernel_style::PropId::ContextPopover as u16
+        });
+        seen.focus = seen.context || plan.facts.mounted_refs;
+        seen.browser = seen.focus;
         for instruction in crate::active::walk(plan, command_roots(plan)) {
-            if instruction.op == Opcode::Call
-                && matches!(
-                    exact_plan::Stdlib::from_wire(instruction.args[0] as u8),
-                    Some(exact_plan::Stdlib::Frame | exact_plan::Stdlib::Measure)
-                )
+            if instruction.op == Opcode::Command
+                && instruction.args[1] == 7
+                && plan.str(exact_plan::StrId(instruction.args[0] as u32)) == "scrollIntoView"
             {
-                seen.geometry = true;
+                seen.seek = true;
+            }
+            if instruction.op == Opcode::Call {
+                use exact_plan::Stdlib;
+                match Stdlib::from_wire(instruction.args[0] as u8) {
+                    Some(Stdlib::Frame | Stdlib::Measure) => seen.geometry = true,
+                    Some(Stdlib::RangeFrame) => seen.range = true,
+                    Some(Stdlib::QuerySelectorAll) => {
+                        seen.browser = true;
+                        continue;
+                    }
+                    _ => continue,
+                }
                 seen.focus = true;
                 seen.browser = true;
             }
@@ -173,7 +196,15 @@ pub(crate) fn selected<'a>(plan: &'a Plan) -> &'a Selection {
                 }
                 _ => {
                     seen.browser = true;
-                    seen.dialog |= matches!(name, "showModal" | "close");
+                    seen.popover |= matches!(name, "showPopover" | "hidePopover" | "togglePopover");
+                    seen.module_command |= name == "saveFile";
+                    seen.element_command |=
+                        matches!(name, "scrollBy" | "setSelectionRange" | "showPicker");
+                    seen.outbound |= matches!(name, "openURL" | "share");
+                    seen.field_command |= matches!(name, "format" | "setRangeText");
+                    seen.focus |= seen.popover || seen.element_command || seen.field_command;
+                    seen.dialog |=
+                        !plan.facts.mounted_refs && matches!(name, "showModal" | "close");
                     seen.close_dialog |= name == "close";
                     seen.focus |= matches!(name, "focus" | "selectText" | "scrollIntoView");
                     seen.reveal |= name == "scrollIntoView";
@@ -228,7 +259,8 @@ pub(crate) fn handles_key(plan: &Plan, handler: &exact_plan::HandlersRow) -> boo
 }
 
 pub(crate) fn dialog_command(plan: &Plan, i: &exact_plan::bytecode::Instruction) -> bool {
-    i.op == Opcode::Command
+    !plan.facts.mounted_refs
+        && i.op == Opcode::Command
         && matches!(
             plan.str(exact_plan::StrId(i.args[0] as u32)),
             "showModal" | "close"
@@ -337,14 +369,41 @@ pub(crate) fn lower(
     if let Some(call) = plan.facts.modules.command(plan, name, args)? {
         return Ok(format!("browserCommands.push([moduleCommand,[{call}]]);"));
     }
+    // Timer and mutation continuations can run outside any mounted row.
+    let key = if handler.is_some() {
+        "k"
+    } else {
+        "typeof k==='string'?k:null"
+    };
+    let target_command = |apply: &str| {
+        format!(
+            "browserCommands.push([{apply},['{name}',{}],{key}]);",
+            args.join(",")
+        )
+    };
     match (name, args) {
+        ("openURL", [url]) => {
+            return Ok(format!(
+                "browserCommands.push([outbound,['openURL',null,null,{url}]]);"
+            ))
+        }
+        ("share", [title, text, url, files]) if files == "null" => {
+            return Ok(format!(
+                "browserCommands.push([outbound,['share',{title},{text},{url}]]);"
+            ))
+        }
+        ("share", _) => return Err("Web share accepts title, text and url. Remove files.".into()),
         ("copyText", _) => {
             return Err("`copyText(value)` needs the `clipboard.write` grant in app.json.".into())
         }
         ("preventDefault" | "stopPropagation", [])
             if handler.is_some_and(|site| {
+                use exact_plan::EventKind as E;
                 crate::events::keyboard(site.event)
-                    || site.event == exact_plan::EventKind::Contextmenu
+                    || matches!(
+                        site.event,
+                        E::Contextmenu | E::Press | E::Pointerdown | E::Pointerup | E::Pointermove
+                    )
             }) =>
         {
             return Ok(format!("browserCommands.push([()=>e.{name}()]);"));
@@ -359,19 +418,45 @@ pub(crate) fn lower(
         {
             return Ok("browserCommands.push([()=>e.preventDefault()]);".into());
         }
+        ("showPopover" | "togglePopover", [_, _]) | ("hidePopover", [_]) => {
+            return Ok(target_command("popoverCommand"));
+        }
+        ("showModal" | "close", [_]) if plan.facts.mounted_refs => {
+            return Ok(target_command("mountedDialog"));
+        }
+        ("saveFile", [_, path, file]) if plan.facts.app_module.has_owned_sources() => {
+            return Ok(format!(
+                "browserCommands.push([moduleCommand,['app','saveFile',[{path},{file}]]]);"
+            ));
+        }
+        ("format", [_, _] | [_, _, _])
+        | ("setRangeText", [_, _] | [_, _, _, _] | [_, _, _, _, _]) => {
+            return Ok(target_command("fieldCommand"));
+        }
+        ("showPicker", [_])
+        | ("scrollBy", [_, _, _])
+        | ("setSelectionRange", [_, _, _] | [_, _, _, _]) => {
+            return Ok(target_command("elementCommand"));
+        }
+        ("scrollIntoView", [_, _, _, _, _, row, _]) if row == "null" => {
+            return Ok(format!(
+                "browserCommands.push([seekByKey,[{}],{key}]);",
+                args.join(",")
+            ));
+        }
         ("scrollIntoView", [id, block, inline, behavior]) => {
             if let Ok(target) = serde_json::from_str::<String>(id) {
                 crate::focus::validate(plan, handler.map(|site| site.node), &target, name)?;
             }
             return Ok(format!(
-                "browserCommands.push([revealById,[{id},{block},{inline},{behavior}],k]);"
+                "browserCommands.push([revealById,[{id},{block},{inline},{behavior}],{key}]);"
             ));
         }
         ("focus" | "selectText", [id]) => {
             if let Ok(target) = serde_json::from_str::<String>(id) {
                 crate::focus::validate(plan, handler.map(|site| site.node), &target, name)?;
             }
-            return Ok(format!("browserCommands.push([{name}ById,{id},k]);"));
+            return Ok(format!("browserCommands.push([{name}ById,{id},{key}]);"));
         }
         ("setRootFontSize", [value]) => {
             return Ok(format!("browserCommands.push([setRootFontSize,{value}]);"));
@@ -431,10 +516,21 @@ pub(crate) fn lower(
     })
 }
 
+/// An authored context handler stops propagation. Open its menu after its turn
+/// commits, using the target the turn may have just mounted.
+pub(crate) fn menu_turn(plan: &Plan, event: exact_plan::EventKind, turn: String) -> String {
+    if event == exact_plan::EventKind::Contextmenu && selected(plan).context {
+        format!("if({turn}==='Accepted')contextPopover(e)")
+    } else {
+        turn
+    }
+}
+
 impl Selection {
     fn ordered(&self) -> bool {
         self.focus
             || self.blur
+            || self.outbound
             || self.event_commands
             || self.post_message
             || self.game_message
@@ -515,8 +611,7 @@ fn stack(parts: &[(bool, &str)], popovers: bool) -> String {
 
 /// Whether the page can hold an open popover when its dialog opens: a node with a `popover`
 /// (a menu, an invoker's target, a dialog shown as a popover), or a fragment, whose host
-/// document's own popovers `showModal()` hides. Nothing else puts a popover in the document:
-/// the command table has no `showPopover`, and no emitted script sets `popover`.
+/// document's own popovers `showModal()` hides.
 pub(crate) fn popovers(authored: &Plan, fragment: bool) -> bool {
     fragment
         || (0..authored.nodes.len())
@@ -584,7 +679,47 @@ pub(crate) fn wire(
             selection.select_text,
             selection.reveal,
             selection.geometry,
+            selection.popover
+                || selection.context
+                || selection.element_command
+                || selection.range
+                || selection.field_command,
         )?);
+        if plan.facts.mounted_refs {
+            script.push_str(include_str!("mounted-references.js"));
+        }
+        if selection.seek {
+            script.push_str("const seekByKey=(()=>{");
+            script.push_str(include_str!("list-window-item.js"));
+            script.push_str(include_str!("reveal-row.js"));
+            script.push_str("return seek;})();\n");
+        }
+        if selection.popover || selection.context {
+            script.push_str(&crate::routes::select_template(
+                include_str!("popover.js"),
+                "context",
+                selection.context,
+            ));
+        }
+        if selection.range {
+            script.push_str(include_str!("range-frame.js"));
+        }
+        if selection.field_command {
+            script.push_str(include_str!("field-command.js"));
+        }
+        if selection.element_command {
+            script.push_str("function elementCommand([method,id,...args],key){focusById(id,key,node=>{if(method==='showPicker'){if(node.type==='file')node.value='';node.showPicker?.()}else if(method==='scrollBy'||node.selectionStart!=null)node[method](...args)})}");
+        }
+    }
+    if selection.outbound {
+        script.push_str(include_str!("outbound.js"));
+    }
+    if plan.facts.route_options.client_shell
+        && plan
+            .view_handlers()
+            .any(|h| crate::events::keyboard(h.event))
+    {
+        script.push_str(include_str!("route-keys.js"));
     }
     if selection.root_font {
         script.push_str(include_str!("root-font.js"));

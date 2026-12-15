@@ -13,6 +13,7 @@ use std::{
 pub(crate) struct Motion {
     pub(crate) enabled: bool,
     wasm: bool,
+    reorder: bool,
     photo_geometry: bool,
 }
 
@@ -32,6 +33,10 @@ impl Motion {
         Self {
             enabled: layout_pan || has_event || has_prop,
             wasm: has_event || has_prop,
+            reorder: plan
+                .handlers
+                .iter()
+                .any(|h| h.event == EventKind::Reorderdrop),
             photo_geometry: plan
                 .handlers
                 .iter()
@@ -53,13 +58,14 @@ impl Motion {
             return Ok(());
         }
         use sha2::Digest;
-        let wasm = locate_motion_wasm(app, motion.photo_geometry)?;
+        let wasm = locate_motion_wasm(app, motion)?;
         inputs.insert("\0motion.wasm".into(), sha2::Sha256::digest(&wasm).to_vec());
         let module = crate::routes::select_template(
             include_str!("motion-runtime.js"),
             "photo",
             motion.photo_geometry,
         );
+        let module = crate::routes::select_template(&module, "order", motion.reorder);
         assets.insert("exact-motion.mjs".into(), module.into_bytes());
         assets.insert("motion.wasm".into(), wasm);
         Ok(())
@@ -86,7 +92,7 @@ pub(crate) fn is_motion_event(kind: EventKind) -> bool {
 
 pub(crate) const WASM_FIX: &str = "Pin a release that includes the web-motion part, or set EXACT_WEB_MOTION_WASM to a compatible prebuilt exact_web_motion.wasm. In a checkout, install the wasm32-unknown-unknown Rust target and rebuild.";
 
-fn read_module(path: &Path, photo: bool) -> Result<Vec<u8>, String> {
+fn read_module(path: &Path, motion: &Motion) -> Result<Vec<u8>, String> {
     let bytes = std::fs::read(path)
         .map_err(|error| format!("Cannot read motion.wasm from {}: {error}", path.display()))?;
     wasmparser::Validator::new()
@@ -101,7 +107,17 @@ fn read_module(path: &Path, photo: bool) -> Result<Vec<u8>, String> {
         ("m_gp_register_dsl", ExternalKind::Func),
         ("m_gp_pointer", ExternalKind::Func),
     ]);
-    if photo {
+    if motion.reorder {
+        for name in [
+            "m_order_reset",
+            "m_order_list",
+            "m_order_row",
+            "m_order_sample",
+        ] {
+            required.insert(name, ExternalKind::Func);
+        }
+    }
+    if motion.photo_geometry {
         required.insert("m_gp_register_photo_drag", ExternalKind::Func);
         required.insert("m_gp_cancel_pointer", ExternalKind::Func);
     }
@@ -124,9 +140,9 @@ fn read_module(path: &Path, photo: bool) -> Result<Vec<u8>, String> {
     Ok(bytes)
 }
 
-fn locate_motion_wasm(_app: &Path, photo: bool) -> Result<Vec<u8>, String> {
+fn locate_motion_wasm(_app: &Path, motion: &Motion) -> Result<Vec<u8>, String> {
     if let Some(path) = std::env::var_os("EXACT_WEB_MOTION_WASM") {
-        return read_module(Path::new(&path), photo);
+        return read_module(Path::new(&path), motion);
     }
     #[cfg(feature = "packed-toolchain")]
     if let Some(root) = std::env::var_os("EXACT_TOOLCHAIN_ROOT") {
@@ -138,7 +154,7 @@ fn locate_motion_wasm(_app: &Path, photo: bool) -> Result<Vec<u8>, String> {
         let file = parts["web-motion"]
             .directory
             .join(component_entry(Component::WebMotion, "any"));
-        return read_module(&file, photo);
+        return read_module(&file, motion);
     }
     let root = Path::new(env!("CARGO_MANIFEST_DIR"))
         .parent()
@@ -149,7 +165,7 @@ fn locate_motion_wasm(_app: &Path, photo: bool) -> Result<Vec<u8>, String> {
     let target = std::path::absolute(target)
         .map_err(|error| format!("Cannot locate the motion.wasm target directory: {error}"))?;
     let module = target.join("wasm32-unknown-unknown/release/exact_web_motion.wasm");
-    let current = read_module(&module, photo);
+    let current = read_module(&module, motion);
     if current.is_ok() || !root.join("web/motion/Cargo.toml").is_file() {
         return current;
     }
@@ -178,7 +194,7 @@ fn locate_motion_wasm(_app: &Path, photo: bool) -> Result<Vec<u8>, String> {
             String::from_utf8_lossy(&build.stderr).trim()
         ));
     }
-    read_module(&module, photo)
+    read_module(&module, motion)
 }
 
 /// Runtime helper guarding dynamic motion CSS values against declaration/URL/escape injection

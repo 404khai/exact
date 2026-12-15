@@ -135,6 +135,22 @@ pub(crate) fn specialize(
             "Give this source fixed publication arguments without refresh or use a declared source",
         )
     };
+    if manifest["modules"]
+        .as_array()
+        .is_some_and(|tags| tags.iter().any(|tag| tag == "app-sources"))
+    {
+        if !app.join("modules/web/index.mjs").is_file() {
+            return Err(diagnostic(
+                "needs modules/web/index.mjs",
+                "Provide the app-sources implementation or remove the opt-in",
+            ));
+        }
+        esm::admit_resources(compiled, &names).map_err(|reason| carrier(&reason))?;
+        return Ok(Some(Input::TypeScriptEsm(
+            Default::default(),
+            esm::AppModule::owned(names),
+        )));
+    }
     let path = app.join(MODULE);
     let path = path
         .canonicalize()

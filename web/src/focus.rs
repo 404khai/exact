@@ -79,7 +79,9 @@ pub(crate) fn validate(
     id: &str,
     command: &str,
 ) -> Result<(), String> {
-    if from.is_some_and(|site| !reachable(plan, site)) {
+    // With mounted references the calling row supplies the unique target
+    // after commit, including IDs whose value depends on live data.
+    if plan.facts.mounted_refs || from.is_some_and(|site| !reachable(plan, site)) {
         return Ok(());
     }
     let origin = from.map_or_else(Vec::new, |site| row_sites(plan, site));
@@ -129,13 +131,25 @@ pub(crate) fn row(plan: &Plan, site: usize) -> String {
     format!(",focus:[{alias},k]")
 }
 
+pub(crate) fn wire_rows(plan: &Plan, hooks: &mut crate::control_emission::RowHooks) {
+    if crate::commands::selected(plan).focus {
+        hooks.record.push_str("rememberFocusRow(node,row);");
+    }
+    if plan.facts.mounted_refs {
+        hooks
+            .attrs
+            .push_str("if(name==='id'&&scopedIds.get(node)===value)continue;");
+    }
+}
+
 pub(crate) fn runtime(
     development: bool,
     select_text: bool,
     reveal: bool,
     geometry: bool,
+    target_action: bool,
 ) -> Result<String, String> {
-    let custom = select_text || reveal || geometry;
+    let custom = select_text || reveal || geometry || target_action;
     let mut script = crate::control_emission::parts(
         include_str!("focus-target.js"),
         &[

@@ -19,8 +19,8 @@ pub use catalog::IMAGE_NODES;
 pub use catalog::{AdmissionHost, CATALOGUE};
 pub mod baked;
 pub use code::{
-    clipboard_writer_required, derive_evaluation_order, native_action_entries,
-    resource_evaluation_order,
+    clipboard_writer_required, deferred_evaluation_order, derive_evaluation_order,
+    native_action_entries, resource_evaluation_order,
 };
 mod code;
 pub use code::{

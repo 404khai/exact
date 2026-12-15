@@ -239,3 +239,44 @@ fn static_membership_applies_to_route_selection_and_output_ownership() {
         assert_eq!(err.detail, rows[1].name);
     }
 }
+
+#[test]
+fn a_reserved_literal_matches_only_its_full_path() {
+    use exact_location::{Kind, Param, Place, Presentation, Route, Routes};
+    let rows = [
+        ("new", "/items/new"),
+        ("item", "/items/:id"),
+        ("revision", "/items/:id/edit"),
+    ]
+    .map(|(name, pattern)| Route {
+        name,
+        pattern,
+        params: if name == "new" {
+            &[]
+        } else {
+            &[Param {
+                name: "id",
+                required: true,
+                kind: Kind::Text,
+            }]
+        },
+        places: &[Place::Main],
+        contexts: &[],
+        default_context: None,
+        outlets: &[],
+        parent: None,
+        presentation: Presentation::Column,
+    });
+    assert!(Routes::new(&rows).is_err());
+    let table = Routes::with_reserved_literals(&rows).unwrap();
+    for (url, expected) in [
+        ("/items/new", "new"),
+        ("/items/newer", "item"),
+        ("/items/new/edit", "revision"),
+    ] {
+        let location = table.open(url).unwrap();
+        assert_eq!(location.destination().route(), expected);
+        assert_eq!(table.url(&location).unwrap(), url);
+    }
+    assert!(Routes::with_reserved_literals(&[rows[1].clone(), rows[0].clone()]).is_err());
+}

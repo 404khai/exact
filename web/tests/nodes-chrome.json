@@ -182,10 +182,6 @@
    "reason": "this property needs host behaviour beyond an HTML attribute"
   },
   {
-   "property": "navigationPresentation",
-   "reason": "this property needs host behaviour beyond an HTML attribute"
-  },
-  {
    "property": "emojiPicker",
    "reason": "this property needs host behaviour beyond an HTML attribute"
   },
@@ -207,10 +203,6 @@
   },
   {
    "property": "navigationSource",
-   "reason": "this property needs host behaviour beyond an HTML attribute"
-  },
-  {
-   "property": "navigationDetent",
    "reason": "this property needs host behaviour beyond an HTML attribute"
   },
   {
@@ -575,7 +567,7 @@
   },
   {
    "property": "buttonStyle",
-   "reason": "buttonStyle needs platform button-style projection; use a native button with authored CSS"
+   "reason": "native button appearance is supplied by authored CSS on the web"
   },
   {
    "property": "symbolEffectValue",
@@ -588,10 +580,6 @@
   {
    "property": "headEdited",
    "reason": "document metadata needs its supported head field projection"
-  },
-  {
-   "property": "contextPopover",
-   "reason": "contextPopover needs a context-menu presenter with anchoring, focus and dismissal; use a button and showModal"
   },
   {
    "property": "contextPreview",
@@ -646,10 +634,6 @@
    "reason": "the browser presents the author's header, not a platform navigation bar"
   },
   {
-   "property": "intersectMargin",
-   "reason": "this property needs host behaviour beyond an HTML attribute"
-  },
-  {
    "property": "menuPlacement",
    "reason": "desktop menu placement retains the ordinary button on the web"
   },
@@ -684,14 +668,6 @@
   {
    "property": "navigationInitialDetent",
    "reason": "this property needs host behaviour beyond an HTML attribute"
-  },
-  {
-   "property": "datetime",
-   "reason": "live time formatting needs locale, zone and scheduled updates; use text with formatted content"
-  },
-  {
-   "property": "timeFormat",
-   "reason": "live time formatting needs locale, zone and scheduled updates; use text with formatted content"
   },
   {
    "property": "start",
@@ -763,7 +739,7 @@
   },
   {
    "property": "keepMounted",
-   "reason": "this property needs host behaviour beyond an HTML attribute"
+   "reason": "windowed rows retain requested keys"
   },
   {
    "property": "menuKeys",
@@ -799,7 +775,7 @@
   },
   {
    "property": "menuOrder",
-   "reason": "menuOrder needs a menu controller; use authored dialog buttons"
+   "reason": "the browser keeps authored menu rows in document order"
   },
   {
    "property": "glassInteractive",
@@ -1464,6 +1440,18 @@
   "reference": "<div id=\"target\"><input autocorrect=\"a &amp; &lt; b\"></div>",
   "same": true
  },
+ "navigationPresentation=\"sample\"": {
+  "generated": "<div id=\"target\"><div navigationpresentation=\"sample\"></div></div>",
+  "live": "[{tag:'div',key:'n0'+k,attrs:{id:\"target\"},children:[{tag:'div',key:'n1'+k,attrs:{navigationpresentation:\"sample\"},children:[]}]}]",
+  "reference": "<div id=\"target\"><div navigationpresentation=\"sample\"></div></div>",
+  "same": true
+ },
+ "navigationPresentation=\"a & < b\"": {
+  "generated": "<div id=\"target\"><div navigationpresentation=\"a &amp; &lt; b\"></div></div>",
+  "live": "[{tag:'div',key:'n0'+k,attrs:{id:\"target\"},children:[{tag:'div',key:'n1'+k,attrs:{navigationpresentation:\"a & \\u003c b\"},children:[]}]}]",
+  "reference": "<div id=\"target\"><div navigationpresentation=\"a &amp; &lt; b\"></div></div>",
+  "same": true
+ },
  "closedby=\"any\"": {
   "generated": "<div id=\"target\"><dialog closedby=\"any\" style=\"position:absolute;\"></dialog></div>",
   "live": "[{tag:'div',key:'n0'+k,attrs:{id:\"target\"},children:[{tag:'dialog',key:'n1'+k,attrs:{closedby:\"any\",style:\"position:absolute;\"},children:[]}]}]",
@@ -1510,6 +1498,18 @@
   "generated": "<div id=\"target\"><button type=\"button\" command=\"show-popover\"></button></div>",
   "live": "[{tag:'div',key:'n0'+k,attrs:{id:\"target\"},children:[{tag:'button',key:'n1'+k,attrs:{command:\"show-popover\",type:\"button\"},children:[]}]}]",
   "reference": "<div id=\"target\"><button command=\"show-popover\" type=\"button\"></button></div>",
+  "same": true
+ },
+ "navigationDetent=\"sample\"": {
+  "generated": "<div id=\"target\"><div navigationdetent=\"sample\"></div></div>",
+  "live": "[{tag:'div',key:'n0'+k,attrs:{id:\"target\"},children:[{tag:'div',key:'n1'+k,attrs:{navigationdetent:\"sample\"},children:[]}]}]",
+  "reference": "<div id=\"target\"><div navigationdetent=\"sample\"></div></div>",
+  "same": true
+ },
+ "navigationDetent=\"a & < b\"": {
+  "generated": "<div id=\"target\"><div navigationdetent=\"a &amp; &lt; b\"></div></div>",
+  "live": "[{tag:'div',key:'n0'+k,attrs:{id:\"target\"},children:[{tag:'div',key:'n1'+k,attrs:{navigationdetent:\"a & \\u003c b\"},children:[]}]}]",
+  "reference": "<div id=\"target\"><div navigationdetent=\"a &amp; &lt; b\"></div></div>",
   "same": true
  },
  "accessibilityOrientation=\"sample\"": {
@@ -2322,6 +2322,18 @@
   "reference": "<div id=\"target\"><div title=\"a &amp; &lt; b\"></div></div>",
   "same": true
  },
+ "contextPopover=\"sample\"": {
+  "generated": "<div id=\"target\"><div data-exact-context=\"sample\"></div></div>",
+  "live": "[{tag:'div',key:'n0'+k,attrs:{id:\"target\"},children:[{tag:'div',key:'n1'+k,attrs:{'data-exact-context':\"sample\"},children:[]}]}]",
+  "reference": "<div id=\"target\"><div data-exact-context=\"sample\"></div></div>",
+  "same": true
+ },
+ "contextPopover=\"a & < b\"": {
+  "generated": "<div id=\"target\"><div data-exact-context=\"a &amp; &lt; b\"></div></div>",
+  "live": "[{tag:'div',key:'n0'+k,attrs:{id:\"target\"},children:[{tag:'div',key:'n1'+k,attrs:{'data-exact-context':\"a & \\u003c b\"},children:[]}]}]",
+  "reference": "<div id=\"target\"><div data-exact-context=\"a &amp; &lt; b\"></div></div>",
+  "same": true
+ },
  "accessibilityCurrent=\"sample\"": {
   "generated": "<div id=\"target\"><div aria-current=\"sample\"></div></div>",
   "live": "[{tag:'div',key:'n0'+k,attrs:{id:\"target\"},children:[{tag:'div',key:'n1'+k,attrs:{'aria-current':\"sample\"},children:[]}]}]",
@@ -2388,6 +2400,18 @@
   "reference": "<div id=\"target\"><div aria-valuemax=\"25\"></div></div>",
   "same": true
  },
+ "intersectMargin=\"sample\"": {
+  "generated": "<div id=\"target\"><div data-exact-intersect-margin=\"sample\"></div></div>",
+  "live": "[{tag:'div',key:'n0'+k,attrs:{id:\"target\"},children:[{tag:'div',key:'n1'+k,attrs:{'data-exact-intersect-margin':\"sample\"},children:[]}]}]",
+  "reference": "<div id=\"target\"><div data-exact-intersect-margin=\"sample\"></div></div>",
+  "same": true
+ },
+ "intersectMargin=\"a & < b\"": {
+  "generated": "<div id=\"target\"><div data-exact-intersect-margin=\"a &amp; &lt; b\"></div></div>",
+  "live": "[{tag:'div',key:'n0'+k,attrs:{id:\"target\"},children:[{tag:'div',key:'n1'+k,attrs:{'data-exact-intersect-margin':\"a & \\u003c b\"},children:[]}]}]",
+  "reference": "<div id=\"target\"><div data-exact-intersect-margin=\"a &amp; &lt; b\"></div></div>",
+  "same": true
+ },
  "accessibilityAtomic=true": {
   "generated": "<div id=\"target\"><div aria-atomic=\"true\"></div></div>",
   "live": "[{tag:'div',key:'n0'+k,attrs:{id:\"target\"},children:[{tag:'div',key:'n1'+k,attrs:{'aria-atomic':true},children:[]}]}]",
@@ -2398,6 +2422,24 @@
   "generated": "<div id=\"target\"><div aria-atomic=\"false\"></div></div>",
   "live": "[{tag:'div',key:'n0'+k,attrs:{id:\"target\"},children:[{tag:'div',key:'n1'+k,attrs:{'aria-atomic':false},children:[]}]}]",
   "reference": "<div id=\"target\"><div aria-atomic=\"false\"></div></div>",
+  "same": true
+ },
+ "datetime=2": {
+  "generated": "<div id=\"target\"><time data-exact-epoch=\"2\"></time></div>",
+  "live": "[{tag:'div',key:'n0'+k,attrs:{id:\"target\"},children:[{tag:'time',key:'n1'+k,attrs:{'data-exact-epoch':2},children:[]}]}]",
+  "reference": "<div id=\"target\"><time data-exact-epoch=\"2\"></time></div>",
+  "same": true
+ },
+ "datetime=0": {
+  "generated": "<div id=\"target\"><time data-exact-epoch=\"0\"></time></div>",
+  "live": "[{tag:'div',key:'n0'+k,attrs:{id:\"target\"},children:[{tag:'time',key:'n1'+k,attrs:{'data-exact-epoch':0},children:[]}]}]",
+  "reference": "<div id=\"target\"><time data-exact-epoch=\"0\"></time></div>",
+  "same": true
+ },
+ "timeFormat=\"date-short\"": {
+  "generated": "<div id=\"target\"><time data-exact-epoch=\"0\" data-exact-time=\"date-short\"></time></div>",
+  "live": "[{tag:'div',key:'n0'+k,attrs:{id:\"target\"},children:[{tag:'time',key:'n1'+k,attrs:{'data-exact-epoch':0,'data-exact-time':\"date-short\"},children:[]}]}]",
+  "reference": "<div id=\"target\"><time data-exact-time=\"date-short\" data-exact-epoch=\"0\"></time></div>",
   "same": true
  },
  "accessibilitySort=\"sample\"": {

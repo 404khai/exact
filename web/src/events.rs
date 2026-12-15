@@ -5,7 +5,10 @@ pub(crate) enum Carried {
     None,
     Text,
     Control,
+    Selection,
+    Select,
     Checked,
+    Files,
     Number,
     Key,
     Hover,
@@ -26,6 +29,9 @@ pub(crate) enum Carried {
     ImageError,
     MediaError,
     MediaFullscreen,
+    Toggle,
+    Mouse,
+    Focus,
     Message,
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -62,7 +68,7 @@ pub(crate) enum Disposition {
 pub(crate) const fn disposition(kind: EventKind) -> Disposition {
     use EventKind as E;
     match kind {
-        E::Press => Disposition::Lowered(Lowered { dom: "click", inline: true, carried: Carried::None, attachment: Attachment::Listener }),
+        E::Press => Disposition::Lowered(Lowered { dom: "click", inline: true, carried: Carried::Mouse, attachment: Attachment::Listener }),
         E::Change => Disposition::Lowered(Lowered { dom: "change", inline: false, carried: Carried::Control, attachment: Attachment::Listener }),
         E::Hover => Disposition::Lowered(Lowered { dom: "pointerenter", inline: false, carried: Carried::Hover, attachment: Attachment::Hover }),
         E::Focus => Disposition::Lowered(Lowered { dom: "focus", inline: false, carried: Carried::None, attachment: Attachment::Listener }),
@@ -98,7 +104,7 @@ pub(crate) const fn disposition(kind: EventKind) -> Disposition {
         E::Canplay => Disposition::Lowered(Lowered { dom: "canplay", inline: false, carried: Carried::None, attachment: Attachment::Listener }),
         E::Pancancel => Disposition::Lowered(Lowered { dom: "pancancel", inline: false, carried: Carried::None, attachment: Attachment::LayoutPan }),
         E::Pan => Disposition::Lowered(Lowered { dom: "pan", inline: false, carried: Carried::PanRelease, attachment: Attachment::LayoutPan }),
-        E::Select => Disposition::Refused("select needs its own web delivery mechanism"),
+        E::Select => Disposition::Lowered(Lowered { dom: "select", inline: false, carried: Carried::Select, attachment: Attachment::Listener }),
         E::Refresh => Disposition::Refused("refresh needs its own web delivery mechanism"),
         E::Input => Disposition::Lowered(Lowered { dom: "input", inline: true, carried: Carried::Text, attachment: Attachment::Listener }),
         E::Cancel => Disposition::Lowered(Lowered { dom: "cancel", inline: false, carried: Carried::None, attachment: Attachment::Listener }),
@@ -109,7 +115,7 @@ pub(crate) const fn disposition(kind: EventKind) -> Disposition {
         E::Copy => Disposition::Refused("copy needs its own web delivery mechanism"),
         E::Cut => Disposition::Refused("cut needs its own web delivery mechanism"),
         E::Paste => Disposition::Refused("paste needs its own web delivery mechanism"),
-        E::Selectionchange => Disposition::Refused("selectionchange needs its own web delivery mechanism"),
+        E::Selectionchange => Disposition::Lowered(Lowered { dom: "selectionchange", inline: false, carried: Carried::Selection, attachment: Attachment::Listener }),
         E::Beforeunload => Disposition::Refused("beforeunload needs its own web delivery mechanism"),
         E::Wheel => Disposition::Lowered(Lowered { dom: "wheel", inline: false, carried: Carried::Wheel, attachment: Attachment::Listener }),
         E::Drop => Disposition::Refused("drop needs its own web delivery mechanism"),
@@ -124,12 +130,12 @@ pub(crate) const fn disposition(kind: EventKind) -> Disposition {
         E::Keyup => Disposition::Lowered(Lowered { dom: "keyup", inline: false, carried: Carried::Key, attachment: Attachment::Listener }),
         E::Keycapture => Disposition::Lowered(Lowered { dom: "keydown", inline: false, carried: Carried::Key, attachment: Attachment::Capture }),
         E::Intersect => Disposition::Lowered(Lowered { dom: "intersect", inline: false, carried: Carried::Intersection, attachment: Attachment::Intersection }),
-        E::Focusin => Disposition::Lowered(Lowered { dom: "focusin", inline: false, carried: Carried::None, attachment: Attachment::Listener }),
-        E::Focusout => Disposition::Lowered(Lowered { dom: "focusout", inline: false, carried: Carried::None, attachment: Attachment::Listener }),
+        E::Focusin => Disposition::Lowered(Lowered { dom: "focusin", inline: false, carried: Carried::Focus, attachment: Attachment::Listener }),
+        E::Focusout => Disposition::Lowered(Lowered { dom: "focusout", inline: false, carried: Carried::Focus, attachment: Attachment::Listener }),
         E::Close => Disposition::Lowered(Lowered { dom: "close", inline: false, carried: Carried::None, attachment: Attachment::Listener }),
-        E::Toggle => Disposition::Refused("toggle needs its own web delivery mechanism"),
+        E::Toggle => Disposition::Lowered(Lowered { dom: "toggle", inline: false, carried: Carried::Toggle, attachment: Attachment::Listener }),
         E::Keyboardgeometrychange => Disposition::Refused("keyboardgeometrychange requires a host keyboard geometry source"),
-        E::Scrollend => Disposition::Refused("scrollend needs its own web delivery mechanism"),
+        E::Scrollend => Disposition::Lowered(Lowered { dom: "scrollend", inline: false, carried: Carried::None, attachment: Attachment::Listener }),
         E::Beforeinput => Disposition::Refused("beforeinput needs its own web delivery mechanism"),
         E::Midimessage => Disposition::Refused("midimessage needs its own web delivery mechanism"),
         E::Dragstart | E::Dragend => Disposition::Refused("dragstart and dragend need a web transfer source"),
@@ -179,6 +185,7 @@ pub(crate) fn on_control(mut row: Lowered, kind: &str) -> Lowered {
     if matches!(row.carried, Carried::Text | Carried::Control) {
         row.carried = match kind {
             "checkbox" => Carried::Checked,
+            "file" => Carried::Files,
             "range" => Carried::Number,
             _ => Carried::Text,
         };
@@ -210,13 +217,19 @@ pub(crate) fn arguments(
     count: usize,
     window: bool,
 ) -> Result<Vec<&'static str>, String> {
+    const INPUT_DETAIL: &str = "e.selection??((v,t)=>[e.target.value??t.value,!!(e.target.checked??t.checked),t.selectionStart??0,t.selectionEnd??0,t.selectionDirection??'none',v.inputType??'',v.data??null,!!v.cancelable,!!(v.isComposing||t.composing||t._eventComposing)])(e.raw??e,e.field??e.target)";
+    if count == 1 && matches!(row.carried, Carried::Select | Carried::Selection) {
+        return Ok(vec![INPUT_DETAIL]);
+    }
     let values: &[&str] = match row.carried {
+        Carried::Selection | Carried::Select => &[],
         Carried::None => &[],
         Carried::Location => &["e.location"],
-        Carried::Text => &[crate::control_emission::PAYLOAD],
-        Carried::Checked => &[crate::control_emission::CHECKED],
-        Carried::Number => &[crate::control_emission::NUMBER],
-        Carried::Control => &[crate::control_emission::CONTROL],
+        Carried::Text => &[crate::control_emission::PAYLOAD, INPUT_DETAIL],
+        Carried::Files => &["$appMod.pickFiles(e.target.files).map(f=>[f.path,f.name,f.type,f.size,f.width??null,f.height??null,f.duration??null])"],
+        Carried::Checked => &[crate::control_emission::CHECKED, INPUT_DETAIL],
+        Carried::Number => &[crate::control_emission::NUMBER, INPUT_DETAIL],
+        Carried::Control => &[crate::control_emission::CONTROL, INPUT_DETAIL],
         Carried::Key => &[
             "e.key",
             "[e.key,e.shiftKey,e.ctrlKey,e.altKey,e.metaKey,e.code,e.repeat,e.isComposing]",
@@ -241,6 +254,9 @@ pub(crate) fn arguments(
         Carried::ImageError => &["'error'"],
         Carried::MediaError => &["e.message??e.mediaError??mediaErrorCode(e.target)"],
         Carried::MediaFullscreen => &["document.fullscreenElement===e.target"],
+        Carried::Mouse => &["[!!e.shiftKey,!!e.ctrlKey,!!e.altKey,!!e.metaKey,e.clientX??0,e.clientY??0]"],
+        Carried::Focus => &["[e.target.id??'',e.relatedTarget?.id||null]"],
+        Carried::Toggle => &["[e.oldState,e.newState]"],
         Carried::Message => &["e.data==null?'':String(e.data)"],
         Carried::Pointer => &["pointerPayload(e)"],
         Carried::Wheel => &["wheelPayload(e)"],
@@ -291,6 +307,8 @@ pub(crate) fn extended_events(
             matches!(
                 event,
                 EventKind::Submit
+                    | EventKind::Select
+                    | EventKind::Selectionchange
                     | EventKind::Wheel
                     | EventKind::Resize
                     | EventKind::Pointerdown
@@ -608,11 +626,19 @@ fn runtime_for(
         }
         out.push_str(INPUT_END);
     }
+    if kinds.contains(&EventKind::Selectionchange) || kinds.contains(&EventKind::Select) {
+        removal.push_str(include_str!("selection.js"));
+        out.push_str("if(row.event[0]==='selectionchange'||row.event[0]==='select'){attachSelection(n,row.event[0],run);return;}");
+    }
     if resize {
         out.push_str("if(row.event[1]==='Resize'){observeElement(n,run);return;}");
     }
     if kinds.contains(&EventKind::Close) {
         out.push_str("if(row.event[0]==='close'){n.addEventListener('close',e=>{if(e.target===n&&!n.open)run(e)});return;}");
+    }
+    if kinds.contains(&EventKind::Scrollend) {
+        // Deliver the last coalesced scroll offset before the end event.
+        out.push_str("if(row.event[0]==='scrollend'){n.addEventListener('scrollend',e=>requestAnimationFrame(()=>run(e)));return;}");
     }
     if rows.iter().any(|r| r.attachment == Attachment::Frame) {
         out.push_str("if(row.event[1]==='Frame'){");

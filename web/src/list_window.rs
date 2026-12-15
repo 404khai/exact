@@ -15,6 +15,8 @@ pub(crate) struct Window {
     pub document: bool,
     pub measured: bool,
     pub pins: bool,
+    keep: Option<exact_plan::Code>,
+    estimate: Option<exact_plan::Code>,
     pub end: bool,
     pub start: bool,
     pub scroll: bool,
@@ -35,8 +37,21 @@ impl Window {
         count.min(visible.saturating_add(1))
     }
 
-    pub fn row_fields(self, plan: &Plan) -> String {
-        let mut fields = format!(",windowPitch:{}", self.pitch);
+    pub fn row_fields(self, plan: &Plan, scope: &crate::expr::Scope) -> Result<String, String> {
+        let mut fields = if let Some(code) = self.estimate {
+            format!(
+                ",windowPitch:Math.max(1,{}||32)",
+                crate::expr::lower(plan, code, scope)?
+            )
+        } else {
+            format!(",windowPitch:{}", self.pitch)
+        };
+        if let Some(code) = self.keep {
+            fields.push_str(&format!(
+                ",windowKeep:{}",
+                crate::expr::lower(plan, code, scope)?
+            ));
+        }
         let mixed = |fact: fn(&Window) -> bool| windows(plan).values().any(|w| !fact(w));
         for (selected, property) in [
             (
@@ -64,7 +79,7 @@ impl Window {
                 fields.push_str(property);
             }
         }
-        fields
+        Ok(fields)
     }
 }
 
@@ -138,16 +153,9 @@ fn admit(plan: &Plan, id: NodesId, node: &NodesRow) -> Option<Window> {
             && style(node, Display).as_ref().and_then(Value::as_str) != Some("block")
         || plan.nodes_at(Some(id), node.arm).next().is_some()
         || !in_flow(node)
-        || [
-            RowGap,
-            PaddingTop,
-            PaddingBottom,
-            BorderWidthTop,
-            BorderWidthBottom,
-            ScrollSnapType,
-        ]
-        .into_iter()
-        .any(|s| has_style(node, s))
+        || [RowGap, BorderWidthTop, BorderWidthBottom, ScrollSnapType]
+            .into_iter()
+            .any(|s| has_style(node, s))
     {
         return None;
     }
@@ -239,20 +247,21 @@ fn admit(plan: &Plan, id: NodesId, node: &NodesRow) -> Option<Window> {
     } else if has_style(node, MaxHeight) || flex_port && has_style(node, Height) && port.is_none() {
         return None;
     }
-    let pitch = match fixed {
-        Some(pitch) => pitch,
-        None if binding(
-            plan,
-            node,
-            BindingKind::Prop,
-            PropId::EstimatedItemHeight as u16,
-        )
-        .is_none() =>
-        {
-            32.0
-        }
-        None => positive(prop(node, PropId::EstimatedItemHeight)?)?,
+    let keep = binding(plan, node, BindingKind::Prop, PropId::KeepMounted as u16).map(|b| b.expr);
+    let estimate = binding(
+        plan,
+        node,
+        BindingKind::Prop,
+        PropId::EstimatedItemHeight as u16,
+    );
+    let pitch = match (fixed, estimate.and_then(constant)) {
+        (Some(n), _) => n,
+        (None, Some(value)) => positive(value)?,
+        _ => 32.0,
     };
+    let estimate = estimate
+        .filter(|&b| fixed.is_none() && constant(b).is_none())
+        .map(|b| b.expr);
     let start = node
         .handlers
         .iter()
@@ -312,7 +321,10 @@ fn admit(plan: &Plan, id: NodesId, node: &NodesRow) -> Option<Window> {
         port,
         document,
         measured: fixed.is_none(),
-        pins: can_pin(plan, &row)
+        keep,
+        estimate,
+        pins: keep.is_some()
+            || can_pin(plan, &row)
             || descendants(plan, parent, row.arm, 0, &|node, _| can_pin(plan, node)),
         start,
         scroll,
@@ -411,6 +423,13 @@ pub(crate) fn contains_region(plan: &Plan, id: usize) -> bool {
 
 pub(crate) fn owns_intersection(plan: &Plan, node: &NodesRow) -> bool {
     contains(plan, node.parent, node.arm, true, false)
+        || binding(
+            plan,
+            node,
+            BindingKind::Prop,
+            PropId::IntersectMargin as u16,
+        )
+        .is_some()
 }
 
 pub(crate) fn contains_node(plan: &Plan, node: &NodesRow) -> bool {
@@ -584,6 +603,8 @@ pub(crate) struct Selection {
     measured_document: bool,
     measured_element: bool,
     pins: bool,
+    keep: bool,
+    resize_pitch: bool,
     unpinned: bool,
     pub reach: bool,
     pub measured_reach: bool,
@@ -613,6 +634,8 @@ impl Selection {
         self.measured_document |= other.measured_document;
         self.measured_element |= other.measured_element;
         self.pins |= other.pins;
+        self.keep |= other.keep;
+        self.resize_pitch |= other.resize_pitch;
         self.unpinned |= other.unpinned;
         self.reach |= other.reach;
         self.measured_reach |= other.measured_reach;
@@ -643,6 +666,8 @@ impl Selection {
         self.measured_document |= window.measured && window.document;
         self.measured_element |= window.measured && !window.document;
         self.pins |= window.pins;
+        self.keep |= window.keep.is_some();
+        self.resize_pitch |= window.estimate.is_some();
         self.unpinned |= !window.pins;
         if window.start || window.end {
             let previous = self.margin.and_then(EdgeMargin::uniform);
@@ -867,6 +892,10 @@ pub(crate) fn runtime(
     let mut source = crate::control_emission::parts(
         include_str!("list-window.js"),
         &[
+            ("check-pitch",if selection.resize_pitch {"state.nextPitch=pitch;if(state.next===rows&&pitch!==state.pitch)state.queue();"}else{""}),
+            ("declared-pins", if selection.keep {"if(row.windowKeep)windowKeep(state,rows,row.windowKeep);"} else {""}),
+            ("deliver-pins", if selection.keep {"if(state.requestPins)windowBand(node,state);"} else {""}),
+            ("include-pins", if selection.keep {"for(const i of state.authoredPins||[])if((i<first||i>=end)&&!pins.includes(i))pins.push(i);state.requestPins=false;"}else{""}),
             ("height-holder", keep("const windowHeights=new Map();")),
             ("reuse-heights", keep("if(state.reuse){state.reuse=0;state.revise(rows);}")),
             ("keep-leading", &if kept {
@@ -1072,12 +1101,12 @@ pub(crate) fn runtime(
                     focus(listen_pins).to_owned()
                 },
             ),
-            ("enter-band", if selection.edge_margin { "const enter=" }
+            ("enter-band", if selection.edge_margin || selection.keep { "const enter=" }
                 else { "windowOutside(first,end,state.first,state.end," }),
-            ("finish-band", if selection.edge_margin {
+            ("finish-band", if selection.edge_margin || selection.keep {
                 ";windowOutside(first,end,state.first,state.end,enter);for(const i of pins)enter(i);"
             } else { ");" }),
-            ("order-leading-pin", if selection.start {
+            ("order-leading-pin", if selection.keep {"if(i<first&&!next)next=slots.get(first)||null;"} else if selection.start {
                 margin("if(i<first&&!next)next=slots.get(first)||null;")
             } else { "" }),
             ("same-pins", pins("&&pins.join()===state.pins?.join()")),
@@ -1112,10 +1141,11 @@ pub(crate) fn runtime(
     for (selected, runtime) in [
         (baked, include_str!("list-window-baked.js")),
         (
-            baked || selection.scroll,
+            baked || selection.scroll || selection.keep,
             include_str!("list-window-item.js"),
         ),
         (selection.scroll, include_str!("list-window-scroll.js")),
+        (selection.keep, include_str!("list-window-keep.js")),
         (intersection, include_str!("list-window-intersection.js")),
     ] {
         if selected {
@@ -1228,6 +1258,8 @@ pub(crate) fn runtime(
         let extent = crate::control_emission::parts(
             include_str!("list-window-measured.js"),
             &[
+                ("pitch-binding", if selection.resize_pitch {"let"}else{"const"}),
+                ("apply-pitch",if selection.resize_pitch {"if(state.nextPitch&&pitch!==state.nextPitch){pitch=state.pitch=state.nextPitch;invalid=true;}"}else{""}),
                 (
                     "height-table",
                     keep(concat!(

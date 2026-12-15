@@ -909,6 +909,7 @@ fn build_wrapper_file(
                 },
             };
             host.actions.push(Action {
+                snapshot: false,
                 name: p.name.clone(),
                 params,
                 requires: Vec::new(),

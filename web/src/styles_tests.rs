@@ -85,6 +85,8 @@ fn values(id: StyleId, printer: Printer) -> Vec<(String, String)> {
         Fill | Stroke | StopColor | FloodColor | LightingColor => {
             return quoted(&["red", "#008000", "currentcolor", "none"])
         }
+        PositionArea => return quoted(&["bottom span-right", "top span-all"]),
+        PositionTryFallbacks => return quoted(&["flip-block", "flip-inline, flip-block"]),
         Animation => return quoted(&["none", "probe 1s linear paused"]),
         ClipPath => {
             return quoted(&[
@@ -101,7 +103,7 @@ fn values(id: StyleId, printer: Printer) -> Vec<(String, String)> {
         Filter => return quoted(&["none", "blur(2px)", "contrast(1.5) saturate(0.5)"]),
         Rotate => return quoted(&["none", "0deg", "45deg", "x 30deg", "1 2 3 20deg"]),
         BackdropFilter => return quoted(&["none", "blur(4px)", "saturate(1.5) blur(2px)"]),
-        BackgroundImage => return pairs(&[
+        BackgroundImage | MaskImage => return pairs(&[
             (
                 "\"linear-gradient(to right, white, black)\"",
                 "linear-gradient(90deg, white 0%, black 100%)",
@@ -307,6 +309,9 @@ pub(crate) fn lower(cases: &[Case]) -> (Vec<Outcome>, String) {
                 let tag = match case.style {
                     StyleId::FieldSizing | StyleId::CaretColor => "input aria-label=\"Field\"",
                     StyleId::Zoom => "iframe",
+                    StyleId::PositionArea | StyleId::PositionTryFallbacks => {
+                        "view popover=\"auto\""
+                    }
                     StyleId::VerticalAlign | StyleId::BaselineShift => "image \"/image.svg\"",
                     StyleId::BorderSpacing => "table",
                     StyleId::TextBoxTrim => "text \"Ag gA\"",

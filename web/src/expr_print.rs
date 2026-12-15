@@ -31,7 +31,33 @@ pub(crate) fn print(form: &str, args: &[impl AsRef<str>]) -> String {
 }
 
 pub(crate) fn conditional(condition: &str, yes: &str, no: &str) -> String {
+    // A short-circuit branch keeps its left operand on the stack. Printing
+    // that operand twice doubles the script at each link in a chain.
+    // Keep the established spelling for a single test. Fold a conjunction
+    // when its operand already contains a branch.
+    if condition == no && (no.contains('?') || no.contains("||") || no.contains("&&")) {
+        return format!("({no}&&{yes})");
+    }
+    if condition
+        .strip_prefix("(!")
+        .and_then(|s| s.strip_suffix(')'))
+        == Some(no)
+    {
+        return format!("({no}||{yes})");
+    }
     format!("({condition}?{yes}:{no})")
+}
+
+#[test]
+fn short_circuit_chains_print_each_operand_once() {
+    let mut js = "(start)".to_owned();
+    for _ in 0..6 {
+        js = conditional(&format!("(!{js})"), "allow", &js);
+        js = conditional(&js, "ready", &js);
+    }
+    assert_eq!(js.matches("start").count(), 1);
+    assert_eq!(js.matches("||").count(), 6);
+    assert_eq!(js.matches("&&").count(), 6);
 }
 
 pub(crate) fn primitive_arity(op: Opcode) -> Option<usize> {
@@ -274,7 +300,22 @@ pub(super) fn can_refuse(plan: &Plan, instruction: &Instruction) -> bool {
     }
 }
 
-pub(crate) fn page_read(op: Opcode, id: u32) -> Option<String> {
+pub(super) fn has_current(plan: &Plan, id: exact_plan::ResourcesId) -> bool {
+    let row = plan.resource(id);
+    crate::resource::sources::platform(plan, row)
+        || plan.facts.app_module.has_owned_sources()
+            && row.each.is_empty()
+            && crate::app_data::esm::resource(plan, row)
+}
+
+pub(crate) fn page_read(plan: &Plan, op: Opcode, id: u32) -> Option<String> {
+    if op == Opcode::CurrentResource
+        && crate::resource::sources::platform(plan, plan.resource(exact_plan::ResourcesId(id)))
+    {
+        return Some(format!(
+            "(resources[{id}].enabled&&resources[{id}].platform.sequence>0)"
+        ));
+    }
     let field = match op {
         Opcode::CurrentResource => "current",
         Opcode::HasMoreResource => "hasMore",
@@ -448,6 +489,14 @@ pub(super) fn call(
                 option,
                 ..entry(print(form, &args), !option && !lists.contains(&f))
             })
+        }
+        Disposition::Elsewhere(_) if f == Stdlib::FormatDate => {
+            Helper::Date.require(plan);
+            Ok(entry(print("$date({0},{1},{2})", &args), true))
+        }
+        Disposition::Elsewhere(_) if f == Stdlib::QuerySelectorAll => {
+            Helper::SelectIds.require(plan);
+            Ok(entry(print("$selectIds(r,{0})", &args), false))
         }
         Disposition::Elsewhere(_) if plan.router.is_some() && f != Stdlib::PerformanceNow => {
             let mut args = args.into_iter().map(|a| a.js).collect();

@@ -10,6 +10,11 @@ Promise.resolve().then(()=>WebAssembly.instantiate(Uint8Array.from(atob('/*reade
   .then(({instance})=>{
     if(hidden)return;
     liveReader=instance.exports;
+    /*editor{*/const field=document.activeElement;
+    if(field?.hasAttribute('data-exact-editor')){
+      field.dispatchEvent(new Event('select'));
+      if(field===document.activeElement)field.dispatchEvent(new Event('selectionchange'));
+    }/*}else{*//*}editor*/
     if(turn(()=>{})!=='Accepted')readerUnavailable();
   }).catch(readerUnavailable);
 // The keyed element owns its current source and rendered result. Removing
@@ -19,6 +24,7 @@ function patchMarkdown(node,{text,key}){
   const children=liveReader&&liveMarkdown(text,key);
   node._markdown=liveReader?text:undefined;
   node._text=null;
+  /*editor{*/node._ranges=children?.map(p=>[p.text.length,...p.range]);/*}else{*//*}editor*/
   if(children){
     if(!node.firstElementChild)node.textContent='';
     patch(node,children);
@@ -42,6 +48,8 @@ function liveMarkdown(text,key){
         const flags=view.getUint8(pos),weight=view.getUint16(pos+1,true);
         const scale=view.getFloat32(pos+3,true),len=view.getUint32(pos+7,true);
         pos+=11;
+        /*editor{*/const a=view.getInt32(pos,true),b=view.getInt32(pos+4,true);
+        pos+=8;/*}else{*//*}editor*/
         let style='white-space:pre-wrap;';
         if(weight)style+='font-weight:'+weight+';';
         if(scale!==1)style+='font-size:'+scale+'em;';
@@ -49,7 +57,7 @@ function liveMarkdown(text,key){
         if(flags&2)style+='font-family:monospace;';
         if(flags&4)style+='text-decoration:line-through;';
         children.push({tag:'span',key:'m'+children.length+'-'+key,attrs:{style},
-          text:decode.decode(new Uint8Array(view.buffer,start+pos,len))});
+          /*editor{*/range:a<0?[]:[a,b],/*}else{*//*}editor*/text:decode.decode(new Uint8Array(view.buffer,start+pos,len))});
         pos+=len;
       }
       return children;

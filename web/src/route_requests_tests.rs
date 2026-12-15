@@ -587,17 +587,10 @@ fn apps_shop_emits_web_launch_script_and_preconnect_while_hello_emits_zero() {
     assert!(hello_launch.preconnect.is_empty());
 }
 
-/// Launch-script `Term::Query` lowering uses `indexOf('?')` and `indexOf('=')` so query values
-/// containing `?` or `=` survive intact (LLP 1245 Wave 2).
 #[test]
-fn query_term_lowering_preserves_embedded_question_and_equals() {
-    let emitted = js(&Term::Query("token".into()));
-    assert!(
-        emitted.contains("indexOf('?')") && emitted.contains("indexOf('=')"),
-        "expected indexOf-based query parser, got: {emitted}"
-    );
-    assert!(
-        !emitted.contains("split('?')") && !emitted.contains("split('=')"),
-        "must not truncate query at second ? or =: {emitted}"
+fn launch_queries_use_the_same_decoder_as_route_reads() {
+    assert_eq!(
+        js(&Term::Query("token".into())),
+        crate::routes::query_param("routeTop()", "\"token\"")
     );
 }

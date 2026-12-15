@@ -1,0 +1,293 @@
+import { test, expect } from 'bun:test';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+
+export function registerPublications(build, visit, read) {
+  for (const dev of [false,true]) {
+    test(`declared settings survive publication and import each typed value once (${dev ? 'development' : 'release'})`, async () => {
+      const source = `component App:
+  state maximum = 2 persist
+  state factor = 1 persist
+  state selected = "empty" persist
+  action choose:
+    selected = "one"
+    factor = 0.5
+  action increase:
+    maximum = 3
+  view:
+    column:
+      text maximum.toString() testId="maximum"
+      text factor.toString() testId="factor"
+      text selected testId="selected"
+      button "Choose" press=choose
+      button "Increase" press=increase
+`;
+      const old = 'vfx-editor:renderScale';
+      const settings = {
+        namespace:'dev.exact.editor', version:1,
+        slots:{selected:{scope:'window',from:[{key:'old:selected'}]},maximum:{from:[{key:old,path:['max']}]},factor:{from:[{key:'editor:bad'}, {key:old,path:['factor']}]}}
+      };
+      const buildPage = (tag, id, config, cosmetic = '') => {
+        const manifest = {name:'Editor',app:{id,name:'Editor'},web_settings:config};
+        const {result,out} = build(`settings-${dev}-${tag}`, source + cosmetic, dev, {'app.json':JSON.stringify(manifest)});
+        expect(result.exitCode,result.stdout.toString()).toBe(0);
+        return readFileSync(join(out,'index.html'),'utf8');
+      };
+      const first=buildPage('first','dev.exact.studio',settings);
+      const rebuilt=buildPage('rebuild','dev.exact.studio',settings,'      text "Help"\n');
+      const peer=buildPage('peer','dev.exact.game',{...settings,slots:{maximum:{},factor:{}}});
+      expect(peer).not.toContain('Object.hasOwn(item');
+      const unrelated=buildPage('other','dev.exact.other',{version:1,slots:{factor:{}}});
+      const pages=new Map([['/other',unrelated],['/game',peer],['/rebuild',rebuilt]]);
+      await visit(first, async (page, url) => {
+        await page.goto(new URL('/seed',url).href);
+        await page.evaluate(old=>{
+          localStorage.setItem(old,JSON.stringify({max:1,factor:0.75}));
+          localStorage.setItem('editor:bad','{');
+          localStorage.setItem('old:selected',JSON.stringify('shared'));
+          sessionStorage.setItem('old:selected',JSON.stringify('tab'));
+          localStorage.setItem('untouched','sentinel');
+        },old);
+        await page.goto(url.href);
+        expect(await read(page,'maximum')).toBe('1');
+        expect(await read(page,'selected')).toBe('tab');
+        expect(await read(page,'factor')).toBe('0.75');
+        await page.evaluate(old=>localStorage.setItem(old,JSON.stringify({max:9,factor:0.9})),old);
+        await page.reload();
+        expect(await read(page,'factor')).toBe('0.75');
+        const stale=await page.context().newPage();
+        await stale.goto(new URL('/game',url).href);
+        expect(await read(stale,'factor')).toBe('0.75');
+        await page.getByRole('button',{name:'Choose'}).click();
+        await stale.getByRole('button',{name:'Increase'}).click();
+        await page.reload();
+        expect(await read(page,'selected')).toBe('one');
+        await stale.goto(url.href);
+        expect(await read(stale,'selected')).toBe('empty');
+        expect(await stale.evaluate(()=>localStorage.getItem('exact:settings:dev.exact.editor:1:selected'))).toBeNull();
+        await stale.addInitScript(()=>Object.defineProperty(window,'sessionStorage',{get(){throw new DOMException('storage unavailable','SecurityError')}}));
+        await stale.reload();
+        expect(await read(stale,'selected')).toBe('empty');
+        await stale.close();
+        for (const route of ['/rebuild','/game']) {
+          await page.goto(new URL(route,url).href);
+          expect(await read(page,'factor')).toBe('0.5');
+          expect(await read(page,'maximum')).toBe('3');
+        }
+        await page.goto(new URL('/other',url).href);
+        expect(await read(page,'factor')).toBe('1');
+        expect(await page.evaluate(()=>localStorage.getItem('untouched'))).toBe('sentinel');
+        await page.evaluate(old=>{
+          localStorage.clear();
+          localStorage.setItem(old,JSON.stringify({max:'wrong',factor:0.25}));
+        },old);
+        await page.goto(url.href);
+        expect(await read(page,'maximum')).toBe('2');
+        expect(await read(page,'factor')).toBe('0.25');
+        await page.addInitScript(()=>Object.defineProperty(window,'localStorage',{get(){throw new DOMException('storage unavailable','SecurityError')}}));
+        await page.reload();
+        expect(await read(page,'factor')).toBe('1');
+        await page.getByRole('button',{name:'Choose'}).click();
+        expect(await read(page,'factor')).toBe('0.5');
+      }, path => path==='/seed' ? new Response('<html></html>',{headers:{'content-type':'text/html'}}) : pages.has(path) ? new Response(pages.get(path),{headers:{'content-type':'text/html'}}) : undefined);
+    });
+    test(`an unfocused client shell sends keys to its route host (dev=${dev})`, async () => {
+      const source = `routes nav:
+  home "/"
+    item "/items/:id"
+component App:
+  state last = ""
+  action follow(url: string):
+    nav = go(nav, url)
+  action capture(k: string, event: KeyboardEvent):
+    if k == "Escape":
+      stopPropagation()
+  action write(k: string, event: KeyboardEvent):
+    last = last + k
+  action choose:
+    last = "selected"
+  view:
+    main navigationKey=top(nav).id.toString() navigate=follow keycapture=capture keydown=write:
+      text last testId="keys"
+      button "Focus"
+      link href="/items/1" press=choose:
+        text "Select"
+`;
+      const manifest = {name:'Keys',app:{id:'dev.exact.keys',name:'Keys'},web_routes:{client_shell:true}};
+      const {result,out} = build(`shell-keys-${dev}`, source, dev, {'app.json':JSON.stringify(manifest)});
+      expect(result.exitCode,result.stdout.toString()).toBe(0);
+      await visit(readFileSync(join(out,'index.html'),'utf8'), async (page,url) => {
+        await page.goto(url.href);
+        await page.keyboard.press('w');
+        await page.keyboard.press('Escape');
+        await page.getByRole('button').focus();
+        await page.keyboard.press('z');
+        expect(await read(page,'keys')).toBe('wz');
+        await page.getByRole('link', {name:'Select'}).click();
+        expect(await read(page,'keys')).toBe('selected');
+        expect(page.url()).toBe(url.href);
+      }, path => path.startsWith('/assets/session.') ? new Response(Bun.file(join(out,path))) : undefined);
+    });
+    test(`a bound split follows the viewport and resized width (dev=${dev})`, async () => {
+      const source = `routes nav:
+  home "/"
+    item "/items/:id"
+type Viewport = { width: number }
+component App:
+  resource viewport = exactViewport() as shape Viewport
+  state size = 330
+  action follow(url: string):
+    nav = go(nav, url)
+  action show:
+    nav = push(nav, "/items/123")
+  action resize:
+    size = 360
+  view:
+    main navigationKey=top(nav).id.toString() navigationBack="back" navigate=follow:
+      for entry in stack(nav) key=entry.id:
+        if entry.name == "home":
+          column testId="list" navigationKey=entry.id.toString() navigationSplit=(viewport.width >= 769 ? size.toString() : "none"):
+            button "Show" press=show
+            button "Resize" press=resize
+            column navigationSplit="placeholder" testId="empty":
+              text "Select an item"
+        if entry.name == "item":
+          column navigationKey=entry.id.toString() testId="detail":
+            text entry.url
+`;
+      const config = {name:'Catalog',app:{id:'dev.exact.catalog',name:'Catalog'},web_routes:{client_shell:true}};
+      const {result,out} = build(`bound-split-${dev}`, source, dev, {'app.json':JSON.stringify(config)});
+      expect(result.exitCode,result.stdout.toString()).toBe(0);
+      await visit(readFileSync(join(out,'index.html'),'utf8'), async (page,url) => {
+        await page.setViewportSize({width:800,height:600});
+        await page.goto(url.href);
+        const list = page.getByTestId('list');
+        const empty = page.getByTestId('empty');
+        const detail = page.getByTestId('detail');
+        expect(await empty.isVisible()).toBe(true);
+        await page.getByRole('button',{name:'Show'}).click();
+        expect(await empty.isVisible()).toBe(false);
+        expect((await list.boundingBox()).width).toBe(330);
+        expect((await detail.boundingBox()).x).toBe(330);
+        await page.getByRole('button',{name:'Resize'}).click();
+        expect((await detail.boundingBox()).x).toBe(360);
+        await page.setViewportSize({width:480,height:640});
+        await list.waitFor({state:'hidden'});
+        expect(new URL(page.url()).pathname).toBe('/items/123');
+        expect(await detail.isVisible()).toBe(true);
+        await page.setViewportSize({width:1200,height:640});
+        await list.waitFor({state:'visible'});
+        expect((await detail.boundingBox()).x).toBe(360);
+      }, path => path.startsWith('/assets/session.') ? new Response(Bun.file(join(out,path))) : undefined);
+    });
+    test(`a bound split yields to modal sheets (dev=${dev})`, async () => {
+      const source = `routes nav:
+  home "/"
+    add "/add"
+type Viewport = { width: number }
+component App:
+  resource viewport = exactViewport() as shape Viewport
+  action follow(url: string):
+    nav = go(nav, url)
+  action show:
+    nav = push(nav, "/add")
+  view:
+    main navigationKey=top(nav).id.toString() navigationBack="back" navigate=follow:
+      for entry in stack(nav) key=entry.id:
+        if entry.name == "home":
+          column testId="list" navigationKey=entry.id.toString() navigationSplit=(viewport.width >= 800 ? "330" : "none"):
+            button "Show" press=show
+        if entry.name == "add":
+          column navigationKey=entry.id.toString() navigationPresentation=(entry.name == "add" ? "modal" : "") navigationDetent=(viewport.width >= 840 ? "fit-content large" : "large"):
+            text entry.url
+`;
+      const config = {name:'Catalog',app:{id:'dev.exact.catalog',name:'Catalog'},web_routes:{client_shell:true}};
+      const {result,out} = build(`split-sheet-${dev}`, source, dev, {'app.json':JSON.stringify(config)});
+      expect(result.exitCode,result.stdout.toString()).toBe(0);
+      await visit(readFileSync(join(out,'index.html'),'utf8'), async (page,url) => {
+        await page.setViewportSize({width:1200,height:800});
+        await page.goto(url.href);
+        await page.getByRole('button',{name:'Show'}).click();
+        const dialog = page.getByRole('dialog');
+        expect(await dialog.getAttribute('aria-modal')).toBe('true');
+        expect((await dialog.boundingBox()).height).toBeLessThan(100);
+        expect(await page.getByTestId('list').getAttribute('inert')).toBe('');
+        await page.setViewportSize({width:480,height:640});
+        await page.waitForSelector('[navigationdetent=large]');
+        expect((await dialog.boundingBox()).height).toBe(628);
+        await page.keyboard.press('Escape');
+        await dialog.waitFor({state:'hidden'});
+        expect(new URL(page.url()).pathname).toBe('/');
+        expect(await page.getByTestId('list').getAttribute('inert')).toBeNull();
+      }, path => path.startsWith('/assets/session.') ? new Response(Bun.file(join(out,path))) : undefined);
+    });
+    test(`reserved paths and numbered filters retain keyed visit fragments (dev=${dev})`, async () => {
+      const source = `routes nav:
+  home "/"
+    create "/items/new"
+    item "/items/:id"
+  notfound
+type Viewport = { width: number }
+component App:
+  resource viewport = exactViewport() as shape Viewport
+  state arrived = ""
+  action follow(url: string):
+    arrived = url
+    nav = go(nav, url)
+  action show:
+    nav = open(nav, "/items/new?tag-12=%26two#details")
+  view:
+    main navigationKey=top(nav).id.toString() navigate=follow:
+      text top(nav).name testId="route"
+      text top(nav).url testId="address"
+      text arrived testId="arrived"
+      text fragment(top(nav)) testId="hash"
+      text searchParam(top(nav), "tag")
+      button "Show" press=show
+      for entry in stack(nav) key=entry.id:
+        column navigationKey=entry.id.toString() testId=entry.name:
+          text entry.name
+      column popover="manual" id="picker":
+        text viewport.width.toString()
+`;
+      const manifest = {name:'Catalog',app:{id:'dev.exact.catalog',name:'Catalog'},web_routes:{client_shell:true,reserved_literals:true,preserve_query_order:true,numbered_queries:['tag']}};
+      const {result,out} = build(`reserved-paths-${dev}`, source, dev, {'app.json':JSON.stringify(manifest)});
+      expect(result.exitCode,result.stdout.toString()).toBe(0);
+      const rows = JSON.parse(readFileSync(join(out,'routes.json'),'utf8'));
+      expect(rows.every(row => row.document === 'index.html')).toBe(true);
+      const html = readFileSync(join(out,'index.html'),'utf8');
+      if (!dev) expect(html).toMatch(/src="\/assets\/session\.[0-9a-f]{12}\.js"/);
+      await visit(html, async (page,url) => {
+        await page.goto(new URL('/items/newer?tag-99=old&tag=first#first',url).href);
+        expect(await read(page,'route')).toBe('item');
+        expect(await page.getByTestId('item').isVisible()).toBe(true);
+        expect(await page.locator('#picker').count()).toBe(1);
+        expect(await read(page,'address')).toBe('/items/newer?tag-99=old&tag=first');
+        expect(await read(page,'hash')).toBe('first');
+        await page.getByRole('button',{name:'Show'}).click();
+        expect(await read(page,'route')).toBe('create');
+        expect(await read(page,'hash')).toBe('details');
+        expect(new URL(page.url()).hash).toBe('#details');
+        await page.reload();
+        expect(await read(page,'route')).toBe('create');
+        expect(await read(page,'hash')).toBe('details');
+        await page.goBack();
+        expect(await read(page,'hash')).toBe('first');
+        expect(await read(page,'arrived')).toBe('/items/newer?tag-99=old&tag=first#first');
+        expect(await page.locator('[data-route-traverse]').count()).toBe(0);
+        await page.evaluate(() => { location.hash = 'second'; });
+        expect(await read(page,'hash')).toBe('second');
+        await page.goBack();
+        expect(await read(page,'hash')).toBe('first');
+        await page.evaluate(() => {
+          const link = document.createElement('a');
+          link.href = '/items/linked#note';
+          document.querySelector('main').append(link);
+          link.click();
+        });
+        expect(await read(page,'hash')).toBe('note');
+        expect(new URL(page.url()).hash).toBe('#note');
+      }, path => path.startsWith('/assets/session.') ? new Response(Bun.file(join(out,path))) : undefined);
+    });
+  }
+}

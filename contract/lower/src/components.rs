@@ -877,6 +877,15 @@ pub(crate) fn prepare_with_expanded_tier(
             next_sites.retain(|(name, _)| next_keep.contains(name));
             site_contexts.retain(|(name, _), _| next_keep.contains(name));
         }
+        // A retained body cannot inline individual nested uses. If context
+        // pruning left one without a definition, take the full expansion.
+        if next_keep == keep
+            && body_sites
+                .iter()
+                .any(|(name, span)| !site_contexts.contains_key(&((*name).to_owned(), *span)))
+        {
+            return None;
+        }
         let all_retained = contexts.iter().all(|(name, list)| {
             list.iter().all(|(sp, _)| {
                 body_sites.contains(&(*name, *sp))

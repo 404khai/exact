@@ -319,20 +319,22 @@ fn uses_resource(op: Opcode) -> bool {
 }
 
 fn is_dynamic(plan: &Plan, code: Code) -> bool {
-    crate::active::walk(plan, vec![code]).iter().any(|i| {
-        uses_resource(i.op)
-            || matches!(
-                i.op,
-                Opcode::LoadSlot
-                    | Opcode::LoadDerive
-                    | Opcode::LoadItem
-                    | Opcode::LoadIndex
-                    | Opcode::LoadBound
-                    | Opcode::PendingMutation
-                    | Opcode::FailedMutation
-                    | Opcode::FailureMutation
-            )
-    })
+    exact_plan::bytecode::instructions(plan.code(code))
+        .flatten()
+        .any(|i| {
+            uses_resource(i.op)
+                || matches!(
+                    i.op,
+                    Opcode::LoadSlot
+                        | Opcode::LoadDerive
+                        | Opcode::LoadItem
+                        | Opcode::LoadIndex
+                        | Opcode::LoadBound
+                        | Opcode::PendingMutation
+                        | Opcode::FailedMutation
+                        | Opcode::FailureMutation
+                )
+        })
 }
 
 fn skipped_runtime_binding(plan: &Plan, binding: &exact_plan::BindingsRow) -> bool {
@@ -447,9 +449,11 @@ fn version_inputs(
                 if !crate::derive::validates(plan, id) {
                     pending.push(body);
                 } else if kind != Version::Resource
-                    || crate::active::walk(plan, vec![body])
-                        .iter()
-                        .any(|i| uses_resource(i.op))
+                    || *crate::derive::checks(plan, id).resource.get_or_init(|| {
+                        crate::active::walk(plan, vec![body])
+                            .iter()
+                            .any(|i| uses_resource(i.op))
+                    })
                 {
                     values.insert(crate::derive::call(plan, id, scope)?);
                 }
@@ -498,7 +502,7 @@ fn version_inputs(
                 Opcode::FailedMutation | Opcode::FailureMutation => {
                     format!("mutations[{id}].failure")
                 }
-                op => match crate::expr::page_read(op, id) {
+                op => match crate::expr::page_read(plan, op, id) {
                     Some(value) => value,
                     None => continue,
                 },

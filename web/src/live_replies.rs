@@ -7,6 +7,7 @@ use std::collections::{BTreeMap, BTreeSet, HashSet};
 #[derive(Default, Clone)]
 pub(crate) struct Replies {
     pub live: bool,
+    pub editor: bool,
     pub sites: BTreeSet<usize>,
     reader_inputs: HashSet<Code>,
     // Baking an earlier app resource can change the request index of a stream.
@@ -42,7 +43,10 @@ impl Replies {
     }
 
     pub fn enabled(&self) -> bool {
-        !self.streams.is_empty() || !self.sites.is_empty()
+        self.editor || !self.streams.is_empty() || !self.sites.is_empty()
+    }
+    pub fn routed_editor(&self) -> bool {
+        self.editor && self.streams.is_empty()
     }
     pub fn actions(&self) -> impl Iterator<Item = ActionsId> + '_ {
         self.streams
@@ -60,6 +64,10 @@ impl Replies {
                 .as_bool()
                 .ok_or("web_live_markdown must be a boolean")?;
         }
+        result.editor = plan.nodes.iter().enumerate().any(|(i, node)| {
+            crate::projection::props::has_prop(plan, i, exact_kernel_style::PropId::Markup)
+                && crate::projection::nodes::textarea(plan, &node)
+        });
         let streams = map.event_streams()?;
         if !streams.is_empty() && crate::resource::sources::keyed(plan) {
             return Err("event_streams requires scalar resources".into());
@@ -173,9 +181,19 @@ pub fn emit(plan: &Plan, census: &mut Census, js: &mut String) {
         js.push_str("};\n");
         js.push_str(include_str!("event_stream.js"));
     }
-    if !replies.sites.is_empty() {
-        let module = include_bytes!(concat!(env!("OUT_DIR"), "/reader.wasm"));
-        js.push_str(&include_str!("live_markdown.js").replace(
+    if replies.editor || !replies.sites.is_empty() {
+        let module: &[u8] = if replies.editor {
+            js.push_str(include_str!("editor.js"));
+            include_bytes!(concat!(env!("OUT_DIR"), "/editor.wasm"))
+        } else {
+            include_bytes!(concat!(env!("OUT_DIR"), "/reader.wasm"))
+        };
+        let reader = crate::routes::select_template(
+            include_str!("live_markdown.js"),
+            "editor",
+            replies.editor,
+        );
+        js.push_str(&reader.replace(
             "/*reader*/",
             &base64::engine::general_purpose::STANDARD.encode(module),
         ));

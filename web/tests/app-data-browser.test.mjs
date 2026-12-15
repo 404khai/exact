@@ -529,3 +529,299 @@ component App:
     rmSync(app, { recursive: true, force: true });
   }
 }, 30000);
+
+async function publishedPage(app, site, browser) {
+  const build = Bun.spawnSync([webPublisher(process.env.EXACT_BIN), '--static-web', 'build', app, '--out', site]);
+  expect(build.exitCode, build.stdout.toString() + build.stderr.toString()).toBe(0);
+  const page = await browser.newPage();
+  page.setDefaultTimeout(5000);
+  await page.route('https://app.test/**', route => {
+    const path = new URL(route.request().url()).pathname;
+    return route.fulfill({ path: join(site, path === '/' ? 'index.html' : path) });
+  });
+  await page.goto('https://app.test/');
+  return page;
+}
+
+test('an app stream keeps its identity during refresh and retires on close', async () => {
+  const app = mkdtempSync(join(tmpdir(), 'exact-stream-'));
+  const site = join(app, 'site');
+  let browser;
+  try {
+    mkdirSync(join(app, 'modules/web'), { recursive: true });
+    writeFileSync(join(app, 'modules/web/index.mjs'), `export function implementation() {
+      window.live = new Set();
+      return { watch(id, revision) {
+        return new ReadableStream({
+          start(controller) {
+            window.live.add(revision);
+            window.reply = text => controller.enqueue({ text, error: '' });
+            if (!revision) window.reply(id);
+          },
+          cancel() { window.live.delete(revision); }
+        });
+      }};
+    }`);
+    writeFileSync(join(app, 'app.json'), JSON.stringify({ app: { id: 'dev.example.notes', name: 'Notes' }, modules: ['app-sources'] }));
+    writeFileSync(join(app, 'app.contract'), `type Reply = { text: string, error: string }
+type Page = { platform: string, visibilityState: string, onLine: bool }
+type Clock = { epochAtZero: number }
+type Viewport = { keyboardHeight: number, safeAreaBottom: number, displayMode: string, prefersReducedTransparency: bool }
+component App:
+  state revision = 0
+  state changes = 0
+  resource page = exactPage() as shape Page
+  resource clock = exactTime() as shape Clock
+  resource viewport = exactViewport() as shape Viewport
+  derive online = current(page) && page.onLine && page.visibilityState == "visible" && current(clock) && clock.epochAtZero > 0
+  resource reply = watch(revision < 2 ? "first" : "next") with revision when online as shape Reply else empty() transient
+  task remember when current(reply) key=reply.text:
+    change(countReply)
+  action countReply:
+    changes = changes + 1
+  action step:
+    revision = revision + 1
+  view:
+    column:
+      text (current(reply) ? reply.text : "stale")
+      text changes
+      text (viewport.keyboardHeight == 0 && viewport.safeAreaBottom == 0 && !viewport.prefersReducedTransparency ? viewport.displayMode : "inset")
+      button "Next" press=step
+`);
+    browser = await suiteBrowser();
+    const page = await publishedPage(app, site, browser);
+    const show = text => page.getByText(text, { exact: true }).waitFor();
+    const next = () => page.getByRole('button').click();
+    await show('first');
+    await show('browser');
+    await page.evaluate(() => {
+      Object.defineProperty(visualViewport, "height", { value: innerHeight - 200 });
+      visualViewport.dispatchEvent(new Event("resize"));
+    });
+    await show("inset");
+    await show('1');
+    await page.evaluate(() => window.reply('second'));
+    await show('second');
+    await show('2');
+    await next();
+    await page.waitForFunction(() => window.live.size === 1 && window.live.has(1));
+    await show('second');
+    await next();
+    await show('stale');
+    await page.waitForFunction(() => window.live.has(2));
+    await page.evaluate(() => window.reply('new'));
+    await show('new');
+    await show('3');
+    await page.context().setOffline(true);
+    await show('stale');
+    expect(await page.evaluate(() => window.live.size)).toBe(0);
+    await page.context().setOffline(false);
+    await page.waitForFunction(() => window.live.has(2));
+    await show('stale');
+    await page.evaluate(() => window.reply('resumed'));
+    await show('resumed');
+  } finally {
+    await browser?.close();
+    rmSync(app, { recursive: true, force: true });
+  }
+}, 30000);
+
+test('a hidden file picker sends typed metadata and saves via its app host', async () => {
+  const app = mkdtempSync(join(tmpdir(), 'exact-files-'));
+  const site = join(app, 'site');
+  let browser;
+  try {
+    mkdirSync(join(app, 'modules/web'), { recursive: true });
+    writeFileSync(join(app, 'modules/web/index.mjs'), `export function implementation() {
+      return {
+        load: () => "Attach",
+        pickFiles: files => Array.from(files, f => ({ path: 'picked', name: f.name, type: f.type, size: f.size })),
+        saveFile: (path, name) => window.saved = [path, name],
+      }
+    }`);
+    writeFileSync(join(app, 'app.json'), JSON.stringify({ app: { id: 'dev.example.files', name: 'Files' }, modules: ['app-sources'] }));
+    writeFileSync(join(app, 'app.contract'), `component App:
+  resource label = load() as shape string
+  state result = ""
+  action pick:
+    showPicker("files")
+  action receive(files: Picked[]):
+    match first(files)
+      case some(f)
+        result = f.name + " " + f.type
+        saveFile("files", f.path, f.name)
+      case none
+  view:
+    column:
+      button press=pick:
+        text label
+      input id="files" aria-label="Files" type="file" multiple=true display="none" change=receive
+      text result
+`);
+    browser = await suiteBrowser();
+    const page = await publishedPage(app, site, browser);
+    const chooser = page.waitForEvent('filechooser');
+    await page.getByRole('button', { name: 'Attach' }).click();
+    await (await chooser).setFiles({ name: 'memo.txt', mimeType: 'text/plain', buffer: Buffer.from('memo') });
+    await page.getByText('memo.txt text/plain').waitFor();
+    await page.waitForFunction(() => window.saved);
+    expect(await page.evaluate(() => window.saved)).toEqual(['picked', 'memo.txt']);
+  } finally {
+    await browser?.close();
+    rmSync(app, { recursive: true, force: true });
+  }
+}, 30000);
+
+test('a padded virtual list pins requested keys and observes its outer lane', async () => {
+  const app = mkdtempSync(join(tmpdir(), 'exact-pin-'));
+  const site = join(app, 'site');
+  let browser;
+  try {
+    mkdirSync(join(app, 'modules/web'), { recursive: true });
+    writeFileSync(join(app, 'modules/web/index.mjs'), `export function implementation() {
+      return { load: () => Array.from({length: 100}, (_, i) => String(i)) };
+    }`);
+    writeFileSync(join(app, 'app.json'), JSON.stringify({ app: { id: 'dev.example.pins', name: 'Pins' }, modules: ['app-sources'] }));
+    writeFileSync(join(app, 'app.contract'), `component App:
+  resource names = load() as shape string[]
+  state pin = "50"
+  state shown = false
+  action see(e: IntersectionObserverEntry):
+    shown = e.isIntersecting
+  action next:
+    pin = "99"
+  view:
+    column:
+      button "Next" press=next
+      column height=180 margin-top=770 intersect=see intersect-margin="320px":
+        if shown:
+          list virtualized=true height=160 padding="8px" estimated-item-height=(pin == "50" ? 20 : 32) keep-mounted=[some(pin)]:
+            for name in names key=name:
+              column:
+                text name
+`);
+    browser = await suiteBrowser();
+    const page = await publishedPage(app, site, browser);
+    const row = id => page.getByText(id, {exact: true});
+    await row('50').waitFor({state:'attached'});
+    expect(await row('99').count()).toBe(0);
+    await page.getByRole('button').click();
+    await row('99').waitFor({state:'attached'});
+    await row('50').waitFor({state:'detached'});
+    await page.waitForFunction(() => document.querySelector('[data-k=window-rail]')?.offsetHeight > 2500);
+  } finally {
+    await browser?.close();
+    rmSync(app, { recursive: true, force: true });
+  }
+}, 30000);
+
+test('local web head scripts, CSS and install metadata work on an element scroller', async () => {
+  const app = mkdtempSync(join(tmpdir(), 'exact-head-'));
+  const site = join(app, 'site');
+  let browser;
+  try {
+    mkdirSync(join(app, 'assets'));
+    writeFileSync(join(app, 'assets/skin.css'), '#exact-root [navigationPresentation=modal]{--sheet:yes}');
+    writeFileSync(join(app, 'assets/setup.js'), 'window.ready = !!document.getElementById("pane")');
+    writeFileSync(join(app, 'assets/icon.svg'), '<svg xmlns="http://www.w3.org/2000/svg"/>');
+    writeFileSync(join(app, 'app.contract'), `component App:
+  state count = 0
+  action step:
+    count = count + 1
+  view:
+    column navigationKey="sheet" navigationPresentation="modal":
+      scroll document=false id="pane" height=240:
+        button "Next" press=step
+        text count
+`);
+    function build(src) {
+      const head = [{ script: { src, defer: true } }, { link: { rel: 'stylesheet', href: '/assets/skin.css' } }];
+      writeFileSync(join(app, 'app.json'), JSON.stringify({
+        app: { id: 'dev.example.head', name: 'Head' }, host: { web: { head } },
+        icons: [{src:'assets/icon.svg'}], start_url: '/', display: 'standalone',
+      }));
+      return Bun.spawnSync([webPublisher(process.env.EXACT_BIN), '--static-web', 'build', app, '--out', site]);
+    }
+    const result = build('/assets/setup.js');
+    expect(result.exitCode, result.stdout.toString() + result.stderr.toString()).toBe(0);
+    browser = await suiteBrowser();
+    const page = await browser.newPage();
+    await page.route('https://app.test/**', route => {
+      const path = new URL(route.request().url()).pathname;
+      return route.fulfill({ path: join(site, path === '/' ? 'index.html' : path) });
+    });
+    await page.goto('https://app.test/');
+    await page.getByRole('button').click();
+    expect(await page.evaluate(async () => {
+      const css = getComputedStyle(document.getElementById('pane'));
+      const info = await (await fetch(document.querySelector('link[rel=manifest]').href)).json();
+      const icon = document.querySelector('link[rel=icon]').getAttribute('href');
+      return [window.ready, css.overflowY, css.getPropertyValue('--sheet'), info.icons[0].src === icon, info.host];
+    })).toEqual([true, 'auto', 'yes', true, undefined]);
+    for (const path of ['//host/setup.js', '/assets/../setup.js', '/assets/%2e/setup.js']) {
+      expect(build(path).exitCode).not.toBe(0);
+    }
+  } finally {
+    await browser?.close();
+    rmSync(app, { recursive: true, force: true });
+  }
+}, 30000);
+
+test('committed app replies can feed a different read in each direction', async () => {
+  const app = mkdtempSync(join(tmpdir(), 'exact-replies-'));
+  const contract = `component App:
+  state second = false
+  state denied = false
+  derive chooseLeft = second && current(right) ? right : "left"
+  derive chooseRight = second ? (denied ? "public" : "right") : left
+  resource left = echo(chooseLeft, denied) as shape string
+  resource right = echo(chooseRight, denied) as shape string
+  action next:
+    second = true
+  action leave:
+    denied = true
+  view:
+    column:
+      button "Next" press=next
+      button "Leave" press=leave
+      text (current(left) && current(right) ? left + "/" + right : "no access")
+      text (failed(left) && failed(right) ? "denied" : "")
+`;
+  let browser;
+  try {
+    mkdirSync(join(app, 'modules/web'), { recursive: true });
+    writeFileSync(join(app, 'modules/web/index.mjs'), `export function implementation() {
+      window.calls = [];
+      return { echo(text, denied) {
+        if (!denied) return text;
+        window.calls.push(text);
+        throw Error("refused");
+      } };
+    }`);
+    writeFileSync(join(app, 'app.json'), JSON.stringify({ app: { id: 'dev.example.replies', name: 'Replies' }, modules: ['app-sources'] }));
+    writeFileSync(join(app, 'app.contract'), contract);
+    browser = await suiteBrowser();
+    const page = await publishedPage(app, join(app, 'site'), browser);
+    await page.getByText('left/left').waitFor();
+    await page.getByRole('button', { name: 'Next' }).click();
+    await page.getByText('right/right').waitFor();
+    await page.getByRole('button', { name: 'Leave' }).click();
+    await page.getByText('denied').waitFor();
+    expect(await page.getByText('no access').isVisible()).toBe(true);
+    expect(await page.getByText('right/right').isVisible()).toBe(false);
+    expect(await page.evaluate(() => window.calls.sort())).toEqual(['left', 'public']);
+
+    const blocked = contract
+      .replace('echo(chooseLeft, denied)', 'echo(chooseLeft, denied) when !pending(right)')
+      .replace('echo(chooseRight, denied)', 'echo(chooseRight, denied) when !pending(left)');
+    for (const cyclic of [blocked, blocked.replace(/^  derive .*$/gm, '').replace(/choose(Left|Right)/g, '"x"')]) {
+      writeFileSync(join(app, 'app.contract'), cyclic);
+      const build = Bun.spawnSync([webPublisher(process.env.EXACT_BIN), '--static-web', 'build', app, '--out', join(app, 'cyclic')]);
+      expect(build.exitCode).not.toBe(0);
+      expect(build.stdout.toString() + build.stderr.toString()).toContain('cycle');
+    }
+  } finally {
+    await browser?.close();
+    rmSync(app, {recursive: true, force: true});
+  }
+}, 30000);

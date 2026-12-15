@@ -43,6 +43,7 @@ fn independent_turns(plan: &Plan) -> bool {
         || crate::derive::needs_transaction(plan)
         || crate::mode::changing(plan)
         || props::live(plan)
+        || !crate::wall_time::elements(plan).is_empty()
         || crate::projection::nodes::discrete_control(plan)
         || crate::projection::nodes::controlled(plan)
             && (!plan.resources.is_empty()
@@ -219,7 +220,7 @@ fn nested(
         let boundary = folded.is_none() && mode::has_pin(plan, node_id);
         let (mode, tuples) = match folded {
             Some(tuple) => (String::new(), [tuple].into()),
-            None => crate::mode::compose(plan, node_id, scope)?,
+            None => crate::mode::view_mode(plan, node_id, scope)?,
         };
         census.take(
             format!("node:{id}"),
@@ -270,10 +271,13 @@ fn nested(
         crate::projection::nodes::input_attributes(plan, node_id, tag, |name, value| {
             attrs.push(format!("'{name}':'{value}'"));
         });
+        if tag == "textarea" && props::has_prop(plan, id, PropId::Markup) {
+            attrs.push("'data-exact-editor':''".into());
+        }
         let mut style_parts = crate::bindings::styles::Parts::default();
-        let mut split_key = None;
+        let (mut split_key, mut split_width) = (None, None);
         let mut always_shown = false;
-        let split_modal = split && crate::routes::split::modal(plan, id);
+        let (mut presentation, mut modal_key) = (None, String::from("''"));
         if census.pointer.marks(id as u32) {
             let marker =
                 shape.map_or_else(|| id.to_string(), |(_, site)| format!("s[{}]", site.level));
@@ -403,6 +407,13 @@ fn nested(
                     style_site.binding(plan, id, &b, census, &mut style_parts, &mut attrs)?;
                 } else if b.kind == BindingKind::Prop {
                     let prop = PropId::from_wire(b.id).ok_or("unknown property")?;
+                    if split
+                        && prop == PropId::NavigationSplit
+                        && crate::routes::split::bound_width(plan, node_site)
+                    {
+                        let raw = read(census);
+                        split_width = Some(keep(census, raw)?);
+                    }
                     crate::routes::split::push_placeholder_attr(
                         split, plan, node_site, prop, &mut attrs,
                     );
@@ -415,20 +426,11 @@ fn nested(
                     {
                         return Ok(());
                     }
-                    if !split
-                        && prop == PropId::NavigationPresentation
+                    if prop == PropId::NavigationPresentation
                         && crate::routes::split::owns_modal_presentation(plan, node_site)
                     {
                         let raw = read(census);
-                        let value = keep(census, raw)?;
-                        let is_modal = format!(
-                            "({value}==='modal'||{value}==='sheet'||{value}==='fullscreen')"
-                        );
-                        attrs.push(format!("'data-route-modal':{is_modal}?'':null"));
-                        if !props::has_prop(plan, node_site, PropId::AccessibilityRole) {
-                            attrs.push(format!("role:{is_modal}?'dialog':null"));
-                            attrs.push(format!("'aria-modal':{is_modal}?'true':null"));
-                        }
+                        presentation = Some(keep(census, raw)?);
                         return Ok(());
                     }
                     let head = (node.node_type == NodeType::Head as u8)
@@ -504,11 +506,8 @@ fn nested(
                         });
                         if split {
                             attrs.push(format!("'data-route-top':{value}==={outlet}"));
-                            if split_modal {
-                                attrs.push(format!("'data-route-modal':{value}"));
-                            }
-                            if let Some(width) = crate::routes::split::width(plan, node_site) {
-                                attrs.push(format!("'data-route-list':splitActive?'{width}':''"));
+                            modal_key = value.clone();
+                            if crate::routes::split::pane_width(plan, node_site, &mut attrs) {
                                 split_key = Some(value.clone());
                             }
                         }
@@ -715,11 +714,9 @@ fn nested(
                 }
                 Ok(event) => {
                     if node.node_type == NodeType::Control as u8 {
-                        crate::active::events::on_control(
-                            event,
-                            &props::literal(plan, node_site.0 as usize, PropId::Type)
-                                .unwrap_or_default(),
-                        )
+                        let kind = props::literal(plan, node_site.0 as usize, PropId::Type)
+                            .unwrap_or_default();
+                        crate::active::events::on_control(event, &kind)
                     } else {
                         event
                     }
@@ -729,13 +726,22 @@ fn nested(
                     continue;
                 }
             };
-            if census.development && plan.router.is_some() && tag == "a" {
-                body = "e.preventDefault();".to_owned() + &body;
+            if tag == "a" && plan.router.is_some() {
+                if plan.facts.route_options.client_shell && h.event == exact_plan::EventKind::Press
+                {
+                    body.insert_str(0, "if(!e.button&&!e.metaKey&&!e.ctrlKey&&!e.shiftKey&&!e.altKey&&e.target?.closest('a[href]:not([target],[download])')?.origin===location.origin)e.preventDefault();");
+                } else if census.development && !plan.facts.route_options.client_shell {
+                    body.insert_str(0, "e.preventDefault();");
+                }
             }
+            let routed_input =
+                scope.instances && plan.facts.route_inputs.contains(&(id.0 as usize));
             let extra = crate::active::events::extended(h.event);
             if extra
-                || (h.event == exact_plan::EventKind::Input
-                    && !(census.development || transactional(plan)))
+                || matches!(
+                    h.event,
+                    exact_plan::EventKind::Press | exact_plan::EventKind::Input
+                )
             {
                 let authored = h.args.len as usize;
                 let count = (plan.action(h.action).params.len as usize)
@@ -750,11 +756,12 @@ fn nested(
                 let prefix = values
                     .iter()
                     .enumerate()
+                    .skip(usize::from(routed_input))
                     .map(|(i, v)| format!("const p{}={v};", authored + i))
                     .collect::<String>();
                 body = prefix + &body;
             }
-            if scope.instances && plan.facts.route_inputs.contains(&(id.0 as usize)) {
+            if routed_input {
                 body = crate::control_emission::routed_payload(h.args.len, &body);
             }
             let mode_arg = crate::window_mode::argument(plan);
@@ -777,15 +784,6 @@ fn nested(
                         format!("e=>{{e.stopPropagation();{}gates();render()}}", body)
                     }
                 } else {
-                    let body = if h.event == exact_plan::EventKind::Input {
-                        format!(
-                            "const p{}={};{body}",
-                            h.args.len,
-                            crate::active::events::arguments(event, 1, false)?[0]
-                        )
-                    } else {
-                        body
-                    };
                     let turn = format!("turn(({mode_arg})=>{{{body}}})");
                     let control_result = matches!(
                         h.event,
@@ -794,6 +792,7 @@ fn nested(
                     if control_result {
                         crate::control::admission::writer();
                     }
+                    let turn = crate::commands::menu_turn(plan, h.event, turn);
                     let stop = if crate::commands::handles_key(plan, &h) {
                         ""
                     } else {
@@ -829,6 +828,13 @@ fn nested(
             if !census.drops(&key) {
                 census.record(key, "script");
             }
+        }
+        if let Some(value) = presentation {
+            attrs.push(crate::routes::split::modal_attrs(
+                &value,
+                &modal_key,
+                props::has_prop(plan, id, PropId::AccessibilityRole),
+            ));
         }
         let shell = !outlet.is_empty() && navigation_shell(plan, NodesId(id as u32));
         let window = (!shell && split_key.is_none())
@@ -933,9 +939,10 @@ fn nested(
                 }
             };
             if let Some(key) = &split_key {
-                format!(
-                    "...routeSplitView('s{id}'+k,{key}==={outlet}||splitActive&&routeSplitMedia.matches,shown=>{children})"
-                )
+                let media = split_width
+                    .as_ref()
+                    .map_or("&&routeSplitMedia.matches", |_| "");
+                format!("...routeSplitView('s{id}'+k,{key}==={outlet}||splitActive{media},shown=>{children})")
             } else {
                 format!("children:{children}")
             }
@@ -977,13 +984,10 @@ fn nested(
             || format!("'n{id}'+k"),
             |(_, site)| format!("'n'+s[{}]+k", site.level),
         );
-        let split_row = if split_key.is_some() {
-            ",split:splitActive"
-        } else {
-            ""
-        };
+        let split_row = split_key.as_ref().map_or("", |_| ",split:splitActive");
         let window = window
-            .map(|window| window.row_fields(plan))
+            .map(|window| window.row_fields(plan, scope))
+            .transpose()?
             .unwrap_or_default();
         let draft = "";
         let focus = crate::focus::row(plan, id);
@@ -999,11 +1003,8 @@ fn nested(
             ["", ",control:1", ",control:2"][control as usize],
             attrs.join(",")
         );
-        let row = if let Some(key) = split_key {
-            format!("((splitActive)=>({row}))(routeSplitRoot({key}))")
-        } else {
-            row
-        };
+        let row = props::artwork::wrap(plan, &node, row);
+        let row = crate::routes::split::pane_row(row, split_key, split_width);
         let row = match shell_children {
             Some(children) if scope.flat => {
                 let env = crate::shapes::environment(plan, scope);

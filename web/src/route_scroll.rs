@@ -385,6 +385,14 @@ function routeRestore(record=/*private-rows{*/entryPaths/*}else{*/current/*}priv
         include_str!("route-receipt.js"),
     ]
     .concat();
+    let shell_travel = plan.facts.route_options.client_shell
+        && plan.route_guards.is_empty()
+        && plan
+            .handlers
+            .iter()
+            .any(|h| h.event == exact_plan::EventKind::Navigate);
+    let source = select_template(&source, "shell-travel", shell_travel);
+    let source = select_template(&source, "stack-hash", plan.facts.route_options.stack_hash);
     let source = select_template(&source, "private-rows", paths.is_some());
     let source = select_template(&source, "route-scroll", !kinds.is_empty());
     let source = select_template(&source, "split-decl", columns);

@@ -84,12 +84,15 @@ afterAll(async () => {
   if (temp) rmSync(temp, {recursive: true, force: true});
 });
 
-async function publish(mode, source, exact = publisher, {fragment, refused, inspect} = {}) {
-  const key = JSON.stringify([exact, mode, source, fragment]);
+async function publish(mode, source, exact = publisher, {fragment, refused, inspect, mountedRefs} = {}) {
+  const key = JSON.stringify([exact, mode, source, fragment, mountedRefs]);
   if (built.has(key)) return built.get(key);
   const dir = mkdtempSync(resolve(temp, "page-"));
   const output = resolve(dir, 'site');
   copyFileSync('apps/hello/app.json', resolve(dir, 'app.json'));
+  if (mountedRefs) writeFileSync(resolve(dir, 'app.json'), JSON.stringify({
+    app: { id: 'dev.example.menu', name: 'Menu' }, web_mounted_references: true,
+  }));
   writeFileSync(resolve(dir, 'app.contract'), source);
   const args = ['--static-web', 'build', dir, '--out', output, '--json'];
   if (mode === 'development') args.push('--dev');
@@ -1278,7 +1281,7 @@ component Other:
 `;
 }
 
-registerDialogRegressions({modes, page, publish, publisher, press, replaceOnce});
+registerDialogRegressions({modes, page, publish, publisher, press, pointerAt, replaceOnce});
 
 for (const mode of modes) {
   test(`${mode} a nested pane opens and closes only its own dialog`, async () => {

@@ -100,6 +100,7 @@ pub(crate) struct Facts {
     pub(crate) drawings: crate::drawing::Drawings,
     pub(crate) worlds: crate::world::Worlds,
     pub(crate) tooltips: crate::tooltip::Policy,
+    pub(crate) mounted_refs: bool,
     pub(crate) shortcuts: Option<crate::shortcuts::Policy>,
     pub(crate) modules: crate::modules::Modules,
     pub(crate) app_module: crate::app_data::esm::AppModule,
@@ -170,6 +171,7 @@ pub(crate) struct Facts {
     pub(crate) changing_slots: OnceCell<BTreeSet<u32>>,
     pub(crate) length_stops: OnceCell<crate::bindings::stops::Stops>,
     pub(crate) fixed_values: RefCell<BTreeMap<(u32, u32), Option<exact_plan::Value>>>,
+    pub(crate) slot_reads: RefCell<BTreeMap<(u32, u32), BTreeSet<u32>>>,
     pub(crate) derive_checks: OnceCell<Vec<crate::derive::BodyChecks>>,
     pub(crate) validation_writes: OnceCell<BTreeSet<u32>>,
     /// Whether any reachable code does arithmetic (`resource::guarded`).
@@ -181,6 +183,8 @@ pub(crate) struct Facts {
     pub(crate) derive_transaction: OnceCell<bool>,
     pub(crate) dynamic_setter: Cell<bool>,
     pub(crate) changing_mode: OnceCell<bool>,
+    pub(crate) mode_literals: RefCell<BTreeMap<(u32, u32), Option<String>>>,
+    pub(crate) mode_tuples: RefCell<BTreeMap<u32, crate::mode::Tuples>>,
     pub(crate) window_pins: OnceCell<bool>,
     pub(crate) list_windows: OnceCell<BTreeMap<usize, crate::list_window::Window>>,
     pub(crate) outlet_key: OnceCell<Option<exact_plan::Code>>,
@@ -196,9 +200,12 @@ pub(crate) struct Facts {
     pub(crate) container_units: Cell<bool>,
     pub(crate) transactional: OnceCell<bool>,
     pub(crate) keyed_resources: OnceCell<bool>,
+    pub(crate) bound_split: OnceCell<bool>,
     pub(crate) joined: OnceCell<bool>,
     pub(crate) scroll_retention: OnceCell<bool>,
     pub(crate) indexed: Rc<OnceCell<bool>>,
+    viewport_reads: Rc<OnceCell<exact_plan_analysis::viewport_reads::Reads>>,
+    pub(crate) route_options: crate::routes::codec::Options,
     pub(crate) url_prelude: OnceCell<String>,
     /// Single-session transactional route-template splitting.
     pub(crate) tx_split: bool,
@@ -253,6 +260,8 @@ impl Deref for ConstantDerives {
 impl Facts {
     pub(crate) fn copy_to_selection(&self, target: &mut Self, development: bool) {
         target.development = development;
+        target.route_options.clone_from(&self.route_options);
+        target.mounted_refs = self.mounted_refs;
         target.replies.clone_from(&self.replies);
         target.embed_non_doc.set(self.embed_non_doc.get());
         target.drawings = self.drawings.clone();
@@ -304,6 +313,9 @@ impl<'p> Plan<'p> {
     pub(crate) fn unselected(&self) -> Plan<'p> {
         let mut plan = Plan::new(self.plan);
         plan.facts.indexed.clone_from(&self.facts.indexed);
+        plan.facts
+            .viewport_reads
+            .clone_from(&self.facts.viewport_reads);
         plan
     }
 
@@ -316,6 +328,7 @@ impl<'p> Plan<'p> {
         plan.facts.name_guards.clone_from(&self.facts.name_guards);
         plan.facts.children.clone_from(&self.facts.children);
         plan.facts.baked_arms.clone_from(&self.facts.baked_arms);
+        plan.facts.route_options = self.facts.route_options.clone();
         plan.facts.route_table.clone_from(&self.facts.route_table);
         plan.facts
             .dead_length_arms
@@ -339,6 +352,7 @@ impl<'p> Plan<'p> {
         out.facts.app_module.clone_from(&source.facts.app_module);
         out.facts.children.clone_from(&source.facts.children);
         out.facts.baked_arms.clone_from(&source.facts.baked_arms);
+        out.facts.route_options = source.facts.route_options.clone();
         out.facts.route_table.clone_from(&source.facts.route_table);
         out.facts
             .dead_length_arms
@@ -387,6 +401,12 @@ impl<'p> Plan<'p> {
                 Routes::new(self.plan).map(|r| Some(Rc::new(r)))
             })
             .clone()
+    }
+
+    pub(crate) fn viewport_reads(&self) -> &exact_plan_analysis::viewport_reads::Reads {
+        self.facts
+            .viewport_reads
+            .get_or_init(|| exact_plan_analysis::viewport_reads::Reads::of(self))
     }
 
     pub(crate) fn evaluation_router(&self) -> Result<Option<Rc<Routes>>, String> {

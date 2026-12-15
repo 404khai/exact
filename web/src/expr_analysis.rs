@@ -1,7 +1,7 @@
 use super::{lower_checked, Entry, Scope};
 use crate::plan::Plan;
 use exact_plan::{Code, Opcode, Value};
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 pub(crate) fn capture_thunk(plan: &Plan, derive: &exact_plan::DerivesRow) -> bool {
     derive.unsettled
@@ -107,4 +107,49 @@ pub(crate) fn id_text(plan: &Plan, code: Code, scope: &Scope) -> Option<super::I
     lower_checked(plan, code, &scope, None, &mut false, None)
         .ok()?
         .id_text()
+}
+
+/// Classify each enclosing match once. The cache lives only until the caller
+/// selects route arms, so a script emitter never skips effects of lowering.
+pub(crate) fn constant_guards(plan: &Plan, arms: &mut BTreeMap<u32, usize>, preserve: bool) {
+    let mut failures = vec![None; plan.regions.len()];
+    for (id, region) in plan.regions.iter().enumerate() {
+        if region.kind != exact_plan::RegionKind::When
+            || (preserve && arms.contains_key(&(id as u32)))
+        {
+            continue;
+        }
+        let scope = crate::projection::enclosing_region_arm(plan, &region)
+            .map(|a| Scope::with_arm_cache(plan, a, &mut failures))
+            .unwrap_or_default();
+        if let Some(Value::Bool(yes)) = constant(plan, region.subject, &scope) {
+            arms.insert(id as u32, usize::from(!yes));
+        }
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn guard_scopes_reuse_match_classification_only_within_the_probe() {
+    let compiled = contract::compile(include_str!(
+        "../../apps/web-fixture/requests/scalar.contract"
+    ))
+    .unwrap();
+    let plan = Plan::new(&compiled);
+    let mut failures = vec![None; plan.regions.len()];
+    for (index, region) in plan.regions.iter().enumerate() {
+        if region.kind == exact_plan::RegionKind::Match {
+            for arm in region.arms.iter() {
+                let direct = Scope::at_arm(&plan, arm);
+                for _ in 0..2 {
+                    assert_eq!(
+                        Scope::with_arm_cache(&plan, arm, &mut failures).frames,
+                        direct.frames
+                    );
+                }
+            }
+            assert_eq!(failures[index], Some(true));
+        }
+    }
+    assert!(failures.contains(&Some(true)));
 }
