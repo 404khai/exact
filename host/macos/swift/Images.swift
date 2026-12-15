@@ -747,13 +747,23 @@ final class SceneImageView: SceneIdentifiedView {
     imageLayer.contents = nil
   }
 
-  func resetForRecycle(newId: UInt32) {
+  func resetForRecycle(newId: UInt32, bundledSource: @autoclosure () -> String? = nil) {
     imageEdges = 0
     nodeId = newId
-    clearImage()
-    source = ""
-    kind = 0
-    fit = 0
+    // A finished bundled raster is immutable. The new row still owns
+    // a fresh size report, even if both nodes had the same generation.
+    if kind == 1, !loadingRaster, currentImage != nil, renderedTint == nil,
+      let next = bundledSource(), source.utf8.elementsEqual(next.utf8)
+    {
+      incarnation &+= 1
+      rasterTarget = nil
+      needsMeasurement = true
+    } else {
+      clearImage()
+      source = ""
+      kind = 0
+      fit = 0
+    }
     tintColor = nil
     symbolPaintConfiguration = nil
     symbolAppearance = nil

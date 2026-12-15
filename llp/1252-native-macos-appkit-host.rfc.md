@@ -1382,6 +1382,14 @@ different pixel sizes for the same avatar. The first mailbox switch
 checks every visible sender and bitmap before row edits can warm a
 second size in the image cache.
 
+When a row changes owners, keep a finished, untinted bundled bitmap on
+its layer if the new bundled path has identical UTF-8 bytes. Clear the
+old label and size callback. Give the new owner a fresh size report even
+if the generation matches. Recheck the requested pixel size so a failed
+upgrade in the old row cannot suppress a retry. Discard pending, remote
+or tinted images on transfer. The mail test observes the avatar layers
+across a jump and requires both row reuse and zero bitmap writes.
+
 Measure launch from process start. Record the first laid-out rows
 (`launch_rows_ms`), then send J without waiting for image decoding.
 Record `launch_first_key_ms` when the cursor has moved and its row is

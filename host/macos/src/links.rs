@@ -1258,8 +1258,18 @@ func macClippedRowImage(_ view: NSView) -> Bool {{
   guard let image = view as? SceneImageView else {{ return false }}
   return image.imageEdges == 0 && image.layer?.masksToBounds == true
 }}
-func resetRecycledMacImage(_ view: NSView, newId: UInt32) {{
-  (view as? SceneImageView)?.resetForRecycle(newId: newId)
+private func macImagePath(_ snapshot: Snapshot, _ id: UInt32) -> String {{
+  stringBytes {{
+    exact_snapshot_side_text(snapshot.raw, SceneTable.imagesource.rawValue, UInt64(id), $0)
+  }}
+}}
+func resetRecycledMacImage(_ view: NSView, newId: UInt32, in snapshot: Snapshot?) {{
+  func bundledSource() -> String? {{
+    guard let snapshot, let row: ExactSceneImageSource = snapshot.row(newId, .imagesource),
+      row.kind == 1 else {{ return nil }}
+    return macImagePath(snapshot, newId)
+  }}
+  (view as? SceneImageView)?.resetForRecycle(newId: newId, bundledSource: bundledSource())
 }}
 func postMacImageSizes(
   _ session: UnsafeMutableRawPointer, _ rows: UnsafeBufferPointer<ExactSceneNaturalImageSize>,
@@ -1276,9 +1286,7 @@ func configureMacImageView(
 ) -> Bool {{
   guard let imgView = view as? SceneImageView else {{ return false }}
   let row: ExactSceneImageSource? = snapshot.row(id, .imagesource)
-  let source = row == nil ? "" : stringBytes {{
-    exact_snapshot_side_text(snapshot.raw, SceneTable.imagesource.rawValue, UInt64(id), $0)
-  }}
+  let source = row == nil ? "" : macImagePath(snapshot, id)
   let style: ExactSceneImageStyle? = snapshot.row(id, .imagestyle)
   // New rows request images before attachment. Use the same display as recycled rows.
   let drawing = macViewAppearance(imgView.superview == nil ? host : imgView)
@@ -1329,7 +1337,7 @@ func configureMacImageView(
 @inline(__always) func macPictureReady(_ view: NSView) -> Bool { true }
 @inline(__always) func macClippedRowImage(_ view: NSView) -> Bool { false }
 @inline(__always) func macImagesPending(_ host: SessionView) -> Bool { false }
-@inline(__always) func resetRecycledMacImage(_ view: NSView, newId: UInt32) {}
+@inline(__always) func resetRecycledMacImage(_ view: NSView, newId: UInt32, in snapshot: Snapshot?) {}
 @inline(__always) func configureMacImageView(
   _ view: NSView, _ id: UInt32, _ node: ExactSceneNode, _ snapshot: Snapshot, _ host: SessionView,
   _ testId: String?
