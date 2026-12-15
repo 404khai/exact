@@ -278,6 +278,26 @@ gets native Back with the same validation as a page in the window.
 At the modal root keep the authored actions and leave dismissal to the
 router. On return, restore the previous page and its toolbar together.
 
+#### Route content measurements
+
+A sheet group has one presentation. Each page that occupies it reports
+the settled content view’s bounds and safe area under its own mounted
+identity (LLP 1263.000 D3). Refresh the revealed page after a push or
+pop. Exclude space already occupied by native rows from the measured
+view. Leave automatic scroll adjustment with the scroll view.
+
+Keep the last admitted report per mount. When the worker queue fills,
+retain just the latest pending value, including a clear. Returning to
+the admitted value cancels a pending change. Retry on a worker drain,
+even without a scene. Drop retired generations. The engine checks
+generation again on delivery (LLP 1250.001 D2).
+
+The direct and worker `mail::list_navigation` exercises use two AppKit
+content views. They verify separate window and local readings, duplicate
+reports, clearing, reattachment and a stale clear. This establishes the
+measurement boundary. Native sheet presentation, nested dismissal and
+focus restoration need a live window check.
+
 #### Opacity keyframes
 
 Select the shared Apple track builder only for a plan that uses keyframes.
@@ -1238,7 +1258,7 @@ symbol's natural size in points. For SVG, update the scale of the
 container, groups and shapes in place, preserving the baked paths.
 
 Reuse the current symbol while its source, size, scale, appearance,
-tint and paint mode match. An opaque monochrome tint preserves the
+fit, tint and paint mode match. An opaque monochrome tint preserves the
 symbol mask, so a new tint can use the displayed bitmap. After a
 translucent tint, draw the symbol again to restore the original mask.
 Apply tint through the alpha of the source for both raster images and
@@ -1284,6 +1304,15 @@ intrinsic measurement. If a bitmap allocation fails, retry on layout at
 the requested point size, even when the frame stays the same.
 The image test places a hexagon at its measured
 size, resizes it, then changes its font size and checks the new report.
+
+Fit the symbol within the bitmap before drawing it. Stretch for fill,
+preserve the aspect ratio for contain and cover, and center the natural
+size for none. Scale-down uses contain only if the symbol would exceed
+the box. Keep the bitmap the size of the box even when the drawing
+extends beyond it. At 1× and 2× the image test compares a contained
+paperclip with the padded original, and a covered one with the center
+third of an enlarged copy. Changing fit alone must replace a stale
+crop without sending a new size.
 
 The image test changes a 64-point square from contain to cover, doubles
 the scale and grows the square to 96 points. For a 512 by 256 source,

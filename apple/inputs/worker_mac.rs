@@ -179,6 +179,19 @@ pub(super) fn apply_window(
             core.refresh_meta();
             result
         }
+        #[cfg(exact_native)]
+        WindowEvent::Owner(id, sample) => {
+            // A pop or reuse can commit while this report waits in the queue.
+            if core.loaded.engine.node_generation(id.node) != Some(id.generation) {
+                return Verdict::StaleGeneration;
+            }
+            let result = core.loaded.engine.update_owner(id, sample);
+            core.requests.geometry(result);
+            let now = core.loaded.now();
+            core.loaded.settle(now);
+            core.refresh_meta();
+            result
+        }
         WindowEvent::TextScale(scale) => {
             let result = core.loaded.engine.set_text_scale(scale);
             #[cfg(exact_native)]
@@ -1214,4 +1227,28 @@ pub unsafe extern "C" fn exact_worker_scroll_clearance(
     };
     *out = *value;
     true
+}
+
+/// # Safety
+/// The caller owns the live AppKit worker. A non-null sample is readable
+/// for the call. Only the copied value reaches the engine thread.
+#[cfg(all(exact_native, exact_host_appkit))]
+#[no_mangle]
+pub unsafe extern "C" fn exact_worker_update_owner(
+    raw: *mut c_void,
+    owner: ContentOwnerId,
+    sample: *const OwnerSample,
+) -> i32 {
+    let session = &mut *raw.cast::<WorkerSession>();
+    let Some(worker) = &session.worker else {
+        return -1;
+    };
+    match worker.update_owner(owner, sample.as_ref().copied()) {
+        Ok(_) => 1,
+        Err(Verdict::QueueFull) => -2,
+        Err(error) => {
+            session.error = format!("owner update refused ({error:?})");
+            -1
+        }
+    }
 }

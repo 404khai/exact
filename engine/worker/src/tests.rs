@@ -172,6 +172,12 @@ fn harness(capacity: usize, slow: bool, seed: Seed) -> Harness {
             } => probe.record(format!("page {focused} {kept} {restores}")),
             #[cfg(exact_host_appkit)]
             WindowEvent::TextScale(scale) => probe.record(format!("scale {scale}")),
+            WindowEvent::Owner(id, report) => probe.record(format!(
+                "owner {} {} {:?}",
+                id.node,
+                id.generation,
+                report.map(|s| s.safe_area.top)
+            )),
             WindowEvent::ResizeWithInsets(v, safe) => {
                 probe.record(format!("insets {} {}", v.width, safe.top))
             }
@@ -1126,5 +1132,36 @@ fn reply_backpressure_preserves_order_and_wakes_without_a_revision() {
             "deliver 3",
             "deliver 4"
         ]
+    );
+}
+
+#[test]
+fn owner_backpressure_wakes_for_the_final_clear_without_a_revision() {
+    let h = harness(3, true, Seed::None);
+    h.worker.post(Event::Back).unwrap();
+    h.entered.recv_timeout(Duration::from_secs(2)).unwrap();
+    let id = ContentOwnerId {
+        node: 9,
+        generation: 4,
+    };
+    let mut sample = OwnerSample {
+        width: 438.,
+        height: 312.,
+        ..Default::default()
+    };
+    sample.safe_area.top = 22.;
+    h.worker.update_owner(id, Some(sample)).unwrap();
+    assert_eq!(h.worker.update_owner(id, None), Err(Verdict::QueueFull));
+    let acked = h.worker.acknowledge(ack(7));
+    h.release.send(()).unwrap();
+    assert!(acked.is_ok());
+    barrier(&h.worker);
+    assert_eq!(h.wakes.try_iter().count(), 1);
+    assert!(h.worker.drain().revision.unwrap().is_none());
+    h.worker.update_owner(id, None).unwrap();
+    barrier(&h.worker);
+    assert_eq!(
+        h.log.try_iter().collect::<Vec<_>>(),
+        ["Back", "owner 9 4 Some(22.0)", "ack 7", "owner 9 4 None"]
     );
 }

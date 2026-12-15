@@ -51,6 +51,8 @@ pub enum WindowEvent {
         restores: u16,
     },
     ResizeWithInsets(Viewport, SafeAreaInsets),
+    #[cfg(any(exact_host_appkit, test))]
+    Owner(ContentOwnerId, Option<OwnerSample>),
     #[cfg(exact_host_appkit)]
     TextScale(f32),
     PresentedDialogs(Vec<Node>),
@@ -73,7 +75,7 @@ enum Admission {
     Ordinary,
     ReserveSettlement,
     CoalesceScroll,
-    ScrollOrWake,
+    ReserveOrWake,
 }
 
 impl<C> Call<C> {
@@ -449,11 +451,11 @@ where
         admission: Admission,
     ) -> Result<Sequence, Verdict> {
         let synchronous = admission == Admission::Synchronous;
-        let scroll = matches!(
+        let coalescible = matches!(
             admission,
-            Admission::CoalesceScroll | Admission::ScrollOrWake
+            Admission::CoalesceScroll | Admission::ReserveOrWake
         );
-        let reserve = scroll || admission == Admission::ReserveSettlement;
+        let reserve = coalescible || admission == Admission::ReserveSettlement;
         let mut s = self.mailbox.shared.state.lock().unwrap();
         while synchronous && s.queue.len() >= s.capacity && !s.stopping {
             s = self.mailbox.shared.ready.wait(s).unwrap();
@@ -461,7 +463,7 @@ where
         if s.stopping {
             return Err(Verdict::Ended);
         }
-        let replace = scroll
+        let replace = coalescible
             && s.queue
                 .back()
                 .is_some_and(|(_, tail)| call.replaces_scroll(tail));
@@ -479,7 +481,7 @@ where
                     Call::ReservedScrollEnd(event, arrival)
                 }
                 _ => {
-                    if admission == Admission::ScrollOrWake && s.capacity > 1 {
+                    if admission == Admission::ReserveOrWake && s.capacity > 1 {
                         s.waiting_to_deliver = true;
                     }
                     return Err(Verdict::QueueFull);
@@ -528,7 +530,7 @@ where
     /// Like post_scroll_coalesced, but on QueueFull wake the host to sample
     /// the live view again when another input fits, even after a quiet turn.
     pub fn post_scroll_or_wake(&self, event: Event) -> Result<Sequence, Verdict> {
-        self.enqueue(Call::Post(event, None), Admission::ScrollOrWake)
+        self.enqueue(Call::Post(event, None), Admission::ReserveOrWake)
     }
     pub fn deliver(&self, capability: E::Capability, reply: Reply) -> Result<Sequence, Verdict> {
         self.enqueue(Call::Deliver(capability, reply), Admission::Ordinary)
@@ -583,6 +585,20 @@ where
         self.enqueue(
             Call::Window(WindowEvent::TextScale(scale)),
             Admission::ReserveSettlement,
+        )
+    }
+
+    /// An owner can stop resizing after a refused report. Wake the host
+    /// when it can retry without taking the settlement slot.
+    #[cfg(any(exact_host_appkit, test))]
+    pub fn update_owner(
+        &self,
+        owner: ContentOwnerId,
+        sample: Option<OwnerSample>,
+    ) -> Result<Sequence, Verdict> {
+        self.enqueue(
+            Call::Window(WindowEvent::Owner(owner, sample)),
+            Admission::ReserveOrWake,
         )
     }
 

@@ -35,6 +35,7 @@ final class SessionView: NSView {
   var dialogHostStorage: AnyObject?
   var glassBackdrops = MacGlassBackdrops()
   let routeRoots = AppRouteRoots()
+  var routeOwners = AppRouteOwners()
   var windowUpdates = AppWindowUpdates()
   var openingKeys = AppOpeningKeys()
   var shortcutInput = AppShortcutInput()
@@ -366,7 +367,12 @@ final class SessionView: NSView {
     // before `rearmAppClock` permanently kills repeating `every(...)` timers!
     guard windowUpdates.drain(self, session) else { return }
     pumpMacCalls(self)
-    defer { if macCoreOffMain { pumpAppTransport(self) } }
+    defer {
+      if macCoreOffMain {
+        if !retired, self.session == session { routeOwners.retry(session) }
+        pumpAppTransport(self)
+      }
+    }
     rearmAppClock(self)
     // Host commands wait for acknowledgement only when their turn has a new scene.
     // A window intent can retire this session before either path (LLP 1258.001 D2/D3).

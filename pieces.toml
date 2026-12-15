@@ -1008,6 +1008,7 @@ grow = [
   [3, "Publish native controls once when two columns share a split view. LLP 1263.002."],
   [15, "Use the mounted detail page to size search results across split changes. LLP 1263.002."],
   [4, "Apply the committed selection to UIKit buttons. LLP 1172.015 E3."],
+  [37, "Deliver local route measurements to the Mac worker. LLP 1250.001 D2."],
 ]
 
 [[piece]]
@@ -1540,6 +1541,7 @@ grow = [
   [2, "Mark explicit Tab ranks and retained focus in native keyboard hints (LLP 1172.015 E11)."],
   [128, "Recheck an isolated window row style and keep the mounted subtree when its value and inputs stand (LLP 1190 C9.2)."],
   [34, "Admit a complete UIKit plan for authored tests and keep committed clipboard writes in the session."],
+  [16, "Reserve settlement and a retry wake for Mac content owner changes. LLP 1250.001 D2."],
 ]
 
 [[piece]]
@@ -3123,6 +3125,8 @@ grow = [
   [-2, "Resolve Mac field fonts through the label lookup and remove duplicate size calculations (LLP 1253.000 D3)."],
   [-3, "Share modal page selection between AppKit visibility and the toolbar. LLP 1252 D3."],
   [34, "Keep Mac editor and placeholder alignment through typing, focus changes and field reuse (LLP 1253.000 D3)."],
+  [113, "Keep independent owner geometry across worker queue pressure and mount changes. LLP 1252 D3."],
+  [22, "Fit Mac system symbols in the destination bitmap and retain the fit mode with the mask (LLP 1252 section 8)."],
 ]
 
 [[piece]]
