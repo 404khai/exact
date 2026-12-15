@@ -163,6 +163,14 @@ component App:
               button press=switchSource testId="all":
                 text "All"
             column testId="recent-top" width=4 height="var(--exact-safe-area-inset-top, 0px)"
+            button press=reorder tabindex=(ranked ? 2 : 0) testId="recent-order":
+              text (ranked ? "Ranked" : "Natural") testId="recent-mode"
+            button press=switchSource tabindex=-1 testId="recent-skip":
+              text "All"
+            button press=switchSource tabindex=(ranked ? 1 : 0) testId="recent-first":
+              text "Choose"
+            button press=previous tabindex=0 testId="recent-last":
+              text "Done"
         if e.name == "address" && !recent:
           column navigationKey=`${e.id}` position="absolute" top=0 bottom=0 left=0.3125 width="100%" testId="address" keydown=addressKey:
             header:

@@ -361,13 +361,22 @@ the key first. Pass remaining keys from the foreground sheet to the
 session's key dispatcher. Ignore keys from a covered or closing sheet.
 Escape cancels the topmost dialog or, if none is open, invokes Back.
 
+Keep a sheet's Tab cycle inside its pane. Use the same rank and
+reading order rules as the document. When the sheet window holds
+focus, give its page one chance to handle Tab. Otherwise start at
+the first control or the last for Shift-Tab. Rebuild the cycle only
+when traversal needs it, including after a change to the ranks.
+
 The direct and worker `mail::list_navigation` exercises open Compose
 through a route, push an address picker and open a nested confirmation.
 Check actual AppKit windows, independent sizes and insets, toolbar
 buttons, enabled and disabled Back, focus on return and reopening.
 Type in the message editor, press Space on the focused button and send
 J with and without a focused control. Check which page receives each J
-before and after Escape closes the nested sheet.
+before and after Escape closes the nested sheet. Check that a handled
+Tab leaves focus in place. On the Recent page, exercise both directions
+and wraparound before and after reordering the same controls. Start
+from the window and from a button with a negative rank.
 Switch the picker between all and recent addresses on the same visit.
 The page and actions change while the sheet retains its window and
 responds to local inset and size changes. Exercise a generation-only

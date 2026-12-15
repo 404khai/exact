@@ -153,6 +153,7 @@ final class MacRouteSheet: NSWindow {
       [weak self] presenter, _ in
       self?.appearance = presenter.appearance
     }
+    autorecalculatesKeyViewLoop = false
     contentView = pane
     observation = pane.observe(\.safeAreaInsets) { view, _ in view.needsLayout = true }
     pane.onLayout = { [weak self] in self?.measure() }
@@ -224,11 +225,17 @@ final class MacRouteSheet: NSWindow {
     if !live { orderOut(nil) }
   }
 
+  private var inputHost: SessionView? {
+    guard let host, !host.routeSheets.transitioning, macInputWindow(host) === self else {
+      return nil
+    }
+    return host
+  }
+
   // The document's SessionView is outside the sheet's responder chain.
   override func keyDown(with event: NSEvent) {
-    guard let host, !host.routeSheets.transitioning, macInputWindow(host) === self,
-      event.window == nil || event.window === self
-    else { return }
+    guard let host = inputHost, event.window == nil || event.window === self else { return }
+    if handleRootTab(event, host, from: pane) { return }
     if event.keyCode == 53 && appOpenDialogsCount(host) == 0 {
       cancelOperation(nil)
       return
@@ -236,14 +243,37 @@ final class MacRouteSheet: NSWindow {
     if !host.dispatchMacKeyEvent(event) { super.keyDown(with: event) }
   }
 
+  override func selectKeyView(following view: NSView) {
+    guard let host = inputHost else { return }
+    super.selectKeyView(following: host.traversalOrigin(view, forward: true))
+  }
+
+  override func selectKeyView(preceding view: NSView) {
+    guard let host = inputHost else { return }
+    super.selectKeyView(preceding: host.traversalOrigin(view, forward: false))
+  }
+
+  override func selectNextKeyView(_ sender: Any?) {
+    guard let host = inputHost else { return }
+    if firstResponder === self { return selectKeyView(following: pane) }
+    host.rebuildKeyViewLoopIfNeeded()
+    super.selectNextKeyView(sender)
+  }
+
+  override func selectPreviousKeyView(_ sender: Any?) {
+    guard let host = inputHost else { return }
+    if firstResponder === self { return selectKeyView(preceding: pane) }
+    host.rebuildKeyViewLoopIfNeeded()
+    super.selectPreviousKeyView(sender)
+  }
+
   override func cancelOperation(_ sender: Any?) {
-    guard let host, !host.routeSheets.transitioning, macInputWindow(host) === self else { return }
-    _ = host.performNavigationBack()
+    _ = inputHost?.performNavigationBack()
   }
 
   override func performKeyEquivalent(with event: NSEvent) -> Bool {
     if event.modifierFlags.intersection(.deviceIndependentFlagsMask) == .command,
-      let host, !host.routeSheets.transitioning, macInputWindow(host) === self
+      let host = inputHost
     {
       if event.charactersIgnoringModifiers == "." {
         cancelOperation(nil)
