@@ -876,9 +876,8 @@ fn web_checks_the_saved_or_overlaid_contract_against_the_typescript_export() {
         result
     };
     fs::write(&entry, bad).unwrap();
-    let saved = run(false, None, false);
-    if saved["findings"][0]["id"] != "web.ts-check-skipped" {
-        for refusal in [saved, run(true, None, false)] {
+    if exact_js_ts_build::Tools::resolve().is_ok() {
+        for refusal in [run(false, None, false), run(true, None, false)] {
             assert_eq!(refusal["exit_code"], 1, "{refusal}");
             let error = &refusal["findings"][0];
             assert_eq!(error["id"], "contract-ts-typecheck", "{error}");

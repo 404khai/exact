@@ -6,7 +6,7 @@ use exact_js_ts_build::{check_collected, Tools};
 pub(crate) const SKIPPED: Id = Id {
     name: "web.ts-check-skipped",
     title: "TypeScript signature checks were skipped",
-    class: Class::Environment,
+    class: Class::Finding,
     severity: Severity::Warning,
 };
 

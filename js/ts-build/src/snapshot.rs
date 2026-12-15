@@ -22,6 +22,7 @@ pub(super) struct Snapshot {
 
 #[derive(Debug, Default)]
 pub(super) struct CheckerWork {
+    pub(super) allow_ts_extensions: bool,
     bytes: u64,
     expands_types: bool,
 }
