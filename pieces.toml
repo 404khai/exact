@@ -433,7 +433,7 @@ grow = [
   [103, "Share target admission and report mobile plans, build refusals and update comparisons (LLP 1209.002.000)."],
   [192, "Export approved Play and App Store inputs with measured receipts (LLP 1265.000)."],
   [8, "Keep direct APK builds and native module checks in the shared release path (LLP 1209.002.000)."],
-  [25, "Detect Windows preview file replacements that preserve size and write time (LLP 1199 D4)."],
+  [27, "Detect Windows preview file replacements that preserve size and write time (LLP 1199 D4)."],
 ]
 
 [[piece]]
