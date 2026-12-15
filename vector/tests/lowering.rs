@@ -140,11 +140,12 @@ fn baking_keeps_the_fixture_and_names_the_bound_path_target() {
     let p = plan("../apps/apple-vectors");
     let bytes = exact_vector::bake(&p).unwrap();
     assert_eq!(u32::from_le_bytes(bytes[..4].try_into().unwrap()), 5);
+    assert_eq!(bytes, exact_vector::bake_uikit(&p).unwrap());
     let p = contract::compile(
         "component App\n  state d = \"M0 0L4 4\"\n  view\n    svg width=24 height=24\n      path d=d\n",
     )
     .unwrap();
-    exact_vector::bake(&p).unwrap();
+    exact_vector::bake_uikit(&p).unwrap();
     let (drawings, refusals) = lower_plan(&p, None);
     assert!(refusals.is_empty());
     let r = &drawings[0].record;
@@ -157,6 +158,33 @@ fn baking_keeps_the_fixture_and_names_the_bound_path_target() {
     assert_ne!(good, wire("M0 0L1 2").unwrap());
     for bad in ["", "M0 0 L1 1 Q", "M0 0;M0 2", &"M0 0".repeat(2200)] {
         assert!(wire(bad).is_none());
+    }
+}
+
+#[test]
+fn paint_only_catalogues_refuse_each_bound_shape_property() {
+    for (shape, property) in [
+        ("path d=outline", "d"),
+        ("circle r=value", "r"),
+        ("circle r=2 stroke=\"red\" stroke-width=value", "stroke-width"),
+        ("circle r=2 stroke=\"red\" stroke-opacity=value", "stroke-opacity"),
+    ] {
+        let p = contract::compile(&format!(
+            r#"component App:
+  state outline = "M0 0L2 2"
+  state value = 1
+  view:
+    svg width=24 height=24:
+      {shape}
+"#
+        ))
+        .unwrap();
+        exact_vector::bake_uikit(&p).expect(shape);
+        let refusal = exact_vector::bake(&p).expect_err(shape);
+        assert!(
+            refusal.contains(&format!("a dynamic {property};")) && refusal.contains("literal"),
+            "{shape}: {refusal}"
+        );
     }
 }
 
