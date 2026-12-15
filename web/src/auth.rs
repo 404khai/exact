@@ -133,6 +133,14 @@ pub(crate) fn seen(plan: &Plan, row: &exact_plan::ResourcesRow, decode: String) 
     }
 }
 
+const RAW_REPLY: &str = "/*account.reply.raw*/";
+
+/// Account validation needs the original reply even when decoding retains numeric rows.
+pub(crate) fn reply_fields(plan: &Plan, template: &str) -> Result<String, String> {
+    let raw = if declared(plan) { ",raw:parsed" } else { "" };
+    crate::active::events::replace_once(template, RAW_REPLY, raw)
+}
+
 fn account_script(paginated: bool) -> Result<String, String> {
     let template = include_str!("auth.js");
     if !paginated {
@@ -219,10 +227,6 @@ pub(crate) fn runtime(
         (
             "options.cache=forced?'reload':'default';",
             "options.cache=request.cache||(forced?'reload':'default');",
-        ),
-        (
-            "try{return {value:row.decode(parsed)};}",
-            "try{return {value:row.decode(parsed),raw:parsed};}",
         ),
         (
             "if(success)row.value=answer.value;",

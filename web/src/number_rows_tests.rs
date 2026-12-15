@@ -10,7 +10,7 @@ fn seeded_retained_decode_hooks_require_one_anchor() {
     ] {
         assert!(wire(&plan, source.into(), transaction).is_ok());
         let from = if transaction {
-            "return {value:row.decode(parsed)};"
+            "row.decode(parsed)"
         } else {
             "value=resource.decode(parsed)"
         };

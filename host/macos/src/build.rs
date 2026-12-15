@@ -47,13 +47,14 @@ pub const HOST_SOURCES: &[&str] = &[
 /// Compile `app_dir/app.contract`, returning either an ordinary plan or a local-first Origin
 /// collection envelope (`apps/notebook`, `LLP 1172.026.006`).
 pub fn compile_app_or_origin(app_dir: &Path) -> Result<(Plan, Vec<u8>, Option<Vec<u8>>), String> {
-    let (plan, _, envelope) = compile_mapped_app(app_dir)?;
+    let (plan, _, envelope) = compile_mapped_app(app_dir, None)?;
     let bytes = plan.encode();
     Ok((plan, bytes, envelope))
 }
 
 fn compile_mapped_app(
     app_dir: &Path,
+    inputs: Option<&mut Vec<PathBuf>>,
 ) -> Result<(Plan, contract::SourceMap, Option<Vec<u8>>), String> {
     let entry = app_dir.join("app.contract");
     if !entry.is_file() {
@@ -62,10 +63,18 @@ fn compile_mapped_app(
             entry.display()
         ));
     }
-    match contract::CompileSession::new()
-        .compile_path_ported_for_target(&entry, "macos")
-        .map_err(|errors| contract::format_compile_errors(&errors))?
-    {
+    let mut session = contract::CompileSession::new();
+    let compile = |session: &mut contract::CompileSession| {
+        session.compile_path_ported_for_target(&entry, "macos")
+    };
+    let result = if let Some(inputs) = inputs {
+        let (result, paths) = session.observe_source_paths(compile);
+        inputs.extend(paths);
+        result
+    } else {
+        compile(&mut session)
+    };
+    match result.map_err(|errors| contract::format_compile_errors(&errors))? {
         contract::PortCompiled::Ordinary(plan, map) => Ok((plan, map, None)),
         contract::PortCompiled::Collection(coll) => {
             crate::admit::admit_collection(&coll)?;
@@ -219,8 +228,12 @@ impl std::fmt::Display for BuildError {
     }
 }
 
-fn compile_presented_app(app_dir: &Path) -> Result<(Plan, Vec<u8>, Option<Vec<u8>>), BuildError> {
-    let (plan, map, envelope) = compile_mapped_app(app_dir).map_err(BuildError::Admission)?;
+fn compile_presented_app(
+    app_dir: &Path,
+    inputs: Option<&mut Vec<PathBuf>>,
+) -> Result<(Plan, Vec<u8>, Option<Vec<u8>>), BuildError> {
+    let (plan, map, envelope) =
+        compile_mapped_app(app_dir, inputs).map_err(BuildError::Admission)?;
     let (mut refusals, _) = crate::admit::presentation_refusals(&plan);
     refusals.extend(crate::admit::check_clipboard(&plan, app_dir, envelope.is_some()).err());
     if !refusals.is_empty() {
@@ -284,7 +297,7 @@ pub fn build_artifacts(
     }
     config.validate()?;
 
-    let compiled = compile_presented_app(&app_dir)?;
+    let compiled = compile_presented_app(&app_dir, None)?;
     let documents = crate::reader::documents(&compiled.0, &app_dir, compiled.2.is_some())
         .map_err(BuildError::Admission)?;
     build_compiled(
@@ -1017,6 +1030,16 @@ pub fn build_or_stamp_dev_host_generation(
     cache_dir: &Path,
     generation: Option<u64>,
 ) -> Result<MacosProduct, String> {
+    build_dev_generation_observing(app_dir, cache_dir, generation, None)
+}
+
+/// Stamp a development generation with the foreground launcher's input observer.
+pub fn build_dev_generation_observing(
+    app_dir: &Path,
+    cache_dir: &Path,
+    generation: Option<u64>,
+    inputs: Option<&mut Vec<PathBuf>>,
+) -> Result<MacosProduct, String> {
     if !cfg!(target_os = "macos") {
         return Err(
             "building a native macOS dev host requires macOS with the Xcode macOS SDK".into(),
@@ -1027,7 +1050,7 @@ pub fn build_or_stamp_dev_host_generation(
         .map_err(|e| format!("resolve {}: {e}", app_dir.display()))?;
 
     let config = MacosAppConfig::load(&app_dir)?;
-    let compiled = compile_presented_app(&app_dir).map_err(|e| e.to_string())?;
+    let compiled = compile_presented_app(&app_dir, inputs).map_err(|e| e.to_string())?;
     let (plan, _, origin_envelope) = &compiled;
     let needs_tier2 = selection::needs_tier2_text(plan);
     let has_worlds = app_has_worlds(&app_dir)?;

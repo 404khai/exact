@@ -54,7 +54,7 @@ Verbs:
   update           Move the app's toolchain pin to the qualified release.
   dev              Serve the app locally with live reload and interactive platform launch keys.
   fmt              Format a Contract source file without changing literal spelling.
-  check            Check a Contract file (and optional target host admission) or emit editor grammars.
+  check            Check Contract files and host admission or emit editor grammars.
   setup            Check host triple and Web, iOS, and Android build readiness.
   build            Build a target app or stamp an iOS development host.
   push             Check OTA policy locally. Publishing is unavailable.
@@ -4200,16 +4200,15 @@ Its result, when it passes:
 ## `check`
 
 ```text
-exact check: Check a Contract file (and optional target host admission) or emit editor grammars.
+exact check: Check Contract files and host admission or emit editor grammars.
 
-Usage: exact check [host] [path] [--stdin-as <string>] [--stdin] [--grammar-textmate] [--grammar-treesitter]
+Usage: exact check [host] [path] [--stdin-as <string>] [--stdin] [--overlays-stdin] [--grammar-textmate] [--grammar-treesitter]
 
 Checks a Contract entry (default `app.contract`) and its imports. Reports parse,
 type, analysis, assertion and lowering diagnostics with `exact fix` edits.
 A named host checks target admission. Without a host, `--strict` checks preview
 session admission. Both run without Cargo or a platform SDK (LLP 1258.003 D4.2).
-Use `--stdin` with an optional `--stdin-as <path>` for an editor buffer.
-Use `--grammar-textmate` or `--grammar-treesitter` to emit an editor grammar.
+For one editor buffer, use `--stdin` with optional `--stdin-as <path>`.
 
 Hosts: web, ios, macos, android; optional (with none, serves the app interactively).
 Target: <path>, optional. Contract file to check (default app.contract).
@@ -4217,6 +4216,7 @@ Arguments:
   --stdin-as <string>  optional. Virtual path for resolving relative `use` imports with `--stdin`.
 Flags:
   --stdin               Read the root Contract file from stdin.
+  --overlays-stdin      For web, read unsaved Contract buffers as JSON from stdin.
   --grammar-textmate    Emit the P15 table-generated TextMate grammar JSON.
   --grammar-treesitter  Emit the P15 table-generated Tree-sitter grammar.js.
 Global flags: --json, --strict, --help.

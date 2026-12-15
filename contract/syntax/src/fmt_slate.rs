@@ -9,7 +9,7 @@
 mod origin;
 pub(crate) use origin::{authored_errors, Boundaries};
 
-use crate::fmt::{format, semantic_eq};
+use crate::fmt::{format_checked_in, semantic_eq};
 use crate::lex_raw::{scan_raw, RawKind, RawToken};
 use crate::lexer::template_expr_end;
 use crate::{parse_source_partial_raw, Span, SyntaxError};
@@ -17,9 +17,13 @@ use crate::{parse_source_partial_raw, Span, SyntaxError};
 /// Rewrite valid Contract source into canonical Contract Slate v1 syntax and verify
 /// semantic AST equivalence before returning (`P13`, `P17`, `LLP 1248` D3).
 pub fn format_slate(src: &str) -> Result<String, SyntaxError> {
+    format_slate_in(src, true)
+}
+
+pub(crate) fn format_slate_in(src: &str, normalize: bool) -> Result<String, SyntaxError> {
     let before = parse_source_partial_raw(src, 0).map_err(|mut p| p.errors.swap_remove(0))?;
     let canonical = crate::parser::shorten_optional_types(rewrite_legacy(src));
-    let out = format(&canonical)?;
+    let out = format_checked_in::<SyntaxError>(&canonical, |_| Ok(()), normalize)?;
     let after = parse_source_partial_raw(&out, 0).map_err(|mut p| p.errors.swap_remove(0))?;
     if !semantic_eq(before, after) {
         return Err(SyntaxError {

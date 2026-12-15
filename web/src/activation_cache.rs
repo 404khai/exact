@@ -523,6 +523,7 @@ mod tests {
             ColdEntries::Automatic,
             drawing::Transport::Worker,
             None,
+            &mut std::path::Path::canonicalize,
         )
         .unwrap();
 
@@ -542,6 +543,7 @@ mod tests {
             ColdEntries::Automatic,
             drawing::Transport::Worker,
             None,
+            &mut std::path::Path::canonicalize,
         )
         .unwrap();
 

@@ -35,8 +35,34 @@ pub fn format_checked<E: From<SyntaxError>>(
     src: &str,
     check: impl FnOnce(&File) -> Result<(), E>,
 ) -> Result<String, E> {
+    format_checked_in(src, check, true)
+}
+
+/// Format a file whose imports are validated by `check`. The callback
+/// checks the input and the output with their module scope, while the
+/// formatter also compares the file's own AST across the rewrite.
+pub fn format_scoped<E: From<SyntaxError>>(
+    src: &str,
+    canonical: bool,
+    mut check: impl FnMut(&str) -> Result<(), E>,
+) -> Result<String, E> {
+    check(src)?;
+    let out = if canonical {
+        crate::fmt_slate::format_slate_in(src, false)?
+    } else {
+        format_checked_in::<SyntaxError>(src, |_| Ok(()), false)?
+    };
+    check(&out)?;
+    Ok(out)
+}
+
+pub(crate) fn format_checked_in<E: From<SyntaxError>>(
+    src: &str,
+    check: impl FnOnce(&File) -> Result<(), E>,
+    normalize: bool,
+) -> Result<String, E> {
     let tokens = Lexer::tokenize(src, 1).map_err(SyntaxError::from)?;
-    let (file, tokens) = parse_tokens(src, tokens)?;
+    let (file, tokens) = parse_tokens(src, tokens, normalize)?;
     check(&file)?;
     let (raw, events) = parse_cst_events(src);
     let cst = crate::cst_build::build_cst(src, &raw, events);
@@ -67,7 +93,7 @@ pub fn format_checked<E: From<SyntaxError>>(
     // Nor may a break change what a line means: a moved line that does not
     // begin `name=` would become a child. The tree, spans
     // aside, must be the one that was read.
-    let (formatted_file, _) = parse_tokens(&out, after)?;
+    let (formatted_file, _) = parse_tokens(&out, after, normalize)?;
     if !semantic_eq(file, formatted_file) {
         return Err(SyntaxError {
             id: "fmt-tree-change",
@@ -740,10 +766,12 @@ impl<'a> Layout<'a> {
                 } => {
                     // The button's normalized text child has its parent's
                     // span, but no corresponding source tag of its own.
-                    if let Some(i) = self
-                        .position(*span)
-                        .filter(|&i| text(&self.tokens[i], self.lines) == tag)
-                    {
+                    if let Some(i) = self.position(*span).filter(|&i| {
+                        let authored = text(&self.tokens[i], self.lines);
+                        authored == tag
+                            || (tag == "text"
+                                && matches!(authored, "h1" | "h2" | "h3" | "h4" | "h5" | "h6"))
+                    }) {
                         let next_is_paren_args = self
                             .tokens
                             .get(i + 1)
@@ -774,8 +802,11 @@ impl<'a> Layout<'a> {
                             .filter(|a| a.name.starts_with(':'))
                             .map(|a| a.span.line)
                             .min();
-                        let (parts, head): (Vec<Attr>, Vec<Attr>) =
-                            attrs.iter().cloned().partition(|a| {
+                        let (parts, head): (Vec<Attr>, Vec<Attr>) = attrs
+                            .iter()
+                            .filter(|a| a.span != *span)
+                            .cloned()
+                            .partition(|a| {
                                 a.name.starts_with(':') || block.is_some_and(|b| a.span.line >= b)
                             });
                         self.attributes.extend(parts.iter().map(|a| a.span));

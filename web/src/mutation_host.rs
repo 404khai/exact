@@ -360,3 +360,51 @@ pub(super) fn transaction_with_requests(
 pub(crate) fn full_transaction() -> String {
     transaction_template(include_str!("mutation.js"), false).unwrap()
 }
+
+/// Large development pages load the site table as data. The compact JSON
+/// has already been escaped for an inline script, including line separators.
+pub(super) fn inspector_sites(json: String) -> String {
+    if json.len() < 128 * 1024 {
+        return json;
+    }
+    let mut out = String::with_capacity(json.len() + 16);
+    out.push_str("JSON.parse('");
+    let mut start = 0;
+    for (at, _) in json.match_indices(['\\', '\'']) {
+        out.push_str(&json[start..at]);
+        out.push('\\');
+        start = at;
+    }
+    out.push_str(&json[start..]);
+    out.push_str("')");
+    out
+}
+
+#[test]
+fn large_inspector_tables_preserve_inline_text_and_source_locations() {
+    let site = serde_json::json!({"file":"it's\\quoted</script>\u{2028}漢.contract","line": 19});
+    let sites = vec![site; 4096];
+    let raw = crate::sanitize::escape_inline_script(&serde_json::to_string(&sites).unwrap());
+    assert_eq!(inspector_sites("[]".into()), "[]");
+    let script = inspector_sites(raw);
+    assert!(script.starts_with("JSON.parse("));
+    assert!(!script.contains("</script>"));
+    let mut child = std::process::Command::new("bun")
+        .arg("-")
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    use std::io::Write;
+    writeln!(
+        child.stdin.take().unwrap(),
+        "console.log(JSON.stringify({script}))"
+    )
+    .unwrap();
+    let output = child.wait_with_output().unwrap();
+    assert!(output.status.success());
+    assert_eq!(
+        serde_json::from_slice::<Vec<serde_json::Value>>(&output.stdout).unwrap(),
+        sites
+    );
+}

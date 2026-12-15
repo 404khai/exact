@@ -299,19 +299,24 @@ impl Loader<'_, '_> {
     /// same install from every directory.
     pub(super) fn specifier(&self, from: usize, to: usize) -> Option<String> {
         let spec = self.candidate_specifier(from, to)?;
-        let dir = self.sources.paths[from]
+        let importer = &self.sources.paths[from];
+        let importer = importer
             .canonicalize()
-            .ok()?
-            .parent()?
-            .to_path_buf();
+            .ok()
+            .or_else(|| crate::cx::missing_file_key(importer))?;
         let mut policy = self.cx.policy.clone();
-        let resolved = crate::resolve::resolve_in(
-            policy.as_mut(),
+        let resolved = crate::resolve::resolve_reading_in(
+            crate::resolve::ResolveInputs {
+                policy: policy.as_mut(),
+                contract_overlays: Some(&self.cx.contract_overlays),
+            },
             &spec,
-            &dir,
+            importer.parent()?,
             &self.sources.origins[from],
             self.app_root,
             &mut Vec::new(),
+            self.declaration_files.boundary.is_some(),
+            &mut None,
         )
         .ok()?;
         let target = &self.sources.paths[to];

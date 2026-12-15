@@ -8,7 +8,7 @@
 //! - `slot` / `Node::Children` (`component_slots` + `component_use_frames.slot_arm`)
 //! - interactive controls (`button`, `link`, `input`, `scroll`) and inline `Node::WithStyle`
 
-use contract_syntax::{Attr, Component, Expr, Node, Stmt};
+use contract_syntax::{Attr, Component, Expanded, Expr, Node, Span, Stmt};
 use contract_types::{ComponentTypes, Ty};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -482,103 +482,165 @@ pub(crate) fn reachable_component_use_counts<'a>(
     counts
 }
 
-/// Project `full_root`'s checked [`ComponentTypes`] onto selectively-expanded `root` by
-/// declaration name when removing lifted states/derives/actions of Slice-B framed components
-/// shifts positional indices in `ex.root`.
-///
-/// Lifted names carry a sequential `#N` suffix assigned during expansion; because retaining
-/// compiled-once `Node::Use` sites skips incrementing that counter for compiled uses, an
-/// inlined sibling later in the tree may receive a lower `#M` than in `full_root`. Fall back
-/// from exact name lookup to `(span, base_name)` so lifted declarations keep their checked
-/// types across counter shifts.
-pub(crate) fn maybe_project_root_types(
-    full_root: &Component,
-    full_types: &ComponentTypes,
-    root: &Component,
-) -> Option<ComponentTypes> {
-    if root.states.len() == full_root.states.len()
-        && root.derives.len() == full_root.derives.len()
-        && root.actions.len() == full_root.actions.len()
+/// Link each selectively inlined use to the same child of the same checked
+/// instance. Retaining a use can remove a whole subtree from the traversal.
+fn checked_instances(full: &Expanded, selected: &Expanded) -> Vec<Option<usize>> {
+    fn children(ex: &Expanded) -> Vec<BTreeMap<(&str, Option<Span>), Vec<usize>>> {
+        let mut children =
+            vec![BTreeMap::<(&str, Option<Span>), Vec<usize>>::new(); ex.instances.len()];
+        for (i, site) in ex.instances.iter().enumerate().skip(1) {
+            if let Some(parent) = site.parent {
+                children[parent as usize]
+                    .entry((&site.component, site.span))
+                    .or_default()
+                    .push(i);
+            }
+        }
+        children
+    }
+
+    let checked = children(full);
+    let remaining = children(selected);
+    let mut corresponding = vec![None; selected.instances.len()];
+    corresponding[0] = Some(0);
+    for (parent, children) in remaining.iter().enumerate() {
+        let Some(checked_parent) = corresponding[parent] else {
+            continue;
+        };
+        for (component, siblings) in children {
+            let Some(original) = checked[checked_parent].get(component) else {
+                continue;
+            };
+            if siblings.len() == original.len() {
+                for (&child, &other) in siblings.iter().zip(original) {
+                    corresponding[child] = Some(other);
+                }
+            }
+        }
+    }
+    corresponding
+}
+
+/// A lifted declaration's numeric suffix belongs to one expansion. Its
+/// checked type belongs to the declaring instance and the written name.
+pub(crate) fn project_types(
+    full: &Expanded,
+    types: &contract_types::Types,
+    selected: &Expanded,
+) -> Result<Option<contract_types::Types>, ()> {
+    let has_lifted = |ex: &Expanded| {
+        ex.state_instances.last().is_some_and(|&i| i != 0)
+            || ex.action_instances.last().is_some_and(|&i| i != 0)
+            || !ex.requests.is_empty()
+            || ex.root.resources.iter().any(|r| r.name.contains('#'))
+    };
+    if !has_lifted(full) && !has_lifted(selected) {
+        return Ok(None);
+    }
+    let instances = checked_instances(full, selected);
+    type Row<'a> = (&'a str, Span, u32);
+    fn key((name, span, _): Row<'_>, owner: usize) -> (&str, Span, usize) {
+        let name = name
+            .rsplit_once('#')
+            .and_then(|(base, suffix)| suffix.parse::<u32>().ok().map(|_| base))
+            .unwrap_or(name);
+        (name, span, owner)
+    }
+    fn indices<'a, T: PartialEq>(
+        types: &[T],
+        full: impl Iterator<Item = Row<'a>>,
+        selected: impl Iterator<Item = Row<'a>>,
+        instances: &[Option<usize>],
+    ) -> Option<Vec<usize>> {
+        let mut by_id = BTreeMap::new();
+        for (i, row) in full.enumerate() {
+            let entry = by_id.entry(key(row, row.2 as usize)).or_insert(Some(i));
+            // Route-list resources belong to the root and can repeat one source
+            // declaration. A shared key is usable only if every type agrees.
+            if entry.is_some_and(|j| types[i] != types[j]) {
+                *entry = None;
+            }
+        }
+        selected
+            .map(|row| *by_id.get(&key(row, instances[row.2 as usize]?))?)
+            .collect()
+    }
+    fn states(ex: &Expanded) -> impl Iterator<Item = Row<'_>> {
+        ex.root
+            .states
+            .iter()
+            .zip(&ex.state_instances)
+            .map(|(b, &i)| (b.name.as_str(), b.span, i))
+    }
+    fn actions(ex: &Expanded) -> impl Iterator<Item = Row<'_>> {
+        ex.root
+            .actions
+            .iter()
+            .zip(&ex.action_instances)
+            .map(|(a, &i)| (a.name.as_str(), a.span, i))
+    }
+    fn resources(ex: &Expanded) -> impl Iterator<Item = Row<'_>> {
+        ex.root.resources.iter().map(|r| {
+            (
+                r.name.as_str(),
+                r.span,
+                ex.requests.get(&r.name).map_or(0, |p| p.1),
+            )
+        })
+    }
+    fn mutations(ex: &Expanded) -> impl Iterator<Item = Row<'_>> {
+        ex.root.mutations.iter().map(|m| {
+            (
+                m.name.as_str(),
+                m.span,
+                ex.requests.get(&m.name).map_or(0, |p| p.1),
+            )
+        })
+    }
+    let root = &types.components[0];
+    let slots = indices(&root.slots, states(full), states(selected), &instances).ok_or(())?;
+    let action_ids =
+        indices(&root.actions, actions(full), actions(selected), &instances).ok_or(())?;
+    let request_ids = indices(
+        &root.resources,
+        resources(full),
+        resources(selected),
+        &instances,
+    )
+    .ok_or(())?;
+    let mutation_ids = indices(
+        &root.mutations,
+        mutations(full),
+        mutations(selected),
+        &instances,
+    )
+    .ok_or(())?;
+    if action_ids
+        .iter()
+        .zip(&selected.root.actions)
+        .any(|(&i, a)| root.actions[i].len() != a.params.len())
     {
-        return None;
+        return Err(());
     }
-    fn base_name(name: &str) -> &str {
-        name.split('#').next().unwrap_or(name)
+    let pick = |items: &[Ty], ids: &[usize]| ids.iter().map(|&i| items[i].clone()).collect();
+    let kept_order = |ids: &[usize], n: usize| ids.iter().copied().eq(0..n);
+    if kept_order(&slots, root.slots.len())
+        && kept_order(&action_ids, root.actions.len())
+        && kept_order(&request_ids, root.resources.len())
+        && kept_order(&mutation_ids, root.mutations.len())
+    {
+        return Ok(None);
     }
-    let slot_by_name: BTreeMap<&str, &Ty> = full_root
-        .states
-        .iter()
-        .zip(&full_types.slots)
-        .map(|(s, t)| (s.name.as_str(), t))
+    let mut projected = types.clone();
+    let target = &mut projected.components[0];
+    target.slots = pick(&root.slots, &slots);
+    target.actions = action_ids
+        .into_iter()
+        .map(|i| root.actions[i].clone())
         .collect();
-    let slot_by_span: BTreeMap<(contract_syntax::Span, &str), &Ty> = full_root
-        .states
-        .iter()
-        .zip(&full_types.slots)
-        .map(|(s, t)| ((s.span, base_name(&s.name)), t))
-        .collect();
-    let derive_by_name: BTreeMap<&str, &Ty> = full_root
-        .derives
-        .iter()
-        .zip(&full_types.derives)
-        .map(|(d, t)| (d.name.as_str(), t))
-        .collect();
-    let derive_by_span: BTreeMap<(contract_syntax::Span, &str), &Ty> = full_root
-        .derives
-        .iter()
-        .zip(&full_types.derives)
-        .map(|(d, t)| ((d.span, base_name(&d.name)), t))
-        .collect();
-    let action_by_name: BTreeMap<&str, &Vec<Ty>> = full_root
-        .actions
-        .iter()
-        .zip(&full_types.actions)
-        .map(|(a, ts)| (a.name.as_str(), ts))
-        .collect();
-    let action_by_span: BTreeMap<(contract_syntax::Span, &str), &Vec<Ty>> = full_root
-        .actions
-        .iter()
-        .zip(&full_types.actions)
-        .map(|(a, ts)| ((a.span, base_name(&a.name)), ts))
-        .collect();
-    let mut projected = full_types.clone();
-    projected.slots = root
-        .states
-        .iter()
-        .map(|s| {
-            slot_by_name
-                .get(s.name.as_str())
-                .or_else(|| slot_by_span.get(&(s.span, base_name(&s.name))))
-                .copied()
-                .cloned()
-                .unwrap_or(Ty::Unknown)
-        })
-        .collect();
-    projected.derives = root
-        .derives
-        .iter()
-        .map(|d| {
-            derive_by_name
-                .get(d.name.as_str())
-                .or_else(|| derive_by_span.get(&(d.span, base_name(&d.name))))
-                .copied()
-                .cloned()
-                .unwrap_or(Ty::Unknown)
-        })
-        .collect();
-    projected.actions = root
-        .actions
-        .iter()
-        .map(|a| {
-            action_by_name
-                .get(a.name.as_str())
-                .or_else(|| action_by_span.get(&(a.span, base_name(&a.name))))
-                .copied()
-                .cloned()
-                .unwrap_or_default()
-        })
-        .collect();
-    Some(projected)
+    target.resources = pick(&root.resources, &request_ids);
+    target.mutations = pick(&root.mutations, &mutation_ids);
+    Ok(Some(projected))
 }
 
 /// Whether `value` on a `PropSyntax::Symbol` prop (`image(src)` / `tipImage`) is guaranteed

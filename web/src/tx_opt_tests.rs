@@ -568,3 +568,66 @@ fn cold_dialog_copies_read_their_own_enclosing_frame() {
         );
     }
 }
+
+#[test]
+fn published_component_arms_use_their_lexical_option_and_row_bindings() {
+    let source = r#"
+type Entry = { name: string }
+source loadList() -> Entry[]:
+  url "http://127.0.0.1:9991/rows"
+source loadRecord() -> Entry:
+  url "http://127.0.0.1:9991/row"
+source saveRecord() -> Entry:
+  url "http://127.0.0.1:9991/save"
+  method "POST"
+
+component App:
+  resource loaded = loadList() as shape Entry[] else empty()
+  resource record = loadRecord() as shape Entry else empty(name="")
+  mutation saved as shape Entry
+  state compare = false
+  state rows = [Entry(name="Current")]
+  action save:
+    send saved = saveRecord()
+  action change:
+    compare = true
+  view:
+    column:
+      text loaded.length
+      text record.name
+      button "Save" press=save
+      button "Compare" press=change
+      Detail(line=Entry(name="Baseline"), previous=none)
+      for line in rows key=line.name:
+        Detail(line=line, previous=(compare ? some(Entry(name="Prior")) : none))
+
+component Detail(line: Entry, previous: Entry?):
+  view:
+    column:
+      match previous:
+        some(old):
+          if old.name != line.name:
+            text `${old.name} → ${line.name}`
+          for entry, index in [old, line] key=entry.name:
+            text `${index + 1} ${entry.name}`
+        none:
+          text "No earlier value"
+"#;
+    let manifest = r#"{"name":"Compare","app":{"id":"test.compare","name":"Compare"}}"#;
+    let (dir, built) = build_app(manifest, source, false);
+    assert_eq!(built.exit_code, 0, "{:?}", built.findings);
+    let (_, js) = doc_script(dir.path(), "index.html");
+    assert!(js.contains("function _c0(k,$p)"));
+    assert!(
+        js.contains("equal(v1[0],$p[0][0])"),
+        "the guard must read the named option frame"
+    );
+    assert!(
+        js.contains("const v1=env.at(-1);"),
+        "the text binding must retain the same option frame"
+    );
+    assert!(
+        js.contains("String((x2+1))") || js.contains("String((x2 + 1))"),
+        "the keyed child must read its named index frame"
+    );
+}

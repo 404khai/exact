@@ -55,6 +55,7 @@ ceiling = 1600
 grow = [
   [1070, "Add verified approval diffs, isolated commit audits, session budgets, cursor-safe queries, exact://context validation, field redaction, and standalone manifest runner (LLP 1216.000/001/002)."],
   [591, "Add separated offline DevPreflightSession MCP surface, exact-agent-mcp dev-preflight subcommand, and 6 end-to-end containment/budget/normalization integration tests (LLP 1238.001 D1-D4)."],
+  [18, "Keep the local web check command in size-limited editor reports"],
   [9, "Own a contract::CompileSession in DevPreflightSession to reuse Layer 1 parsed-file, Forma, and static-data caches across preflight calls (LLP 1243.003 D3)."],
 ]
 
@@ -332,6 +333,8 @@ grow = [
   [52, "Follow resized tooltip anchors and resolve declared shortcuts for collapsed controls (LLP 1172.011)."],
   [63, "Publish and resolve a late game delivery through its declared app-local manifest (LLP 1183.011 B4)."],
   [37, "Dispatch typed web package calls through the checked ESM path and accept packages without a companion design (LLP 1241 D3)."],
+  [89, "Report the files read by web publication and return the edited preview’s diagnostics (LLP 1199 D4)."],
+  [65, "Check session buffers, preserve pending reads and account replies, and parse large inspector tables as JSON"],
   [40, "Admit fixed preview origins and update the frame source after a scalar action (LLP 1241)."],
 ]
 
@@ -402,6 +405,8 @@ grow = [
   [7, "Locate rejected Contract tools at their declared names."],
   [10, "Report each build target’s mode or missing prerequisite in terminal setup from the same host matrix as JSON (LLP 1209.002 D1)."],
   [8, "Give ranged list and native binding refusals a concrete repair (LLP 1258.003)."],
+  [175, "Track reached imports and publisher inputs through refusal, repair and retirement (LLP 1199 D4)."],
+  [67, "Read unsaved Contract modules for web checks and resolve imported styles in exact fmt"],
   [20, "Require an explicit OTA preflight, refuse unavailable publication and reject a lone evolution manifest (LLP 1209.002 D2)."],
   [16, "Classify OTA manifest and rollback refusals and include publication status in local check results (LLP 1209.002 D2)."],
 ]
@@ -1079,6 +1084,7 @@ grow = [
     [48, "Resolve inlined component calls against the mounted plan node and show their public source locations (LLP 1172.025)."],
     [8, "Use the same mounted plan node for inspection and provenance lookups (LLP 1172.025)."],
   [20, "Retain the published caller when resolving a browser selection after source edits."],
+    [7, "Verify the mounted declaration’s design snapshot before locating inspected tokens"],
   [17, "Select authored test admission for apps, standalone components and collections."],
 ]
 
@@ -3185,6 +3191,7 @@ grow = [
   [51, "Move pointer tracking, hit testing and gesture delivery with the active AppKit route sheet. LLP 1252 D3."],
   [38, "Keep the captured AppKit row live only through its own presentation and final pointer callbacks. LLP 1252 D3."],
   [2, "Release the captured cursor before publishing the final mouse events. LLP 1252 D3."],
+  [21, "Report native Contract inputs through macOS presentation checks and development stamps (LLP 1258.002 D1)."],
   [103, "Share box border rendering with Mac fields and retain separate edges through editing and resize (LLP 1252 D3)."],
   [-24, "Share the Mac field and box border renderer with labels, images and video (LLP 1252 D3)."],
 ]

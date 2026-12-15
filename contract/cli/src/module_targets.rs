@@ -727,7 +727,7 @@ fn saved_requirements(
                 // Every entry role, and an interface the plan reaches without
                 // an extension, binds the provider its build recorded.
                 if kind == Some("interface") {
-                    match select_web_provider(root, &document.0, &declaration).transpose() {
+                    match select_web_provider(root, &document.0, &declaration, None).transpose() {
                         Ok(current)
                             if current.as_ref().map(|provider| &provider.identity)
                                 == row.web_provider.as_ref() =>
@@ -1017,12 +1017,16 @@ pub(crate) fn source_web_providers(
     manifest: &crate::Manifest,
     sources: &Sources,
     indices: impl IntoIterator<Item = usize>,
+    mut observed: Option<&mut Vec<PathBuf>>,
 ) -> BTreeMap<usize, Result<WebProvider, String>> {
     indices
         .into_iter()
         .filter_map(|index| {
             let (_, interface) = source_interface(sources, index)?;
-            Some((index, select_web_provider(app, manifest, &interface)?))
+            Some((
+                index,
+                select_web_provider(app, manifest, &interface, observed.as_deref_mut())?,
+            ))
         })
         .collect()
 }
@@ -1041,6 +1045,7 @@ fn select_web_provider(
     app: &Path,
     manifest: &crate::Manifest,
     interface: &SelectedDeclaration,
+    mut observed: Option<&mut Vec<PathBuf>>,
 ) -> Option<Result<WebProvider, String>> {
     let name = &interface.name;
     let covers = |json: &Value| {
@@ -1054,7 +1059,9 @@ fn select_web_provider(
     };
     // A workspace member selects only what its own manifest declares.
     let installed = |specifier: &str| {
-        let resolved = resolve::resolve_view(specifier, app, &mut Vec::new(), true).ok()?;
+        let mut discarded = Vec::new();
+        let consulted = observed.as_deref_mut().unwrap_or(&mut discarded);
+        let resolved = resolve::resolve_view(specifier, app, consulted, true).ok()?;
         if resolved.key.file_name()? != "exact.json" {
             return None;
         }
@@ -1070,7 +1077,7 @@ fn select_web_provider(
         })
     };
     let selected = select_installed_provider(app, manifest, interface, &covers, installed)?;
-    Some(selected.and_then(with_entry).and_then(|provider| {
+    Some(selected.and_then(|provider| with_entry(provider, observed)).and_then(|provider| {
         let implements = provider.declaration["implements"].as_str().unwrap_or_default();
         let range = implemented(implements).1.trim();
         if range.is_empty() {
@@ -1099,11 +1106,17 @@ fn select_web_provider(
 /// A selected provider's declared JavaScript entry, beside its declaration,
 /// is a file: every selection is refused without it, whether or not the plan
 /// reaches an extension the bundle would load it for.
-fn with_entry(provider: WebProvider) -> Result<WebProvider, String> {
+fn with_entry(
+    provider: WebProvider,
+    observed: Option<&mut Vec<PathBuf>>,
+) -> Result<WebProvider, String> {
     let Some(file) = provider.declaration["sources"]["javascript"][0].as_str() else {
         return Ok(provider);
     };
     let entry = provider.file.parent().unwrap_or(Path::new("")).join(file);
+    if let Some(paths) = observed {
+        paths.push(entry.clone());
+    }
     if entry.is_file() {
         return Ok(provider);
     }
@@ -1119,7 +1132,7 @@ fn select_installed_provider(
     manifest: &crate::Manifest,
     interface: &SelectedDeclaration,
     covers: impl Fn(&Value) -> bool,
-    installed: impl Fn(&str) -> Option<WebProvider>,
+    mut installed: impl FnMut(&str) -> Option<WebProvider>,
 ) -> Option<Result<WebProvider, String>> {
     let name = &interface.name;
     let dependencies = crate::package_views::read(&app.join("package.json")).unwrap_or_default();

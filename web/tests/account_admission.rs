@@ -360,3 +360,25 @@ fn web_refuses_account_sign_in_in_a_snapshot_publication() {
         );
     }
 }
+
+#[test]
+fn cookie_account_replies_keep_the_raw_record_with_retained_numeric_rows() {
+    let text = r#"text profile.subject testId="profile""#;
+    assert_eq!(COOKIE_SOURCE.matches(text).count(), 1);
+    let source = COOKIE_SOURCE.replacen(
+        text,
+        r#"text (match parseNumber(profile.subject) { case some(number) => number.toString(), case none => "" }) testId="profile""#,
+        1,
+    );
+    for page in publish(&source, COOKIE_MANIFEST) {
+        let page = page.unwrap();
+        for hook in [
+            "return {value:$retain(row.value,row.decode(parsed)),raw:parsed};",
+            "accountSeen(answer.raw)",
+            "accountContinue(answer.raw)",
+            "redirect:'error',credentials:'same-origin'",
+        ] {
+            assert_eq!(page.matches(hook).count(), 1, "{hook}");
+        }
+    }
+}
