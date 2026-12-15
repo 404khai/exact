@@ -2391,10 +2391,30 @@
           ]
         ],
         [
-          "title",
+          "has_detents",
+          "u32",
+          [
+            0,
+            1
+          ]
+        ],
+        [
+          "grabber",
+          "u32",
+          [
+            0,
+            2
+          ]
+        ],
+        [
+          "title_or_detents",
           "str"
         ]
       ],
+      "rules": {
+        "has_detents": "Only a sheet with explicit heights sets this bit. Its string holds the space-separated heights. Otherwise the string holds the title.",
+        "grabber": "0 follows the number of sheet heights, 1 shows the grabber and 2 hides it."
+      },
       "raises": {
         "uikit": "View",
         "appkit": "View",
