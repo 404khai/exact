@@ -8,8 +8,7 @@ Paste this into your coding agent to try it:
 Based on what you know about me or can guess about me, make me an app I'd be
 interested in with expo/exact. Our first version should be pretty small but well
 designed and show off native components and performance and other nice things
-where Exact really shines. Make it work on web and iOS and macOS and Android and
-Windows and TUI. When it's ready, give me instructions on how to run it on all
+where Exact really shines. Make it work on web and whatever phone OS I ues (iOS or Android) and whatever desktop operating system I use (MacOS or Linux or Windows) and TUI. When each one ready, give me instructions on how to run it on all
 those platforms.
 
 As you go, keep a diary of your experience building the app. When you're done,
