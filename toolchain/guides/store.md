@@ -201,6 +201,10 @@ python3 -B toolchain/expo_handoff.py hosting "$static" --expect "$inventory_sha"
 ```
 
 For Submit on iOS add `--asc-id` with the numeric App Store Connect ID.
+Keep `--no-auto-testflight-setup` in the printed command so EAS skips
+automatic group setup. Check existing TestFlight groups for automatic
+distribution before uploading a private build.
+
 Android prepares a draft on the internal track. AppDrop takes the unsigned payload
 approval. Observe returns a local correlation record. Hosting uses the
 digest from a reviewed static inventory and prepares a preview. Inspect

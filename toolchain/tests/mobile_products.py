@@ -153,7 +153,12 @@ class Products(unittest.TestCase):
         path.write_bytes(release.encode(record))
         args.expect = release.sha(path)
         recipe = expo.prepare(args)
-        self.assertEqual(recipe["argv"], expo.submit_command("ios", "app.ipa"))
+        self.assertEqual(recipe["argv"], [
+            "eas", "submit", "--platform", "ios", "--profile", "exact",
+            "--no-auto-testflight-setup", "--path", "app.ipa",
+        ])
+        config = json.loads((args.out / "eas.json").read_bytes())
+        self.assertEqual(config["submit"]["exact"]["ios"], {"ascAppId": "123456"})
         self.assertEqual(set(recipe["files"]), {"eas.json", "app.json", "package.json", "app.ipa"})
 
     @unittest.skipUnless(release.shutil.which("keytool") and release.shutil.which("java"), "needs a JDK")
@@ -350,7 +355,9 @@ class Products(unittest.TestCase):
             expo.prepare(args)
         args.project_id = "11111111-1111-4111-8111-111111111111"
         recipe = expo.prepare(args)
-        self.assertEqual(recipe["argv"], expo.submit_command("android", "app.aab"))
+        self.assertEqual(recipe["argv"], [
+            "eas", "submit", "--platform", "android", "--profile", "exact", "--path", "app.aab",
+        ])
         self.assertEqual(set(recipe["files"]), {"eas.json", "app.json", "package.json", "app.aab"})
         config = json.loads((args.out / "eas.json").read_bytes())
         self.assertEqual(config["submit"]["exact"]["android"]["track"], "internal")
