@@ -118,7 +118,7 @@ export function transferCases({source, redirectSource, variant, drive, serve, ev
 
   test('the held-load check refuses a loader that joins the pending load', () =>
     assert.rejects(() => hungPress('chromium', {seed: {press: html => replaceOnce(html,
-      'if(!name||need.some(([,p])=>held.has(p)))return;', 'if(!name)return;')}}),
+      'if(!name||!resume&&need.some(([,p])=>held.has(p)))return;', 'if(!name)return;')}}),
     /the second click arrives while the first body is held/), 15000);
 
   test('the invalid 200 check refuses a seed that keeps the invalid body', () =>

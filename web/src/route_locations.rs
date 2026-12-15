@@ -89,6 +89,9 @@ fn check_locations<'a>(
         let count = &_plan.facts.publication_work.location_checks;
         count.set(count.get() + 1);
     }
+    if _plan.facts.route_options.reserve_literals {
+        return exact_location::Routes::with_reserved_literals(rows).map_err(|e| e.to_string());
+    }
     let domains = _plan
         .routes
         .iter()

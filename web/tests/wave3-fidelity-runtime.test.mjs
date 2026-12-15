@@ -51,6 +51,18 @@ function instantiateHover() {
   };
 }
 
+test('leaving a nested hover also closes the child', () => {
+  const { queueHover, flush } = instantiateHover();
+  const child = {}, parent = {}, log = [];
+  const send = (node, type) => queueHover(node, e => log.push([node, e.type]), { type });
+  send(child, 'pointerenter');
+  flush();
+  send(child, 'pointerleave');
+  send(parent, 'pointerleave');
+  flush();
+  expect(log).toEqual([[child,'pointerenter'],[child,'pointerleave'],[parent,'pointerleave']]);
+});
+
 test('hover.js queueHover ignores touch pointerenter and unhovered touch pointerleave (REQ-L3-15.1)', () => {
   const { queueHover, flush } = instantiateHover();
   const node = { _retired: false };
@@ -243,6 +255,7 @@ test('embedded routeArrive detects host top-layer dialog:modal blocking backgrou
       },
     };
     const pane = {
+      querySelectorAll: () => [],
       querySelector: () => heading,
       hasAttribute: () => false,
       focus(opts) {
@@ -258,6 +271,7 @@ test('embedded routeArrive detects host top-layer dialog:modal blocking backgrou
       querySelector: (sel) => (sel === 'dialog:modal' ? modalDialog : null),
     };
     const r = {
+      addEventListener() {},
       getRootNode: () => doc,
       querySelectorAll: () => [],
       closest: (sel) => (insideModal && sel === 'dialog:modal' ? modalDialog : null),

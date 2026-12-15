@@ -1,6 +1,6 @@
 // The index holds measured deviations from the estimate.
 function measuredWindowExtent(state,observer,/*control.width-parameter*/signal,scrollTarget){
-  const {rail,pitch,queue,port,node}=state;
+  /*control.pitch-binding*/ {rail,pitch,queue,port,node}=state;
   let rows=[],/*control.width-local*/invalid=false,anchor;
   /*control.height-table*/const tree=new Map(),/*control.heights*/pending=new Map(),dirty=new Set();/*control.height-reuse*//*control.fresh-heights*/
   state.markKeys=positions=>{/*control.retire-approach*/for(const i of positions)dirty.add(i);};
@@ -56,6 +56,7 @@ function measuredWindowExtent(state,observer,/*control.width-parameter*/signal,s
     return i;
   };
   state.revise=(next,key,d,actual)=>{
+    /*control.apply-pitch*/
     /*window-element{*/
     if(travel){
       if(rows!==next||invalid||anchor||state.pressed||travel.event.defaultPrevented)travel=null;

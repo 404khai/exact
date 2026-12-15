@@ -29,10 +29,10 @@ pub(crate) struct Page {
     pub html: String,
     pub root_mode: String,
     pub host_head: String,
+    pub app_head: String,
     pub activation: String,
     pub activation_view: Option<std::ops::Range<usize>>,
-    /// The activation was emitted as the body of a route module: it binds its root
-    /// through `regionScript`, the boot that opens it, not `document.currentScript`.
+    /// A route module binds its root through `regionScript` instead of `document.currentScript`.
     pub activation_module: bool,
     pub edit_activation: Option<String>,
     pub region_edits: Vec<crate::regions::Edit>,
@@ -288,6 +288,7 @@ pub(crate) fn project_plan<'p>(
     plan.facts.development = census.development;
     plan.facts.drawings = census.drawings.clone();
     plan.facts.worlds = census.worlds.clone();
+    plan.facts.mounted_refs = census.mounted_refs;
     plan.facts.tooltips = census.tooltips;
     plan.facts.shortcuts.clone_from(&census.shortcuts);
     plan.facts.modules = census.modules.clone();
@@ -527,6 +528,14 @@ pub(crate) fn project_plan<'p>(
     page.control_needs = crate::control::needs(plan, map, context.app);
     page.animation_style = crate::keyframes::stylesheet(plan);
     page.part_style = plan.facts.part_rules.borrow().iter().cloned().collect();
+    if crate::commands::popovers(plan, false) {
+        page.part_style
+            .push_str("[popover]:not(:popover-open):not(dialog[open]){display:none!important}");
+    }
+    if context.census.embed.is_none() && context.census.fragment.is_none() {
+        page.part_style
+            .push_str(crate::routes::split::sheet_style(plan));
+    }
     context.census.local_insets |= plan.facts.local_insets.get();
     if split {
         page.split_style = crate::routes::split::style_for(plan, context.census.embed.is_some());
@@ -859,7 +868,10 @@ fn emit_checked(
     page.cold.calendar_reader |= enabled
         && kind == 1
         && reader
-        && matches!(node.props.str(PropId::Type), Some("date" | "time"));
+        && matches!(
+            node.props.str(PropId::Type),
+            Some("date" | "time" | "datetime-local")
+        );
     page.cold.range_reader |=
         enabled && kind == 1 && reader && node.props.str(PropId::Type) == Some("range");
     page.cold.mounted_reader |= text_reader;
@@ -1061,13 +1073,8 @@ fn emit_checked(
                         if let Some((_, col)) = decl_info {
                             attrs.push_str(&format!(" data-route-col=\"{col}\""));
                         }
-                        if split::modal(plan, site.0 as usize) {
-                            attrs.push_str(" data-route-modal");
-                        }
                     }
-                    if !*split {
-                        split::append_cold_modal_attrs(plan, site.0 as usize, &node, &mut attrs);
-                    }
+                    split::append_cold_modal_attrs(plan, site.0 as usize, &node, &mut attrs);
                     if covered {
                         page.covered = true;
                         collect_links = false;
@@ -1101,13 +1108,7 @@ fn emit_checked(
                 {
                     attrs.push_str(" data-route-split-empty=\"\"");
                 }
-                id if (*split
-                    && crate::routes::split::owns_property(plan, site.0 as usize, id))
-                    || (id == PropId::NavigationPresentation
-                        && crate::routes::split::owns_modal_presentation(
-                            plan,
-                            site.0 as usize,
-                        )) => {}
+                id if *split && crate::routes::split::owns_property(plan, site.0 as usize, id) => {}
                 id if crate::routes::split::browser_default(id, || value.as_str()) => {}
                 PropId::SemanticTag => {
                     if value.as_str() == Some("remote-surface") {

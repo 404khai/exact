@@ -171,13 +171,17 @@ pub(crate) fn stack_views(plan: &Plan) -> BTreeSet<usize> {
         .collect()
 }
 
-pub(crate) fn admit_stack_entry(plan: &Plan) -> Result<(), Box<exact_diag::Diagnostic>> {
+pub(crate) fn admit_stack_entry(plan: &mut Plan) -> Result<(), Box<exact_diag::Diagnostic>> {
     let views = stack_views(plan);
     if views.is_empty() {
         return Ok(());
     }
     let codes = node_codes(plan, true, &views);
     let (why, fix) = if reads_entry_fragment(plan, codes.clone()) {
+        if crate::routes::stateful(plan) {
+            plan.facts.route_options.stack_hash = true;
+            return Ok(());
+        }
         (
             "A keyed stack view needs fragment-aware route sessions",
             "Remove the fragment read or use a literal fragment link",

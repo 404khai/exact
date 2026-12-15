@@ -32,9 +32,11 @@ function hoverFrame(){
       hover.removed=null;
       hoverLeave(removed);
     }else{
-      const sample=hoverLive(hover.latest)?hover.latest:hoverLive(hover.exit)?hover.exit:null;
+      const last=hover.latest,exit=hover.exit;
       hover.latest=hover.exit=null;
-      if(sample){
+      /* A parent leave or a new enter must not swallow the last hot target's leave. */
+      for(const sample of exit?.node===last?.node?[last]:[exit,last]){
+        if(!hoverLive(sample))continue;
         const old=hover.hot;
         hover.hot=sample.event.type==='pointerenter'?sample:null;
         const result=sample.deliver(sample.event);

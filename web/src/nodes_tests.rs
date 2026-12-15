@@ -41,9 +41,13 @@ fn literal(kind: N) -> &'static str {
 }
 
 fn projection(kind: N, property: Option<(P, &str)>, svg: bool) -> (String, String) {
-    if let Some((P::Scope, value)) = property {
+    if let Some((id @ (P::Scope | P::Datetime | P::TimeFormat), value)) = property {
         let app = root().join("apps/web-fixture/nodes");
-        let source=format!("component Scope\n  view\n    table id=\"target\"\n      tbody\n        tr\n          th scope={value}\n");
+        let source = match id {
+            P::Datetime => format!("component Case\n  view\n    view id=\"target\"\n      time datetime={value}\n"),
+            P::TimeFormat => format!("component Case\n  view\n    view id=\"target\"\n      time datetime=0 format={value}\n"),
+            _ => format!("component Scope\n  view\n    table id=\"target\"\n      tbody\n        tr\n          th scope={value}\n"),
+        };
         let (plan, map) =
             contract::compile_path_source_mapped(&app.join("app.contract"), &source).unwrap();
         let runner = super::boot(plan.clone(), "/").unwrap();
@@ -168,6 +172,7 @@ fn prop_literal_values(printer: props::Printer, id: P) -> Vec<(&'static str, &'s
             P::AccessibilityValueNow | P::AccessibilityValueMin | P::AccessibilityValueMax => {
                 vec![("\"25\"", "25")]
             }
+            P::TimeFormat => vec![("\"date-short\"", "date-short")],
             P::Popover => vec![("\"auto\"", "auto"), ("\"manual\"", "manual")],
             P::Command => vec![("\"show-popover\"", "show-popover")],
             P::Popovertargetaction => vec![("\"toggle\"", "toggle")],
@@ -248,7 +253,7 @@ fn cases() -> Value {
                 },
                 props::Target::Button | props::Target::HtmlButton => (N::Control, "button"),
                 props::Target::Dialog => (N::View, "dialog"),
-                props::Target::TableHeader => (N::View, "th"),
+                props::Target::Html(tag) => (N::View, tag),
                 props::Target::Link => (N::SvgUse, "use"),
                 props::Target::Any => (N::View, "div"),
             };
@@ -282,6 +287,8 @@ fn cases() -> Value {
                     } else {
                         " src=\"/image.svg\" loading=\"lazy\" decoding=\"async\""
                     }
+                } else if id == P::TimeFormat {
+                    " data-exact-epoch=\"0\""
                 } else if kind == N::Control {
                     " type=\"button\""
                 } else if tag == "dialog" {
@@ -724,8 +731,6 @@ fn href_refuses_unsafe_constant_and_svg_urls_by_name() {
 #[test]
 fn chrome_properties_without_a_presenter_refuse_with_the_mechanism_and_fix() {
     for id in [
-        P::ButtonStyle,
-        P::ContextPopover,
         P::ContextPreview,
         P::ContextTarget,
         P::ContextMagnify,
@@ -736,7 +741,6 @@ fn chrome_properties_without_a_presenter_refuse_with_the_mechanism_and_fix() {
         P::SwipeTrailing,
         P::MenuRemove,
         P::MenuKeys,
-        P::MenuOrder,
     ] {
         let props::Disposition::Behaviour(reason) = props::disposition(id) else {
             panic!("{} needs its declared refusal", id.name())

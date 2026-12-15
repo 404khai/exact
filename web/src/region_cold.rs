@@ -86,6 +86,7 @@ impl Map {
 pub(super) struct ColdScript {
     pub(super) code: String,
     pub(super) module_url: bool,
+    reads_url: bool,
 }
 
 impl ColdScript {
@@ -93,6 +94,7 @@ impl ColdScript {
         Self {
             code,
             module_url: false,
+            reads_url: false,
         }
     }
 
@@ -159,14 +161,23 @@ pub(super) fn attach_stack(
 ) -> Result<(), String> {
     let code = &mut script.code;
     if !dynamic {
-        let stack = runner
+        let (leaf, parents) = runner
             .and_then(|runner| crate::routes::split::selected_stack(plan, runner))
-            .filter(|stack| !stack.is_empty())
+            .and_then(|stack| stack.split_last())
             .ok_or("Missing cold route settlement")?;
         let mut visits = String::new();
-        exact_data_seam::encoding::value_json(&exact_plan::Value::List(stack.clone()), &mut visits);
+        for parent in parents {
+            exact_data_seam::encoding::value_json(parent, &mut visits);
+            visits.push(',');
+        }
+        // A path can share its head document across several opening queries.
+        if script.reads_url {
+            visits.push_str("routeTop()");
+        } else {
+            exact_data_seam::encoding::value_json(leaf, &mut visits);
+        }
         let visits = crate::sanitize::escape_inline_script(&visits);
-        code.push_str(&format!("regionState.stack={visits};"));
+        code.push_str(&format!("regionState.stack=[{visits}];"));
         if literal {
             code.push_str("regionState.stack.at(-1)[2]=coldAddress.url;");
         }
@@ -337,41 +348,8 @@ impl Prelude {
 
 const OPEN_URL: &str = "let d;try{d=routeURL(location.pathname+location.search,true);}catch(refusal){r.textContent=JSON.stringify(refusal);return;}";
 
-pub(super) fn dynamic(
-    plan: &Plan,
-    runner: Option<&DevStyleSnapshot>,
-    dynamic_url: bool,
-    timers: &[usize],
-    census: &Census,
-    press: bool,
-    document: &Document,
-    shared_prelude: &Prelude,
-    shared_route: Option<usize>,
-) -> Result<ColdScript, String> {
-    let emit = |local| {
-        emit(
-            plan,
-            runner,
-            dynamic_url,
-            timers,
-            census,
-            press,
-            document,
-            shared_prelude,
-            shared_route,
-            local,
-        )
-    };
-    // A local opening holds its own route's row. A link whose href the view resolves at
-    // run time needs every row, so its document is emitted again with the whole table.
-    match emit(true)? {
-        (_, true) => Ok(emit(false)?.0),
-        (script, false) => Ok(script),
-    }
-}
-
 /// The cold script, and whether it resolves a route href with only a local route row.
-fn emit(
+pub(super) fn dynamic(
     plan: &Plan,
     runner: Option<&DevStyleSnapshot>,
     dynamic_url: bool,
@@ -531,6 +509,7 @@ fn emit(
         crate::expr::SCRIPT_START
     };
     let script = ColdScript {
+        reads_url,
         code: format!("{opening}const regionState={{slots:[]{entry}}};{body}{bridge}regionState.retire=()=>{{{retire}}};"),
         module_url,
     };

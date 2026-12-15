@@ -15,6 +15,17 @@ fn field_names<'a>(plan: &'a Plan, row: &ResourcesRow) -> impl Iterator<Item = &
         .map(|id| plan.str(plan.field(id).name))
 }
 
+pub(crate) fn elements(plan: &Plan) -> &'static str {
+    if plan.view_bindings().any(|b| {
+        b.kind == exact_plan::BindingKind::Prop
+            && b.id == exact_kernel_style::PropId::Datetime as u16
+    }) {
+        include_str!("time-element.js")
+    } else {
+        ""
+    }
+}
+
 fn default_field(name: &str) -> Option<(&'static str, TypeKind)> {
     Some(match name {
         "epochAtZero" | "utcOffset" | "seed" => ("0", TypeKind::Number),

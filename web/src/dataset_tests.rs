@@ -27,11 +27,13 @@ fn name(helper: Helper) -> Option<&'static str> {
         Helper::Parsed => "$parsed",
         Helper::Fixed => "$fixed",
         Helper::Range => "$range",
+        Helper::Date => "$date",
         Helper::Time => "$time",
         Helper::Sort => "$sort",
         Helper::EscapeHtml => "$escapeHtml",
         Helper::Data => "$dataValue",
-        Helper::StringExtent
+        Helper::SelectIds
+        | Helper::StringExtent
         | Helper::CheckedConcat
         | Helper::CheckedText
         | Helper::CheckedJoin
@@ -53,11 +55,13 @@ fn generated_dataset_expressions_carry_their_helpers() {
                 Helper::Parsed => "parseNumber(Row(text=slug).text)",
                 Helper::Fixed => "count.toFixed(2)",
                 Helper::Range => "range(count).length",
+                Helper::Date => r#"formatDate(count, 0, "iso")"#,
                 Helper::Time => r#"formatTime(count, 60, "short")"#,
                 Helper::EscapeHtml => "escapeHtml(slug)",
                 Helper::Sort => "sortBy([count, 1], x => x).length",
                 Helper::Data => "slug",
-                Helper::StringExtent
+                Helper::SelectIds
+                | Helper::StringExtent
                 | Helper::CheckedConcat
                 | Helper::CheckedText
                 | Helper::CheckedJoin
@@ -141,4 +145,30 @@ component App:
             .any(|why| why.ends_with("no definition for urlEncode")));
     }
     assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
+#[test]
+fn an_attribute_can_select_a_scalar_from_a_filtered_record_list() {
+    let source = r#"type Choice = {
+  id: number,
+  label: string,
+}
+component App:
+  state target = 1
+  action change:
+    target = target + 1
+  view:
+    column:
+      button "Next" press=change
+      text "Color" data-choice=([Choice(id=1,label="red"), Choice(id=2,label="blue")].filter(c => c.id == target).map(c => c.label).join(""))
+"#;
+    let (_dir, request) = crate::regressions_tests::fixture(source);
+    let manifest = serde_json::json!({
+        "name":"Choices", "app":{"id":"dev.test.choices","name":"Choices"},"data":["choice"]
+    });
+    std::fs::write(request.app.join("app.json"), manifest.to_string()).unwrap();
+    let result = crate::build(&request);
+    assert_eq!(result.exit_code, 0, "{:?}", result.findings);
+    let html = std::fs::read_to_string(request.out.join("index.html")).unwrap();
+    assert!(html.contains("data-choice=\"red\""));
 }

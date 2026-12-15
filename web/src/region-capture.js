@@ -1,18 +1,18 @@
-const coldStack=regionState.stack,coldTop=coldStack.at(-1),coldTab=coldStack[0][1];
-/*tabs{*/const coldTabs=regionRoots.map(([name,url],id)=>[name,[[id,name,url,name,coldTop[4].map(()=>''),'']]]);
+const stack=regionState.stack,leaf=stack.at(-1),tab=stack[0][1];
+/*tabs{*/const tabs=regionRoots.map(([name,url],id)=>[name,[[id,name,url,name,leaf[4].map(()=>''),'']]]);
 const routeTab=(tabs,name)=>tabs.find(t=>t?.[0]===name);
-const coldSelected=routeTab(coldTabs,coldTab),coldRoot=coldSelected[1][0];
-let coldNext=coldTabs.length;
-for(const visit of coldStack){
-  visit[0]=visit===coldStack[0]&&(visit===coldTop||visit[2]===coldRoot[2])?coldRoot[0]:coldNext++;
-  visit[3]=coldTab;
+const selected=routeTab(tabs,tab),root=selected[1][0];
+let next=tabs.length;
+for(const visit of stack){
+  visit[0]=visit===stack[0]&&(visit===leaf||visit[2]===root[2])?root[0]:next++;
+  visit[3]=tab;
 }
-coldSelected[1]=coldStack;
-const coldRouter={tab:coldTab,tabs:coldTabs,stack:coldStack,next:coldNext};
-/*}else{*/for(const [id,visit] of coldStack.entries()){visit[0]=id;visit[3]=coldTab;}
-const coldRouter={stack:coldStack,next:coldStack.length};/*}tabs*/
-function coldPrior(router){
-  const I=Number.isSafeInteger,Q=new Set(),d={url:coldTop[2]};
+selected[1]=stack;
+const initial={tab,tabs,stack,next};
+/*}else{*/for(const [id,visit] of stack.entries()){visit[0]=id;visit[3]=tab;}
+const initial={stack,next:stack.length};/*}tabs*/
+function priorRouter(router){
+  const I=Number.isSafeInteger,Q=new Set(),d={url:leaf[2]};
   if(/*route.valid*/){
     return /*tabs{*/{...router,stack:routeTab(router.tabs,router.tab)[1]}/*}else{*/router/*}tabs*/;
   }
@@ -40,8 +40,8 @@ function regionCapture(event){
   const {scope,router,visitState,focus,focusVisit,focusFrame,scroll,kept,...host}=state||{};
   const compatible=typeof scope==='string'&&scope.startsWith(scopeKey);
   const record={...host,scope:compatible?scope:scopeKey+crypto.randomUUID()};
-  const prior=compatible&&coldPrior(router);
-  const visit=(prior||coldRouter).stack.at(-1)[0];
+  const active=compatible&&priorRouter(router)||initial;
+  const visit=active.stack.at(-1)[0];
   const path=routePath(document.activeElement),fields=path.length?{focus:path,focusVisit:visit,focusFrame:null}:{};
   /*scroll{*/fields.scroll={visit,window:[scrollX,scrollY],nodes:Array.from(r.inert||r.hidden?[]:r.querySelectorAll(regionScrollers),n=>[routePath(n),n.scrollLeft,n.scrollTop,null])};/*}else{*//*}scroll*/
   /*private{*/depart.paths={...fields};
@@ -58,7 +58,7 @@ function regionCapture(event){
   event.signal.addEventListener('abort',restore,{once:true});
   try{
     if(fields.focus||fields.scroll)navigation.updateCurrentEntry({state:Object.assign(record,fields)});
-    record.router=prior||coldRouter;
+    record.router=active;
     navigation.updateCurrentEntry({state:record});
     depart.record=record;
     return true;

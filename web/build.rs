@@ -31,12 +31,20 @@ fn main() {
             .success(),
         "Install the workspace wasm32-unknown-unknown target"
     );
-    assert!(compile()
-        .args(["--crate-type=cdylib", "src/live_reader.rs", "--extern"])
-        .arg(format!("exact_markdown={}", library.display()))
-        .arg("-o")
-        .arg(out.join("reader.wasm"))
-        .status()
-        .expect("compile reader")
-        .success());
+    for mode in ["reader", "editor"] {
+        assert!(compile()
+            .args([
+                "--crate-type=cdylib",
+                "--cfg",
+                mode,
+                "src/live_reader.rs",
+                "--extern"
+            ])
+            .arg(format!("exact_markdown={}", library.display()))
+            .arg("-o")
+            .arg(out.join(format!("{mode}.wasm")))
+            .status()
+            .expect("compile Markdown host")
+            .success());
+    }
 }

@@ -68,6 +68,22 @@ fn return_preserves_inline_constructs_across_block_breaks() {
 }
 
 #[test]
+fn paragraph_breaks_split_prose_and_keep_block_continuations() {
+    for (before, after) in [
+        ("a|b", "a\n\n|b"),
+        ("**🐱|x|y**", "**🐱**\n\n**|y**"),
+        ("- a|", "- a\n- |"),
+        ("- |", "|"),
+        ("> a|", "> a\n> |"),
+        ("# a|", "# a\n|"),
+        ("~~~\nx\n|", "~~~\nx\n\n|"),
+        ("~~~\nx\n~~~\n|", "~~~\nx\n~~~\n\n\n|"),
+    ] {
+        assert_eq!(run(before, Command::Paragraph), after, "{before}");
+    }
+}
+
+#[test]
 fn return_before_code_whitespace_keeps_the_nesting_order() {
     assert_eq!(
         run("- **`a| b`**", Command::Newline),

@@ -47,7 +47,11 @@ pub(super) fn has_credential_events(plan: &exact_plan::Plan) -> bool {
         matches!(
             events::disposition(handler.event),
             Disposition::Lowered(events::Lowered {
-                carried: Carried::Text | Carried::Control | Carried::Key,
+                carried: Carried::Text
+                    | Carried::Control
+                    | Carried::Key
+                    | Carried::Selection
+                    | Carried::Select,
                 ..
             })
         ) && parameter(plan, handler, 0).is_some()
@@ -80,15 +84,28 @@ pub(super) fn seeds(plan: &Plan, fields: Vec<usize>) -> Vec<(usize, Vec<Paramete
     let mut seeds = Vec::new();
     for site in fields {
         let target = NodesId(site as u32);
-        let parameters: Vec<_> = receivers(plan, target, &[Input, Change, Key, Keyup, Keycapture])
-            // The optional keyboard record also carries the entered key.
-            .flat_map(|(_, handler)| {
-                let detail = events::keyboard(handler.event)
-                    .then(|| parameter(plan, &handler, 1))
-                    .flatten();
-                parameter(plan, &handler, 0).into_iter().chain(detail)
-            })
-            .collect();
+        let parameters: Vec<_> = receivers(
+            plan,
+            target,
+            &[
+                Input,
+                Change,
+                Select,
+                Selectionchange,
+                Key,
+                Keyup,
+                Keycapture,
+            ],
+        )
+        // The second record can carry the key or the full field value.
+        .flat_map(|(_, handler)| {
+            let detail = (events::keyboard(handler.event)
+                || matches!(handler.event, Input | Change))
+            .then(|| parameter(plan, &handler, 1))
+            .flatten();
+            parameter(plan, &handler, 0).into_iter().chain(detail)
+        })
+        .collect();
         if !parameters.is_empty() {
             seeds.push((site, parameters));
         }
@@ -123,7 +140,7 @@ fn shown(
             continue;
         };
         for (site, handler) in receivers(plan, target, &[event]) {
-            let Some(parameter) = parameter(plan, &handler, 0) else {
+            let Some(primary) = parameter(plan, &handler, 0) else {
                 continue;
             };
             let row = if site == target && node.node_type == NodeType::Control as u8 {
@@ -131,9 +148,18 @@ fn shown(
             } else {
                 row
             };
+            if let Some(detail) = parameter(plan, &handler, 1) {
+                let start = graph.actions[primary.0].params;
+                graph.edge(start + primary.1, start + detail.1);
+                for property in [PropId::Value, PropId::Checked] {
+                    if let Some(binding) = props::binding(plan, target.0 as usize, property) {
+                        connect(graph, plan, target, binding.expr, detail)?;
+                    }
+                }
+            }
             for &property in shown_properties(row.carried, kind) {
                 if let Some(binding) = props::binding(plan, target.0 as usize, property) {
-                    connect(graph, plan, target, binding.expr, parameter)?;
+                    connect(graph, plan, target, binding.expr, primary)?;
                 }
             }
             for &option in options {
@@ -141,7 +167,7 @@ fn shown(
                 if let Some(binding) = props::binding(plan, site, PropId::Value)
                     .or_else(|| props::binding(plan, site, PropId::Text))
                 {
-                    connect(graph, plan, option, binding.expr, parameter)?;
+                    connect(graph, plan, option, binding.expr, primary)?;
                 }
             }
         }
@@ -184,11 +210,21 @@ pub(super) fn attach(graph: &mut Graph, plan: &Plan) -> Result<(), String> {
                 continue;
             };
             match row.carried {
+                Carried::Selection | Carried::Select => {
+                    if let Some(p) = parameter(plan, &handler, 0) {
+                        for property in [PropId::Text, PropId::Value] {
+                            if let Some(b) = props::binding(plan, site.0 as usize, property) {
+                                connect(graph, plan, site, b.expr, p)?;
+                            }
+                        }
+                    }
+                }
                 Carried::Scroll => scroll_key(graph, plan, site, &node, &handler)?,
                 Carried::None
                 | Carried::Text
                 | Carried::Control
                 | Carried::Checked
+                | Carried::Files
                 | Carried::Number
                 | Carried::Key
                 | Carried::Pointer
@@ -208,6 +244,9 @@ pub(super) fn attach(graph: &mut Graph, plan: &Plan) -> Result<(), String> {
                 | Carried::ImageError
                 | Carried::MediaError
                 | Carried::MediaFullscreen
+                | Carried::Mouse
+                | Carried::Focus
+                | Carried::Toggle
                 | Carried::Message => {}
             }
         }

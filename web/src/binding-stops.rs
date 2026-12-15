@@ -104,7 +104,13 @@ impl Stops {
                 .get(&SlotsId(id))
                 .filter(|proof| {
                     !continuous
-                        || !matches!(proof, Err(Refusal::Writer | Refusal::Arms | Refusal::Limit))
+                        || !matches!(
+                            proof,
+                            Err(Refusal::Writer
+                                | Refusal::Arms
+                                | Refusal::Limit
+                                | Refusal::Instance)
+                        )
                 })
                 .cloned()
                 .transpose()

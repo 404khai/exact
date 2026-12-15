@@ -170,7 +170,7 @@ pub(crate) fn inputs(plan: &Plan, code: Code, scope: &Scope) -> Result<Vec<Strin
                 Opcode::FailedMutation | Opcode::FailureMutation => {
                     format!("mutations[{id}].failure")
                 }
-                op => match crate::expr::page_read(op, id) {
+                op => match crate::expr::page_read(plan, op, id) {
                     Some(value) => value,
                     None => continue,
                 },
@@ -196,10 +196,11 @@ fn lazy_input(plan: &Plan, id: u32) -> bool {
 pub(crate) struct BodyChecks {
     read: std::cell::OnceCell<bool>,
     candidate: std::cell::OnceCell<bool>,
+    pub(crate) resource: std::cell::OnceCell<bool>,
 }
 
 /// Cache only checks of the declared body. Route selection still decides if it validates.
-fn checks<'a>(plan: &'a Plan, id: u32) -> &'a BodyChecks {
+pub(crate) fn checks<'a>(plan: &'a Plan, id: u32) -> &'a BodyChecks {
     &plan
         .facts
         .derive_checks
@@ -409,6 +410,34 @@ pub(crate) fn call(plan: &Plan, id: u32, scope: &Scope) -> Result<String, String
         if args.is_empty() { "" } else { "," }
     ))
 }
+// A trusted browser source runs after commit. Its prior reply may feed a
+// different read on the next turn. Only cut those edges if the full graph
+// cycles. Pending flags, joins, pages and derive edges still impose order.
+pub(crate) fn reply_order(plan: &Plan, resources: bool) -> Result<Vec<usize>, &'static str> {
+    let order = if resources {
+        exact_core_engine::resource_evaluation_order(plan)
+    } else {
+        exact_core_engine::derive_evaluation_order(plan)
+    };
+    if !matches!(order, Err("derives.cycle")) || !plan.facts.app_module.has_owned_sources() {
+        return order;
+    }
+    let n = plan.derives.len();
+    let ready = exact_core_engine::deferred_evaluation_order(plan, |i| {
+        crate::app_data::esm::resource(plan, &plan.resources[i])
+    })?;
+    Ok(ready
+        .into_iter()
+        .filter_map(|i| {
+            if resources {
+                i.checked_sub(n)
+            } else {
+                (i < n).then_some(i)
+            }
+        })
+        .collect())
+}
+
 // The copied runner settles root derives even when no binding reads them.
 // Preserve its refusal boundary for code which can trap; pure unread work stays absent.
 pub(crate) fn validation(plan: &Plan) -> Result<(String, String, String), String> {
@@ -417,7 +446,7 @@ pub(crate) fn validation(plan: &Plan) -> Result<(String, String, String), String
     let mut boot_ranges = false;
     let mut ranges = BTreeMap::<usize, Vec<usize>>::new();
     // Validation keys are settlement ranks; dN and work counters still use authored IDs.
-    let ids = exact_core_engine::derive_evaluation_order(plan)?;
+    let ids = reply_order(plan, false)?;
     for (rank, &id) in ids.iter().enumerate() {
         let derive = &plan.derives[id];
         if derive.owner.is_some() || derive.unsettled {

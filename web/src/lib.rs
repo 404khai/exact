@@ -138,7 +138,7 @@ pub struct Build {
 #[derive(Default)]
 pub(crate) struct Prepared {
     regions: Option<serde_json::Value>,
-    reader_policies: Option<serde_json::Value>,
+    reader_policies: Option<(serde_json::Value, Option<String>)>,
     /// Authored statuses of a publication without a route table, which would carry them.
     statuses: BTreeMap<String, u16>,
     files: BTreeMap<String, Vec<u8>>,
@@ -512,6 +512,10 @@ fn prepare_inner(
         match resource::sources::preserve_viewport_rows(&mut compiled, |plan| {
             app_data::specialize(plan, map, &app, manifest, resolve)
         })? {
+            Some(app_data::Input::Owned(module)) => {
+                app_module = module;
+                None
+            }
             Some(app_data::Input::TypeScript(modules, module)) => {
                 // bundle_local_esm already checks against the generated local module interfaces.
                 if !module.local_imports {
@@ -537,21 +541,10 @@ fn prepare_inner(
     plan.facts.development = options.development;
     census.app_id = manifest["app"]["id"].as_str().map(str::to_owned);
     plan.facts.app_id = census.app_id.clone();
-    census.settings = web_persist::Settings::read(manifest, &plan).map_err(|why| {
-        refusal(
-            INPUT,
-            why,
-            "Declare root persisted states in web_settings.slots in app.json",
-        )
-    })?;
-    census.tooltips = tooltip::Policy::from_manifest(manifest)?;
-    census.shortcuts = shortcuts::read(manifest, &plan).map_err(|why| {
-        refusal(
-            INPUT,
-            why,
-            "Declare web_shortcuts with optional in_editors and repeat chord lists",
-        )
-    })?;
+    routes::codec::read_options(&mut plan, manifest)
+        .map_err(|why| refusal(INPUT, why, "Check web route options in app.json"))?;
+    census.read_settings(manifest, &plan)?;
+    plan.facts.mounted_refs = census.mounted_refs;
     census.web_auth = contract::web_auth(manifest).ok().flatten();
     census.webpage_origin = manifest["app"]["origin"]
         .as_str()
@@ -568,9 +561,11 @@ fn prepare_inner(
                 .map_err(|why| refusal(INPUT, why, "Choose a cookie-safe app base path"))?,
         });
     }
+    let standalone = options.fragment.is_none() && census.embed.is_none();
     let collected = assets::collect(
         &plan,
         &app,
+        standalone.then_some(manifest),
         census.asset_cache.as_deref(),
         !census.edit_only,
         resolve,
@@ -597,7 +592,7 @@ fn prepare_inner(
     if plan.facts.replies.enabled()
         && (snapshot.is_some()
             || options.fragment.is_some()
-            || plan.router.is_some()
+            || plan.router.is_some() && plan.facts.replies.has_streams()
             || static_pages::has_static_pages(&plan))
     {
         return Err(refusal(
@@ -635,6 +630,11 @@ fn prepare_inner(
         options.fragment.is_some() || snapshot.is_some(),
     )?;
     modules::Modules::init(manifest, &mut plan, map, &app, census, &mut assets)?;
+    for (file, bytes) in &assets {
+        if let Some(path) = file.strip_prefix("exact-app-modules/") {
+            external_inputs.insert(format!("modules/web/{path}"), bytes.clone());
+        }
+    }
     app_module.attach(&mut plan, &mut assets);
     motion::Motion::init(&app, &mut plan, census, &mut assets, &mut external_inputs)
         .map_err(|why| refusal(INPUT, why, motion::WASM_FIX))?;
@@ -644,7 +644,6 @@ fn prepare_inner(
     let literal_mode =
         !options.development && options.fragment.is_none() && window_mode::bare(&plan).is_some();
     let style_candidate = resource::has_live_style(&plan);
-    let standalone = options.fragment.is_none() && census.embed.is_none();
     let previews = preview::Previews::admit(&plan, manifest, map, &app, standalone)?;
     let preview_head = previews.document_head(&mut assets);
     let drag = height_drag::admit(&plan, map, &app, snapshot.is_some())?;
@@ -772,7 +771,7 @@ fn prepare_inner(
     let exact_paths = static_pages::parse_exact_paths(manifest)?;
     let routed = routes::enabled(&plan) && snapshot.is_none();
     if routed {
-        regions::admit_stack_entry(&plan)?;
+        regions::admit_stack_entry(&mut plan)?;
     }
     let (mut routes, mut route_table, shells) = if census.embed.is_some() {
         (
@@ -851,7 +850,11 @@ fn prepare_inner(
     plan.facts.authored_tab_keys.clone_from(&all_tabs.authored);
     let mut tabs_by_document = BTreeMap::new();
     let mut document_files = std::collections::BTreeSet::new();
-    let full_documents = options.fragment.is_none()
+    let client_shell = plan.facts.route_options.client_shell;
+    // Live readers use a per-document policy. Split regions require a separate module policy.
+    let can_split = !client_shell && !plan.facts.replies.enabled();
+    let full_documents = can_split
+        && options.fragment.is_none()
         && census.embed.is_none()
         && snapshot.is_none()
         && !routes::split::selected(&plan);
@@ -876,7 +879,8 @@ fn prepare_inner(
         snapshot.is_some(),
         literal_regions,
         request_regions,
-    ) && !uses_sdui;
+    ) && !uses_sdui
+        && can_split;
     census.tx_split = tx_split;
     let release_single_session = tx_opt::release_single_session(&plan, options, census, tx_split);
     census.data_regions = full_documents
@@ -977,7 +981,8 @@ fn prepare_inner(
                 }
                 let route_draws = plan.facts.drawings.on_route(&plan, &runner)
                     || plan.facts.worlds.on_route(&plan, &runner);
-                let proof = (routed
+                let proof = (!client_shell
+                    && routed
                     && options.fragment.is_none()
                     && census.embed.is_none()
                     && (!options.development || all_tabs.enabled)
@@ -1163,6 +1168,7 @@ fn prepare_inner(
             String::new()
         };
         page.host_head.push_str(&preview_head);
+        page.app_head.clone_from(&collected.head);
         let viewport_meta = viewport_meta.as_ref().map_err(Clone::clone)?;
         if let Some(scripts) = &mut census.edit_scripts {
             scripts.route(
@@ -1188,6 +1194,7 @@ fn prepare_inner(
             !census.sites.is_empty(),
             census.paint.is_some(),
         );
+        plan.facts.replies.style(&mut layout_css);
         for rule in census.control_paint.values() {
             layout_css.push_str(html_css(rule, HtmlCss::StyleElement).as_ref());
         }
@@ -1239,6 +1246,10 @@ fn prepare_inner(
         } else if let Some(root) = &options.fragment {
             embed_build::fragment_document(root, scheme, &mode_css, &layout_css, &page.html)
         } else {
+            // Keep the reader inline so the published policy includes its script digest.
+            if client_shell && !options.development && !plan.facts.replies.enabled() {
+                output::cache_session(&mut page, &mut files);
+            }
             output::open_document(
                 title,
                 lang,
@@ -1414,12 +1425,12 @@ fn prepare_inner(
     let lowering_witness = Some(witness::build_witness_for_files(&compiled, &files, &hash));
     Ok(Prepared {
         regions: census.regions.clone(),
-        reader_policies: if !plan.facts.replies.sites.is_empty() {
+        reader_policies: if plan.facts.replies.editor || !plan.facts.replies.sites.is_empty() {
+            let docs = document_files.into_iter().collect::<Vec<_>>();
             Some(
-                chunk_api::policies(&["index.html".into()], &files, &import_map, false, true)
-                    .map_err(|why| {
-                        refusal(diagnostic::STATIC, why, "Restore the standalone reader")
-                    })?,
+                chunk_api::reader_policies(&docs, &files, &import_map, &plan, manifest).map_err(
+                    |why| refusal(diagnostic::STATIC, why, "Restore the standalone reader"),
+                )?,
             )
         } else {
             None

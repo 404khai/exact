@@ -6,7 +6,7 @@ import {sha256, webRequestURL} from '../../tools/browser/origin.mjs';
 import {canonical, dec, enc} from './route-pattern.js';
 
 const HTML = /\.html?$/i;
-const POLICY = /^script-src 'self'( 'sha256-[A-Za-z0-9+/]{43}=')+( blob:)?( 'wasm-unsafe-eval')?; worker-src 'none'; object-src 'none'; base-uri 'none'; frame-ancestors 'self'(?![\s\S])/;
+const POLICY = /^script-src 'self'( 'sha256-[A-Za-z0-9+/]{43}=')+( blob:)?( 'wasm-unsafe-eval')?; worker-src '(?:none|self)'; object-src 'none'; base-uri 'none'; frame-ancestors 'self'(?![\s\S])/;
 
 const RAW_TEXT = new Set(['script', 'style', 'textarea', 'title', 'noscript', 'iframe', 'xmp', 'noembed']);
 const segments = path => path.slice(1).split('/');
@@ -201,12 +201,20 @@ export function staticPublication(dist) {
     }
   }
   const reader = result.reader_policies;
-  if (reader && (result.regions || routed || Object.keys(reader).join() !== 'index.html')) {
+  if (reader && (result.regions || !routed && Object.keys(reader).join() !== 'index.html')) {
     throw Error('Live Markdown requires a standalone publication');
+  }
+  const worker = result.reader_worker;
+  if (worker !== undefined && (!reader || typeof worker !== 'string'
+      || !/^[A-Za-z0-9_-]+\.mjs(?![\s\S])/.test(worker) || worker === 'index.mjs'
+      || !files.has('exact-app-modules/index.mjs') || !files.has('exact-app-modules/' + worker))) {
+    throw Error('Invalid recorded app worker');
   }
   const policies = new Map(Object.entries(result.regions?.policies ?? reader ?? {}));
   for (const [file, policy] of policies) {
     if (!files.has(file) || !HTML.test(file) || typeof policy !== 'string' || !POLICY.test(policy)
+        || policy.includes("; worker-src 'self';") !== !!worker
+        || (worker && policy.includes(" blob:"))
         || policy.includes(" 'wasm-unsafe-eval'") !== !!reader) {
       throw Error('Invalid recorded policy for ' + file);
     }
@@ -297,7 +305,7 @@ export function staticPublication(dist) {
     const policy = policies.get(file);
     const maps = scripts.filter(({type}) => type === 'importmap');
     const sharedBoot = scripts.some(({regionBoot}) => regionBoot);
-    if (!policy && (sharedBoot || maps.length)) {
+    if (!policy && (sharedBoot || maps.length || reader && scripts.length)) {
       throw Error('Missing recorded policy for ' + file);
     }
     if (policy) {

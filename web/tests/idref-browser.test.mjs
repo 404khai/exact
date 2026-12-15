@@ -11,13 +11,13 @@ const root = resolve(import.meta.dir, '../..');
 const modes = ['release', 'development'];
 let temp, browser, server, send, publisher, publication = 0;
 
-async function publish(mode, source, style) {
+async function publish(mode, source, style, data) {
   const name = String(++publication);
   const app = join(temp, name);
   const out = join(temp, name+'-'+mode);
   mkdirSync(app);
   writeFileSync(join(app, 'app.json'), JSON.stringify({
-    name:'ID references', app:{id:'idref.fixture', name:'ID references'}, userInterfaceStyle:style,
+    name:'ID references', app:{id:'idref.fixture', name:'ID references'}, userInterfaceStyle:style, data,
   }));
   writeFileSync(join(app, 'app.contract'), source);
   const args = [publisher,'--static-web','build',app,'--out',out,'--json'];
@@ -553,4 +553,42 @@ test('a live width choice wraps at fit-content and expands at max-content', asyn
   expect(await width()).toBeGreaterThan(120);
   await click('flip');
   expect(await width()).toBe(120);
+});
+
+test('Tab returns to the first popover control only while the author opts in', async () => {
+  const source = `component App:
+  state keep = true
+  action reveal:
+    showPopover("panel", source="trigger")
+  action release:
+    keep = false
+  view:
+    column:
+      button "Open" id="trigger" testId="open" press=reveal
+      column id="panel" popover="auto" data-ui-focus-cycle=(keep ? some("true") : none):
+        button "Hidden" display="none"
+        input aria-label="Filter" testId="first" autofocus=true
+        button "Release" testId="last" press=release
+        button "Disabled" disabled=true
+      button "Outside" testId="outside"
+`;
+  const tab = async (modifiers = 0) => {
+    for (const type of ['keyDown', 'keyUp'])
+      await send('Input.dispatchKeyEvent', {type, key:'Tab', code:'Tab', windowsVirtualKeyCode:9, modifiers});
+    return evaluate('document.activeElement.dataset.testid');
+  };
+  for (const mode of modes) {
+    const ordinary = source.replace('data-ui-focus-cycle=(keep ? some("true") : none)', '');
+    const plain = accepted(await publish(mode, ordinary));
+    expect(readFileSync(join(plain, 'index.html'), 'utf8')).not.toContain('.uiFocusCycle');
+    const out = accepted(await publish(mode, source, undefined, ['ui-focus-cycle']));
+    await open(out, {ready:active('open')});
+    await click('open');
+    expect(await tab(8)).toBe('first');
+    expect(await tab()).toBe('last');
+    expect(await tab()).toBe('first');
+    expect(await tab()).toBe('last');
+    await click('last');
+    expect(await tab()).toBe('outside');
+  }
 });

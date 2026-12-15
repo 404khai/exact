@@ -21,6 +21,7 @@ final class MacToolbarHost: NSObject, NSToolbarDelegate, NSToolbarItemValidation
     let ordinal: UInt32
     let trailing: Bool
     let item: ItemSpec
+    var field = false
   }
 
   var primaryScrolls: [UInt32: UInt32] = [:]
@@ -28,6 +29,7 @@ final class MacToolbarHost: NSObject, NSToolbarDelegate, NSToolbarItemValidation
   weak var host: SessionView?
   private(set) var toolbar: NSToolbar
   private var items: [ItemSpec] = []
+  private(set) var searchItem: NSToolbarItem?
   private var showBackButton = false
   var confirmingField: (id: UInt32, generation: UInt32)?
   var back: (id: UInt32, enabled: Bool)? {
@@ -78,15 +80,18 @@ final class MacToolbarHost: NSObject, NSToolbarDelegate, NSToolbarItemValidation
 
   /// Sync `<header>` action buttons and navigation Back button. Honors `navigationHistory="none"`
   /// by omitting Back altogether instead of showing a permanently disabled chevron (`#3903`).
-  func sync(items newItems: [ItemSpec], showBack: Bool) {
-    guard newItems != items || showBack != showBackButton else { return }
+  func sync(items newItems: [ItemSpec], showBack: Bool, search: NSToolbarItem? = nil) {
+    guard newItems != items || showBack != showBackButton || search !== searchItem else { return }
     items = newItems
     showBackButton = showBack
+    // Leave the live field and its shared editor in the toolbar as actions change.
+    let keepSearch = search != nil && search === searchItem
     let keepBack = showBack && toolbar.items.first?.itemIdentifier == Self.backId
     var insertAt = keepBack ? 1 : 0
-    while toolbar.items.count > insertAt {
+    while toolbar.items.count > insertAt + (keepSearch ? 1 : 0) {
       toolbar.removeItem(at: insertAt)
     }
+    searchItem = search
     if showBack && !keepBack {
       toolbar.insertItem(withItemIdentifier: Self.backId, at: insertAt)
       insertAt += 1
@@ -96,22 +101,31 @@ final class MacToolbarHost: NSObject, NSToolbarDelegate, NSToolbarItemValidation
         withItemIdentifier: NSToolbarItem.Identifier(spec.identifier), at: insertAt)
       insertAt += 1
     }
+    if let search, !keepSearch {
+      toolbar.insertItem(withItemIdentifier: search.itemIdentifier, at: insertAt)
+    }
+  }
+
+  private var identifiers: [NSToolbarItem.Identifier] {
+    items.map { NSToolbarItem.Identifier($0.identifier) }
+      + (searchItem.map { [$0.itemIdentifier] } ?? [])
   }
 
   private static let backId = NSToolbarItem.Identifier("exact.nav.back")
 
   func toolbarAllowedItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
-    [Self.backId] + items.map { NSToolbarItem.Identifier($0.identifier) }
+    [Self.backId] + identifiers
   }
 
   func toolbarDefaultItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
-    (showBackButton ? [Self.backId] : []) + items.map { NSToolbarItem.Identifier($0.identifier) }
+    (showBackButton ? [Self.backId] : []) + identifiers
   }
 
   func toolbar(
     _ toolbar: NSToolbar, itemForItemIdentifier itemIdentifier: NSToolbarItem.Identifier,
     willBeInsertedIntoToolbar flag: Bool
   ) -> NSToolbarItem? {
+    if itemIdentifier == searchItem?.itemIdentifier { return searchItem }
     if itemIdentifier == Self.backId {
       let item = NSToolbarItem(itemIdentifier: itemIdentifier)
       item.label = "Back"
