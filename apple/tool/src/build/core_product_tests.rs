@@ -933,7 +933,21 @@ component App:
 "#,
     )
     .unwrap();
-    for (app, selected) in [(&hello, false), (&viewport, false), (&wall, true)] {
+    let place = contract::compile(
+        r#"type Place = { timeZone: string, formatLocale: string }
+component App:
+  resource place = exactTime() as shape Place
+  view:
+    text place.timeZone
+"#,
+    )
+    .unwrap();
+    for (app, selected) in [
+        (&hello, false),
+        (&viewport, false),
+        (&wall, true),
+        (&place, true),
+    ] {
         let ordinary = SessionArchive::for_plan(app, false);
         assert_eq!(ordinary.is_some(), selected);
         assert_eq!(ordinary.is_some_and(|archive| archive.wall_clock), selected);

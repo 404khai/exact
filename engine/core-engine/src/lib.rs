@@ -725,10 +725,10 @@ where
         self.record_with_arrival(cause, verdict, writes, None);
     }
 
-    /// Sample Unix milliseconds and minutes east of UTC alongside the first
-    /// elapsed reading. A dynamic host can run plans that never read the date.
+    /// Sample Unix milliseconds and minutes east of UTC at the first elapsed
+    /// reading. The same sample can supply the device's time zone and locale.
     #[cfg(any(exact_wall_clock, feature = "development"))]
-    pub fn set_wall_clock(&mut self, sample: fn() -> Result<(f64, f64), &'static str>) {
+    pub fn set_wall_clock(&mut self, sample: WallClock) {
         if DATA && self.admitted.used().contains_key("resource.exactTime") {
             self.timing.wall_clock = Some(sample);
         }
@@ -809,12 +809,12 @@ where
         let boot_now = self.timing.boot_clock;
         #[cfg(any(exact_wall_clock, feature = "development"))]
         if let Some(sample) = self.timing.wall_clock {
-            let (epoch, offset) = sample().map_err(|detail| Refusal {
+            let facts = self.host.facts.get_or_insert_with(Default::default);
+            let (epoch, offset) = sample(facts).map_err(|detail| Refusal {
                 reason: Reason::Missing,
                 detail: detail.into(),
                 fix: "check the device date and time zone and reopen",
             })?;
-            let facts = self.host.facts.get_or_insert_with(Default::default);
             facts.epoch_at_zero = epoch - boot_now;
             facts.utc_offset = offset;
         }

@@ -230,7 +230,9 @@ pub const PAGE_LINKED: bool = match LINKS.data {
 mod local;
 
 #[cfg(any(exact_wall_clock, all(test, unix)))]
-fn wall_clock() -> Result<(f64, f64), &'static str> {
+fn wall_clock(
+    facts: &mut exact_core_plan::host_facts::HostFacts,
+) -> Result<(f64, f64), &'static str> {
     let mut now = core::mem::MaybeUninit::<libc::timespec>::uninit();
     // SAFETY: clock_gettime initializes the local record on success.
     let now = unsafe {
@@ -242,8 +244,20 @@ fn wall_clock() -> Result<(f64, f64), &'static str> {
     let seconds =
         u64::try_from(now.tv_sec).map_err(|_| "the system date precedes the Unix epoch")?;
     let epoch = seconds as f64 * 1_000. + now.tv_nsec as f64 / 1_000_000.;
-    Ok((epoch, local::utc_offset(seconds)?))
+    let offset = local::utc_offset(seconds)?;
+    #[cfg(target_vendor = "apple")]
+    {
+        let (zone, locale) = clock_place::device();
+        clock_place::apply(facts, &zone, &locale);
+    }
+    #[cfg(not(target_vendor = "apple"))]
+    let _ = facts;
+    Ok((epoch, offset))
 }
+
+#[cfg(any(all(exact_wall_clock, target_vendor = "apple"), all(test, unix)))]
+#[path = "clock_place.rs"]
+pub(super) mod clock_place;
 
 fn prepare_apple(engine: &mut Interim) {
     #[cfg(any(exact_wall_clock, all(test, unix)))]

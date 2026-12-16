@@ -1231,6 +1231,7 @@ grow = [
   [7, "Release the navigation item before transferring an inspector visit between splits (LLP 1263.001 D1)."],
   [37, "Select the standalone iOS wall clock for exactTime readers and share the local offset with origin launches (LLP 1027.000.000)."],
   [55, "Yield default route and scroll backgrounds only while UIKit hosts an inspector (LLP 1263.001 D1)."],
+  [78, "Read the device time zone and locale on the first standalone iOS exactTime sample (LLP 1027.000.000)."],
 ]
 
 [[piece]]
@@ -1892,6 +1893,7 @@ grow = [
   [97, "Move the local document rules and AppKit event checks into the shared catalogue (LLP 1231.000)."],
   [50, "Admit image errors and recheck the image source and generation on delivery (LLP 1231.000)."],
   [64, "Round open box percentages to basis points and select the mounted parser for rows that can return them (LLP 1190)."],
+  [3, "Let the first wall clock sample supply the device place before exactTime settles (LLP 1027.000.000)."],
 ]
 
 [[piece]]
