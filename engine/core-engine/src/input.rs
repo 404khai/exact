@@ -392,8 +392,10 @@ where
                 self.deliver_action(id, kind, payload, writes)
             }
             Event::Back if self.plan.router.is_none() => Verdict::Accepted,
-            #[cfg(all(exact_native, not(exact_core_no_std)))]
-            Event::Back if self.view.sites.back_guards => self.dispatch_dialog_back(writes),
+            #[cfg(all(not(exact_core_no_std), any(exact_native, not(exact_core_product))))]
+            Event::Back if back_guard::enabled(self.view.sites.back_guards, &self.plan) => {
+                self.dispatch_back_guard(writes)
+            }
             Event::Back => self.back(writes),
             Event::DismissModal { .. } if self.plan.router.is_none() => Verdict::Accepted,
             Event::DismissModal { modal_root_visit } => {
@@ -1484,3 +1486,6 @@ mod gesture_commit;
     all(feature = "form-controls", not(exact_core_no_std))
 ))]
 pub(super) mod controls;
+
+#[cfg(all(not(exact_core_no_std), any(exact_native, not(exact_core_product))))]
+mod back_guard;
