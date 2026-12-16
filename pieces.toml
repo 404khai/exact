@@ -474,6 +474,7 @@ grow = [
   [25, "Isolate provider builds across in-place SDK upgrades, including preserved timestamps (LLP 1231.000)."],
   [-3, "Let the module schema check Linux grants (LLP 1231.000)."],
   [23, "Select GStreamer and the matching SDK lockfile only for a camera package (LLP 1231.000)."],
+  [27, "Refuse unsupported Android element reveals and file inputs at their source sites (LLP 1209.002.000)."],
 ]
 
 [[piece]]
@@ -1904,6 +1905,7 @@ grow = [
   [202, "Track the open auto menu and resolve button, context and command invokers on the mounted test surface (LLP 1021)."],
   [95, "Dispatch scrollend once on hostless scroll events whose offset changed (LLP 1172.002 E7)."],
   [183, "Apply an authored test engine's scrollLeft and scrollTop requests and answer how far each scroller has travelled in engine/core-engine/src/development/authored_scroll.rs."],
+  [3, "Expose file inputs from the existing control classification for target checks (LLP 1209.002.000)."],
 ]
 
 [[piece]]
