@@ -1289,6 +1289,7 @@ grow = [
   [32, "Let real time pass with the clock for a hostless test's `clock +N real` step in session/src/test_driver.rs."],
   [17, "Move a hostless layout measurement by each scrolling ancestor's offset in session/src/state/layout.rs."],
   [17, "Check enabled and disabled controls against the committed value during authored tests (LLP 1172.025 A2)."],
+  [27, "Resolve a unique visible control by accessible name when a test ID is absent."],
 ]
 
 [[piece]]
@@ -1910,6 +1911,7 @@ grow = [
   [3, "Expose file inputs from the existing control classification for target checks (LLP 1209.002.000)."],
   [9, "Answer a disabled-state query by test ID from the same flag that guards input (LLP 1172.005 E4)."],
   [11, "Keep relative labels and their refresh deadlines correct on scroll."],
+  [51, "Resolve a unique visible control by accessible name when a test ID is absent."],
 ]
 
 [[piece]]

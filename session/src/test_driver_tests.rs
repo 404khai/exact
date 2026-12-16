@@ -12,6 +12,8 @@ mod controls_tests;
 mod menu_tests;
 #[path = "test_driver_tests/source_error_code_tests.rs"]
 mod source_error_code_tests;
+#[path = "test_driver_tests/tap_name_tests.rs"]
+mod tap_name_tests;
 
 #[path = "test_driver_tests/back_guard_tests.rs"]
 mod back_guard_tests;
