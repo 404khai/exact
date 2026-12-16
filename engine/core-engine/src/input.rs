@@ -358,6 +358,15 @@ where
                     };
                     (kind, Some(value))
                 } else {
+                    #[cfg(all(
+                        feature = "development",
+                        not(exact_core_no_std),
+                        not(exact_core_product)
+                    ))]
+                    let session = match self.authored_menu_press(id, writes) {
+                        Some(verdict) => return verdict,
+                        None => self.session.as_ref().expect("mounted target"),
+                    };
                     if session.handler(id, Press).is_none() {
                         let href_and_target = session.reader().get(id).and_then(|row| {
                             let target = carried::target_prop(&row.properties)?;
