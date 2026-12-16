@@ -13,6 +13,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
+mod authored_scroll;
 mod menus;
 
 /// One turn's detail, beside the turn of the same index.
@@ -182,6 +183,8 @@ pub(super) struct DevState {
     files: Vec<PathBuf>,
     details: BTreeMap<u64, Detail>,
     pub(super) viewport: Viewport,
+    /// Held only by an authored test engine whose plan binds a scroll offset.
+    scroll_requests: Option<authored_scroll::Requests>,
     #[cfg(debug_assertions)]
     visits: core::cell::Cell<usize>,
 }
@@ -197,6 +200,7 @@ impl DevState {
             files: Vec::new(),
             details: BTreeMap::new(),
             viewport,
+            scroll_requests: (authored && authored_scroll::bound(&app.plan)).then(BTreeMap::new),
             #[cfg(debug_assertions)]
             visits: Default::default(),
         }
@@ -212,6 +216,7 @@ impl DevState {
             files: Vec::new(),
             details: BTreeMap::new(),
             viewport,
+            scroll_requests: None,
             #[cfg(debug_assertions)]
             visits: Default::default(),
         }
@@ -587,6 +592,7 @@ where
                 },
             );
         }
+        self.apply_authored_offsets();
     }
 
     pub(super) fn attach_write_sources(&mut self, writes: &mut [Write], pcs: &[Option<u64>]) {
@@ -675,20 +681,29 @@ where
         let Some(session) = &self.session else {
             return Ok(None);
         };
-        let mut numbers = self.view.numbers.clone();
-        let projection = self.view.sites.project::<EDITS>(
-            &session.style_reader(),
-            &self.view.entries,
-            &mut numbers,
-        )?;
+        Self::walked(session, &self.view, self.inspect.dev.as_deref()).map(Some)
+    }
+
+    /// [`Self::walk`] for a caller that holds the session apart from the engine.
+    fn walked(
+        session: &Session<DATA, SELECT>,
+        view: &PublicationState<SELECT>,
+        dev: Option<&DevState>,
+    ) -> Result<exact_scene::Tables, String> {
+        let mut numbers = view.numbers.clone();
+        let projection =
+            view.sites
+                .project::<EDITS>(&session.style_reader(), &view.entries, &mut numbers)?;
         #[cfg(debug_assertions)]
-        if let Some(dev) = self.inspect.dev.as_ref() {
+        if let Some(dev) = dev {
             dev.visits
                 .set(dev.visits.get() + projection.tables.items.len());
         }
+        #[cfg(not(debug_assertions))]
+        let _ = dev;
         #[cfg(not(exact_native))]
-        self.view.scene.mark_input_stamp();
-        Ok(Some(projection.tables))
+        view.scene.mark_input_stamp();
+        Ok(projection.tables)
     }
 
     /// The active screen's text, in the scene's reading order, for development sessions.
