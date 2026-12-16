@@ -1927,6 +1927,7 @@ grow = [
   [72, "Keep authored focus on a live editor and deliver incoming locations to the root handler (LLP 1172.025.000 §1.4)."],
   [45, "Resolve and deliver an authored context gesture on the current menu surface (LLP 1172.025.000 §1.5)."],
   [63, "Commit authored keyboard measurements in input order through the viewport and settlement path (LLP 1263.002 D2)."],
+  [78, "Toggle change-only checkbox and switch controls on hostless Event::Press and record fallback handler details."],
 ]
 
 [[piece]]
