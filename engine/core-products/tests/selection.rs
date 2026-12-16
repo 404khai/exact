@@ -9,6 +9,9 @@ use exact_engine_api::*;
 use exact_plan::Plan;
 use exact_scene::Snapshot;
 
+#[path = "support/line_clamp.rs"]
+mod line_clamp;
+
 const VIEWPORT: Viewport = Viewport {
     width: 390.,
     height: 844.,

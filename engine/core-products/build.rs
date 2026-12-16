@@ -62,6 +62,10 @@ fn main() {
             "opacity-only",
             "../core-engine/tests/fixtures/opacity-only.contract",
         ),
+        (
+            "line-clamp",
+            "../core-link/tests/fixtures/line-clamp.contract",
+        ),
         ("colour", "../core-link/tests/fixtures/colour.contract"),
         ("list", "fixtures/list-product.contract"),
         (
@@ -77,7 +81,12 @@ fn main() {
         println!("cargo:rerun-if-changed={source}");
         let plan = contract::compile(&fs::read_to_string(source).unwrap())
             .unwrap_or_else(|e| panic!("{name}: {e}"));
-        let links = exact_core_link::emit(&plan).unwrap_or_else(|e| panic!("{name}: {e}"));
+        let links = if name == "line-clamp" {
+            exact_core_link::emit_uikit(&plan, false, false, true, false)
+        } else {
+            exact_core_link::emit(&plan)
+        }
+        .unwrap_or_else(|e| panic!("{name}: {e}"));
         fs::write(output.join(format!("{name}.plan")), plan.encode()).unwrap();
         fs::write(output.join(format!("{name}.links.rs")), links).unwrap();
     }
