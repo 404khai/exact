@@ -1237,6 +1237,7 @@ grow = [
   [55, "Yield default route and scroll backgrounds only while UIKit hosts an inspector (LLP 1263.001 D1)."],
   [78, "Read the device time zone and locale on the first standalone iOS exactTime sample (LLP 1027.000.000)."],
   [55, "Point to the first use of each missing native view on both Apple hosts."],
+  [64, "Keep Simulator preferences and the app identity stable across directory changes."],
 ]
 
 [[piece]]
