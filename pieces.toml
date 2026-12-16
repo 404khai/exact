@@ -1290,6 +1290,7 @@ grow = [
   [17, "Move a hostless layout measurement by each scrolling ancestor's offset in session/src/state/layout.rs."],
   [17, "Check enabled and disabled controls against the committed value during authored tests (LLP 1172.025 A2)."],
   [27, "Resolve a unique visible control by accessible name when a test ID is absent."],
+  [73, "Check persistence across reloads without sharing settings between test cases."],
 ]
 
 [[piece]]
