@@ -484,6 +484,7 @@ grow = [
   [3, "Plan, verify and install a Linux app with both a query worker and activity windows (LLP 1231.000 D30)."],
   [21, "Pass the Linux package version and requested build number to the query presenter (LLP 1231.000 D30)."],
   [5, "Select and verify the GTK presenter for installed status (LLP 1231.000 D30)."],
+  [2, "Verify and reload the timed GTK presenter (LLP 1231.000 D30)."],
 ]
 
 [[piece]]
@@ -3556,6 +3557,7 @@ grow = [
   [68, "Give a Windows label the current clip, inherited ink and place in the CPU paint walk (LLP 1231 D3)."],
   [106, "Project boxes, borders and clips into a native window while preserving layout coordinates for input (LLP 1231 D3)."],
   [68, "Interleave deferred native labels with hardware fills and replay them before unsupported draws (LLP 1231 D3)."],
+  [8, "Launch a GTK app with a desktop clock and no worker (LLP 1231.000 D30)."],
 ]
 
 [[piece]]
@@ -3581,6 +3583,8 @@ grow = [
   [121, "Bind multiple named placements and their typed activity sends in the Linux compiler and presenter (LLP 1231.000 D30)."],
   [185, "Bind the requested version and build number to a Linux query receipt (LLP 1231.000 D30)."],
   [95, "Check the installed status record and share projection checks with query apps (LLP 1231.000 D30)."],
+  [69, "Match the GTK resource presenter to reads, sends and countdowns (LLP 1231.000 D30)."],
+  [24, "Refuse a missing timed query presenter and exercise both builds (LLP 1231.000 D30)."],
 ]
 
 [[piece]]
