@@ -384,6 +384,8 @@ pub enum Display {
 pub enum FlexDirection {
     Row,
     Column,
+    RowReverse,
+    ColumnReverse,
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Align {
