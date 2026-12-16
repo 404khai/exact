@@ -1287,6 +1287,7 @@ grow = [
   [8, "Count a committed list by a final `length` step in an authored state assertion (LLP 1172.025.000)."],
   [32, "Let real time pass with the clock for a hostless test's `clock +N real` step in session/src/test_driver.rs."],
   [17, "Move a hostless layout measurement by each scrolling ancestor's offset in session/src/state/layout.rs."],
+  [17, "Check enabled and disabled controls against the committed value during authored tests (LLP 1172.025 A2)."],
 ]
 
 [[piece]]
@@ -1906,6 +1907,7 @@ grow = [
   [95, "Dispatch scrollend once on hostless scroll events whose offset changed (LLP 1172.002 E7)."],
   [183, "Apply an authored test engine's scrollLeft and scrollTop requests and answer how far each scroller has travelled in engine/core-engine/src/development/authored_scroll.rs."],
   [3, "Expose file inputs from the existing control classification for target checks (LLP 1209.002.000)."],
+  [9, "Answer a disabled-state query by test ID from the same flag that guards input (LLP 1172.005 E4)."],
 ]
 
 [[piece]]
