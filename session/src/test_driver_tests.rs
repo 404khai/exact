@@ -12,6 +12,9 @@ mod menu_tests;
 #[path = "test_driver_tests/back_guard_tests.rs"]
 mod back_guard_tests;
 
+#[path = "test_driver_tests/scrollend_tests.rs"]
+mod scrollend_tests;
+
 const APP: &str = r#"type Item = {
   title: string,
 }

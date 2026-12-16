@@ -1900,6 +1900,7 @@ grow = [
   [31, "Share active navigationBack guard resolution and dispatch with hostless non-product builds."],
   [9, "Generate iOS links for the computed line-clamp fixture so it runs with the selected style reader (LLP 1190 C7)."],
   [202, "Track the open auto menu and resolve button, context and command invokers on the mounted test surface (LLP 1021)."],
+  [95, "Dispatch scrollend once on hostless scroll events whose offset changed (LLP 1172.002 E7)."],
 ]
 
 [[piece]]
