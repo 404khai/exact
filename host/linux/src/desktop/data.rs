@@ -3,10 +3,10 @@ use super::*;
 use exact_plan::Plan;
 
 fn launch(provider: api::Provider) -> Result<Option<(api::App, Plan, LaunchUrl, bool)>, String> {
-    let Some((bytes, dev, entry)) = package(provider)? else {
+    let Some((bundle, dev, entry)) = package(provider)? else {
         return Ok(None);
     };
-    let (app, plan) = api::decode_for::<false>(&bytes)?;
+    let (app, plan) = bundle.decode(api::decode_for::<false>)?;
     entry.check(&plan)?;
     if provider != app.provider(&plan) || (dev && !app.dev) {
         return Err("wrong Linux host or launch mode".into());
