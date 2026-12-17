@@ -461,6 +461,18 @@ fn mac_padded_list_keeps_loaded_rows_for_a_turn_at_either_edge() {
         assert!(rows.iter().all(|i| before.contains(i)));
         assert!(rows.len() <= 62);
     }
+    // A jump to the opposite end can precede a full step back before
+    // the next report. Only spend slots that survived the previous turn.
+    for (edge, direction) in [(limit, -1.), (0., 1.)] {
+        let slots = mounted_rows(&s, id).len();
+        settle(&mut s, id, edge);
+        let rows = mounted_rows(&s, id);
+        assert!(rows.len() <= slots);
+        let start = (edge + direction * 728. - 4.) as usize;
+        for i in start / 36..(start + 728).div_ceil(36) {
+            assert!(rows.contains(&i), "missing row {i} after jumping to {edge}");
+        }
+    }
 }
 
 #[cfg(exact_host_appkit)]
@@ -488,8 +500,19 @@ fn mac_continuous_scroll_keeps_a_bounded_return_window() {
             let rows = mounted_rows(&s, id);
             assert!(rows.len() <= 101);
             assert!(rows.iter().filter(|i| !before.contains(i)).count() <= 11);
+            if n < 4 {
+                // The leading edge is already mounted. A reversal can use
+                // every row we kept on the way in without a larger window.
+                assert_eq!(rows, before, "changed the window near {edge} at {n}");
+            }
         }
         assert!(s.window_quiet_interval(id).is_none());
+        // A keyed edit can move the anchor away from the end before
+        // another report. The same window budget must still hold.
+        let mut moved = s.list(id).unwrap().clone();
+        moved.offset = 452.;
+        let window = moved.row_window(&moved.index.borrow(), 96.).unwrap();
+        assert!(window.overscan.len() <= 101, "{:?}", window.overscan);
         for (distance, future) in [(0., 300.), (24., 300.), (72., 300.), (134., 380.)] {
             settle(&mut s, id, at(distance));
             let rows = mounted_rows(&s, id);
