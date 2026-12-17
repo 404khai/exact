@@ -709,6 +709,65 @@ fn intl_number_format_percent_scaling_and_compact_style_parity() {
 
 #[cfg(feature = "intl")]
 #[test]
+fn intl_trailing_zero_display_strip_if_integer_matches_ecma402() {
+    use exact_js_intl_pack::{pack_base, PackFilter};
+
+    let blob = pack_base(&PackFilter {
+        locales: Some(&["en-US"]),
+        calendars: Some(&["gregory"]),
+    })
+    .expect("pack en-US icu.postcard");
+
+    let module = compile_module(
+        "intl_trailing_zero_display.ts",
+        r#"
+        export function formatTrailingZeros(): string {
+            const nf = (options: object): Intl.NumberFormat =>
+                // `trailingZeroDisplay` is ECMA-402, but the pinned TypeScript lib predates it.
+                new Intl.NumberFormat("en-US", options as Intl.NumberFormatOptions);
+            const strip = { minimumFractionDigits: 2, trailingZeroDisplay: "stripIfInteger" };
+
+            const whole = nf(strip).format(2);
+            const fractional = nf(strip).format(2.5);
+            const rounded = nf(strip).format(2.0001);
+            const automatic = nf({
+                minimumFractionDigits: 2,
+                trailingZeroDisplay: "auto",
+            }).format(2);
+            const percent = nf({
+                style: "percent",
+                minimumFractionDigits: 2,
+                trailingZeroDisplay: "stripIfInteger",
+            }).format(2);
+
+            let invalid = "none";
+            try {
+                nf({ trailingZeroDisplay: "bogus" });
+            } catch (e) {
+                invalid = (e as Error).name;
+            }
+
+            return [whole, fractional, rounded, automatic, percent, invalid].join("|");
+        }
+        "#,
+    )
+    .expect("compile intl_trailing_zero_display.ts");
+
+    let mut engine = IbexEngine::new(EngineConfig::default())
+        .expect("engine")
+        .with_intl_postcard(&blob)
+        .expect("attach icu.postcard");
+
+    let out = engine
+        .call_stateless(&module, "formatTrailingZeros", &[], None)
+        .expect("formatTrailingZeros");
+    let text = PlanValue::from_bytes(&out.value_bytes).expect("decode");
+    // Node 24.22.3 prints 2|2.50|2|2.00|200%|RangeError for the same expressions.
+    assert_eq!(text.as_str(), Some("2|2.50|2|2.00|200%|RangeError"));
+}
+
+#[cfg(feature = "intl")]
+#[test]
 fn seeded_intl_error_paths_preserve_gc_roots_bound_sparse_lists_and_enforce_ecma402() {
     use exact_js_intl_pack::{pack_base, PackFilter};
 

@@ -8,7 +8,7 @@ use exact_js_api::RuntimeFault;
 use exact_js_intl_catalogue::{
     CurrencyDisplay, DateTimeOptions, IntlCatalogue, ListKind, ListWidth, NumberNotation,
     NumberOptions, NumberStyle, PluralKind, RelativeNumeric, RelativeUnit, RelativeWidth,
-    StyleLength,
+    StyleLength, TrailingZeroDisplay,
 };
 use ibex_value::Value as JsValue;
 use ibex_vm::array::{array_get, array_len};
@@ -319,12 +319,23 @@ fn parse_number_options(vm: &mut Vm, r_opts: usize) -> Result<NumberOptions, JsV
             );
         }
     }
+    let trailing_zero_display =
+        match read_opt_str(vm, vm.root_at(r_opts), "trailingZeroDisplay")?.as_deref() {
+            None | Some("auto") => TrailingZeroDisplay::Auto,
+            Some("stripIfInteger") => TrailingZeroDisplay::StripIfInteger,
+            Some(other) => {
+                return Err(vm.make_range_error(&format!(
+                    "unsupported NumberFormat trailingZeroDisplay: {other}"
+                )));
+            }
+        };
     Ok(NumberOptions {
         style,
         notation,
         use_grouping: read_opt_bool(vm, vm.root_at(r_opts), "useGrouping")?.unwrap_or(true),
         min_fraction_digits,
         max_fraction_digits,
+        trailing_zero_display,
     })
 }
 

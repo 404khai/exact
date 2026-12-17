@@ -111,6 +111,13 @@ pub enum CurrencyDisplay {
     Code,
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum TrailingZeroDisplay {
+    #[default]
+    Auto,
+    StripIfInteger,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct NumberOptions {
     pub style: NumberStyle,
@@ -118,6 +125,7 @@ pub struct NumberOptions {
     pub use_grouping: bool,
     pub min_fraction_digits: Option<u8>,
     pub max_fraction_digits: Option<u8>,
+    pub trailing_zero_display: TrailingZeroDisplay,
 }
 
 impl Default for NumberOptions {
@@ -128,6 +136,7 @@ impl Default for NumberOptions {
             use_grouping: true,
             min_fraction_digits: None,
             max_fraction_digits: None,
+            trailing_zero_display: TrailingZeroDisplay::Auto,
         }
     }
 }
@@ -350,7 +359,12 @@ impl IntlCatalogue {
             0
         };
         let (min_frac, max_frac) = resolved_fraction_digits(options);
-        let dec = f64_to_decimal_scaled(value, scale_pow10, min_frac, max_frac)?;
+        let mut dec = f64_to_decimal_scaled(value, scale_pow10, min_frac, max_frac)?;
+        if options.trailing_zero_display == TrailingZeroDisplay::StripIfInteger {
+            // ECMA-402 §16.1.3: `stripIfInteger` drops the fraction digits that only
+            // `minimumFractionDigits` asked for once the rounded value is a whole number.
+            dec.trim_end_if_integer();
+        }
         let fmt = self.numbers.get(&key).expect("just inserted");
         Ok(match fmt {
             CachedNumberFmt::Decimal(f) => f.format_to_string(&dec),
@@ -821,6 +835,8 @@ fn canonicalize_number_options(options: &NumberOptions) -> NumberOptions {
         // formatter cache key.
         min_fraction_digits: None,
         max_fraction_digits: None,
+        // `trailing_zero_display` also decides how the converted `Decimal` is padded.
+        trailing_zero_display: TrailingZeroDisplay::Auto,
     }
 }
 

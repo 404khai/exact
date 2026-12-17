@@ -5,7 +5,7 @@
 use exact_js_intl_catalogue::{
     CurrencyDisplay, DateTimeOptions, IntlCatalogue, ListKind, ListWidth, NumberNotation,
     NumberOptions, NumberStyle, PluralKind, RelativeNumeric, RelativeUnit, RelativeWidth,
-    StyleLength,
+    StyleLength, TrailingZeroDisplay,
 };
 use exact_js_intl_collator::{CollatorCatalogue, CollatorOptions, CollatorSensitivity};
 use exact_js_intl_pack::{pack_base, pack_collator, PackFilter};
@@ -46,6 +46,7 @@ fn seeded_all_locales_and_pruned_assets_drive_one_unchanged_catalogue() {
         use_grouping: true,
         min_fraction_digits: Some(2),
         max_fraction_digits: Some(2),
+        trailing_zero_display: TrailingZeroDisplay::Auto,
     };
     let en_dec = all_cat.format_number("en-US", &dec_opts, 1234.5).unwrap();
     let de_dec = all_cat.format_number("de-DE", &dec_opts, 1234.5).unwrap();
@@ -87,6 +88,7 @@ fn seeded_all_locales_and_pruned_assets_drive_one_unchanged_catalogue() {
         min_fraction_digits: Some(2),
         max_fraction_digits: Some(2),
         use_grouping: true,
+        trailing_zero_display: TrailingZeroDisplay::Auto,
     };
     let en_usd = all_cat.format_number("en-US", &usd, 1234.56).unwrap();
     assert!(
@@ -112,11 +114,76 @@ fn seeded_all_locales_and_pruned_assets_drive_one_unchanged_catalogue() {
         min_fraction_digits: Some(2),
         max_fraction_digits: Some(2),
         use_grouping: true,
+        trailing_zero_display: TrailingZeroDisplay::Auto,
     };
     let de_eur = all_cat.format_number("de-DE", &eur, 1234.56).unwrap();
     assert!(
         de_eur.contains("€") && de_eur.contains("1.234,56"),
         "got {de_eur}"
+    );
+
+    // ECMA-402 §16.1.3 `trailingZeroDisplay`: `stripIfInteger` drops the fraction digits that
+    // only `minimumFractionDigits` asked for once the rounded value is a whole number; `auto`
+    // keeps them. Every expectation below is the answer this machine's Node 24.22.3 gives.
+    let tzd_builds = all_cat.formatter_builds();
+    let tzd_strip = NumberOptions {
+        min_fraction_digits: Some(2),
+        trailing_zero_display: TrailingZeroDisplay::StripIfInteger,
+        ..Default::default()
+    };
+    let tzd_auto = NumberOptions {
+        min_fraction_digits: Some(2),
+        ..Default::default()
+    };
+    assert_eq!(
+        all_cat.format_number("en-US", &tzd_strip, 2.0).unwrap(),
+        "2"
+    );
+    assert_eq!(
+        all_cat.format_number("en-US", &tzd_auto, 2.0).unwrap(),
+        "2.00"
+    );
+    assert_eq!(
+        all_cat.format_number("en-US", &tzd_strip, 2.5).unwrap(),
+        "2.50"
+    );
+    // The rounded value decides, not the input: 2.0001 at the default maximum of 3 rounds to 2.
+    assert_eq!(
+        all_cat.format_number("en-US", &tzd_strip, 2.0001).unwrap(),
+        "2"
+    );
+    assert_eq!(
+        all_cat.format_number("en-US", &tzd_strip, 1234.0).unwrap(),
+        "1,234"
+    );
+    assert_eq!(
+        all_cat.format_number("de-DE", &tzd_strip, 2.0).unwrap(),
+        "2"
+    );
+    // A value that rounds to zero keeps its sign once the fraction digits are stripped.
+    assert_eq!(
+        all_cat.format_number("en-US", &tzd_strip, -0.0001).unwrap(),
+        "-0"
+    );
+    // The mode decides the padded `Decimal`, not the formatter, so both share one cached build.
+    assert_eq!(
+        all_cat.formatter_builds(),
+        tzd_builds,
+        "trailingZeroDisplay must stay out of the formatter cache key"
+    );
+    let tzd_pct = NumberOptions {
+        style: NumberStyle::Percent,
+        min_fraction_digits: Some(2),
+        trailing_zero_display: TrailingZeroDisplay::StripIfInteger,
+        ..Default::default()
+    };
+    assert_eq!(
+        all_cat.format_number("en-US", &tzd_pct, 2.0).unwrap(),
+        "200%"
+    );
+    assert_eq!(
+        all_cat.format_number("en-US", &tzd_pct, 0.025).unwrap(),
+        "2.50%"
     );
 
     // Percent scaling (×100 before rounding) and independent compact + currency/percent notation
@@ -412,6 +479,7 @@ fn w10_formatter_cache_zero_rebuilds_at_50_and_500_calls() {
         min_fraction_digits: Some(2),
         max_fraction_digits: Some(2),
         use_grouping: true,
+        trailing_zero_display: TrailingZeroDisplay::Auto,
     };
     let dt_opts = DateTimeOptions {
         date_style: Some(StyleLength::Medium),
