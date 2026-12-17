@@ -738,11 +738,11 @@ impl super::SwiftHooks {
         if self.grouped_rows {
             let end = exact_core_plan::presentation::UIKIT_GROUPED_ROW_INSET;
             let _ = writeln!(out, "let groupedSeparatorEnd: CGFloat = {end}");
-            // Only a scene with image records can name a leading symbol.
+            // Only a scene with image records can name a list symbol.
             out.push_str(if self.images {
                 include_str!("../../../image-pipeline/GroupedSymbol.swift")
             } else {
-                "@inline(__always) func groupedLeadingSymbol(_ snapshot: Snapshot, _ child: ExactSceneNode) -> Bool { false }\n"
+                "@inline(__always) func groupedSymbol(_ snapshot: Snapshot, _ child: ExactSceneNode) -> Bool { false }\n"
             });
             if !self.sidebar_lists() {
                 out.push_str("struct SidebarLists {}\n");
