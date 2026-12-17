@@ -5,7 +5,7 @@
 use exact_js_intl_catalogue::{
     CurrencyDisplay, DateTimeOptions, IntlCatalogue, ListKind, ListWidth, NumberNotation,
     NumberOptions, NumberStyle, PluralKind, RelativeNumeric, RelativeUnit, RelativeWidth,
-    StyleLength,
+    RoundingMode, StyleLength,
 };
 use exact_js_intl_collator::{CollatorCatalogue, CollatorOptions, CollatorSensitivity};
 use exact_js_intl_pack::{pack_base, pack_collator, PackFilter};
@@ -46,6 +46,7 @@ fn seeded_all_locales_and_pruned_assets_drive_one_unchanged_catalogue() {
         use_grouping: true,
         min_fraction_digits: Some(2),
         max_fraction_digits: Some(2),
+        rounding_mode: RoundingMode::HalfExpand,
     };
     let en_dec = all_cat.format_number("en-US", &dec_opts, 1234.5).unwrap();
     let de_dec = all_cat.format_number("de-DE", &dec_opts, 1234.5).unwrap();
@@ -87,6 +88,7 @@ fn seeded_all_locales_and_pruned_assets_drive_one_unchanged_catalogue() {
         min_fraction_digits: Some(2),
         max_fraction_digits: Some(2),
         use_grouping: true,
+        rounding_mode: RoundingMode::HalfExpand,
     };
     let en_usd = all_cat.format_number("en-US", &usd, 1234.56).unwrap();
     assert!(
@@ -112,6 +114,7 @@ fn seeded_all_locales_and_pruned_assets_drive_one_unchanged_catalogue() {
         min_fraction_digits: Some(2),
         max_fraction_digits: Some(2),
         use_grouping: true,
+        rounding_mode: RoundingMode::HalfExpand,
     };
     let de_eur = all_cat.format_number("de-DE", &eur, 1234.56).unwrap();
     assert!(
@@ -412,6 +415,7 @@ fn w10_formatter_cache_zero_rebuilds_at_50_and_500_calls() {
         min_fraction_digits: Some(2),
         max_fraction_digits: Some(2),
         use_grouping: true,
+        rounding_mode: RoundingMode::HalfExpand,
     };
     let dt_opts = DateTimeOptions {
         date_style: Some(StyleLength::Medium),

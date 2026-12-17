@@ -111,6 +111,54 @@ pub enum CurrencyDisplay {
     Code,
 }
 
+/// ECMA-402 `roundingMode` (ECMA-402 §16.1.1 GetRoundingMode), applied where a value is
+/// rounded to `maximumFractionDigits`.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum RoundingMode {
+    Ceil,
+    Floor,
+    Expand,
+    Trunc,
+    HalfCeil,
+    HalfFloor,
+    #[default]
+    HalfExpand,
+    HalfTrunc,
+    HalfEven,
+}
+
+impl RoundingMode {
+    /// The specification's `roundingMode` strings, or `None` for a value it does not define.
+    pub fn from_name(name: &str) -> Option<Self> {
+        Some(match name {
+            "ceil" => Self::Ceil,
+            "floor" => Self::Floor,
+            "expand" => Self::Expand,
+            "trunc" => Self::Trunc,
+            "halfCeil" => Self::HalfCeil,
+            "halfFloor" => Self::HalfFloor,
+            "halfExpand" => Self::HalfExpand,
+            "halfTrunc" => Self::HalfTrunc,
+            "halfEven" => Self::HalfEven,
+            _ => return None,
+        })
+    }
+
+    fn signed(self) -> SignedRoundingMode {
+        match self {
+            Self::Ceil => SignedRoundingMode::Ceil,
+            Self::Floor => SignedRoundingMode::Floor,
+            Self::Expand => SignedRoundingMode::Unsigned(UnsignedRoundingMode::Expand),
+            Self::Trunc => SignedRoundingMode::Unsigned(UnsignedRoundingMode::Trunc),
+            Self::HalfCeil => SignedRoundingMode::HalfCeil,
+            Self::HalfFloor => SignedRoundingMode::HalfFloor,
+            Self::HalfExpand => SignedRoundingMode::Unsigned(UnsignedRoundingMode::HalfExpand),
+            Self::HalfTrunc => SignedRoundingMode::Unsigned(UnsignedRoundingMode::HalfTrunc),
+            Self::HalfEven => SignedRoundingMode::Unsigned(UnsignedRoundingMode::HalfEven),
+        }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct NumberOptions {
     pub style: NumberStyle,
@@ -118,6 +166,7 @@ pub struct NumberOptions {
     pub use_grouping: bool,
     pub min_fraction_digits: Option<u8>,
     pub max_fraction_digits: Option<u8>,
+    pub rounding_mode: RoundingMode,
 }
 
 impl Default for NumberOptions {
@@ -128,6 +177,7 @@ impl Default for NumberOptions {
             use_grouping: true,
             min_fraction_digits: None,
             max_fraction_digits: None,
+            rounding_mode: RoundingMode::HalfExpand,
         }
     }
 }
@@ -287,6 +337,7 @@ impl IntlCatalogue {
         locale_tag: &str,
         options: &NumberOptions,
     ) -> Result<(), String> {
+        check_rounding_mode(options)?;
         self.ensure_number_formatter(locale_tag, options)?;
         Ok(())
     }
@@ -339,6 +390,7 @@ impl IntlCatalogue {
         options: &NumberOptions,
         value: f64,
     ) -> Result<String, String> {
+        check_rounding_mode(options)?;
         let key = self.ensure_number_formatter(locale_tag, options)?;
         if !value.is_finite() {
             let fmt = self.numbers.get(&key).expect("just inserted");
@@ -350,7 +402,13 @@ impl IntlCatalogue {
             0
         };
         let (min_frac, max_frac) = resolved_fraction_digits(options);
-        let dec = f64_to_decimal_scaled(value, scale_pow10, min_frac, max_frac)?;
+        let dec = f64_to_decimal_scaled(
+            value,
+            scale_pow10,
+            min_frac,
+            max_frac,
+            options.rounding_mode,
+        )?;
         let fmt = self.numbers.get(&key).expect("just inserted");
         Ok(match fmt {
             CachedNumberFmt::Decimal(f) => f.format_to_string(&dec),
@@ -816,12 +874,25 @@ fn canonicalize_number_options(options: &NumberOptions) -> NumberOptions {
         style,
         notation: options.notation,
         use_grouping: options.use_grouping,
-        // `min_fraction_digits` and `max_fraction_digits` are applied when converting `f64` to
-        // `Decimal`, not during `icu4x` formatter construction, so normalize them out of the
-        // formatter cache key.
+        // `min_fraction_digits`, `max_fraction_digits` and `rounding_mode` are applied when
+        // converting `f64` to `Decimal`, not during `icu4x` formatter construction, so normalize
+        // them out of the formatter cache key.
         min_fraction_digits: None,
         max_fraction_digits: None,
+        rounding_mode: RoundingMode::HalfExpand,
     }
+}
+
+/// ECMA-402 rounds the compact significand to the precision the compact pattern gives it, which
+/// `CompactDecimalFormatter` picks itself and rounds with its own mode. A mode this carrier cannot
+/// apply there is refused rather than replaced by the formatter's.
+fn check_rounding_mode(options: &NumberOptions) -> Result<(), String> {
+    if options.notation != NumberNotation::Standard
+        && options.rounding_mode != RoundingMode::HalfExpand
+    {
+        return Err("roundingMode is not supported with compact notation".into());
+    }
+    Ok(())
 }
 
 fn format_non_finite_number(fmt: &CachedNumberFmt, value: f64) -> String {
@@ -946,7 +1017,7 @@ fn f64_to_decimal(
     min_frac: Option<u8>,
     max_frac: Option<u8>,
 ) -> Result<Decimal, String> {
-    f64_to_decimal_scaled(value, 0, min_frac, max_frac)
+    f64_to_decimal_scaled(value, 0, min_frac, max_frac, RoundingMode::HalfExpand)
 }
 
 fn f64_to_decimal_scaled(
@@ -954,6 +1025,7 @@ fn f64_to_decimal_scaled(
     scale_pow10: i16,
     min_frac: Option<u8>,
     max_frac: Option<u8>,
+    mode: RoundingMode,
 ) -> Result<Decimal, String> {
     let mut dec = Decimal::try_from_f64(value, FloatPrecision::RoundTrip)
         .map_err(|e| format!("invalid decimal {value}: {e}"))?;
@@ -964,10 +1036,7 @@ fn f64_to_decimal_scaled(
         dec.trim_start();
     }
     if let Some(max) = max_frac {
-        dec.round_with_mode(
-            -(max as i16),
-            SignedRoundingMode::Unsigned(UnsignedRoundingMode::HalfExpand),
-        );
+        dec.round_with_mode(-(max as i16), mode.signed());
         dec.trim_end();
     }
     if let Some(min) = min_frac {
@@ -1142,32 +1211,70 @@ mod tests {
 
     #[test]
     fn percent_scaling_avoids_binary_float_artifacts_and_applies_before_rounding() {
-        let half = f64_to_decimal_scaled(0.5, 2, None, Some(0)).unwrap();
+        let half = f64_to_decimal_scaled(0.5, 2, None, Some(0), RoundingMode::HalfExpand).unwrap();
         assert_eq!(half.to_string(), "50");
 
         // 0.14 * 100.0 in f64 is 14.000000000000002; decimal pow10 shift keeps exact 14.
-        let fourteen = f64_to_decimal_scaled(0.14, 2, None, Some(20)).unwrap();
+        let fourteen =
+            f64_to_decimal_scaled(0.14, 2, None, Some(20), RoundingMode::HalfExpand).unwrap();
         assert_eq!(fourteen.to_string(), "14");
 
         // Default percent rounds to whole percent with halfExpand.
-        let neg_default = f64_to_decimal_scaled(-0.1234, 2, None, Some(0)).unwrap();
+        let neg_default =
+            f64_to_decimal_scaled(-0.1234, 2, None, Some(0), RoundingMode::HalfExpand).unwrap();
         assert_eq!(neg_default.to_string(), "-12");
-        let half_percent = f64_to_decimal_scaled(0.005, 2, None, Some(0)).unwrap();
+        let half_percent =
+            f64_to_decimal_scaled(0.005, 2, None, Some(0), RoundingMode::HalfExpand).unwrap();
         assert_eq!(half_percent.to_string(), "1");
 
         // Explicit fractional digit limits apply to the percent-scaled magnitude.
-        let neg_two = f64_to_decimal_scaled(-0.1234, 2, None, Some(2)).unwrap();
+        let neg_two =
+            f64_to_decimal_scaled(-0.1234, 2, None, Some(2), RoundingMode::HalfExpand).unwrap();
         assert_eq!(neg_two.to_string(), "-12.34");
-        let neg_one = f64_to_decimal_scaled(-0.1234, 2, None, Some(1)).unwrap();
+        let neg_one =
+            f64_to_decimal_scaled(-0.1234, 2, None, Some(1), RoundingMode::HalfExpand).unwrap();
         assert_eq!(neg_one.to_string(), "-12.3");
-        let half_one = f64_to_decimal_scaled(0.005, 2, None, Some(1)).unwrap();
+        let half_one =
+            f64_to_decimal_scaled(0.005, 2, None, Some(1), RoundingMode::HalfExpand).unwrap();
         assert_eq!(half_one.to_string(), "0.5");
-        let padded = f64_to_decimal_scaled(0.5, 2, Some(2), Some(2)).unwrap();
+        let padded =
+            f64_to_decimal_scaled(0.5, 2, Some(2), Some(2), RoundingMode::HalfExpand).unwrap();
         assert_eq!(padded.to_string(), "50.00");
-        let trimmed = f64_to_decimal_scaled(0.12001, 2, None, Some(2)).unwrap();
+        let trimmed =
+            f64_to_decimal_scaled(0.12001, 2, None, Some(2), RoundingMode::HalfExpand).unwrap();
         assert_eq!(trimmed.to_string(), "12");
-        let compact_twelve = f64_to_decimal_scaled(12.0, 2, None, None).unwrap();
+        let compact_twelve =
+            f64_to_decimal_scaled(12.0, 2, None, None, RoundingMode::HalfExpand).unwrap();
         assert_eq!(compact_twelve.to_string(), "1200");
+    }
+
+    /// Node 24.22.3 (ICU 78.3) cells at `maximumFractionDigits: 0`, in the order
+    /// `ceil floor expand trunc halfCeil halfFloor halfExpand halfTrunc halfEven`.
+    #[test]
+    fn rounding_mode_selects_how_the_scaled_value_rounds() {
+        let table = [
+            (RoundingMode::Ceil, ["2", "2", "-1"]),
+            (RoundingMode::Floor, ["1", "1", "-2"]),
+            (RoundingMode::Expand, ["2", "2", "-2"]),
+            (RoundingMode::Trunc, ["1", "1", "-1"]),
+            (RoundingMode::HalfCeil, ["2", "2", "-1"]),
+            (RoundingMode::HalfFloor, ["2", "1", "-2"]),
+            (RoundingMode::HalfExpand, ["2", "2", "-2"]),
+            (RoundingMode::HalfTrunc, ["2", "1", "-1"]),
+            (RoundingMode::HalfEven, ["2", "2", "-2"]),
+        ];
+        for (mode, want) in table {
+            for (value, want) in [1.9, 1.5, -1.5].into_iter().zip(want) {
+                let dec = f64_to_decimal_scaled(value, 0, None, Some(0), mode).unwrap();
+                assert_eq!(dec.to_string(), want, "{mode:?} of {value}");
+            }
+        }
+
+        // The mode applies to the percent-scaled magnitude, 0.0149 -> 1.49.
+        let ceil = f64_to_decimal_scaled(0.0149, 2, None, Some(1), RoundingMode::Ceil).unwrap();
+        assert_eq!(ceil.to_string(), "1.5");
+        let floor = f64_to_decimal_scaled(-0.0149, 2, None, Some(1), RoundingMode::Floor).unwrap();
+        assert_eq!(floor.to_string(), "-1.5");
     }
 
     #[test]
