@@ -10,6 +10,7 @@
 
 pub mod blob;
 pub mod catalogue;
+pub mod number_parts;
 
 pub use blob::{BlobBuilder, PostcardBlobProvider};
 pub use catalogue::{
@@ -17,6 +18,7 @@ pub use catalogue::{
     NumberOptions, NumberStyle, PluralKind, RelativeNumeric, RelativeUnit, RelativeWidth,
     StyleLength, MAX_FORMATTER_CACHE_ENTRIES,
 };
+pub use number_parts::NumberFormatPart;
 
 #[cfg(test)]
 mod tests {

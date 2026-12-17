@@ -5,6 +5,9 @@
 //! identical keys trigger 0 rebuilds (W10 counted cost law).
 
 use crate::blob::PostcardBlobProvider;
+use crate::number_parts::{
+    number_parts, NumberFormatPart, NumberSymbols, PartContext, SymbolProbe,
+};
 use chrono::{Datelike, Offset, TimeZone as ChronoTzTrait, Timelike};
 use chrono_tz::Tz;
 use fixed_decimal::{Decimal, FloatPrecision, Sign, SignedRoundingMode, UnsignedRoundingMode};
@@ -24,7 +27,7 @@ use icu_experimental::dimension::currency::CurrencyType;
 use icu_experimental::dimension::percent::formatter::{
     PercentFormatter, PercentFormatterPreferences,
 };
-use icu_experimental::dimension::provider::percent::DecimalPercentV1;
+use icu_experimental::dimension::provider::percent::{DecimalPercentV1, PercentEssentials};
 use icu_experimental::relativetime::options::Numeric as RtNumeric;
 use icu_experimental::relativetime::{RelativeTimeFormatter, RelativeTimeFormatterOptions};
 use icu_list::options::{ListFormatterOptions, ListLength};
@@ -236,6 +239,7 @@ pub struct IntlCatalogue {
     lists: BoundedCache<(String, ListKind, ListWidth), ListFormatter>,
     relatives:
         BoundedCache<(String, RelativeUnit, RelativeWidth, RelativeNumeric), RelativeTimeFormatter>,
+    number_symbols: BoundedCache<String, NumberSymbols>,
     formatter_builds: u64,
 }
 
@@ -256,6 +260,7 @@ impl IntlCatalogue {
             plurals: BoundedCache::new(MAX_FORMATTER_CACHE_ENTRIES),
             lists: BoundedCache::new(MAX_FORMATTER_CACHE_ENTRIES),
             relatives: BoundedCache::new(MAX_FORMATTER_CACHE_ENTRIES),
+            number_symbols: BoundedCache::new(MAX_FORMATTER_CACHE_ENTRIES),
             formatter_builds: 0,
         })
     }
@@ -368,6 +373,72 @@ impl IntlCatalogue {
                 f.format_fixed_decimal(&dec).write_to_string().into_owned()
             }
         })
+    }
+
+    /// Format `value` into ECMA-402 `formatToParts` spans. Joining the spans reproduces
+    /// [`Self::format_number`]'s output for the same arguments.
+    pub fn format_number_parts(
+        &mut self,
+        locale_tag: &str,
+        options: &NumberOptions,
+        value: f64,
+    ) -> Result<Vec<NumberFormatPart>, String> {
+        let key = self.ensure_number_formatter(locale_tag, options)?;
+        let rendered = self.format_number(locale_tag, options, value)?;
+        let percent_sign = match self.numbers.get(&key) {
+            Some(CachedNumberFmt::Percent { essential, .. })
+            | Some(CachedNumberFmt::CompactPercent { essential, .. }) => {
+                percent_sign_literal(essential.get())
+            }
+            _ => None,
+        };
+        let (canonical_locale, locale) = canonicalize_locale_for_cache(locale_tag, false)?;
+        let symbols = self.ensure_number_symbols(&canonical_locale, &locale)?;
+        let non_finite = if value.is_nan() {
+            Some(("NaN", "nan"))
+        } else if value.is_infinite() {
+            Some(("∞", "infinity"))
+        } else {
+            None
+        };
+        let ctx = PartContext {
+            symbols: &symbols,
+            currency: matches!(options.style, NumberStyle::Currency { .. }),
+            compact: options.notation != NumberNotation::Standard,
+            percent_sign,
+            non_finite,
+        };
+        Ok(number_parts(&rendered, &ctx))
+    }
+
+    /// The locale's own symbols for the affixes of a rendered number, probed once per locale
+    /// through the parts `icu4x` annotates on a `DecimalFormatter`.
+    fn ensure_number_symbols(
+        &mut self,
+        canonical_locale: &str,
+        locale: &Locale,
+    ) -> Result<NumberSymbols, String> {
+        let key = canonical_locale.to_string();
+        if let Some(symbols) = self.number_symbols.get(&key) {
+            return Ok(symbols.clone());
+        }
+        let formatter = DecimalFormatter::try_new_with_buffer_provider(
+            &self.provider,
+            locale.into(),
+            DecimalFormatterOptions::default(),
+        )
+        .map_err(|e| format!("DecimalFormatter({canonical_locale}) for number parts: {e}"))?;
+        let probe = f64_to_decimal(-1234567.5, None, None)?;
+        let mut symbols = SymbolProbe::default();
+        formatter
+            .format(&probe)
+            .write_to_parts(&mut symbols)
+            .map_err(|e| format!("number symbols({canonical_locale}): {e}"))?;
+        let symbols = symbols
+            .finish()
+            .ok_or_else(|| format!("number symbols({canonical_locale}) carry no separators"))?;
+        self.number_symbols.insert(key, symbols.clone());
+        Ok(symbols)
     }
 
     fn ensure_number_formatter(
@@ -939,6 +1010,18 @@ fn format_compact_percent(
             .write_to_string()
             .into_owned()
     }
+}
+
+/// The locale's percent sign: the literal text of the percent pattern (`"%"`, `" %"`, `"٪"`).
+fn percent_sign_literal(essential: &PercentEssentials<'_>) -> Option<String> {
+    let mut literal = String::new();
+    for item in essential.unsigned_pattern.iter() {
+        if let icu_pattern::PatternItem::Literal(text) = item {
+            literal.push_str(text);
+        }
+    }
+    let sign = literal.trim();
+    (!sign.is_empty()).then(|| sign.to_string())
 }
 
 fn f64_to_decimal(

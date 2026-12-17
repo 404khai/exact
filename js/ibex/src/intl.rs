@@ -6,17 +6,20 @@
 
 use exact_js_api::RuntimeFault;
 use exact_js_intl_catalogue::{
-    CurrencyDisplay, DateTimeOptions, IntlCatalogue, ListKind, ListWidth, NumberNotation,
-    NumberOptions, NumberStyle, PluralKind, RelativeNumeric, RelativeUnit, RelativeWidth,
-    StyleLength,
+    CurrencyDisplay, DateTimeOptions, IntlCatalogue, ListKind, ListWidth, NumberFormatPart,
+    NumberNotation, NumberOptions, NumberStyle, PluralKind, RelativeNumeric, RelativeUnit,
+    RelativeWidth, StyleLength,
 };
+use ibex_heap::ElementsKind;
 use ibex_value::Value as JsValue;
 use ibex_vm::array::{array_get, array_len};
 use ibex_vm::cap_table::{CapCallback, CapSlot};
 use ibex_vm::coerce::{to_number, to_string_val};
 use ibex_vm::collections::SYM_ITERATOR;
 use ibex_vm::compact_slow::iter_close;
-use ibex_vm::object::{alloc_object_with_proto, get_prop_result, put_own_prop_unchecked};
+use ibex_vm::object::{
+    alloc_array, alloc_object_with_proto, array_push, get_prop_result, put_own_prop_unchecked,
+};
 use ibex_vm::proxy::is_callable;
 use ibex_vm::string::{heap_string_to_rust, value_to_bool};
 use ibex_vm::{Vm, VmError};
@@ -100,6 +103,17 @@ impl IntlProvider {
         self.catalogue
             .borrow_mut()
             .format_number(locale, options, value)
+    }
+
+    pub fn format_number_parts(
+        &self,
+        locale: &str,
+        options: &NumberOptions,
+        value: f64,
+    ) -> Result<Vec<NumberFormatPart>, String> {
+        self.catalogue
+            .borrow_mut()
+            .format_number_parts(locale, options, value)
     }
 
     pub fn format_datetime(
@@ -247,21 +261,30 @@ fn parse_style_length(vm: &mut Vm, s: &str) -> Result<StyleLength, JsValue> {
 }
 
 fn make_formatter_obj(vm: &mut Vm, method_name: &str, cb: CapCallback) -> Result<JsValue, JsValue> {
+    make_formatter_obj_with(vm, vec![(method_name, cb)])
+}
+
+fn make_formatter_obj_with(
+    vm: &mut Vm,
+    methods: Vec<(&str, CapCallback)>,
+) -> Result<JsValue, JsValue> {
     let mut scope = vm.root_scope();
     let op = scope.vm_ref().roots.intrinsics.object_proto;
-    let obj_ptr = alloc_object_with_proto(scope.vm(), op, 2)
+    let obj_ptr = alloc_object_with_proto(scope.vm(), op, methods.len() as u16)
         .map_err(|_| scope.vm().make_range_error("out of memory"))?;
     let h_obj = scope.root(JsValue::from_object(obj_ptr));
-    let (fn_val, _) = scope
-        .vm()
-        .mint_host_cap(method_name, cb)
-        .map_err(|_| scope.vm().make_range_error("out of memory"))?;
-    let h_fn = scope.root(fn_val);
-    let atom = scope.vm().roots.atoms.intern(method_name);
-    let obj_live = scope.get_ptr(h_obj);
-    let fn_live = scope.get(h_fn);
-    put_own_prop_unchecked(scope.vm(), obj_live, atom, fn_live)
-        .map_err(|_| scope.vm().make_range_error("out of memory"))?;
+    for (method_name, cb) in methods {
+        let (fn_val, _) = scope
+            .vm()
+            .mint_host_cap(method_name, cb)
+            .map_err(|_| scope.vm().make_range_error("out of memory"))?;
+        let h_fn = scope.root(fn_val);
+        let atom = scope.vm().roots.atoms.intern(method_name);
+        let obj_live = scope.get_ptr(h_obj);
+        let fn_live = scope.get(h_fn);
+        put_own_prop_unchecked(scope.vm(), obj_live, atom, fn_live)
+            .map_err(|_| scope.vm().make_range_error("out of memory"))?;
+    }
     Ok(scope.get(h_obj))
 }
 
@@ -340,21 +363,66 @@ fn make_number_format_ctor(provider: IntlProvider) -> CapCallback {
         provider
             .validate_number_options(&locale, &opts)
             .map_err(|e| vm.make_range_error(&e))?;
-        let prov = provider.clone();
-        make_formatter_obj(
+        let format_prov = provider.clone();
+        let format_locale = locale.clone();
+        let format_opts = opts.clone();
+        let format = Box::new(move |vm: &mut Vm, _slot: CapSlot, args: &[JsValue]| {
+            let raw = args.first().copied().unwrap_or(JsValue::UNDEFINED);
+            let num = to_number(vm, raw)?;
+            let formatted = format_prov
+                .format_number(&format_locale, &format_opts, num)
+                .map_err(|e| vm.make_range_error(&e))?;
+            ibex_seam::intern_host_string(vm, &formatted)
+                .map_err(|_| vm.make_range_error("out of memory"))
+        });
+        let parts_prov = provider.clone();
+        let format_to_parts = Box::new(move |vm: &mut Vm, _slot: CapSlot, args: &[JsValue]| {
+            let raw = args.first().copied().unwrap_or(JsValue::UNDEFINED);
+            let num = to_number(vm, raw)?;
+            let parts = parts_prov
+                .format_number_parts(&locale, &opts, num)
+                .map_err(|e| vm.make_range_error(&e))?;
+            number_parts_array(vm, &parts)
+        });
+        make_formatter_obj_with(
             vm,
-            "format",
-            Box::new(move |vm: &mut Vm, _slot: CapSlot, args: &[JsValue]| {
-                let raw = args.first().copied().unwrap_or(JsValue::UNDEFINED);
-                let num = to_number(vm, raw)?;
-                let formatted = prov
-                    .format_number(&locale, &opts, num)
-                    .map_err(|e| vm.make_range_error(&e))?;
-                ibex_seam::intern_host_string(vm, &formatted)
-                    .map_err(|_| vm.make_range_error("out of memory"))
-            }),
+            vec![("format", format), ("formatToParts", format_to_parts)],
         )
     })
+}
+
+/// The array of `{type, value}` objects an ECMA-402 `formatToParts` call returns.
+fn number_parts_array(vm: &mut Vm, parts: &[NumberFormatPart]) -> Result<JsValue, JsValue> {
+    let mut scope = vm.root_scope();
+    let object_proto = scope.vm_ref().roots.intrinsics.object_proto;
+    let type_atom = scope.vm().roots.atoms.intern("type");
+    let value_atom = scope.vm().roots.atoms.intern("value");
+    let arr_ptr = alloc_array(scope.vm(), parts.len(), ElementsKind::PackedValues)
+        .map_err(|_| scope.vm().make_range_error("out of memory"))?;
+    let h_arr = scope.root(JsValue::from_object(arr_ptr));
+    for part in parts {
+        let type_text = ibex_seam::intern_host_string(scope.vm(), part.part_type)
+            .map_err(|_| scope.vm().make_range_error("out of memory"))?;
+        let h_type = scope.root(type_text);
+        let part_text = ibex_seam::intern_host_string(scope.vm(), &part.value)
+            .map_err(|_| scope.vm().make_range_error("out of memory"))?;
+        let h_part = scope.root(part_text);
+        let entry_ptr = alloc_object_with_proto(scope.vm(), object_proto, 2)
+            .map_err(|_| scope.vm().make_range_error("out of memory"))?;
+        let h_entry = scope.root(JsValue::from_object(entry_ptr));
+        let entry = scope.get_ptr(h_entry);
+        let type_live = scope.get(h_type);
+        put_own_prop_unchecked(scope.vm(), entry, type_atom, type_live)
+            .map_err(|_| scope.vm().make_range_error("out of memory"))?;
+        let part_live = scope.get(h_part);
+        put_own_prop_unchecked(scope.vm(), entry, value_atom, part_live)
+            .map_err(|_| scope.vm().make_range_error("out of memory"))?;
+        let arr = scope.get_ptr(h_arr);
+        let entry_live = scope.get(h_entry);
+        array_push(scope.vm(), arr, entry_live)
+            .map_err(|_| scope.vm().make_range_error("out of memory"))?;
+    }
+    Ok(scope.get(h_arr))
 }
 
 fn make_datetime_format_ctor(provider: IntlProvider) -> CapCallback {

@@ -17,6 +17,7 @@ icu_experimental = { version = "0.7", default-features = false, features = ["ser
 icu_list = { version = "2.3", default-features = false, features = ["serde"] }
 icu_locale_core = { version = "2.3", default-features = false, features = ["alloc", "serde"] }
 icu_locale_fallback = { version = "2.3", default-features = false, features = ["serde"] }
+icu_pattern = "0.5"
 icu_plurals = { version = "2.3", default-features = false, features = ["serde"] }
 icu_provider = { version = "2.3", default-features = false, features = ["alloc", "serde", "deserialize_postcard_1"] }
 icu_time = { version = "2.3", default-features = false, features = ["serde"] }

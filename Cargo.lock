@@ -2263,6 +2263,7 @@ dependencies = [
  "icu_list",
  "icu_locale_core",
  "icu_locale_fallback",
+ "icu_pattern",
  "icu_plurals",
  "icu_provider",
  "icu_time",
