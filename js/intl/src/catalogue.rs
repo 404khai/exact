@@ -5,9 +5,7 @@
 //! identical keys trigger 0 rebuilds (W10 counted cost law).
 
 use crate::blob::PostcardBlobProvider;
-use crate::number_parts::{
-    number_parts, NumberFormatPart, NumberSymbols, PartContext, SymbolProbe,
-};
+use crate::number_parts::{number_parts, NumberFormatPart, NumberSymbols};
 use chrono::{Datelike, Offset, TimeZone as ChronoTzTrait, Timelike};
 use chrono_tz::Tz;
 use fixed_decimal::{Decimal, FloatPrecision, Sign, SignedRoundingMode, UnsignedRoundingMode};
@@ -27,7 +25,7 @@ use icu_experimental::dimension::currency::CurrencyType;
 use icu_experimental::dimension::percent::formatter::{
     PercentFormatter, PercentFormatterPreferences,
 };
-use icu_experimental::dimension::provider::percent::{DecimalPercentV1, PercentEssentials};
+use icu_experimental::dimension::provider::percent::DecimalPercentV1;
 use icu_experimental::relativetime::options::Numeric as RtNumeric;
 use icu_experimental::relativetime::{RelativeTimeFormatter, RelativeTimeFormatterOptions};
 use icu_list::options::{ListFormatterOptions, ListLength};
@@ -36,6 +34,7 @@ use icu_locale_core::Locale;
 use icu_plurals::{PluralCategory, PluralRules};
 use icu_provider::prelude::*;
 use icu_time::zone::{IanaParser, UtcOffset};
+use std::cell::OnceCell;
 use std::collections::{HashMap, VecDeque};
 use std::hash::Hash;
 use writeable::Writeable;
@@ -216,16 +215,74 @@ struct DateKey {
 enum CachedNumberFmt {
     Decimal(DecimalFormatter),
     Compact(CompactDecimalFormatter),
-    Percent {
-        fmt: PercentFormatter<DecimalFormatter>,
-        essential: DataPayload<DecimalPercentV1>,
-    },
+    Percent(PercentFormatter<DecimalFormatter>),
     CompactPercent {
         compact: CompactDecimalFormatter,
         essential: DataPayload<DecimalPercentV1>,
+        sample: OnceCell<String>,
     },
     Currency(CurrencyFormatter<DecimalFormatter>),
-    CompactCurrency(CurrencyFormatter<CompactDecimalFormatter>),
+    CompactCurrency {
+        fmt: CurrencyFormatter<CompactDecimalFormatter>,
+        sample: OnceCell<String>,
+    },
+}
+
+impl CachedNumberFmt {
+    fn render_decimal(&self, dec: &Decimal) -> String {
+        match self {
+            Self::Decimal(f) => f.format_to_string(dec),
+            Self::Compact(f) => f.format_to_string(dec),
+            Self::Percent(f) => f.format(dec).write_to_string().into_owned(),
+            Self::CompactPercent {
+                compact, essential, ..
+            } => format_compact_percent(compact, essential.get(), dec),
+            Self::Currency(f) => f.format_fixed_decimal(dec).write_to_string().into_owned(),
+            Self::CompactCurrency { fmt, .. } => {
+                fmt.format_fixed_decimal(dec).write_to_string().into_owned()
+            }
+        }
+    }
+
+    fn render(&self, options: &NumberOptions, value: f64) -> Result<String, String> {
+        if !value.is_finite() {
+            // Signed zero supplies the locale's sign, spacing and currency or percent
+            // pattern. All decimal numbering systems in the pack have a numeric zero.
+            let mut zero = Decimal::from(0);
+            if value == f64::NEG_INFINITY {
+                zero.set_sign(Sign::Negative);
+            }
+            let mut text = self.render_decimal(&zero);
+            let start = text
+                .find(char::is_numeric)
+                .ok_or("missing zero in number pattern")?;
+            let (last, digit) = text.char_indices().rfind(|(_, c)| c.is_numeric()).unwrap();
+            text.replace_range(
+                start..last + digit.len_utf8(),
+                if value.is_nan() { "NaN" } else { "∞" },
+            );
+            return Ok(text);
+        }
+        let scale_pow10 = if matches!(options.style, NumberStyle::Percent) {
+            2
+        } else {
+            0
+        };
+        let (min_frac, max_frac) = resolved_fraction_digits(options);
+        let dec = f64_to_decimal_scaled(value, scale_pow10, min_frac, max_frac)?;
+        Ok(self.render_decimal(&dec))
+    }
+
+    // A compact label can touch the currency or percent sign. Zero uses the
+    // same outer pattern without a compact label, so it gives the boundary.
+    fn compact_sample(&self) -> Option<&str> {
+        match self {
+            Self::CompactCurrency { sample, .. } | Self::CompactPercent { sample, .. } => {
+                Some(sample.get_or_init(|| self.render_decimal(&Decimal::from(0))))
+            }
+            _ => None,
+        }
+    }
 }
 
 /// One unchanged cross-platform ECMA-402 catalogue reading a `.postcard` blob.
@@ -345,38 +402,13 @@ impl IntlCatalogue {
         value: f64,
     ) -> Result<String, String> {
         let key = self.ensure_number_formatter(locale_tag, options)?;
-        if !value.is_finite() {
-            let fmt = self.numbers.get(&key).expect("just inserted");
-            return Ok(format_non_finite_number(fmt, value));
-        }
-        let scale_pow10 = if matches!(options.style, NumberStyle::Percent) {
-            2
-        } else {
-            0
-        };
-        let (min_frac, max_frac) = resolved_fraction_digits(options);
-        let dec = f64_to_decimal_scaled(value, scale_pow10, min_frac, max_frac)?;
-        let fmt = self.numbers.get(&key).expect("just inserted");
-        Ok(match fmt {
-            CachedNumberFmt::Decimal(f) => f.format_to_string(&dec),
-            CachedNumberFmt::Compact(f) => f.format_to_string(&dec),
-            CachedNumberFmt::Percent { fmt: f, .. } => {
-                f.format(&dec).write_to_string().into_owned()
-            }
-            CachedNumberFmt::CompactPercent { compact, essential } => {
-                format_compact_percent(compact, essential.get(), &dec)
-            }
-            CachedNumberFmt::Currency(f) => {
-                f.format_fixed_decimal(&dec).write_to_string().into_owned()
-            }
-            CachedNumberFmt::CompactCurrency(f) => {
-                f.format_fixed_decimal(&dec).write_to_string().into_owned()
-            }
-        })
+        self.numbers
+            .get(&key)
+            .expect("just inserted")
+            .render(options, value)
     }
 
-    /// Format `value` into ECMA-402 `formatToParts` spans. Joining the spans reproduces
-    /// [`Self::format_number`]'s output for the same arguments.
+    /// Joining the ECMA-402 parts reproduces [`Self::format_number`] for the same arguments.
     pub fn format_number_parts(
         &mut self,
         locale_tag: &str,
@@ -384,61 +416,35 @@ impl IntlCatalogue {
         value: f64,
     ) -> Result<Vec<NumberFormatPart>, String> {
         let key = self.ensure_number_formatter(locale_tag, options)?;
-        let rendered = self.format_number(locale_tag, options, value)?;
-        let percent_sign = match self.numbers.get(&key) {
-            Some(CachedNumberFmt::Percent { essential, .. })
-            | Some(CachedNumberFmt::CompactPercent { essential, .. }) => {
-                percent_sign_literal(essential.get())
-            }
-            _ => None,
-        };
-        let (canonical_locale, locale) = canonicalize_locale_for_cache(locale_tag, false)?;
-        let symbols = self.ensure_number_symbols(&canonical_locale, &locale)?;
-        let non_finite = if value.is_nan() {
-            Some(("NaN", "nan"))
-        } else if value.is_infinite() {
-            Some(("∞", "infinity"))
-        } else {
-            None
-        };
-        let ctx = PartContext {
-            symbols: &symbols,
-            currency: matches!(options.style, NumberStyle::Currency { .. }),
-            compact: options.notation != NumberNotation::Standard,
-            percent_sign,
-            non_finite,
-        };
-        Ok(number_parts(&rendered, &ctx))
-    }
-
-    /// The locale's own symbols for the affixes of a rendered number, probed once per locale
-    /// through the parts `icu4x` annotates on a `DecimalFormatter`.
-    fn ensure_number_symbols(
-        &mut self,
-        canonical_locale: &str,
-        locale: &Locale,
-    ) -> Result<NumberSymbols, String> {
-        let key = canonical_locale.to_string();
-        if let Some(symbols) = self.number_symbols.get(&key) {
-            return Ok(symbols.clone());
+        let fmt = self.numbers.get(&key).expect("just inserted");
+        if !self.number_symbols.contains_key(&key.0) {
+            let probe;
+            let decimal = match fmt {
+                CachedNumberFmt::Decimal(f) if options.use_grouping => f,
+                _ => {
+                    let locale = parse_locale(&key.0)?;
+                    probe = DecimalFormatter::try_new_with_buffer_provider(
+                        &self.provider,
+                        (&locale).into(),
+                        DecimalFormatterOptions::default(),
+                    )
+                    .map_err(|e| format!("DecimalFormatter({locale}) for number parts: {e}"))?;
+                    self.formatter_builds += 1;
+                    &probe
+                }
+            };
+            self.number_symbols
+                .insert(key.0.clone(), NumberSymbols::probe(decimal)?);
         }
-        let formatter = DecimalFormatter::try_new_with_buffer_provider(
-            &self.provider,
-            locale.into(),
-            DecimalFormatterOptions::default(),
-        )
-        .map_err(|e| format!("DecimalFormatter({canonical_locale}) for number parts: {e}"))?;
-        let probe = f64_to_decimal(-1234567.5, None, None)?;
-        let mut symbols = SymbolProbe::default();
-        formatter
-            .format(&probe)
-            .write_to_parts(&mut symbols)
-            .map_err(|e| format!("number symbols({canonical_locale}): {e}"))?;
-        let symbols = symbols
-            .finish()
-            .ok_or_else(|| format!("number symbols({canonical_locale}) carry no separators"))?;
-        self.number_symbols.insert(key, symbols.clone());
-        Ok(symbols)
+        let symbols = self.number_symbols.get(&key.0).expect("just inserted");
+        let rendered = fmt.render(options, value)?;
+        Ok(number_parts(
+            &rendered,
+            symbols,
+            options,
+            value,
+            fmt.compact_sample(),
+        ))
     }
 
     fn ensure_number_formatter(
@@ -507,17 +513,6 @@ impl IntlCatalogue {
                     dec_opts,
                 )
                 .map_err(|e| format!("DecimalFormatter({locale}): {e}"))?;
-                let prefs: PercentFormatterPreferences = locale.into();
-                let data_locale = DecimalPercentV1::make_locale(prefs.locale_preferences);
-                let essential = DataProvider::<DecimalPercentV1>::load(
-                    &self.provider.as_deserializing(),
-                    DataRequest {
-                        id: DataIdentifierBorrowed::for_locale(&data_locale),
-                        ..Default::default()
-                    },
-                )
-                .map_err(|e| format!("DecimalPercentV1({locale}): {e}"))?
-                .payload;
                 let f = PercentFormatter::try_new_with_decimal_formatter_unstable(
                     &self.provider.as_deserializing(),
                     locale.into(),
@@ -525,7 +520,7 @@ impl IntlCatalogue {
                     Default::default(),
                 )
                 .map_err(|e| format!("PercentFormatter({locale}): {e}"))?;
-                Ok(CachedNumberFmt::Percent { fmt: f, essential })
+                Ok(CachedNumberFmt::Percent(f))
             }
             (NumberStyle::Percent, NumberNotation::CompactShort | NumberNotation::CompactLong) => {
                 let compact = match options.notation {
@@ -554,7 +549,11 @@ impl IntlCatalogue {
                 )
                 .map_err(|e| format!("DecimalPercentV1({locale}): {e}"))?
                 .payload;
-                Ok(CachedNumberFmt::CompactPercent { compact, essential })
+                Ok(CachedNumberFmt::CompactPercent {
+                    compact,
+                    essential,
+                    sample: OnceCell::new(),
+                })
             }
             (NumberStyle::Currency { code, display }, NumberNotation::Standard) => {
                 let ctype = CurrencyType::try_from_str(code)
@@ -623,7 +622,10 @@ impl IntlCatalogue {
                     }
                 }
                 .map_err(|e| format!("CompactCurrencyFormatter({locale}, {code}): {e}"))?;
-                Ok(CachedNumberFmt::CompactCurrency(fmt))
+                Ok(CachedNumberFmt::CompactCurrency {
+                    fmt,
+                    sample: OnceCell::new(),
+                })
             }
         }
     }
@@ -895,68 +897,6 @@ fn canonicalize_number_options(options: &NumberOptions) -> NumberOptions {
     }
 }
 
-fn format_non_finite_number(fmt: &CachedNumberFmt, value: f64) -> String {
-    let token = if value.is_nan() { "NaN" } else { "∞" };
-    let negative = !value.is_nan() && value.is_sign_negative();
-    match fmt {
-        CachedNumberFmt::Decimal(_) | CachedNumberFmt::Compact(_) => {
-            if negative {
-                format!("-{token}")
-            } else {
-                token.to_string()
-            }
-        }
-        CachedNumberFmt::Percent { essential, .. }
-        | CachedNumberFmt::CompactPercent { essential, .. } => {
-            let ess = essential.get();
-            if negative {
-                ess.signed_pattern
-                    .interpolate((token, &ess.minus_sign))
-                    .write_to_string()
-                    .into_owned()
-            } else {
-                ess.unsigned_pattern
-                    .interpolate([token])
-                    .write_to_string()
-                    .into_owned()
-            }
-        }
-        CachedNumberFmt::Currency(cf) => {
-            let sample = Decimal::from(if negative { -1i32 } else { 1i32 });
-            let rendered = cf
-                .format_fixed_decimal(&sample)
-                .write_to_string()
-                .into_owned();
-            replace_rendered_digits(&rendered, token)
-        }
-        CachedNumberFmt::CompactCurrency(cf) => {
-            let sample = Decimal::from(if negative { -1i32 } else { 1i32 });
-            let rendered = cf
-                .format_fixed_decimal(&sample)
-                .write_to_string()
-                .into_owned();
-            replace_rendered_digits(&rendered, token)
-        }
-    }
-}
-
-/// Replace the formatted numeric digit span (e.g. `"1.00"` or `"1,00"`) inside a currency
-/// sample string with `token` (`"∞"` or `"NaN"`), preserving prefix/suffix currency affixes
-/// and sign placement.
-fn replace_rendered_digits(rendered: &str, token: &str) -> String {
-    let Some(start) = rendered.find(|c: char| c.is_ascii_digit()) else {
-        return token.to_string();
-    };
-    let end = rendered
-        .rfind(|c: char| c.is_ascii_digit())
-        .map_or(rendered.len(), |i| i + 1);
-    let mut out = String::with_capacity(rendered.len() + token.len());
-    out.push_str(&rendered[..start]);
-    out.push_str(token);
-    out.push_str(&rendered[end..]);
-    out
-}
-
 fn resolved_fraction_digits(options: &NumberOptions) -> (Option<u8>, Option<u8>) {
     match (&options.style, options.notation) {
         (NumberStyle::Decimal, NumberNotation::Standard) => {
@@ -1010,18 +950,6 @@ fn format_compact_percent(
             .write_to_string()
             .into_owned()
     }
-}
-
-/// The locale's percent sign: the literal text of the percent pattern (`"%"`, `" %"`, `"٪"`).
-fn percent_sign_literal(essential: &PercentEssentials<'_>) -> Option<String> {
-    let mut literal = String::new();
-    for item in essential.unsigned_pattern.iter() {
-        if let icu_pattern::PatternItem::Literal(text) = item {
-            literal.push_str(text);
-        }
-    }
-    let sign = literal.trim();
-    (!sign.is_empty()).then(|| sign.to_string())
 }
 
 fn f64_to_decimal(

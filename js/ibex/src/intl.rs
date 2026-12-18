@@ -261,12 +261,12 @@ fn parse_style_length(vm: &mut Vm, s: &str) -> Result<StyleLength, JsValue> {
 }
 
 fn make_formatter_obj(vm: &mut Vm, method_name: &str, cb: CapCallback) -> Result<JsValue, JsValue> {
-    make_formatter_obj_with(vm, vec![(method_name, cb)])
+    make_formatter_obj_with(vm, [(method_name, cb)])
 }
 
-fn make_formatter_obj_with(
+fn make_formatter_obj_with<const N: usize>(
     vm: &mut Vm,
-    methods: Vec<(&str, CapCallback)>,
+    methods: [(&str, CapCallback); N],
 ) -> Result<JsValue, JsValue> {
     let mut scope = vm.root_scope();
     let op = scope.vm_ref().roots.intrinsics.object_proto;
@@ -384,43 +384,37 @@ fn make_number_format_ctor(provider: IntlProvider) -> CapCallback {
                 .map_err(|e| vm.make_range_error(&e))?;
             number_parts_array(vm, &parts)
         });
-        make_formatter_obj_with(
-            vm,
-            vec![("format", format), ("formatToParts", format_to_parts)],
-        )
+        make_formatter_obj_with(vm, [("format", format), ("formatToParts", format_to_parts)])
     })
 }
 
 /// The array of `{type, value}` objects an ECMA-402 `formatToParts` call returns.
 fn number_parts_array(vm: &mut Vm, parts: &[NumberFormatPart]) -> Result<JsValue, JsValue> {
     let mut scope = vm.root_scope();
-    let object_proto = scope.vm_ref().roots.intrinsics.object_proto;
     let type_atom = scope.vm().roots.atoms.intern("type");
     let value_atom = scope.vm().roots.atoms.intern("value");
     let arr_ptr = alloc_array(scope.vm(), parts.len(), ElementsKind::PackedValues)
         .map_err(|_| scope.vm().make_range_error("out of memory"))?;
     let h_arr = scope.root(JsValue::from_object(arr_ptr));
     for part in parts {
-        let type_text = ibex_seam::intern_host_string(scope.vm(), part.part_type)
-            .map_err(|_| scope.vm().make_range_error("out of memory"))?;
-        let h_type = scope.root(type_text);
-        let part_text = ibex_seam::intern_host_string(scope.vm(), &part.value)
-            .map_err(|_| scope.vm().make_range_error("out of memory"))?;
-        let h_part = scope.root(part_text);
-        let entry_ptr = alloc_object_with_proto(scope.vm(), object_proto, 2)
-            .map_err(|_| scope.vm().make_range_error("out of memory"))?;
-        let h_entry = scope.root(JsValue::from_object(entry_ptr));
-        let entry = scope.get_ptr(h_entry);
-        let type_live = scope.get(h_type);
-        put_own_prop_unchecked(scope.vm(), entry, type_atom, type_live)
-            .map_err(|_| scope.vm().make_range_error("out of memory"))?;
-        let part_live = scope.get(h_part);
-        put_own_prop_unchecked(scope.vm(), entry, value_atom, part_live)
-            .map_err(|_| scope.vm().make_range_error("out of memory"))?;
-        let arr = scope.get_ptr(h_arr);
-        let entry_live = scope.get(h_entry);
-        array_push(scope.vm(), arr, entry_live)
-            .map_err(|_| scope.vm().make_range_error("out of memory"))?;
+        let mut row = scope.sub_scope();
+        let proto = row.vm_ref().roots.intrinsics.object_proto;
+        let entry = alloc_object_with_proto(row.vm(), proto, 2)
+            .map_err(|_| row.vm().make_range_error("out of memory"))?;
+        let h_entry = row.root(JsValue::from_object(entry));
+        for (atom, text) in [
+            (type_atom, part.part_type),
+            (value_atom, part.value.as_str()),
+        ] {
+            let value = ibex_seam::intern_host_string(row.vm(), text)
+                .map_err(|_| row.vm().make_range_error("out of memory"))?;
+            let entry = row.get_ptr(h_entry);
+            put_own_prop_unchecked(row.vm(), entry, atom, value)
+                .map_err(|_| row.vm().make_range_error("out of memory"))?;
+        }
+        let arr = row.get_ptr(h_arr);
+        let entry = row.get(h_entry);
+        array_push(row.vm(), arr, entry).map_err(|_| row.vm().make_range_error("out of memory"))?;
     }
     Ok(scope.get(h_arr))
 }

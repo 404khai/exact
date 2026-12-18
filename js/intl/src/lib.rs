@@ -10,7 +10,7 @@
 
 pub mod blob;
 pub mod catalogue;
-pub mod number_parts;
+mod number_parts;
 
 pub use blob::{BlobBuilder, PostcardBlobProvider};
 pub use catalogue::{
