@@ -24,6 +24,7 @@ pub struct SelectedPlan {
     pub snap: bool,
     pub scroll_indicators: bool,
     pub scroll_policy: bool,
+    pub scroll_geometry: bool,
     pub scroll: bool,
     pub virtual_lists: bool,
     pub pinned_headers: bool,
@@ -57,6 +58,7 @@ pub struct SelectedPlan {
     pub test_identifiers: bool,
     pub router: bool,
     pub route_sheets: bool,
+    pub route_inspectors: bool,
     pub menus: bool,
     pub dock: bool,
     pub status_items: bool,
@@ -79,6 +81,7 @@ pub struct SelectedPlan {
     pub reveal: bool,
     pub window_commands: bool,
     pub nav_chrome: bool,
+    pub navigation_scroll: bool,
     pub header_search: bool,
     pub hrefs: bool,
     pub drag_links: bool,
@@ -109,6 +112,7 @@ pub struct SelectedPlan {
     pub native_views: bool,
     pub launch: Vec<String>,
     pub worlds: bool,
+    pub(crate) world_selector: String,
     pub origin: bool,
     pub workspace: bool,
     pub captured: Option<CapturedInputs>,
@@ -400,7 +404,10 @@ pub(crate) fn select_with_modules(
     let transitions = layout_transitions || uses_timing(exact_schema::StyleId::Transition);
     let transform = transitions || exact_core_link::plan_uses_translate(plan)
         || plan.bindings.iter().any(|b| {
-            exact_core_plan::presentation::planar_rotation(plan, &b).is_some_and(|angle| angle % 360. != 0.)
+            exact_core_plan::presentation::planar_rotation(plan, &b).map_or_else(
+                || exact_core_plan::presentation::rotates(&b) && exact_core_plan::literal_value(plan, &b).is_none(),
+                |angle| angle % 360. != 0.,
+            )
                 || (b.kind == exact_plan::BindingKind::Style
                     && b.id == exact_schema::StyleId::Scale as u16
                     && !matches!(exact_core_plan::literal_value(plan, &b), Some(exact_plan::Value::Number(n)) if n as f32 == 1.0))
@@ -462,7 +469,10 @@ pub(crate) fn select_with_modules(
     let scroll_policy = exact_schema::safe_area::SCROLL_PROPERTIES
         .iter()
         .any(|&key| plan_uses_prop(plan, key));
+    let scroll_geometry = selection::geometry_scroll(plan);
     let native_hints = native_views
+        || !plan.route_inspectors.is_empty()
+        || scroll_geometry
         || scroll_policy
         || image_events.any()
         || growing_textarea
@@ -551,7 +561,7 @@ pub(crate) fn select_with_modules(
         arrangement: false,
         file_picker: false,
         bound_path: false,
-        date_picker: false,
+        date_picker: selection::date_picker(plan, false, false),
         select_control: false,
         wall_clock: false,
         button_metrics: false,
@@ -632,6 +642,7 @@ pub(crate) fn select_with_modules(
         snap,
         scroll_indicators: selection::scroll_indicators(plan),
         scroll_policy,
+        scroll_geometry,
         pinned_headers: scroll && selection::pinned_headers(plan),
         grouped_rows: plan
             .bindings
@@ -643,21 +654,9 @@ pub(crate) fn select_with_modules(
         window_content_insets,
         screen_insets,
         native_chain: selection::native_chain(plan),
-        // Only the first unconditional root is known before the worker opens its URL.
         opening_cover: worker_engine
             && viewport
-            && plan.nodes.iter().any(|node| {
-                node.parent.is_none()
-                    && node.arm.is_none()
-                    && node.surface.is_none()
-                    && node.order == 0
-                    && node.bindings.iter().any(|id| {
-                        exact_core_plan::native_tables::literal_viewport_cover(
-                            plan,
-                            &plan.binding(id),
-                        )
-                    })
-            }),
+            && exact_core_plan::native_tables::opening_viewport_cover(plan),
         keep_running: config.window.keep_running,
         accessory: config.accessory,
         window_name: plan.resources.iter().any(|row| {
@@ -700,6 +699,7 @@ pub(crate) fn select_with_modules(
         heading,
         test_identifiers,
         router,
+        route_inspectors: !plan.route_inspectors.is_empty(),
         route_sheets: router
             && plan.routes.iter().any(|row| {
                 matches!(
@@ -730,6 +730,9 @@ pub(crate) fn select_with_modules(
         reveal,
         window_commands: exact_core_link::plan_uses_window_commands(plan),
         nav_chrome,
+        navigation_scroll: nav_chrome
+            && scroll
+            && (viewport || plan_uses_prop(plan, PropId::NavigationScroll)),
         header_search: nav_chrome && field && selection::header_search(plan),
         hrefs,
         drag_links: selection::drag_links(plan),
@@ -759,6 +762,7 @@ pub(crate) fn select_with_modules(
         reader_closes: crate::reader::listeners(plan, exact_plan::EventKind::Close),
         native_views,
         launch: config.launch.clone(),
+        world_selector: exact_apple_tool::build::world_surface_selector(plan, "world"),
         worlds: false,
         origin: false,
         workspace: config.workspace.is_some(),
@@ -799,7 +803,7 @@ pub(crate) fn dynamic_dev_selection(minimum_os: &str) -> SelectedPlan {
             arrangement: false,
             file_picker: false,
             bound_path: false,
-            date_picker: false,
+            date_picker: true,
             select_control: false,
             wall_clock: false,
             button_metrics: false,
@@ -820,6 +824,7 @@ pub(crate) fn dynamic_dev_selection(minimum_os: &str) -> SelectedPlan {
         snap: true,
         scroll_indicators: true,
         scroll_policy: true,
+        scroll_geometry: true,
         scroll: true,
         virtual_lists: true,
         pinned_headers: true,
@@ -855,6 +860,7 @@ pub(crate) fn dynamic_dev_selection(minimum_os: &str) -> SelectedPlan {
         heading: true,
         test_identifiers: true,
         router: true,
+        route_inspectors: false,
         route_sheets: true,
         menus: true,
         dock: true,
@@ -878,6 +884,7 @@ pub(crate) fn dynamic_dev_selection(minimum_os: &str) -> SelectedPlan {
         reveal: true,
         window_commands: true,
         nav_chrome: true,
+        navigation_scroll: true,
         header_search: true,
         hrefs: true,
         drag_links: true,
@@ -907,6 +914,7 @@ pub(crate) fn dynamic_dev_selection(minimum_os: &str) -> SelectedPlan {
         reader_closes: Vec::new(),
         native_views: false,
         launch: Vec::new(),
+        world_selector: String::new(),
         worlds: false,
         origin: false,
         workspace: true,
