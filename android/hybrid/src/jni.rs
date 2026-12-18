@@ -19,6 +19,8 @@ mod raw;
 mod strings_tests;
 #[cfg(exact_wakelock)]
 mod wake;
+#[cfg(exact_wall_clock)]
+mod wall_clock;
 use raw::{find_class, new_byte_array, read_byte_array, throw_refusal};
 #[cfg(all(feature = "tier2-text", exact_tier2_text))]
 pub(crate) mod tier2;
@@ -535,37 +537,22 @@ pub unsafe extern "C" fn Java_exact_android_Native_create(
     inset_left: JFloat,
     measurer: JObject,
 ) -> JLong {
-    let Some(plan) = read_byte_array(env, plan_bytes) else {
-        return 0;
-    };
-    let Some(measure) = JniMeasure::new(env, measurer) else {
-        return 0;
-    };
-    let viewport = Viewport {
+    create_with_kept_and_ibc_inner(
+        env,
+        plan_bytes,
+        ptr::null_mut(),
+        None,
+        #[cfg(exact_wall_clock)]
+        None,
         width,
         height,
         font,
-    };
-    let insets = SafeAreaInsets {
-        top: inset_top,
-        right: inset_right,
-        bottom: inset_bottom,
-        left: inset_left,
-    };
-    #[cfg(all(feature = "tier2-text", exact_tier2_text))]
-    let booted = {
-        let vm = measure.vm;
-        Session::boot_tier2_jni(&plan, 1, viewport, insets, measure, vm, env, measurer)
-    };
-    #[cfg(not(all(feature = "tier2-text", exact_tier2_text)))]
-    let booted = Session::boot(&plan, 1, viewport, insets, measure);
-    match booted {
-        Ok(session) => Box::into_raw(Box::new(session)) as JLong,
-        Err(refusal) => {
-            throw_refusal(env, &format!("the session refused the plan: {refusal}"));
-            0
-        }
-    }
+        inset_top,
+        inset_right,
+        inset_bottom,
+        inset_left,
+        measurer,
+    )
 }
 
 #[no_mangle]
@@ -604,8 +591,9 @@ pub unsafe extern "C" fn Java_exact_android_Native_createWithKept(
         env,
         plan_bytes,
         kept_bytes,
-        ptr::null_mut(),
-        false,
+        None,
+        #[cfg(exact_wall_clock)]
+        None,
         width,
         height,
         font,
@@ -635,16 +623,13 @@ pub unsafe extern "C" fn Java_exact_android_IbexNative_createWithKeptAndIbc(
     inset_left: JFloat,
     measurer: JObject,
 ) -> JLong {
-    if ibc_bytes.is_null() {
-        throw_refusal(env, "empty app.ibc bytecode");
-        return 0;
-    }
     create_with_kept_and_ibc_inner(
         env,
         plan_bytes,
         kept_bytes,
-        ibc_bytes,
-        true,
+        Some(ibc_bytes),
+        #[cfg(exact_wall_clock)]
+        None,
         width,
         height,
         font,
@@ -661,8 +646,8 @@ unsafe fn create_with_kept_and_ibc_inner(
     env: JNIEnv,
     plan_bytes: JByteArray,
     kept_bytes: JByteArray,
-    ibc_bytes: JByteArray,
-    require_ibc: bool,
+    ibc_bytes: Option<JByteArray>,
+    #[cfg(exact_wall_clock)] wall_clock: Option<crate::WallClockSample>,
     width: JFloat,
     height: JFloat,
     font: JFloat,
@@ -678,15 +663,20 @@ unsafe fn create_with_kept_and_ibc_inner(
     let Some(kept) = read_byte_array(env, kept_bytes) else {
         return 0;
     };
-    let Some(ibc) = read_byte_array(env, ibc_bytes) else {
+    let Some(ibc) = read_byte_array(env, ibc_bytes.unwrap_or(ptr::null_mut())) else {
         return 0;
     };
-    if require_ibc && ibc.is_empty() {
+    if ibc_bytes.is_some() && ibc.is_empty() {
         throw_refusal(env, "empty app.ibc bytecode");
         return 0;
     }
-    let kept = (!kept.is_empty()).then_some(kept);
-    let ibc = (!ibc.is_empty()).then_some(ibc);
+    let inputs = crate::BootInputs {
+        kept: (!kept.is_empty()).then_some(kept.as_slice()),
+        ibc: ibc_bytes.map(|_| ibc),
+        #[cfg(exact_wall_clock)]
+        wall_clock,
+        ..Default::default()
+    };
     let Some(measure) = JniMeasure::new(env, measurer) else {
         return 0;
     };
@@ -704,22 +694,18 @@ unsafe fn create_with_kept_and_ibc_inner(
     #[cfg(all(feature = "tier2-text", exact_tier2_text))]
     let booted = {
         let vm = measure.vm;
-        Session::boot_tier2_jni_with_kept_and_ibc(
-            &plan,
-            1,
-            viewport,
-            insets,
-            measure,
-            kept.as_deref(),
-            ibc,
-            vm,
-            env,
-            measurer,
+        let platform = Box::new(crate::CachedMeasure::new(measure));
+        crate::core_engine::boot_with_plan(&plan, 1, platform, viewport).and_then(
+            |(mut engine, decoded)| {
+                if !crate::tier2_text::install_jni(&mut engine, Some(&decoded), vm, env, measurer) {
+                    return Err("failed to initialize Android Tier-2 JNI shaper bridge".into());
+                }
+                Session::finish_boot(engine, viewport, insets, inputs)
+            },
         )
     };
     #[cfg(not(all(feature = "tier2-text", exact_tier2_text)))]
-    let booted =
-        Session::boot_with_kept_and_ibc(&plan, 1, viewport, insets, measure, kept.as_deref(), ibc);
+    let booted = Session::boot_with_inputs(&plan, 1, viewport, insets, measure, inputs);
     match booted {
         Ok(session) => Box::into_raw(Box::new(session)) as JLong,
         Err(refusal) => {
