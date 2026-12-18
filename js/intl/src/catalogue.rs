@@ -361,8 +361,7 @@ impl IntlCatalogue {
         let (min_frac, max_frac) = resolved_fraction_digits(options);
         let mut dec = f64_to_decimal_scaled(value, scale_pow10, min_frac, max_frac)?;
         if options.trailing_zero_display == TrailingZeroDisplay::StripIfInteger {
-            // ECMA-402 §16.1.3: `stripIfInteger` drops the fraction digits that only
-            // `minimumFractionDigits` asked for once the rounded value is a whole number.
+            // ECMA-402 FormatNumericToString checks for a whole number after rounding.
             dec.trim_end_if_integer();
         }
         let fmt = self.numbers.get(&key).expect("just inserted");
@@ -830,12 +829,9 @@ fn canonicalize_number_options(options: &NumberOptions) -> NumberOptions {
         style,
         notation: options.notation,
         use_grouping: options.use_grouping,
-        // `min_fraction_digits` and `max_fraction_digits` are applied when converting `f64` to
-        // `Decimal`, not during `icu4x` formatter construction, so normalize them out of the
-        // formatter cache key.
+        // Rounding and padding apply to each Decimal. Both modes share the formatter.
         min_fraction_digits: None,
         max_fraction_digits: None,
-        // `trailing_zero_display` also decides how the converted `Decimal` is padded.
         trailing_zero_display: TrailingZeroDisplay::Auto,
     }
 }

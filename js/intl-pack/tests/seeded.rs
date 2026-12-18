@@ -41,12 +41,9 @@ fn seeded_all_locales_and_pruned_assets_drive_one_unchanged_catalogue() {
 
     // 1. Decimal, compact, currency, percent across locales
     let dec_opts = NumberOptions {
-        style: NumberStyle::Decimal,
-        notation: NumberNotation::Standard,
-        use_grouping: true,
         min_fraction_digits: Some(2),
         max_fraction_digits: Some(2),
-        trailing_zero_display: TrailingZeroDisplay::Auto,
+        ..Default::default()
     };
     let en_dec = all_cat.format_number("en-US", &dec_opts, 1234.5).unwrap();
     let de_dec = all_cat.format_number("de-DE", &dec_opts, 1234.5).unwrap();
@@ -84,11 +81,9 @@ fn seeded_all_locales_and_pruned_assets_drive_one_unchanged_catalogue() {
             code: "USD".into(),
             display: CurrencyDisplay::Symbol,
         },
-        notation: NumberNotation::Standard,
         min_fraction_digits: Some(2),
         max_fraction_digits: Some(2),
-        use_grouping: true,
-        trailing_zero_display: TrailingZeroDisplay::Auto,
+        ..Default::default()
     };
     let en_usd = all_cat.format_number("en-US", &usd, 1234.56).unwrap();
     assert!(
@@ -110,11 +105,9 @@ fn seeded_all_locales_and_pruned_assets_drive_one_unchanged_catalogue() {
             code: "EUR".into(),
             display: CurrencyDisplay::Symbol,
         },
-        notation: NumberNotation::Standard,
         min_fraction_digits: Some(2),
         max_fraction_digits: Some(2),
-        use_grouping: true,
-        trailing_zero_display: TrailingZeroDisplay::Auto,
+        ..Default::default()
     };
     let de_eur = all_cat.format_number("de-DE", &eur, 1234.56).unwrap();
     assert!(
@@ -122,67 +115,48 @@ fn seeded_all_locales_and_pruned_assets_drive_one_unchanged_catalogue() {
         "got {de_eur}"
     );
 
-    // ECMA-402 §16.1.3 `trailingZeroDisplay`: `stripIfInteger` drops the fraction digits that
-    // only `minimumFractionDigits` asked for once the rounded value is a whole number; `auto`
-    // keeps them. Every expectation below is the answer this machine's Node 24.22.3 gives.
-    let tzd_builds = all_cat.formatter_builds();
-    let tzd_strip = NumberOptions {
+    let auto = NumberOptions {
         min_fraction_digits: Some(2),
+        ..Default::default()
+    };
+    assert_eq!(all_cat.format_number("en-US", &auto, 2.0).unwrap(), "2.00");
+    let builds = all_cat.formatter_builds();
+    let strip = NumberOptions {
         trailing_zero_display: TrailingZeroDisplay::StripIfInteger,
-        ..Default::default()
+        ..auto
     };
-    let tzd_auto = NumberOptions {
-        min_fraction_digits: Some(2),
-        ..Default::default()
-    };
-    assert_eq!(
-        all_cat.format_number("en-US", &tzd_strip, 2.0).unwrap(),
-        "2"
-    );
-    assert_eq!(
-        all_cat.format_number("en-US", &tzd_auto, 2.0).unwrap(),
-        "2.00"
-    );
-    assert_eq!(
-        all_cat.format_number("en-US", &tzd_strip, 2.5).unwrap(),
-        "2.50"
-    );
-    // The rounded value decides, not the input: 2.0001 at the default maximum of 3 rounds to 2.
-    assert_eq!(
-        all_cat.format_number("en-US", &tzd_strip, 2.0001).unwrap(),
-        "2"
-    );
-    assert_eq!(
-        all_cat.format_number("en-US", &tzd_strip, 1234.0).unwrap(),
-        "1,234"
-    );
-    assert_eq!(
-        all_cat.format_number("de-DE", &tzd_strip, 2.0).unwrap(),
-        "2"
-    );
-    // A value that rounds to zero keeps its sign once the fraction digits are stripped.
-    assert_eq!(
-        all_cat.format_number("en-US", &tzd_strip, -0.0001).unwrap(),
-        "-0"
-    );
-    // The mode decides the padded `Decimal`, not the formatter, so both share one cached build.
+    for (value, expected) in [
+        (2.0, "2"),
+        (2.5, "2.50"),
+        (2.0001, "2"),
+        (1234.0, "1,234"),
+        (-0.0001, "-0"),
+    ] {
+        assert_eq!(
+            all_cat.format_number("en-US", &strip, value).unwrap(),
+            expected,
+            "stripIfInteger for {value}"
+        );
+    }
     assert_eq!(
         all_cat.formatter_builds(),
-        tzd_builds,
+        builds,
         "trailingZeroDisplay must stay out of the formatter cache key"
     );
-    let tzd_pct = NumberOptions {
+    assert_eq!(all_cat.format_number("de-DE", &strip, 2.0).unwrap(), "2");
+    assert_eq!(pruned_cat.format_number("en-US", &strip, 2.0).unwrap(), "2");
+    let strip_percent = NumberOptions {
         style: NumberStyle::Percent,
-        min_fraction_digits: Some(2),
-        trailing_zero_display: TrailingZeroDisplay::StripIfInteger,
-        ..Default::default()
+        ..strip
     };
     assert_eq!(
-        all_cat.format_number("en-US", &tzd_pct, 2.0).unwrap(),
+        all_cat.format_number("en-US", &strip_percent, 2.0).unwrap(),
         "200%"
     );
     assert_eq!(
-        all_cat.format_number("en-US", &tzd_pct, 0.025).unwrap(),
+        all_cat
+            .format_number("en-US", &strip_percent, 0.025)
+            .unwrap(),
         "2.50%"
     );
 
@@ -475,11 +449,9 @@ fn w10_formatter_cache_zero_rebuilds_at_50_and_500_calls() {
             code: "USD".into(),
             display: CurrencyDisplay::Symbol,
         },
-        notation: NumberNotation::Standard,
         min_fraction_digits: Some(2),
         max_fraction_digits: Some(2),
-        use_grouping: true,
-        trailing_zero_display: TrailingZeroDisplay::Auto,
+        ..Default::default()
     };
     let dt_opts = DateTimeOptions {
         date_style: Some(StyleLength::Medium),

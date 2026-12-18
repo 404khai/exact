@@ -186,7 +186,7 @@ fn read_opt_str(vm: &mut Vm, opts: JsValue, key: &str) -> Result<Option<String>,
     }
     let atom = vm.roots.atoms.intern(key);
     let val = get_prop_result(vm, opts, atom, None)?;
-    if val.is_undefined() || val.is_null() {
+    if val.is_undefined() {
         return Ok(None);
     }
     Ok(Some(match read_str(vm, val) {
