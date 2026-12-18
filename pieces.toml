@@ -1438,6 +1438,7 @@ seeded = "cargo test -p exact-core-route seeded_"
 interface = "engine/api/src/lib.rs"
 ceiling = 63500
 grow = [
+  [22, "Cover two AppKit clip movements before a list can report velocity and bound the extra rows at both edges (LLP 1270.005)."],
   [4, "Publish named scroll clearance with the default fit and reproject the active inspector at its current width (LLP 1245.000 S3, LLP 1263.001 D1)."],
   [5, "Close a collection dialog on hosts without dialog event handlers (LLP 1231.000 D23)."],
   [35, "Deliver ordered file selections through the live form control in Core (LLP 1231.000 D22)."],
