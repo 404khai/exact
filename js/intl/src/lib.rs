@@ -16,7 +16,7 @@ pub use blob::{BlobBuilder, PostcardBlobProvider};
 pub use catalogue::{
     CurrencyDisplay, DateTimeOptions, IntlCatalogue, ListKind, ListWidth, NumberNotation,
     NumberOptions, NumberStyle, PluralKind, RelativeNumeric, RelativeUnit, RelativeWidth,
-    StyleLength, MAX_FORMATTER_CACHE_ENTRIES,
+    RoundingMode, StyleLength, MAX_FORMATTER_CACHE_ENTRIES,
 };
 pub use number_parts::NumberFormatPart;
 

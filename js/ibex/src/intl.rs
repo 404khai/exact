@@ -8,7 +8,7 @@ use exact_js_api::RuntimeFault;
 use exact_js_intl_catalogue::{
     CurrencyDisplay, DateTimeOptions, IntlCatalogue, ListKind, ListWidth, NumberFormatPart,
     NumberNotation, NumberOptions, NumberStyle, PluralKind, RelativeNumeric, RelativeUnit,
-    RelativeWidth, StyleLength,
+    RelativeWidth, RoundingMode, StyleLength,
 };
 use ibex_heap::ElementsKind;
 use ibex_value::Value as JsValue;
@@ -200,7 +200,7 @@ fn read_opt_str(vm: &mut Vm, opts: JsValue, key: &str) -> Result<Option<String>,
     }
     let atom = vm.roots.atoms.intern(key);
     let val = get_prop_result(vm, opts, atom, None)?;
-    if val.is_undefined() || val.is_null() {
+    if val.is_undefined() {
         return Ok(None);
     }
     Ok(Some(match read_str(vm, val) {
@@ -342,12 +342,19 @@ fn parse_number_options(vm: &mut Vm, r_opts: usize) -> Result<NumberOptions, JsV
             );
         }
     }
+    let rounding_mode = match read_opt_str(vm, vm.root_at(r_opts), "roundingMode")?.as_deref() {
+        None => RoundingMode::default(),
+        Some(name) => RoundingMode::from_name(name).ok_or_else(|| {
+            vm.make_range_error(&format!("unsupported NumberFormat roundingMode: {name}"))
+        })?,
+    };
     Ok(NumberOptions {
         style,
         notation,
         use_grouping: read_opt_bool(vm, vm.root_at(r_opts), "useGrouping")?.unwrap_or(true),
         min_fraction_digits,
         max_fraction_digits,
+        rounding_mode,
     })
 }
 
