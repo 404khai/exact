@@ -316,3 +316,28 @@ pub(crate) fn link_directory(
         ))
     }
 }
+
+#[test]
+fn an_ios_sdk_is_the_configured_directory_or_xcodes() {
+    let tmp = tempfile::tempdir().unwrap();
+    assert_eq!(
+        sdk_path_from(Some(tmp.path().display().to_string()), || panic!(
+            "Xcode is not consulted"
+        ))
+        .unwrap(),
+        tmp.path().display().to_string()
+    );
+    assert_eq!(
+        sdk_path_from(None, || Ok("/xcode/sdk".into())).unwrap(),
+        "/xcode/sdk"
+    );
+    let reason = sdk_path_from(Some("/nowhere/sdk".into()), || {
+        panic!("Xcode is not consulted")
+    })
+    .unwrap_err()
+    .to_string();
+    assert!(
+        reason.contains(IOS_SDK_VARIABLE) && reason.contains("not a directory"),
+        "{reason}"
+    );
+}

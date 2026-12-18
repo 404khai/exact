@@ -71,6 +71,8 @@ pub enum ReleasePlatform {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct HostEnvironment {
     pub has_xcode: bool,
+    /// An iOS SDK named by `EXACT_IOS_SDK_PATH` that a host without Xcode can compile against.
+    pub has_local_ios_sdk: bool,
     pub has_android_sdk: bool,
     pub has_remote_ios_host: bool,
     pub game_module: bool,
@@ -82,6 +84,8 @@ pub enum HostBuildMode {
     LocalNoPlatformSdk,
     LocalAndroidSdk,
     LocalXcode,
+    /// iOS compiles and signs on this host against a configured SDK and signer (`LLP 1242`).
+    LocalCrossIosSdk,
     #[serde(rename = "local-stamp")]
     LocalStampPrebuiltHost,
     RemotePrebuiltIosHost,
@@ -90,7 +94,8 @@ pub enum HostBuildMode {
 /// Evaluates the `LLP 1209.002` D1 + `LLP 1242` D1 iOS build mode fail-closed.
 /// Development-flavor (`!release`) stampable iOS builds use `LocalStampPrebuiltHost`
 /// on `x86_64-unknown-linux-gnu` and `aarch64-apple-darwin` without Xcode; every
-/// `--release` build and every non-stampable build uses `plan_host_target`.
+/// `--release` build and every non-stampable build uses `plan_host_target`, which
+/// selects `LocalCrossIosSdk` when the developer configured an iOS SDK there.
 pub fn plan_ios_build_mode(
     host: Target,
     release: bool,
@@ -123,6 +128,8 @@ pub fn plan_host_target(
         }
         ReleasePlatform::Ios => match host {
             Target::MacArm64 if env.has_xcode => Ok(HostBuildMode::LocalXcode),
+            // A configured SDK is opt-in: the caller refuses with what is absent otherwise.
+            _ if env.has_local_ios_sdk => Ok(HostBuildMode::LocalCrossIosSdk),
             Target::MacArm64 if env.has_remote_ios_host => Ok(HostBuildMode::RemotePrebuiltIosHost),
             Target::MacArm64 => Err(Refusal::new(
                 "setup.missing-xcode",

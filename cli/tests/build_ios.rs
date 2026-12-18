@@ -534,3 +534,67 @@ fn release_stages_an_approved_export_without_signing_or_uploading() {
     assert_eq!(fs::read(dir.path().join("submit/app.ipa")).unwrap(), blob);
     assert_ne!(run(&stage)["verdict"], "pass");
 }
+
+#[test]
+fn a_linux_host_signs_a_stamped_bundle_with_the_signer_it_was_given() {
+    if cfg!(target_os = "macos") || cfg!(windows) {
+        return;
+    }
+    let app = TempDir::new().unwrap();
+    let pack = TempDir::new().unwrap();
+    let out = TempDir::new().unwrap();
+    let tools = TempDir::new().unwrap();
+    make_app(app.path());
+    make_host_pack(pack.path(), SdkTarget::Device);
+
+    let build = |signer: Option<&Path>, out: &Path| {
+        let mut command = Command::new(exact_bin());
+        command
+            .current_dir(app.path())
+            .env("PATH", "")
+            .env_remove("EXACT_TOOLCHAIN_ROOT")
+            .env_remove("EXACT_TOOLCHAIN_ORIGIN")
+            .env_remove("EXACT_IOS_SIGNER");
+        if let Some(signer) = signer {
+            command.env("EXACT_IOS_SIGNER", signer);
+        }
+        command.args([
+            "build",
+            "ios",
+            "--host-pack",
+            pack.path().to_str().unwrap(),
+            "--out",
+            out.to_str().unwrap(),
+            "--json",
+        ]);
+        command.output().unwrap()
+    };
+
+    // An unset signer is refused by name, not by "macOS required".
+    let refused = build(None, &out.path().join("unsigned-host"));
+    let envelope: serde_json::Value = serde_json::from_slice(&refused.stdout).unwrap();
+    assert_eq!(refused.status.code(), Some(3), "{envelope}");
+    assert_eq!(envelope["findings"][0]["id"], "build.signing-unavailable");
+    let message = envelope["findings"][0]["message"].as_str().unwrap();
+    assert!(message.contains("EXACT_IOS_SIGNER"), "{message}");
+
+    // A configured signer stamps and signs the bundle on this host.
+    let rcodesign = tools.path().join("rcodesign");
+    fs::write(&rcodesign, b"#!/bin/sh\nexit 0\n").unwrap();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(&rcodesign, fs::Permissions::from_mode(0o755)).unwrap();
+    }
+    let signed = build(Some(&rcodesign), &out.path().join("signed"));
+    let envelope: serde_json::Value = serde_json::from_slice(&signed.stdout).unwrap();
+    assert!(
+        signed.status.success(),
+        "stdout: {}\nstderr: {}",
+        String::from_utf8_lossy(&signed.stdout),
+        String::from_utf8_lossy(&signed.stderr)
+    );
+    assert_eq!(envelope["verdict"], "pass");
+    assert_eq!(envelope["result"]["signed"], true);
+    assert!(Path::new(envelope["result"]["bundle"].as_str().unwrap()).is_dir());
+}
