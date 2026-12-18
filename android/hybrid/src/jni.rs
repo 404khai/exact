@@ -4,6 +4,7 @@
 
 use crate::{AndroidMeasure, Session};
 use exact_engine_api::{Metrics, SafeAreaInsets, Viewport};
+use exact_scene::text::ResolvedStyle;
 use std::ffi::{c_char, c_void};
 use std::ptr;
 
@@ -304,10 +305,10 @@ impl JniMeasure {
                 env,
                 cls,
                 b"measureRuns\0",
-                b"(Ljava/lang/String;FIIZFZF[F[B)V\0",
+                b"(Ljava/lang/String;FIIZFZFI[F[B)V\0",
             )
         } else {
-            get_method_id(env, cls, b"measure\0", b"(Ljava/lang/String;FIIZFZF[F)V\0")
+            get_method_id(env, cls, b"measure\0", b"(Ljava/lang/String;FIIZFZFI[F)V\0")
         };
         delete_local_ref(env, cls);
         if method.is_null() {
@@ -341,26 +342,28 @@ impl AndroidMeasure for JniMeasure {
         tabular_nums: bool,
         max_width: f32,
     ) -> Metrics {
-        self.measure_paragraph(
+        self.measure_lines(
             text,
-            exact_scene::text::ResolvedStyle {
+            ResolvedStyle {
                 font_size,
                 font_weight,
                 line_height: Some(line_height),
                 font_variant_numeric: u8::from(tabular_nums),
-                ..exact_scene::text::ResolvedStyle::initial()
+                ..ResolvedStyle::initial()
             },
             &[],
             max_width,
+            0,
         )
     }
 
-    fn measure_paragraph(
+    fn measure_lines(
         &self,
         text: &str,
-        style: exact_scene::text::ResolvedStyle,
+        style: ResolvedStyle,
         runs: &[u8],
         max_width: f32,
+        max_lines: u32,
     ) -> Metrics {
         struct LiveJniMeasureOps<'a> {
             env: JNIEnv,
@@ -377,31 +380,32 @@ impl AndroidMeasure for JniMeasure {
             fn invoke_measure(
                 &mut self,
                 jtext: &JString,
-                font_size: f32,
-                font_weight: u16,
-                font_family: u16,
-                italic: bool,
-                line_height: f32,
-                tabular_nums: bool,
+                style: ResolvedStyle,
                 max_width: f32,
+                max_lines: u32,
             ) {
                 let args = [
                     JValue { l: *jtext },
-                    JValue { f: font_size },
+                    JValue { f: style.font_size },
                     JValue {
-                        i: i32::from(font_weight),
+                        i: i32::from(style.font_weight),
                     },
                     JValue {
-                        i: i32::from(font_family),
+                        i: i32::from(style.font_family),
                     },
                     JValue {
-                        z: u8::from(italic),
+                        z: u8::from(style.font_style as u8 != 0),
                     },
-                    JValue { f: line_height },
                     JValue {
-                        z: u8::from(tabular_nums),
+                        f: style.line_height.unwrap_or(0.0),
+                    },
+                    JValue {
+                        z: u8::from(style.font_variant_numeric & 1 != 0),
                     },
                     JValue { f: max_width },
+                    JValue {
+                        i: max_lines as i32,
+                    },
                     JValue {
                         l: self.owner.out_arr,
                     },
@@ -456,17 +460,8 @@ impl AndroidMeasure for JniMeasure {
                 #[cfg(feature = "inline-text")]
                 runs,
             };
-            let metrics = crate::jni_measure::guarded_measure(
-                &mut ops,
-                text,
-                style.font_size,
-                style.font_weight,
-                style.font_family,
-                style.font_style as u8 != 0,
-                style.line_height.unwrap_or(0.0),
-                style.font_variant_numeric & 1 != 0,
-                max_width,
-            );
+            let metrics =
+                crate::jni_measure::guarded_measure(&mut ops, text, style, max_width, max_lines);
             delete_local_ref(env, runs);
             metrics
         }
