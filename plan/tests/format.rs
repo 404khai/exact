@@ -1259,13 +1259,15 @@ fn a_plan_without_compiled_values_keeps_every_other_data_range() {
     assert_eq!(same, plan);
 }
 
-/// Format 7 uses a core ABI digest, a conditional header and per-table feature
-/// negotiation (LLP 1248 D4). Adding the cancellation event changes the core
-/// digest for all plan readers and writers (LLP 1215.003 D1).
+/// Format 8 uses a core ABI digest, a conditional header and per-table feature
+/// negotiation (LLP 1248 D4). Adding the computed `after` delay (LLP 1092 D8)
+/// changes the `timers` table and the core digest for all plan readers and
+/// writers; every host rebuilds its binary once (the compiler and the Rust
+/// runner move together, and a plan compiled before the change is refused).
 #[test]
 fn the_format_digest_is_pinned() {
     assert_eq!(
-        FORMAT_DIGEST, 0x9b9df4f7f2bff7fe,
+        FORMAT_DIGEST, 0x140816c7316054bd,
         "the plan format digest moved: if intended, name the break and the hosts that move"
     );
 }

@@ -34,13 +34,32 @@ impl Lowerer<'_> {
                 self.b.change_task(action)
             } else if t.kind == TaskKind::Frame {
                 self.b.frame_timer(action)
-            } else {
-                let Expr::Number(ms, _) = &t.timer.0 else {
+            } else if !matches!(t.timer.0, Expr::Number(..)) {
+                // @ref LLP 1092 D8 — a computed `after` delay belongs to a
+                // task that arms and re-arms: it is read then, never while armed.
+                if t.kind != TaskKind::After {
                     return Err(err_one(
                         "lower-timer-literal",
-                        format!("`{word}` needs a literal number of milliseconds (`{word}(1000, …)`). For bounded retry backoff, use one gated task per step: `task retry1 when waiting and attempt == 1` with `after(250, again)`, then steps with `after(500, again)` and `after(1000, again)` (docs/contract-for-agents.md, \"Retry backoff\"). For a wait that follows a continuous value, gate an `every(frame, check)` task and compare `performanceNow()` with the wait; a tempo follows the transport (\"Following the transport\")"),
+                        "`every` needs a literal number of milliseconds (`every(1000, …)`). A repeated wake at a value that changes has no rule for the interval it is already running: use a gated `after(expr, action)` per pass, or `every(frame, check)` and compare `performanceNow()`",
                         t.timer.2,
                     ));
+                }
+                if t.gate.is_none() && t.key.is_none() {
+                    return Err(err_one(
+                        "lower-timer-computed",
+                        format!(
+                            "`after` reads its delay from an expression only on a task that arms: give `task {}` a `when` or a `key=`, so the delay is read when it arms and when the key changes. A `mount` task arms once at boot, so write a literal (`after(1000, …)`)"
+                        , t.name),
+                        t.timer.2,
+                    ));
+                }
+                let delay = self.expr_code(&t.timer.0, scope, 0).map_err(|e| vec![e])?;
+                let id = self.b.timer(0, action, true);
+                self.b.set_timer_delay(id, delay);
+                id
+            } else {
+                let Expr::Number(ms, _) = &t.timer.0 else {
+                    unreachable!("the computed delay is lowered above")
                 };
                 if !(ms.is_finite() && ms.fract() == 0.0 && *ms >= 1.0 && *ms <= u32::MAX as f64) {
                     // A timer is due when the clock passes it, so 0 would be due

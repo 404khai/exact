@@ -37,7 +37,7 @@ body_kinds! {
     // These rows own expressions in args. Count the owner and args separately.
     Handler => "handlers": handlers [],
     Argument => "arguments": args [expr],
-    Timer => "timer expressions": timers [gate, key],
+    Timer => "timer expressions": timers [gate, key, delay],
     Sequence => "sequence expressions": sequences [gate, key, tracks, bpm, from, count_in, clock, clock_out],
     SurfaceArgument => "surface arguments": surface_args [expr],
     RouteGuard => "route guards": route_guards [predicate],

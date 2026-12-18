@@ -324,15 +324,28 @@ fn a_view_of_two_nodes_is_told_to_wrap_both() {
 
 #[test]
 fn computed_timer_refusals_recommend_a_gated_backoff_ladder() {
-    for word in ["after", "every"] {
-        let source = app(
-            &format!("  state delay = 250\n  task retry mount\n    {word}(delay, go)\n"),
-            "text \"waiting\"",
-        );
-        let error = contract::compile(&source).unwrap_err();
-        assert_eq!(error.id, "lower-timer-literal");
-        assert_eq!(error.message, format!("`{word}` needs a literal number of milliseconds (`{word}(1000, …)`). For bounded retry backoff, use one gated task per step: `task retry1 when waiting and attempt == 1` with `after(250, again)`, then steps with `after(500, again)` and `after(1000, again)` (docs/contract-for-agents.md, \"Retry backoff\"). For a wait that follows a continuous value, gate an `every(frame, check)` task and compare `performanceNow()` with the wait; a tempo follows the transport (\"Following the transport\")"));
-    }
+    // @ref LLP 1092 D8 — `every` keeps a literal interval; `after` may read a
+    // computed delay, but only on a task that arms.
+    let error = contract::compile(&app(
+        "  state delay = 250\n  task retry mount\n    every(delay, go)\n",
+        "text \"waiting\"",
+    ))
+    .unwrap_err();
+    assert_eq!(error.id, "lower-timer-literal");
+    assert_eq!(error.message, "`every` needs a literal number of milliseconds (`every(1000, …)`). A repeated wake at a value that changes has no rule for the interval it is already running: use a gated `after(expr, action)` per pass, or `every(frame, check)` and compare `performanceNow()`");
+    let error = contract::compile(&app(
+        "  state delay = 250\n  task retry mount\n    after(delay, go)\n",
+        "text \"waiting\"",
+    ))
+    .unwrap_err();
+    assert_eq!(error.id, "lower-timer-computed");
+    assert!(error.message.starts_with("`after` reads its delay from an expression only on a task that arms: give `task retry` a `when` or a `key=`"), "{}", error.message);
+    // The edit each message leads with builds, and so does the ladder.
+    contract::compile(&app(
+        "  state delay = 250\n  action go\n    delay = 500\n  task retry when delay > 0\n    after(delay, go)\n",
+        "text delay.toString()",
+    ))
+    .expect("the gated computed delay compiles");
     contract::compile(&app(
         "  state waiting = true\n  state attempt = 1\n  action again\n    attempt = attempt + 1\n  task retry1 when waiting && attempt == 1\n    after(250, again)\n  task retry2 when waiting && attempt == 2\n    after(500, again)\n  task retry3 when waiting && attempt >= 3\n    after(1000, again)\n",
         "text attempt.toString()",

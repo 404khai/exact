@@ -19,7 +19,9 @@ pub(crate) fn requirement(plan: &Plan, snapshot: bool) -> Option<&'static str> {
         return Some("a timer in a build-time snapshot");
     }
     plan.timers.iter().find_map(|t| {
-        if t.wait != 0 {
+        if t.computed_delay {
+            Some("a timer with a computed delay")
+        } else if t.wait != 0 {
             Some("a timer with a wait policy")
         } else if t.tolerance_ms != 0 {
             Some("a timer with wake tolerance")

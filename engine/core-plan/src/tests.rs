@@ -509,6 +509,28 @@ component App:
             .filter(|k| support::keys().any(|name| name == k.as_str()))
             .cloned(),
     );
+    // A gated `after` whose delay it reads when it arms (LLP 1092 D8).
+    let delay_src = r#"
+component App:
+  state attempt = 0
+  state delayMs = 250
+  action again:
+    attempt = attempt + 1
+  task retry when attempt < 5 key=attempt:
+    after(delayMs, again)
+  view:
+    text `${attempt}`
+"#;
+    let delay_plan = Plan::decode(&contract::compile(delay_src).unwrap().encode()).unwrap();
+    let delay_adm = DYNAMIC.admit(&delay_plan).unwrap();
+    assert!(delay_adm.missing.is_empty(), "{:?}", delay_adm.missing);
+    keys.extend(
+        delay_adm
+            .used
+            .keys()
+            .filter(|k| support::keys().any(|name| name == k.as_str()))
+            .cloned(),
+    );
     let refresh_src = r#"
 component App:
   state busy = false

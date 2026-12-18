@@ -329,7 +329,7 @@ fn plan_tables_require_a_decision_for_new_input_surfaces() {
         ("tools", "name consequence additive idempotent closed description action returns fails available face"),
         ("source_params", "ty"),
         ("params", "name ty"),
-        ("timers", "change wait max_ms tolerance_ms interval_ms action once frame name gated gate keyed key"),
+        ("timers", "change wait max_ms tolerance_ms interval_ms action once frame name gated gate keyed key computed_delay delay"),
         ("sequences", "name gated gate keyed key tracks bpm from count_in clock clock_out ended"),
         ("activity_slots", "name root"),
         ("handlers", "event action args"),

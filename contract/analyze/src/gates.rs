@@ -31,6 +31,28 @@ pub(super) fn check(c: &Component, fns: &[FnDecl]) -> Vec<AnalyzeError> {
                 });
             }
         }
+        // @ref LLP 1092 D8 — a computed delay is read when the task arms or
+        // its key changes, as the gate and key are: one that reads the clock
+        // would measure from a commit to the wake instead of a fixed delay.
+        if !matches!(t.timer.0, Expr::Number(..)) {
+            let mut seen = BTreeSet::new();
+            if let Some(at) = clock(&t.timer.0, c, fns, &mut seen, &BTreeSet::new()) {
+                errors.push(AnalyzeError {
+                    id: "analyze-task-delay-clock",
+                    message: format!(
+                        "`task {}`'s computed `after` delay reads `performanceNow()`{}. The delay is read when the task arms and when its key changes, not as the clock moves: the timer would measure a stretch that changes under it. Read a delay from state (`state backoffMs = 250`) and let `after(backoffMs, …)` measure the time",
+                        t.name,
+                        match at {
+                            Through::Direct => String::new(),
+                            Through::Derive(d) => format!(" through `{d}`"),
+                            Through::Fn(f) => format!(" through `fn {f}`"),
+                        }
+                    ),
+                    span: t.timer.2,
+                    related: Vec::new(),
+                });
+            }
+        }
     }
     // @ref LLP 1125 D2 — a sequence's gate and key as a task's; its `play`
     // arguments are re-read after every commit, not as the clock moves, so

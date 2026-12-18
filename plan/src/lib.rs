@@ -318,6 +318,10 @@ pub enum PlanError {
     FrameTimer {
         timer: u32,
     },
+    /// A computed delay (LLP 1092 D8) belongs only to an `after` task with no interval.
+    TimerDelay {
+        timer: u32,
+    },
     /// A mutation's result slot is row-owned, but mutation results are global.
     MutationSlotOwned {
         mutation: u32,
@@ -764,7 +768,10 @@ impl Plan {
             if t.frame && (t.interval_ms != 0 || t.once) {
                 return Err(PlanError::FrameTimer { timer: i as u32 });
             }
-            if !t.frame && !t.change && t.interval_ms == 0 {
+            if t.computed_delay && (t.frame || t.change || t.interval_ms != 0) {
+                return Err(PlanError::TimerDelay { timer: i as u32 });
+            }
+            if !t.frame && !t.change && !t.computed_delay && t.interval_ms == 0 {
                 return Err(PlanError::ZeroInterval { timer: i as u32 });
             }
         }

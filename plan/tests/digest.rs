@@ -1,4 +1,4 @@
-//! The Format-7 compatibility digest ignores prose and tracks core ABI and per-table declarations (`LLP 1248` D4).
+//! The Format-8 compatibility digest ignores prose and tracks core ABI and per-table declarations (`LLP 1248` D4).
 
 #[path = "../build/digest.rs"]
 mod format_digest;
@@ -50,9 +50,9 @@ fn prose_edits_at_every_depth_preserve_the_generated_digest() {
 }
 
 #[test]
-fn format7_table_masks_partition_tables_and_optional_edits_preserve_core_digest() {
+fn format8_table_masks_partition_tables_and_optional_edits_preserve_core_digest() {
     use exact_plan::table_id;
-    assert_eq!(exact_plan::FORMAT_VERSION, 7);
+    assert_eq!(exact_plan::FORMAT_VERSION, 8);
     assert_eq!(table_id::BASE_MASK & table_id::COMPONENT_MASK, 0);
     assert_eq!(table_id::BASE_MASK & table_id::FRAMES_MASK, 0);
     assert_eq!(table_id::COMPONENT_MASK & table_id::FRAMES_MASK, 0);
@@ -69,7 +69,7 @@ fn format7_table_masks_partition_tables_and_optional_edits_preserve_core_digest(
         table_id::ALL_MASK
     );
     // An edit to an optional table's field moves that table's per-table digest
-    // while leaving the Format-7 core ABI digest untouched.
+    // while leaving the Format-8 core ABI digest untouched.
     let mut value = table();
     let idx = exact_plan::table_id::LIST_MAXIMA as usize;
     value["tables"][idx]["fields"][0]["codec"] = serde_json::json!("u16");

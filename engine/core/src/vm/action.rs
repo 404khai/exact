@@ -38,6 +38,8 @@ pub enum ActionFault<A, E, T> {
     },
     NonFiniteClock,
     ClockOutOfRange,
+    /// A keyed or gated `after` task computed a delay outside 1..=4294967295 ms (LLP 1092 D8).
+    TaskInterval,
     MissingRouter,
     /// The route link refuses the router the turn would commit.
     RouterRefused,

@@ -1106,6 +1106,8 @@ impl PlanBuilder {
             gate: always,
             keyed: false,
             key: always,
+            computed_delay: false,
+            delay: always,
         });
         TimersId(self.plan.timers.len() as u32 - 1)
     }
@@ -1139,6 +1141,15 @@ impl PlanBuilder {
             row.keyed = true;
             row.key = key;
         }
+    }
+
+    /// `after(expr, action)` on a gated or keyed task (LLP 1092 D8): the delay
+    /// as plan code, read when the task arms and when its key changes.
+    pub fn set_timer_delay(&mut self, timer: TimersId, delay: Code) {
+        let row = &mut self.plan.timers[timer.0 as usize];
+        row.computed_delay = true;
+        row.interval_ms = 0;
+        row.delay = delay;
     }
 
     /// A `sequence` (LLP 1125 D2): its gate, key and `play` arguments as

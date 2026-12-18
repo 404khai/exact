@@ -70,3 +70,20 @@ test "a countdown ends at zero"
 - `performanceNow()` restarts at launch. Store `time.epochAtZero + performanceNow()` for one that survives a quit ([recipe](timer-that-survives-relaunch.md)).
 
 Deferrable work: `every(5000, tick, wait=scrollend, max=1000)` or `after(800, save, wait=idle)`. `wait=frame` joins the next frame; `wait=update` joins existing frame demand. To coalesce wakes, `tolerance=500` instead of `wait=`. [Options](../reference.md#timer-options).
+
+A delay that changes is one task, not a ladder: on a task that declares `when` or `key=`, `after(expr, action)` reads the expression when the task arms and when its key changes, never while it is armed. A delay the bounds refuse (not a whole number of milliseconds from 1 to 4,294,967,295) refuses the commit that would arm it. `every`, `mount` and `wait=` keep literal intervals.
+
+```contract
+component Retrying
+  state attempt = 0
+  state delayMs = 250
+  action reconnect
+    attempt = attempt + 1
+    delayMs = min(delayMs * 2, 5000)
+  task sseRetry when attempt < 5 key=attempt
+    after(delayMs, reconnect)
+  view
+    text `retrying in ${delayMs} ms`
+```
+
+That one task replaces `after(250, …)`, `after(500, …)`, `after(1000, …)` and so on gated on the attempt. The delay is read when the task arms and when its key changes, so a value the action sets before the key changes is the one it arms with. A delay that reads `performanceNow()` is refused (`analyze-task-delay-clock`): a task measures from the commit that armed it.

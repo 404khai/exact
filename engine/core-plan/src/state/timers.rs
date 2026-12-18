@@ -45,6 +45,8 @@ pub(super) fn virtual_frame(base: f64, k: u64) -> f64 {
 pub(super) struct TimerSlot {
     gate: Vec<Step>,
     key: Vec<Step>,
+    /// A computed `after` delay (LLP 1092 D8), read when the timer arms or its key changes.
+    delay: Vec<Step>,
     pub(super) armed: bool,
     pub(super) current_key: Option<TimerKey>,
     pub(super) next_ms: f64,
@@ -88,10 +90,16 @@ pub(super) fn init<const DATA: bool>(
         } else {
             Vec::new()
         };
+        let delay = if row.computed_delay {
+            lower(p.code(row.delay))?
+        } else {
+            Vec::new()
+        };
         let immediate = !(row.gated || row.keyed || row.change);
         slots.push(TimerSlot {
             gate,
             key,
+            delay,
             armed: immediate,
             current_key: None,
             next_ms: if immediate {
@@ -157,6 +165,21 @@ pub(super) fn gate_step<const DATA: bool>(
             None
         };
         if slot.armed != on || slot.current_key != key {
+            // @ref LLP 1092 D8 — a computed delay is read when the timer arms
+            // and when its key changes, never while it is armed. A value the
+            // bounds refuse refuses the commit that would arm it.
+            let delay = if on && row.computed_delay {
+                let value = run(&slot.delay, p, &mut scope).map_err(ActionError::Trap)?;
+                let Value::Number(ms) = value else {
+                    return Err(ActionError::TaskInterval);
+                };
+                if !(ms.is_finite() && ms.fract() == 0.0 && ms >= 1.0 && ms <= u32::MAX as f64) {
+                    return Err(ActionError::TaskInterval);
+                }
+                Some(ms)
+            } else {
+                None
+            };
             updates.push(TimerUpdate {
                 index: i,
                 armed: on,
@@ -167,6 +190,8 @@ pub(super) fn gate_step<const DATA: bool>(
                     state.change_key.unwrap_or(now_ms)
                 } else if row.frame {
                     virtual_frame(now_ms, 1)
+                } else if let Some(ms) = delay {
+                    now_ms + ms
                 } else {
                     now_ms + row_interval(row)
                 },
@@ -509,6 +534,104 @@ mod tests {
             session.due(),
             Some((2950.0, crate::Due::Timer(0))),
             "re-keyed repeating timer must remain at done + interval (2950), not old phase beat_after (2000)"
+        );
+    }
+
+    /// @ref LLP 1092 D8 — `after(expr, action)` on a gated or keyed task reads
+    /// its delay when it arms and when its key changes, never while armed, and
+    /// refuses a commit whose delay is not whole milliseconds from 1 to 4,294,967,295.
+    #[test]
+    fn computed_after_delay_is_read_at_arm_and_rearm_and_refuses_a_bad_value() {
+        let compiled = contract::compile(
+            r#"component App
+  state attempt = 0
+  state delayMs = 250
+  state fired = ""
+  action tick
+    fired = `${fired}${attempt.toString()},`
+    attempt = attempt + 1
+  action slower
+    delayMs = 800
+    attempt = attempt + 1
+  action tooSoon
+    delayMs = 0
+    attempt = attempt + 1
+  task retry when attempt < 4 key=attempt
+    after(delayMs, tick)
+  view
+    text fired
+"#,
+        )
+        .unwrap();
+        let plan = Plan::decode(&compiled.encode()).unwrap();
+        assert!(plan.timers[0].computed_delay);
+        assert_eq!(plan.timers[0].interval_ms, 0);
+        let start_ms = 1_000.0;
+        let mut session = boot_linked::<true, { u32::MAX }>(
+            &plan,
+            1,
+            Constraints::new(320, 240),
+            "/",
+            start_ms,
+            DYNAMIC,
+        )
+        .unwrap();
+        assert_eq!(
+            session.due(),
+            Some((start_ms + 250.0, crate::Due::Timer(0)))
+        );
+
+        // The delay is read again on a changed key: 800 ms from this commit.
+        let slower = session
+            .plan
+            .actions
+            .iter()
+            .position(|a| session.plan.str(a.name) == "slower")
+            .unwrap();
+        session
+            .invoke(
+                exact_plan::ActionsId(slower as u32),
+                &[],
+                Context::default(),
+                |_, _| Ok(()),
+            )
+            .unwrap();
+        assert_eq!(
+            session.due(),
+            Some((start_ms + 800.0, crate::Due::Timer(0)))
+        );
+
+        // A delay the bounds refuse refuses the commit: the state and the armed
+        // deadline it would have replaced both stay as they were.
+        let too_soon = session
+            .plan
+            .actions
+            .iter()
+            .position(|a| session.plan.str(a.name) == "tooSoon")
+            .unwrap();
+        let refused = session.invoke(
+            exact_plan::ActionsId(too_soon as u32),
+            &[],
+            Context::default(),
+            |_, _| Ok(()),
+        );
+        assert!(matches!(
+            refused,
+            Err(exact_core_plan::ActionError::TaskInterval)
+        ));
+        assert_eq!(session.slot_by_name("attempt"), Some(&Value::Number(1.0)));
+        assert_eq!(
+            session.due(),
+            Some((start_ms + 800.0, crate::Due::Timer(0)))
+        );
+
+        // It fires once, at its value, and the tick's own key change re-arms it.
+        session.advance(800.0).unwrap();
+        session.run_due().unwrap();
+        assert_eq!(session.slot_by_name("fired"), Some(&Value::str("1,")));
+        assert_eq!(
+            session.due(),
+            Some((start_ms + 800.0 + 800.0, crate::Due::Timer(0)))
         );
     }
 }

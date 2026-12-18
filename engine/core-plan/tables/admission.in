@@ -156,6 +156,8 @@ admission! {
         ("timers.gate", Metadata),
         ("timers.keyed", Metadata),
         ("timers.key", Metadata),
+        ("timers.computed_delay", Metadata),
+        ("timers.delay", Metadata),
         ("node.TextInput", Node(LayoutKind::Field)),
         ("node.Text", Node(LayoutKind::Text)),
         ("node.ScrollView", Node(LayoutKind::Scroll)),
