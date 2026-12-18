@@ -707,10 +707,6 @@ fn intl_number_format_percent_scaling_and_compact_style_parity() {
     );
 }
 
-/// ECMA-402 `roundingMode` picks how the scaled value rounds. Every cell is node's
-/// (24.22.3, ICU 78.3) at `maximumFractionDigits: 0`; the percent takes the mode on the
-/// magnitude it scales to, and a compact significand is rounded inside the ICU formatter, so
-/// this carrier refuses a mode it cannot honour there instead of formatting with the default.
 #[cfg(feature = "intl")]
 #[test]
 fn intl_number_format_honours_rounding_mode() {
@@ -725,53 +721,37 @@ fn intl_number_format_honours_rounding_mode() {
     let module = compile_module(
         "intl_rounding_mode.ts",
         r#"
+        function format(options, value) {
+            return new Intl.NumberFormat("en-US", options).format(value);
+        }
+
         export function roundTable(): string {
             const modes = [
                 "ceil", "floor", "expand", "trunc", "halfCeil",
                 "halfFloor", "halfExpand", "halfTrunc", "halfEven",
             ];
-            const values = [1.9, 1.5, -1.5];
-            const rows = [];
-            for (let m = 0; m < modes.length; m++) {
-                const nf = new Intl.NumberFormat("en-US", {
-                    maximumFractionDigits: 0,
-                    roundingMode: modes[m],
-                });
-                const cells = [];
-                for (let v = 0; v < values.length; v++) {
-                    cells.push(nf.format(values[v]));
+            const values = [1.9, 1.1, -1.1, 1.5, -1.5, 2.5];
+            const integer = { maximumFractionDigits: 0 };
+            const rows = modes.map(roundingMode => {
+                const nf = new Intl.NumberFormat("en-US", { ...integer, roundingMode });
+                return roundingMode + "=" + values.map(value => nf.format(value)).join(",");
+            });
+            const pct = { style: "percent", maximumFractionDigits: 1 };
+            rows.push(format({ ...pct, roundingMode: "ceil" }, 0.0141));
+            rows.push(format({ ...pct, roundingMode: "floor" }, -0.0141));
+            rows.push(format({ style: "currency", currency: "USD", roundingMode: "floor" }, 1.239));
+            rows.push(format({ notation: "compact", roundingMode: "ceil" }, 1234));
+            rows.push(format({ ...integer, roundingMode: undefined }, 2.5));
+            rows.push(format({ ...integer, roundingMode: { toString() { return "floor"; } } }, 2.5));
+            for (const mode of ["bogus", null]) {
+                try {
+                    new Intl.NumberFormat("en-US", { roundingMode: mode });
+                    rows.push("accepted");
+                } catch (e) {
+                    rows.push((e as Error).name);
                 }
-                rows.push(modes[m] + "=" + cells.join(","));
             }
-            const pctCeil = new Intl.NumberFormat("en-US", {
-                style: "percent",
-                maximumFractionDigits: 1,
-                roundingMode: "ceil",
-            }).format(0.0149);
-            const pctFloor = new Intl.NumberFormat("en-US", {
-                style: "percent",
-                maximumFractionDigits: 1,
-                roundingMode: "floor",
-            }).format(-0.0149);
-
-            let unknown = "none";
-            try {
-                new Intl.NumberFormat("en-US", { roundingMode: "bogus" });
-            } catch (e) {
-                unknown = (e as Error).name;
-            }
-            return [rows.join("|"), pctCeil, pctFloor, unknown].join("|");
-        }
-
-        export function compactCeil(): string {
-            try {
-                return new Intl.NumberFormat("en-US", {
-                    notation: "compact",
-                    roundingMode: "ceil",
-                }).format(1234);
-            } catch (e) {
-                return (e as Error).name;
-            }
+            return rows.join("|");
         }
         "#,
     )
@@ -789,17 +769,12 @@ fn intl_number_format_honours_rounding_mode() {
     assert_eq!(
         text.as_str(),
         Some(concat!(
-            "ceil=2,2,-1|floor=1,1,-2|expand=2,2,-2|trunc=1,1,-1|halfCeil=2,2,-1|",
-            "halfFloor=2,1,-2|halfExpand=2,2,-2|halfTrunc=2,1,-1|halfEven=2,2,-2|",
-            "1.5%|-1.5%|RangeError"
+            "ceil=2,2,-1,2,-1,3|floor=1,1,-2,1,-2,2|expand=2,2,-2,2,-2,3|",
+            "trunc=1,1,-1,1,-1,2|halfCeil=2,1,-1,2,-1,3|halfFloor=2,1,-1,1,-2,2|",
+            "halfExpand=2,1,-1,2,-2,3|halfTrunc=2,1,-1,1,-1,2|halfEven=2,1,-1,2,-2,2|",
+            "1.5%|-1.5%|$1.23|1.3K|3|2|RangeError|RangeError"
         ))
     );
-
-    let compact = engine
-        .call_stateless(&module, "compactCeil", &[], None)
-        .expect("compactCeil");
-    let text = PlanValue::from_bytes(&compact.value_bytes).expect("decode");
-    assert_eq!(text.as_str(), Some("RangeError"));
 }
 
 #[cfg(feature = "intl")]
