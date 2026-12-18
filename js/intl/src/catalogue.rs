@@ -159,6 +159,13 @@ impl RoundingMode {
     }
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum TrailingZeroDisplay {
+    #[default]
+    Auto,
+    StripIfInteger,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct NumberOptions {
     pub style: NumberStyle,
@@ -167,6 +174,7 @@ pub struct NumberOptions {
     pub min_fraction_digits: Option<u8>,
     pub max_fraction_digits: Option<u8>,
     pub rounding_mode: RoundingMode,
+    pub trailing_zero_display: TrailingZeroDisplay,
 }
 
 impl Default for NumberOptions {
@@ -178,6 +186,7 @@ impl Default for NumberOptions {
             min_fraction_digits: None,
             max_fraction_digits: None,
             rounding_mode: RoundingMode::default(),
+            trailing_zero_display: TrailingZeroDisplay::default(),
         }
     }
 }
@@ -804,7 +813,7 @@ fn canonicalize_number_options(options: &NumberOptions) -> NumberOptions {
         style,
         notation,
         use_grouping: options.use_grouping,
-        // Precision and rounding are applied per value, so they share a formatter.
+        // Precision, rounding and padding apply per value and share a formatter.
         ..Default::default()
     }
 }
@@ -1026,6 +1035,10 @@ fn rounded_decimal(
         }
     }
     dec.pad_end(-i16::from(min));
+    if options.trailing_zero_display == TrailingZeroDisplay::StripIfInteger {
+        // ECMA-402 tests the rounded significand, including any change in compact exponent.
+        dec.trim_end_if_integer();
+    }
     Ok((dec, exponent))
 }
 

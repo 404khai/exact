@@ -27,6 +27,7 @@ const PERCENT: &str = r#"{"style":"percent"}"#;
 const SHORT: &str = r#"{"notation":"compact"}"#;
 const LONG: &str = r#"{"notation":"compact","compactDisplay":"long"}"#;
 const USD: &str = r#"{"style":"currency","currency":"USD"}"#;
+const USD_STRIP: &str = r#"{"style":"currency","currency":"USD","roundingMode":"floor","trailingZeroDisplay":"stripIfInteger"}"#;
 const USD_CODE: &str = r#"{"style":"currency","currency":"USD","currencyDisplay":"code"}"#;
 const EUR: &str = r#"{"style":"currency","currency":"EUR"}"#;
 const USD_SHORT: &str = r#"{"style":"currency","notation":"compact","currency":"USD"}"#;
@@ -146,6 +147,14 @@ fn number_format_to_parts_preserves_locale_and_style() {
             "0.825",
             "$0.82",
             "currency:$|integer:0|decimal:.|fraction:82",
+        ),
+        ("en-US", USD_STRIP, "2.009", "$2", "currency:$|integer:2"),
+        (
+            "en-US",
+            USD_STRIP,
+            "2.509",
+            "$2.50",
+            "currency:$|integer:2|decimal:.|fraction:50",
         ),
         (
             "en-US",
