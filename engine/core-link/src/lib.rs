@@ -708,7 +708,7 @@ fn emit_for_with_sites(
     let edges: Vec<_> = edges.into_iter().collect();
     let clipboard = native::clipboard_admission_link(p);
     use exact_core_plan as plan;
-    use exact_plan::EventKind::{Scroll, Scrollend};
+    use exact_plan::EventKind::{Scroll, Scrolldragstart, Scrollend};
     let mut property_mask = layout_mask
         | (choices & DISPLAY_CHOICES)
         | providers
@@ -728,7 +728,7 @@ fn emit_for_with_sites(
         plan::SCROLL_ACTIONS,
         p.handlers
             .iter()
-            .any(|h| matches!(h.event, Scroll | Scrollend)),
+            .any(|h| matches!(h.event, Scroll | Scrollend | Scrolldragstart)),
     );
     select(plan::DELIVERED, delivers);
     select(plan::PAINT_ORDER, plan::needs_paint_order(used));
