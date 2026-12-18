@@ -8,7 +8,7 @@ use exact_js_api::RuntimeFault;
 use exact_js_intl_catalogue::{
     CurrencyDisplay, DateTimeOptions, IntlCatalogue, ListKind, ListWidth, NumberNotation,
     NumberOptions, NumberStyle, PluralKind, RelativeNumeric, RelativeUnit, RelativeWidth,
-    StyleLength, TrailingZeroDisplay,
+    RoundingMode, StyleLength, TrailingZeroDisplay,
 };
 use ibex_value::Value as JsValue;
 use ibex_vm::array::{array_get, array_len};
@@ -319,6 +319,12 @@ fn parse_number_options(vm: &mut Vm, r_opts: usize) -> Result<NumberOptions, JsV
             );
         }
     }
+    let rounding_mode = match read_opt_str(vm, vm.root_at(r_opts), "roundingMode")?.as_deref() {
+        None => RoundingMode::default(),
+        Some(name) => RoundingMode::from_name(name).ok_or_else(|| {
+            vm.make_range_error(&format!("unsupported NumberFormat roundingMode: {name}"))
+        })?,
+    };
     let trailing_zero_display =
         match read_opt_str(vm, vm.root_at(r_opts), "trailingZeroDisplay")?.as_deref() {
             None | Some("auto") => TrailingZeroDisplay::Auto,
@@ -335,6 +341,7 @@ fn parse_number_options(vm: &mut Vm, r_opts: usize) -> Result<NumberOptions, JsV
         use_grouping: read_opt_bool(vm, vm.root_at(r_opts), "useGrouping")?.unwrap_or(true),
         min_fraction_digits,
         max_fraction_digits,
+        rounding_mode,
         trailing_zero_display,
     })
 }
