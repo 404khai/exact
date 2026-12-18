@@ -93,7 +93,7 @@ export function androidToolchainEnv(env = process.env, platform = process.platfo
   for (const tool of [cc, linker]) if (!existsSync(tool)) throw new Error(`the NDK at ${ndk} has no ${basename(tool)}`);
   // The pinned bundle is named only against a developer's HERMES_LEAN_SYS_DIR: hermes-lean-sys checks a bundle it finds
   // itself against the pin's digest, and takes a named one as it is.
-  const key = target.replaceAll('-', '_'), local = target === ANDROID_TARGET ? hermesAndroidBundle() : null;
+  const key = target.replaceAll('-', '_'), local = hermesAndroidBundle(target);
   const hermes = env[`HERMES_LEAN_SYS_DIR_${key}`] || local || (env.HERMES_LEAN_SYS_DIR === undefined ? null : androidHermesDir(env, local, target));
   return { ...cargoEnvironment(env), ANDROID_NDK_HOME: ndk, [`CARGO_TARGET_${key.toUpperCase()}_LINKER`]: linker, [`CC_${key}`]: cc,
     [`CXX_${key}`]: resolve(bin, `${clang}${API}-clang++${script}`), [`AR_${key}`]: resolve(bin, `llvm-ar${exe}`),
@@ -102,11 +102,12 @@ export function androidToolchainEnv(env = process.env, platform = process.platfo
 }
 
 /** A TypeScript data module's lean Hermes VM, for the target only (the host keeps its pinned one): the bundle
- * HERMES_LEAN_SYS_DIR_<target> names, else the arm64 one `hermes-android.mjs` installed, else the pinned
- * release's when it is installed (null when it is not). The pinned one is looked for without HERMES_LEAN_SYS_DIR, a
- * host bundle a developer names, which would otherwise answer for Android too. */
-export function androidHermesDir(env = process.env, local = hermesAndroidBundle(), target = ANDROID_TARGET) {
-  const named = env[`HERMES_LEAN_SYS_DIR_${target.replaceAll('-', '_')}`] ?? (target === ANDROID_TARGET ? local : null);
+ * HERMES_LEAN_SYS_DIR_<target> names, else the one `hermes-android.mjs` installed for that target (arm64's, when no
+ * bundle is passed), else the pinned release's when it is installed (null when it is not). The pinned one is looked
+ * for without HERMES_LEAN_SYS_DIR, a host bundle a developer names, which would otherwise answer for Android too. */
+export function androidHermesDir(env = process.env, local, target = ANDROID_TARGET) {
+  const installed = local === undefined ? hermesAndroidBundle(target) : (target === ANDROID_TARGET ? local : null);
+  const named = env[`HERMES_LEAN_SYS_DIR_${target.replaceAll('-', '_')}`] ?? installed;
   if (named) return named;
   const { HERMES_LEAN_SYS_DIR, ...unhosted } = env;
   try {

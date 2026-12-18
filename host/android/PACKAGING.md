@@ -54,8 +54,11 @@ first. Each ABI gets its own app library, GPU modules and sound arm, with 16 KB 
 need a Hermes bundle for each selected ABI. The pinned v6 release supplies Android arm64 only (Rust-data apps
 need no Hermes bundle). For other ABIs, set `HERMES_LEAN_SYS_DIR_<target>` (for example
 `HERMES_LEAN_SYS_DIR_x86_64_linux_android` or `HERMES_LEAN_SYS_DIR_armv7_linux_androideabi`) to a complete
-Android bundle. The resolver validates its receipt, ICU archives and filters, and bytecode version against the
-pinned host compiler. An arm64 or host bundle cannot substitute for it.
+Android bundle. `bun scripts/hermes-android.mjs build --target armv7-linux-androideabi` builds one from an Ibex
+checkout whose release script has that target, installs it under `~/.cache/exact/hermes-android/<target>/`, and
+the Android build then uses it for `armeabi-v7a` without the variable. The resolver validates its receipt, ICU
+archives and filters, and bytecode version against the pinned host compiler. An arm64 or host bundle cannot
+substitute for it.
 
 The build:
 
