@@ -522,10 +522,7 @@ impl Selected {
         registry: &mut String,
     ) {
         if self.wall_clock || self.is_dynamic_core() || archive.is_some_and(|a| a.wall_clock) {
-            let owner = if worker { "worker" } else { "session" };
-            let entry = format!("exact_{owner}_refresh_wall_clock");
-            *header += &format!("bool {entry}(void *);\n");
-            *registry += &format!("let refreshSessionWallClock = {entry}\n");
+            link_wall_clock(header, registry, worker, false);
             *registry += include_str!("../../../swift/WallClock.swift");
         }
     }
@@ -688,6 +685,18 @@ fn admit(_development: bool, catalogue: &str, piece: &str) -> Result<(&'static s
     })
 }
 
+/// Bind the wall clock refresh entry to the object that owns this session's engine.
+pub fn link_wall_clock(header: &mut String, swift: &mut String, worker: bool, origin: bool) {
+    let owner = match (origin, worker) {
+        (true, _) => "origin_view",
+        (_, true) => "worker",
+        _ => "session",
+    };
+    let entry = format!("exact_{owner}_refresh_wall_clock");
+    *header += &format!("bool {entry}(void *);\n");
+    *swift += &format!("let refreshSessionWallClock = {entry}\n");
+}
+
 /// The directory, under a product's own, that its session archive is built in, and the
 /// cfg that selects the core in it. No catalogue recipe has either.
 const DIRECTORY: &str = "rust-core";
@@ -784,53 +793,37 @@ fn recipe_for_plan(directory: &str, plan: &CoreArchivePlan, links: Option<&str>)
     let piece = plan.piece.as_str();
     let mut args = core_archive_args(directory, target, piece);
     let mut features = Vec::new();
-    if plan.tier2 {
-        let name = if plan.tier2_stress_lab {
-            "tier2-stress-lab"
-        } else {
-            "tier2-text"
-        };
-        features.push(if piece == "session" {
+    let session_feature = |name: &str| {
+        if piece == "session" {
             name.to_owned()
         } else {
             format!("exact-apple-session/{name}")
-        });
+        }
+    };
+    if plan.tier2 {
+        features.push(session_feature(if plan.tier2_stress_lab {
+            "tier2-stress-lab"
+        } else {
+            "tier2-text"
+        }));
     }
     if plan.gestures {
-        features.push(if piece == "session" {
-            "gestures".to_owned()
-        } else {
-            "exact-apple-session/gestures".to_owned()
-        });
+        features.push(session_feature("gestures"));
     }
-    if plan.app_modules || plan.app_module_views {
-        let feature = if plan.app_modules {
-            "app-modules"
-        } else {
-            "app-module-views"
-        };
-        features.push(if piece == "session" {
-            feature.to_owned()
-        } else {
-            format!("exact-apple-session/{feature}")
-        });
+    if plan.app_modules {
+        features.push(session_feature("app-modules"));
+    } else if plan.app_module_views {
+        features.push(session_feature("app-module-views"));
     }
     if plan.ibex_carrier {
-        features.push(if piece == "session" {
-            "ibex-carrier".to_owned()
-        } else {
-            "exact-apple-session/ibex-carrier".to_owned()
-        });
+        features.push(session_feature("ibex-carrier"));
     }
     if plan.clipboard_writer {
-        features.push(
-            if matches!(piece, "session" | "inputs" | "shown") {
-                "clipboard-writer"
-            } else {
-                "exact-apple-session/clipboard-writer"
-            }
-            .to_owned(),
-        );
+        features.push(if matches!(piece, "inputs" | "shown") {
+            "clipboard-writer".to_owned()
+        } else {
+            session_feature("clipboard-writer")
+        });
     }
     if plan.worker_haptics {
         features.push("worker-haptics".to_owned());
@@ -847,25 +840,22 @@ fn recipe_for_plan(directory: &str, plan: &CoreArchivePlan, links: Option<&str>)
         ]);
     }
     catalogue_flags(&mut flags, catalogue, plan.images);
-    if plan.worlds {
-        flags.extend(["--cfg", "exact_apple_world"]);
-    }
-    if plan.tier2 {
-        flags.extend(["--cfg", TIER2_TEXT]);
-    }
-    if plan.switch_control {
-        flags.extend(["--cfg", "exact_switch_control"]);
-    }
-    // AppKit module packs can reuse an archive across plans. Its settings
-    // callbacks must still match Links.swift when there is no links file.
-    if plan.root_settings {
-        flags.extend(["--cfg", "exact_root_settings"]);
+    // AppKit module packs need these callbacks even without a per-plan links file.
+    for (enabled, flag) in [
+        (plan.worlds, "exact_apple_world"),
+        (plan.tier2, TIER2_TEXT),
+        (plan.switch_control, "exact_switch_control"),
+        (plan.root_settings, "exact_root_settings"),
+        (plan.wall_clock, "exact_wall_clock"),
+    ] {
+        if enabled {
+            flags.extend(["--cfg", flag]);
+        }
     }
     if let Some(links) = links {
         flags.extend(["--cfg", SELECTS]);
         for (enabled, flag) in [
             (plan.button_metrics, "exact_button_metrics"),
-            (plan.wall_clock, "exact_wall_clock"),
             (plan.select_control, "exact_select_control"),
             (plan.key_routes, "exact_key_routes"),
             (plan.bar_menus, "exact_bar_menus"),
@@ -912,6 +902,7 @@ fn dynamic_recipe(
         "exact_bar_menus",
         "exact_arrangement",
         "exact_date_input",
+        "exact_wall_clock",
     ] {
         flags.extend(["--cfg", cfg]);
     }
@@ -922,7 +913,7 @@ fn dynamic_recipe(
         }
         flags.extend(["--cfg", "exact_file_input"]);
         flags.extend(["--cfg", "exact_switch_control"]);
-        flags.extend(["--cfg", "exact_select_control", "--cfg", "exact_wall_clock"]);
+        flags.extend(["--cfg", "exact_select_control"]);
     }
     catalogue_flags(&mut flags, catalogue, catalogue.ends_with("-images"));
     for &cfg in extra_cfgs {
