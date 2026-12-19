@@ -168,12 +168,6 @@ fn main() {
     let schema = "../../plan/tables/format.json";
     println!("cargo:rerun-if-changed={schema}");
     let mut format: Value = serde_json::from_slice(&fs::read(schema).unwrap()).unwrap();
-    if env::var_os("CARGO_CFG_EXACT_LITERAL_TIMERS").is_some() {
-        format["tables"]
-            .as_array_mut()
-            .unwrap()
-            .retain(|t| t["timer_extension"] != true);
-    }
     assert_eq!(format["formatVersion"], 7);
     let mut out = format!("pub const KERNEL_DIGEST: u64 = {SCHEMA_DIGEST};\n");
     // Only names are needed at admission. The links already carry each column's values.
@@ -273,7 +267,10 @@ fn main() {
         "STYLES",
         StyleId::ALL.map(|v| (v as u16, v.name())),
     );
-    let tables = rows(&format["tables"]);
+    let tables = format["tables"].as_array_mut().unwrap();
+    if env::var_os("CARGO_CFG_EXACT_LITERAL_TIMERS").is_some() {
+        tables.retain(|t| t["timer_extension"] != true);
+    }
     writeln!(
         out,
         "pub fn section_counts(p: &Plan) -> [(&'static str, usize); {}] {{ [",
@@ -281,7 +278,7 @@ fn main() {
     )
     .unwrap();
     let mut page_tables = Vec::new();
-    for row in tables {
+    for row in tables.iter() {
         let name = row["name"].as_str().unwrap();
         let key = format!("table.{name}");
         writeln!(out, "({key:?}, p.{name}.len()),").unwrap();
