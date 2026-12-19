@@ -34,33 +34,7 @@ impl Lowerer<'_> {
                 self.b.change_task(action)
             } else if t.kind == TaskKind::Frame {
                 self.b.frame_timer(action)
-            } else if !matches!(t.timer.0, Expr::Number(..)) {
-                // @ref LLP 1092 D8 — a computed `after` delay belongs to a
-                // task that arms and re-arms: it is read then, never while armed.
-                if t.kind != TaskKind::After {
-                    return Err(err_one(
-                        "lower-timer-literal",
-                        "`every` needs a literal number of milliseconds (`every(1000, …)`). A repeated wake at a value that changes has no rule for the interval it is already running: use a gated `after(expr, action)` per pass, or `every(frame, check)` and compare `performanceNow()`",
-                        t.timer.2,
-                    ));
-                }
-                if t.gate.is_none() && t.key.is_none() {
-                    return Err(err_one(
-                        "lower-timer-computed",
-                        format!(
-                            "`after` reads its delay from an expression only on a task that arms: give `task {}` a `when` or a `key=`, so the delay is read when it arms and when the key changes. A `mount` task arms once at boot, so write a literal (`after(1000, …)`)"
-                        , t.name),
-                        t.timer.2,
-                    ));
-                }
-                let delay = self.expr_code(&t.timer.0, scope, 0).map_err(|e| vec![e])?;
-                let id = self.b.timer(0, action, true);
-                self.b.set_timer_delay(id, delay);
-                id
-            } else {
-                let Expr::Number(ms, _) = &t.timer.0 else {
-                    unreachable!("the computed delay is lowered above")
-                };
+            } else if let Expr::Number(ms, _) = &t.timer.0 {
                 if !(ms.is_finite() && ms.fract() == 0.0 && *ms >= 1.0 && *ms <= u32::MAX as f64) {
                     // A timer is due when the clock passes it, so 0 would be due
                     // in the commit that armed it; the web's `setTimeout(f, 0)`
@@ -79,6 +53,26 @@ impl Lowerer<'_> {
                     ));
                 }
                 self.b.timer(*ms as u32, action, t.kind == TaskKind::After)
+            } else {
+                if t.kind != TaskKind::After {
+                    return Err(err_one(
+                        "lower-timer-literal",
+                        "`every` needs a literal interval such as `every(1000, …)`. For a delay that changes between attempts, use `after(delay, action)` on a task keyed by the attempt.",
+                        t.timer.0.span(),
+                    ));
+                }
+                if t.gate.is_none() && t.key.is_none() {
+                    return Err(err_one(
+                        "lower-timer-computed",
+                        format!(
+                            "Give `task {}` a `when` or `key=` to read the delay when it arms. For a mount task, write a literal such as `after(1000, …)`.",
+                            t.name
+                        ),
+                        t.timer.0.span(),
+                    ));
+                }
+                let delay = self.expr_code(&t.timer.0, scope, 0).map_err(|e| vec![e])?;
+                self.b.computed_after(delay, action)
             };
             let mut wait = 0;
             let mut maximum = 0;

@@ -71,19 +71,23 @@ test "a countdown ends at zero"
 
 Deferrable work: `every(5000, tick, wait=scrollend, max=1000)` or `after(800, save, wait=idle)`. `wait=frame` joins the next frame; `wait=update` joins existing frame demand. To coalesce wakes, `tolerance=500` instead of `wait=`. [Options](../reference.md#timer-options).
 
-A delay that changes is one task, not a ladder: on a task that declares `when` or `key=`, `after(expr, action)` reads the expression when the task arms and when its key changes, never while it is armed. A delay the bounds refuse (not a whole number of milliseconds from 1 to 4,294,967,295) refuses the commit that would arm it. `every`, `mount` and `wait=` keep literal intervals.
+## Retry with a changing delay
+
+On a task with `when` or `key=`, `after(expr, action)` reads the delay when the gate opens and when the key changes while the gate is open. Changing the delay alone leaves a pending deadline in place.
 
 ```contract
-component Retrying
+component Retrying:
   state attempt = 0
   state delayMs = 250
-  action reconnect
+  action reconnect:
     attempt = attempt + 1
     delayMs = min(delayMs * 2, 5000)
-  task sseRetry when attempt < 5 key=attempt
+  task retry when attempt < 5 key=attempt:
     after(delayMs, reconnect)
-  view
-    text `retrying in ${delayMs} ms`
+  view:
+    text attempt.toString()
 ```
 
-That one task replaces `after(250, …)`, `after(500, …)`, `after(1000, …)` and so on gated on the attempt. The delay is read when the task arms and when its key changes, so a value the action sets before the key changes is the one it arms with. A delay that reads `performanceNow()` is refused (`analyze-task-delay-clock`): a task measures from the commit that armed it.
+The first attempt runs after 250 ms. The key and delay change together, so the second attempt runs 500 ms later. The fifth attempt closes the gate.
+
+Use a whole number of milliseconds from 1 to 4,294,967,295. An invalid delay refuses the turn that would arm the task. The delay cannot read `performanceNow()`. Use literal intervals for `every` and `mount`. Static web builds require literal delays too.

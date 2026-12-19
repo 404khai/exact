@@ -1,26 +1,13 @@
-//! @ref LLP 1092 D8 — `after(expr, action)` on a gated or keyed task: the
-//! delay is read when the task arms and when its key changes, so one task
-//! replaces the ladder of literal timers a bounded backoff needs today.
+//! Compare a keyed retry with the same deadlines expressed as literal tasks.
 
-use crate::exact_runner::{DataError, DataSource, Kernel, Runner};
+use crate::exact_runner::{Kernel, Runner, Value};
 use exact_plan::Plan;
 
-struct NoData;
-impl DataSource for NoData {
-    fn query(
-        &mut self,
-        source: &str,
-        _: &[exact_plan::Value],
-    ) -> Result<exact_plan::Value, DataError> {
-        Err(DataError::UnknownSource(source.into()))
-    }
-}
-
-fn boot(source: &str) -> Runner<NoData> {
+fn boot(source: &str) -> Runner {
     let plan = contract::compile(source).unwrap();
     Runner::boot(
         Plan::decode(&plan.encode()).unwrap(),
-        NoData,
+        (),
         Kernel::with_monospace(),
         Default::default(),
         "/",
@@ -63,59 +50,65 @@ const COMPUTED: &str = "component App
     text log testId=\"log\"
 ";
 
-/// The sugar keeps the ladder's timeline: the second form arms at exactly the
-/// deadlines the five literal tasks do, and fires the same count.
 #[test]
 fn a_computed_delay_arms_at_the_deadlines_the_literal_ladder_does() {
     let mut ladder = boot(LADDER);
     let mut computed = boot(COMPUTED);
-    let mut deadlines = Vec::new();
-    for _ in 0..5 {
-        assert_eq!(computed.timer_due_ms(), ladder.timer_due_ms());
-        deadlines.push(computed.timer_due_ms().unwrap());
-        ladder.advance(ladder.timer_due_ms().unwrap()).unwrap();
-        computed.advance(computed.timer_due_ms().unwrap()).unwrap();
+    for deadline in [250.0, 750.0, 1750.0, 3750.0, 8750.0] {
+        assert_eq!(computed.timer_due_ms(), Some(deadline));
+        assert_eq!(ladder.timer_due_ms(), Some(deadline));
+        ladder.advance(deadline).unwrap();
+        computed.advance(deadline).unwrap();
     }
-    assert_eq!(deadlines, vec![250.0, 750.0, 1750.0, 3750.0, 8750.0]);
-    assert_eq!(ladder.timer_due_ms(), None);
-    assert_eq!(computed.timer_due_ms(), None);
+    for runner in [ladder, computed] {
+        assert_eq!(runner.timer_due_ms(), None);
+        assert_eq!(runner.slot("log"), Some(&Value::str("0,1,2,3,4,")));
+    }
 }
 
 #[test]
-fn the_computed_delay_is_one_plan_row_read_when_the_task_arms() {
+fn only_the_computed_task_uses_the_delay_table() {
     let plan = contract::compile(COMPUTED).unwrap();
     assert_eq!(plan.timers.len(), 1);
-    assert!(plan.timers[0].computed_delay);
+    assert_eq!(plan.timer_delays.len(), 1);
+    assert_eq!(plan.timer_delays[0].timer.0, 0);
     assert_eq!(plan.timers[0].interval_ms, 0);
     assert!(plan.timers[0].once && plan.timers[0].keyed);
     let ladder = contract::compile(LADDER).unwrap();
     assert_eq!(ladder.timers.len(), 5);
-    assert!(ladder.timers.iter().all(|t| !t.computed_delay));
+    assert!(ladder.timer_delays.is_empty());
 }
 
 #[test]
 fn a_computed_delay_that_reads_the_clock_is_refused() {
-    let error = contract::compile(
-        "component App
+    for (input, via) in [
+        ("performanceNow()", ""),
+        ("later()", " through `fn later`"),
+        ("delayMs", " through `delayMs`"),
+    ] {
+        let error = contract::compile(&format!(
+            "fn later() -> number = performanceNow()
+component App:
   state attempt = 0
-  derive delayMs = performanceNow()
-  action reconnect
+  derive delayMs = later()
+  action reconnect:
     attempt = attempt + 1
-  task retry when attempt < 5 key=attempt
-    after(delayMs, reconnect)
-  view
+  task retry when attempt < 5 key=attempt:
+    after({input}, reconnect)
+  view:
     text attempt.toString()
 ",
-    )
-    .unwrap_err();
-    assert_eq!(error.id, "analyze-task-delay-clock");
-    assert!(
-        error.message.starts_with(
-            "`task retry`'s computed `after` delay reads `performanceNow()` through `delayMs`"
-        ),
-        "{}",
-        error.message
-    );
+        ))
+        .unwrap_err();
+        assert_eq!(error.id, "analyze-task-delay-clock");
+        assert!(
+            error
+                .message
+                .contains(&format!("reads `performanceNow()`{via}.")),
+            "{}",
+            error.message
+        );
+    }
 }
 
 #[test]
@@ -135,4 +128,32 @@ fn a_computed_delay_that_is_not_a_number_is_refused() {
     .unwrap_err();
     assert_eq!(error.id, "type-timer");
     assert_eq!(error.message, "a task needs a number of milliseconds");
+}
+
+#[test]
+fn computed_delay_requires_a_gated_or_keyed_one_shot_on_decode() {
+    use exact_plan::{table_id, PlanError};
+    let plan = contract::compile(COMPUTED).unwrap();
+    assert!(matches!(
+        Plan::decode_admitted::<{ table_id::BASE_MASK }>(&plan.encode()),
+        Err(PlanError::UnadmittedTable {
+            id: table_id::TIMER_DELAYS,
+            ..
+        })
+    ));
+    let reject = |change: fn(&mut Plan)| {
+        let mut invalid = plan.clone();
+        change(&mut invalid);
+        assert_eq!(
+            Plan::decode(&invalid.encode()),
+            Err(PlanError::TimerDelay { timer: 0 })
+        );
+    };
+    reject(|p| p.timers[0].once = false);
+    reject(|p| {
+        p.timers[0].gated = false;
+        p.timers[0].keyed = false;
+    });
+    reject(|p| p.timers[0].interval_ms = 1);
+    reject(|p| p.timer_delays.push(p.timer_delays[0].clone()));
 }

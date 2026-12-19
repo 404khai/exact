@@ -164,11 +164,12 @@ impl PlanBuilder {
         if let Some(code) = self.bodies.get(&bytes) {
             return *code;
         }
+        let pool = self.plan.code_mut();
         let code = Code {
-            offset: self.plan.code.len() as u32,
+            offset: pool.len() as u32,
             len: bytes.len() as u32,
         };
-        self.plan.code.to_mut().extend_from_slice(&bytes);
+        pool.extend_from_slice(&bytes);
         self.bodies.insert(bytes, code);
         code
     }
@@ -851,6 +852,13 @@ impl PlanBuilder {
         self.plan.mutations[mutation.0 as usize].then = Some(action);
     }
 
+    /// Bind the private action that receives this send's failure.
+    pub fn set_mutation_failure(&mut self, mutation: MutationsId, action: ActionsId) {
+        self.plan
+            .mutation_failures
+            .push(MutationFailuresRow { mutation, action });
+    }
+
     /// `mutation … queue` (LLP 1092 D1), whose sends wait their turn, or
     /// `mutation … parallel` (LLP 1161.000 D1), whose sends run together.
     pub fn set_mutation_mode(&mut self, mutation: MutationsId, mode: MutationMode) {
@@ -1064,14 +1072,12 @@ impl PlanBuilder {
         ActionsId(self.plan.actions.len() as u32 - 1)
     }
 
-    /// A timer that dispatches `action` at boot+`interval_ms`, then every
-    /// `interval_ms` — or, when `once`, never again.
+    /// Dispatch `action` after a fixed interval and repeat unless `once` is set.
     pub fn timer(&mut self, interval_ms: u32, action: ActionsId, once: bool) -> TimersId {
         self.timer_row(interval_ms, action, once, false)
     }
 
-    /// A frame task (LLP 1073): dispatches `action` once per presented
-    /// frame, or per virtual frame on a seek.
+    /// Dispatch once per presented or virtual frame (LLP 1073).
     pub fn frame_timer(&mut self, action: ActionsId) -> TimersId {
         self.timer_row(0, action, false, true)
     }
@@ -1106,8 +1112,6 @@ impl PlanBuilder {
             gate: always,
             keyed: false,
             key: always,
-            computed_delay: false,
-            delay: always,
         });
         TimersId(self.plan.timers.len() as u32 - 1)
     }
@@ -1129,8 +1133,7 @@ impl PlanBuilder {
         self.plan.timers[timer.0 as usize].name = self.str(name);
     }
 
-    /// `task … when gate key=key` (LLP 1092 D7, D9): the gate and the key as
-    /// plan code; `None` keeps the task ungated or unkeyed.
+    /// Omit the gate or key to leave that input unset (LLP 1092 D7, D9).
     pub fn set_timer_gate(&mut self, timer: TimersId, gate: Option<Code>, key: Option<Code>) {
         let row = &mut self.plan.timers[timer.0 as usize];
         if let Some(gate) = gate {
@@ -1143,17 +1146,14 @@ impl PlanBuilder {
         }
     }
 
-    /// `after(expr, action)` on a gated or keyed task (LLP 1092 D8): the delay
-    /// as plan code, read when the task arms and when its key changes.
-    pub fn set_timer_delay(&mut self, timer: TimersId, delay: Code) {
-        let row = &mut self.plan.timers[timer.0 as usize];
-        row.computed_delay = true;
-        row.interval_ms = 0;
-        row.delay = delay;
+    /// The delay of a gated or keyed one-shot, evaluated when the task arms.
+    pub fn computed_after(&mut self, delay: Code, action: ActionsId) -> TimersId {
+        let timer = self.timer(0, action, true);
+        self.plan.timer_delays.push(TimerDelaysRow { timer, delay });
+        timer
     }
 
-    /// A `sequence` (LLP 1125 D2): its gate, key and `play` arguments as
-    /// plan code, and its `ended=` action.
+    /// A sequence with its gate, key, playback arguments and end action (LLP 1125 D2).
     pub fn sequence(&mut self, row: SequencesRow) -> SequencesId {
         self.plan.sequences.push(row);
         SequencesId(self.plan.sequences.len() as u32 - 1)

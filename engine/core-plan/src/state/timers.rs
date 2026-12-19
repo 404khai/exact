@@ -45,8 +45,7 @@ pub(super) fn virtual_frame(base: f64, k: u64) -> f64 {
 pub(super) struct TimerSlot {
     gate: Vec<Step>,
     key: Vec<Step>,
-    /// A computed `after` delay (LLP 1092 D8), read when the timer arms or its key changes.
-    delay: Vec<Step>,
+    delay: Option<Box<[Step]>>,
     pub(super) armed: bool,
     pub(super) current_key: Option<TimerKey>,
     pub(super) next_ms: f64,
@@ -81,17 +80,12 @@ pub(super) fn init<const DATA: bool>(
     let mut slots = Vec::with_capacity(p.timers.len());
     for row in &p.timers {
         let gate = if row.gated {
-            lower(p.code(row.gate))?
+            lower(&p.code_at(row.gate))?
         } else {
             Vec::new()
         };
         let key = if row.keyed {
-            lower(p.code(row.key))?
-        } else {
-            Vec::new()
-        };
-        let delay = if row.computed_delay {
-            lower(p.code(row.delay))?
+            lower(&p.code_at(row.key))?
         } else {
             Vec::new()
         };
@@ -99,7 +93,7 @@ pub(super) fn init<const DATA: bool>(
         slots.push(TimerSlot {
             gate,
             key,
-            delay,
+            delay: None,
             armed: immediate,
             current_key: None,
             next_ms: if immediate {
@@ -115,6 +109,9 @@ pub(super) fn init<const DATA: bool>(
             frame_k: 1,
             rearmed_live: false,
         });
+    }
+    for row in &p.timer_delays {
+        slots[row.timer.0 as usize].delay = Some(lower(&p.code_at(row.delay))?.into_boxed_slice());
     }
     state.timers = slots;
     let changes = BTreeMap::new();
@@ -165,21 +162,6 @@ pub(super) fn gate_step<const DATA: bool>(
             None
         };
         if slot.armed != on || slot.current_key != key {
-            // @ref LLP 1092 D8 — a computed delay is read when the timer arms
-            // and when its key changes, never while it is armed. A value the
-            // bounds refuse refuses the commit that would arm it.
-            let delay = if on && row.computed_delay {
-                let value = run(&slot.delay, p, &mut scope).map_err(ActionError::Trap)?;
-                let Value::Number(ms) = value else {
-                    return Err(ActionError::TaskInterval);
-                };
-                if !(ms.is_finite() && ms.fract() == 0.0 && ms >= 1.0 && ms <= u32::MAX as f64) {
-                    return Err(ActionError::TaskInterval);
-                }
-                Some(ms)
-            } else {
-                None
-            };
             updates.push(TimerUpdate {
                 index: i,
                 armed: on,
@@ -190,7 +172,14 @@ pub(super) fn gate_step<const DATA: bool>(
                     state.change_key.unwrap_or(now_ms)
                 } else if row.frame {
                     virtual_frame(now_ms, 1)
-                } else if let Some(ms) = delay {
+                } else if let Some(delay) = &slot.delay {
+                    let Value::Number(ms) = run(delay, p, &mut scope).map_err(ActionError::Trap)?
+                    else {
+                        return Err(ActionError::TaskInterval);
+                    };
+                    if ms < 1.0 || ms != ms as u32 as f64 {
+                        return Err(ActionError::TaskInterval);
+                    }
                     now_ms + ms
                 } else {
                     now_ms + row_interval(row)
@@ -337,301 +326,4 @@ pub(super) fn reschedule_live(
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::{boot_linked, Constraints, PlanRef, DYNAMIC};
-
-    #[test]
-    fn frame_timer_uses_frame_interval_across_init_gate_step_and_live_reschedule() {
-        let compiled = contract::compile(
-            r#"component App
-  state ticks = 0
-  state active = false
-  action tick
-    ticks = ticks + 1
-  action enable
-    active = true
-  task pulse mount
-    every(100, tick)
-  task gated when active
-    every(100, tick)
-  view
-    text `${ticks.toString()}`
-"#,
-        )
-        .unwrap();
-        let plan = Plan::decode(&compiled.encode()).unwrap();
-        let start_ms = 1_000.0;
-        let mut session = boot_linked::<true, { u32::MAX }>(
-            &plan,
-            1,
-            Constraints::new(320, 240),
-            "/",
-            start_ms,
-            DYNAMIC,
-        )
-        .unwrap();
-
-        // Frame-timer plan admission is gated separately; rewrite the booted rows to `every(frame)`
-        // (`frame = true`, `interval_ms = 0`) to exercise `init`, `gate_step`, `step`, and
-        // `reschedule_live_due` directly.
-        {
-            let p = PlanRef::make_mut(&mut session.plan);
-            for row in &mut p.timers {
-                row.frame = true;
-                row.interval_ms = 0;
-            }
-        }
-        {
-            let p = session.plan.clone();
-            let state = session.state.as_mut().unwrap();
-            let questions = BTreeMap::new();
-            init::<true>(&p, exact_core_eval::lower, state, &questions).unwrap();
-            assert!((state.timers[0].next_ms - (start_ms + FRAME_MS)).abs() < 1e-9);
-            assert!(!state.timers[1].armed);
-        }
-
-        let enable = session
-            .plan
-            .actions
-            .iter()
-            .position(|a| session.plan.str(a.name) == "enable")
-            .unwrap();
-        session.advance(5.0).unwrap();
-        session
-            .invoke(
-                exact_plan::ActionsId(enable as u32),
-                &[],
-                Context::default(),
-                |_, _| Ok(()),
-            )
-            .unwrap();
-        {
-            let state = session.state.as_ref().unwrap();
-            assert!(state.timers[1].armed);
-            assert!((state.timers[1].next_ms - (start_ms + 5.0 + FRAME_MS)).abs() < 1e-9);
-        }
-
-        let nominal = session.state.as_ref().unwrap().timers[0].next_ms;
-        session.advance(FRAME_MS).unwrap();
-        step(&mut session, 0, true, nominal).unwrap();
-        let after_step = session.state.as_ref().unwrap().timers[0].next_ms;
-        assert!(
-            (after_step - (nominal + FRAME_MS)).abs() < 1e-9,
-            "after_step={after_step}, expected={}",
-            nominal + FRAME_MS
-        );
-
-        let done = nominal + FRAME_MS * 1.5;
-        session.reschedule_live_due(crate::Due::Timer(0), nominal, done, nominal);
-        let state = session.state.as_ref().unwrap();
-        let rescheduled = state.timers[0].next_ms;
-        assert!(
-            (rescheduled - (nominal + 2.0 * FRAME_MS)).abs() < 1e-9,
-            "rescheduled={rescheduled}, expected={}",
-            nominal + 2.0 * FRAME_MS
-        );
-        assert_eq!(
-            due(&state.timers[..1], &session.plan, false),
-            Some((rescheduled, 0))
-        );
-    }
-
-    #[test]
-    fn virtual_frame_hits_exact_100ms_and_1000ms_boundaries_matching_lean() {
-        // Lean `virtualFrame base k = base + k * 1000 / 60`: 6 virtual frames land at exact
-        // `base + 100.0 ms` and 60 virtual frames land at exact `base + 1000.0 ms`, with zero
-        // accumulated drift unlike repeated `+= 1000.0 / 60.0` (`LLP 1258.003` D3).
-        assert_eq!(virtual_frame(0.0, 6), 100.0);
-        assert_eq!(virtual_frame(0.0, 60), 1000.0);
-        assert_eq!(virtual_frame(125.0, 6), 225.0);
-        assert_eq!(virtual_frame(125.0, 60), 1125.0);
-        assert!(virtual_frame(0.0, 1) > 16.666 && virtual_frame(0.0, 1) < 16.667);
-
-        // `every(frame)` shares the exact `100.0 ms` boundary with `after(100, stop)`, ordered
-        // by declaration order (`frame` at index 0 fires its 6th tick before `stop` at index 1
-        // closes its gate; matching `semantics/corpus/timers/frame-and-after.contract`).
-        let compiled = contract::compile(
-            r#"component App:
-  state running = true
-  state frames = 0
-  state log = ""
-  action tick:
-    frames = frames + 1
-  action stop:
-    running = false
-    log = `${frames}`
-  task f when running:
-    every(frame, tick)
-  task cutoff mount:
-    after(100, stop)
-  view:
-    text `${frames}:${log}` testId="out"
-"#,
-        )
-        .unwrap();
-        let plan = Plan::decode(&compiled.encode()).unwrap();
-        let mut session = boot_linked::<true, { u32::MAX }>(
-            &plan,
-            1,
-            Constraints::new(320, 240),
-            "/",
-            0.0,
-            DYNAMIC,
-        )
-        .unwrap();
-        let target = 250.0;
-        while let Some((at, _)) = session.due().filter(|(at, _)| *at <= target) {
-            let delta = (at - session.now()).max(0.0);
-            if delta > 0.0 {
-                session.advance(delta).unwrap();
-            }
-            session.run_due().unwrap();
-        }
-        let rem = (target - session.now()).max(0.0);
-        if rem > 0.0 {
-            session.advance(rem).unwrap();
-        }
-        assert_eq!(session.slot_by_name("frames"), Some(&Value::Number(6.0)));
-        assert_eq!(session.slot_by_name("log"), Some(&Value::str("6")));
-        assert_eq!(session.due(), None);
-    }
-
-    #[test]
-    fn reschedule_live_due_preserves_rekeyed_repeating_timer_phase() {
-        let compiled = contract::compile(
-            r#"component App
-  state phase = 0
-  action tick
-    phase = phase + 1
-  task pulse key=phase
-    every(1000, tick)
-  view
-    text `${phase.toString()}`
-"#,
-        )
-        .unwrap();
-        let plan = Plan::decode(&compiled.encode()).unwrap();
-        let mut session = boot_linked::<true, { u32::MAX }>(
-            &plan,
-            1,
-            Constraints::new(320, 240),
-            "/",
-            0.0,
-            DYNAMIC,
-        )
-        .unwrap();
-        assert_eq!(session.due(), Some((1000.0, crate::Due::Timer(0))));
-
-        // Fire the initial 1000ms deadline late at 1950ms; `tick` increments `phase`,
-        // re-keying `pulse` so its next beat must anchor at done + 1000 = 2950ms.
-        session.advance(1950.0).unwrap();
-        let _ = session.run_due_at(true, 1950.0).unwrap();
-        assert_eq!(session.due(), Some((2950.0, crate::Due::Timer(0))));
-
-        session.reschedule_live_due(crate::Due::Timer(0), 1000.0, 1950.0, 1950.0);
-        assert_eq!(
-            session.due(),
-            Some((2950.0, crate::Due::Timer(0))),
-            "re-keyed repeating timer must remain at done + interval (2950), not old phase beat_after (2000)"
-        );
-    }
-
-    /// @ref LLP 1092 D8 — `after(expr, action)` on a gated or keyed task reads
-    /// its delay when it arms and when its key changes, never while armed, and
-    /// refuses a commit whose delay is not whole milliseconds from 1 to 4,294,967,295.
-    #[test]
-    fn computed_after_delay_is_read_at_arm_and_rearm_and_refuses_a_bad_value() {
-        let compiled = contract::compile(
-            r#"component App
-  state attempt = 0
-  state delayMs = 250
-  state fired = ""
-  action tick
-    fired = `${fired}${attempt.toString()},`
-    attempt = attempt + 1
-  action slower
-    delayMs = 800
-    attempt = attempt + 1
-  action tooSoon
-    delayMs = 0
-    attempt = attempt + 1
-  task retry when attempt < 4 key=attempt
-    after(delayMs, tick)
-  view
-    text fired
-"#,
-        )
-        .unwrap();
-        let plan = Plan::decode(&compiled.encode()).unwrap();
-        assert!(plan.timers[0].computed_delay);
-        assert_eq!(plan.timers[0].interval_ms, 0);
-        let start_ms = 1_000.0;
-        let mut session = boot_linked::<true, { u32::MAX }>(
-            &plan,
-            1,
-            Constraints::new(320, 240),
-            "/",
-            start_ms,
-            DYNAMIC,
-        )
-        .unwrap();
-        assert_eq!(
-            session.due(),
-            Some((start_ms + 250.0, crate::Due::Timer(0)))
-        );
-
-        // The delay is read again on a changed key: 800 ms from this commit.
-        let slower = session
-            .plan
-            .actions
-            .iter()
-            .position(|a| session.plan.str(a.name) == "slower")
-            .unwrap();
-        session
-            .invoke(
-                exact_plan::ActionsId(slower as u32),
-                &[],
-                Context::default(),
-                |_, _| Ok(()),
-            )
-            .unwrap();
-        assert_eq!(
-            session.due(),
-            Some((start_ms + 800.0, crate::Due::Timer(0)))
-        );
-
-        // A delay the bounds refuse refuses the commit: the state and the armed
-        // deadline it would have replaced both stay as they were.
-        let too_soon = session
-            .plan
-            .actions
-            .iter()
-            .position(|a| session.plan.str(a.name) == "tooSoon")
-            .unwrap();
-        let refused = session.invoke(
-            exact_plan::ActionsId(too_soon as u32),
-            &[],
-            Context::default(),
-            |_, _| Ok(()),
-        );
-        assert!(matches!(
-            refused,
-            Err(exact_core_plan::ActionError::TaskInterval)
-        ));
-        assert_eq!(session.slot_by_name("attempt"), Some(&Value::Number(1.0)));
-        assert_eq!(
-            session.due(),
-            Some((start_ms + 800.0, crate::Due::Timer(0)))
-        );
-
-        // It fires once, at its value, and the tick's own key change re-arms it.
-        session.advance(800.0).unwrap();
-        session.run_due().unwrap();
-        assert_eq!(session.slot_by_name("fired"), Some(&Value::str("1,")));
-        assert_eq!(
-            session.due(),
-            Some((start_ms + 800.0 + 800.0, crate::Due::Timer(0)))
-        );
-    }
-}
+mod tests;

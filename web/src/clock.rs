@@ -15,13 +15,14 @@ pub(crate) fn enabled(plan: &Plan) -> bool {
 }
 
 pub(crate) fn requirement(plan: &Plan, snapshot: bool) -> Option<&'static str> {
+    if !plan.timer_delays.is_empty() {
+        return Some("a timer with a computed delay");
+    }
     if snapshot && enabled(plan) {
         return Some("a timer in a build-time snapshot");
     }
     plan.timers.iter().find_map(|t| {
-        if t.computed_delay {
-            Some("a timer with a computed delay")
-        } else if t.wait != 0 {
+        if t.wait != 0 {
             Some("a timer with a wait policy")
         } else if t.tolerance_ms != 0 {
             Some("a timer with wake tolerance")
@@ -39,7 +40,7 @@ fn reads(plan: &Plan, body: exact_plan::Code) -> bool {
 
 pub(crate) fn action_clock(plan: &Plan) -> bool {
     *plan.facts.action_clock.get_or_init(|| {
-        if !exact_plan::bytecode::instructions(&plan.code)
+        if !exact_plan::bytecode::instructions(&plan.code_bytes())
             .flatten()
             .any(|op| op.op == Opcode::Call && op.args[0] == Stdlib::PerformanceNow as u64)
         {
