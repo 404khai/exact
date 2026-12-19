@@ -46,6 +46,31 @@ fn inline_formats_leave_block_prefixes_outside_the_markers() {
 }
 
 #[test]
+fn commands_take_the_whole_space_after_a_list_marker() {
+    for (before, command, after) in [
+        ("-   item|", Command::Newline, "-   item\n-   |"),
+        ("-\titem|", Command::Newline, "-\titem\n-\t|"),
+        ("1.  item|", Command::Newline, "1.  item\n2.  |"),
+        ("09)\titem|", Command::Newline, "09)\titem\n10)\t|"),
+        ("-  [x] done|", Command::Newline, "-  [x] done\n- [ ] |"),
+        ("-   |", Command::Newline, "|"),
+        ("-   it|em", Command::Bullet, "it|em"),
+        ("-\tit|em", Command::Bullet, "it|em"),
+        ("1.  it|em", Command::Ordered, "it|em"),
+        ("-  [ ] ta|sk", Command::Task, "ta|sk"),
+        ("> -\t   [x] do|ne", Command::Task, "> do|ne"),
+        ("-   it|em", Command::Task, "- [ ] it|em"),
+        ("-  [ ] ta|sk", Command::ToggleTask, "-  [x] ta|sk"),
+    ] {
+        assert_eq!(
+            run(before, command.clone()),
+            after,
+            "{before:?} {command:?}"
+        );
+    }
+}
+
+#[test]
 fn return_preserves_inline_constructs_across_block_breaks() {
     for (before, after) in [
         ("- **|Note:** details", "- \n- |**Note:** details"),
@@ -332,6 +357,7 @@ fn block_commands_toggle_lines() {
 
 #[test]
 fn return_continues_a_list_and_ends_it_on_an_empty_item() {
+    assert_eq!(run("-\t-\t-|", Command::Newline), "-\t-\t-\n|");
     assert_eq!(run("- one|", Command::Newline), "- one\n- |");
     assert_eq!(run("- one\n- |", Command::Newline), "- one\n|");
     assert_eq!(run("  * a|b", Command::Newline), "  * a\n  * |b");

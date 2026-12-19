@@ -165,7 +165,9 @@ fn prefix(source: &str, line: &B) -> Prefix {
     if let Some((level, len)) = block::heading(rest) {
         p.kind = Some(BlockKind::Heading(level));
         p.content = base + len;
-    } else if let Some(m) = block::list_marker(rest) {
+    } else if block::rule(rest) {
+        return p;
+    } else if let Some(m) = block::list_marker(rest, offset) {
         p.marker = base + m.symbol.start;
         p.content = base + m.content;
         p.number = m.number.unwrap_or(0);
@@ -788,9 +790,9 @@ fn newline(source: &str, mut sel: B, paragraph: bool) -> Draft {
     let marker = match p.kind {
         Some(BlockKind::Ordered) => {
             // The delimiter follows the authored digits, which may be `01`.
-            let symbol = source[p.marker..p.content].trim_end();
-            let digits = symbol.bytes().take_while(|c| c.is_ascii_digit()).count();
-            format!("{}{} ", p.number + 1, &symbol[digits..])
+            let marker = &source[p.marker..p.content];
+            let digits = marker.bytes().take_while(|c| c.is_ascii_digit()).count();
+            format!("{}{}", p.number + 1, &marker[digits..])
         }
         Some(BlockKind::Task(_)) => "- [ ] ".to_string(),
         Some(BlockKind::Bullet) => source[p.marker..p.content].to_string(),
