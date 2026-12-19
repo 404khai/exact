@@ -81,7 +81,7 @@ refuse lost matches by name, and the ordinary replay names new matches.
 - **Elements.** The [HTML rendering rules](https://html.spec.whatwg.org/multipage/rendering.html#non-replaced-elements)
   supply block display for `html body div p section article main header footer aside nav hgroup search figure figcaption form`,
   headings `h1` through `h6`, `pre`, `hr`, `fieldset` and `legend`,
-  inline display for `span a code` and the unknown HTML elements `container item`,
+  inline display for `span a code img canvas svg video` and the unknown HTML elements `container item`,
   a forced break for `br` in the inline contexts below,
   and no box for `head style script title meta link`.
   The body starts with 8 px margins, paragraphs with 1 em block margins, and figures
@@ -100,14 +100,31 @@ refuse lost matches by name, and the ordinary replay names new matches.
   [HTML §15.3.3–15.3.7](https://html.spec.whatwg.org/multipage/rendering.html#flow-content)
 - **Replaced elements.** [The dimension reader](tests/replaced.rs) supplies
   natural sizes and ratios for supported `img`, `canvas` and `svg` elements.
+  An `img` with an empty `src` and no `alt`, `width` or `height` attributes
+  can take both sizes from CSS. Require pixel lengths or percentages in
+  a horizontal block or flow root with pixel dimensions. Keep the image
+  in flow with static positioning, no ratio and no intrinsic limits.
+  The measurement fails if the solver asks for either natural dimension.
+
+  A `video` without a source, poster, controls, dimension attributes or
+  child elements uses a 300 × 150 px fallback. Only CSS can supply a ratio,
+  so a 72 px height limit alone leaves the width at 300 px.
+  [CSS Sizing 3 §5.1](https://www.w3.org/TR/css-sizing-3/#intrinsic-sizes)
   Two positive absolute SVG dimensions supply the ratio ahead of `viewBox`.
   A `viewBox` alone supplies a ratio with no natural dimensions. The layout
   solver resolves the used size from the available space and CSS constraints.
+  Static SVG shapes with geometry and paint attributes remain in the
+  browser reading. The outer SVG is one measured leaf. Refuse nested SVGs,
+  style declarations, scripted edits and expectations on the shapes.
+  Allow only text inside `title` and `desc` because the HTML parser can
+  create HTML elements there.
   [SVG 2 §8.12](https://www.w3.org/TR/SVG2/coords.html#IntrinsicSizing)
 - **Attributes.** `id class style title data-*`, `dir=ltr|rtl`, and empty or English
   `lang` are admitted globally. `dir` supplies direction and bidi isolation.
   `html` allows the HTML namespace declaration, `a` allows `href`, and `body` allows
-  `onload`. `script` allows `src type`, `style` allows `media type`, `link` allows
+  `onload`. A `div` keeps `width` and `height` for selectors. Neither attribute
+  supplies a presentational hint on a `div`.
+  `script` allows `src type`, `style` allows `media type`, `link` allows
   `rel href media type`, and `meta` allows UTF-8 and test metadata. Links may be a
   verified stylesheet or one of the named test reference relations. A titled
   stylesheet, linked or inline, joins a named set and is refused. Other
@@ -128,7 +145,9 @@ refuse lost matches by name, and the ordinary replay names new matches.
   discards an invalid single-keyword `writing-mode`
   declaration. Sideways modes, legacy SVG aliases, CSS-wide keywords and
   unsupported scripted writes still cause a refusal. The cascade applies
-  importance, inline precedence, specificity and source order.
+  importance, inline precedence, specificity and source order. In a list
+  such as `#t > div, .short::first-line`, rank the element and its first
+  line separately. Only stylesheet selectors can name pseudo-elements.
   [CSS Writing Modes 4 §3.1](https://www.w3.org/TR/css-writing-modes-4/#block-flow) ·
   [CSS Align 3 §6](https://www.w3.org/TR/css-align-3/#self-alignment) ·
   [CSS Cascade 5 §5](https://www.w3.org/TR/css-cascade-5/#filtering)
@@ -208,6 +227,27 @@ refuse lost matches by name, and the ordinary replay names new matches.
   wins. Without a definite opposite line a named span covers one track.
   [CSS Grid 2 §7.2.3](https://www.w3.org/TR/css-grid-2/#repeat-notation)
   and [§8.3.1](https://www.w3.org/TR/css-grid-2/#grid-placement-errors)
+- **Subgrids.** A grid item can share both axes with its parent. The grid
+  solver places the item first, then places its children using the inherited
+  track counts. The children share track sizing and first or last baselines
+  with items outside the subgrid. An outer edge adds the subgrid’s margin,
+  border and padding. At an interior edge a 12 px gap inside a 4 px gap
+  adds 4 px to each adjoining item. The subgrid itself stretches on both
+  axes regardless of self-alignment.
+  Each shared span needs fixed pixel tracks with room for the edges, or
+  automatic tracks with a real item at each edge, one track per leaf and
+  no reduction of the parent gap. Require matching writing modes, normal
+  item alignment on the containers and numeric or automatic local placement.
+  A reversed subgrid can align items to either edge, use the start edge
+  for a definite size in the grid’s inline axis, or share orthogonal line
+  baselines. When another box can use the grid’s baselines, require a
+  nonempty subgrid. A subgrid spanning multiple cells must then be the
+  only item in its grid and follow the outer grid’s direction.
+  Keep both templates, all box edges and the original nesting in the browser
+  reading. Allow only offsets and border-box dimensions on static pages.
+  Between text-free inline grids, collapsible body spaces at zero font size
+  have zero advance. Keep their line breaks even when no font is ready.
+  [CSS Grid 2 §9](https://www.w3.org/TR/css-grid-2/#subgrids)
 - **Table sizing.** A horizontal in-flow `display:table` can be empty or
   contain block-level boxes. Those boxes share one anonymous cell, so their
   floats occupy the same formatting context. The table solver fits the
@@ -277,6 +317,14 @@ refuse lost matches by name, and the ordinary replay names new matches.
   Linked scripts, imports and handlers discovered outside these forms can
   enter the census and receive a refusal.
   [HTML §13.2.7](https://html.spec.whatwg.org/multipage/parsing.html#the-end)
+- **Synchronous resize tests.** A final body script may call `test` with a
+  parameterless arrow block and a literal description. The block reads
+  a body offset, sets the width or height of one element by ID to a
+  nonnegative integer pixel length or `max-content`, then calls `checkLayout`
+  on that unique ID. Count both the enclosing test and the checker's test.
+  Keep the script in both browser documents and revalidate the layout
+  after the write. Refuse selectors that depend on the style attribute
+  or later siblings, an existing harness log and important overrides.
 - **Grid template and placement changes.** A load handler or a script after
   the grids may call helpers with literal templates, sizes, placements and
   records of expected sizes and offsets. A helper may set expectations for
@@ -410,6 +458,28 @@ refuse lost matches by name, and the ordinary replay names new matches.
   and 1 px line gap. The normal line is 18 px tall. A 1 px image with zero
   margins starts 13 px from the top. These metrics do not supply text widths.
 
+  A [first line](https://www.w3.org/TR/css-pseudo-4/#first-line-pseudo)
+  can set a text block's line height. A taller
+  [first letter](https://www.w3.org/TR/css-pseudo-4/#first-letter-pseudo)
+  enlarges it. Neither rule applies to a flex or grid container, including
+  one with an anonymous text item. An ancestor's first letter cannot reach
+  through that container or skip it to reach the next block.
+
+  Check only border-box heights of text blocks and flex or grid containers.
+  Require automatic sizing, horizontal flow and regular 16 px serif text
+  in a single run. Allow a positive whole-pixel `line-height` and paint
+  color on either pseudo-element. Keep the text and the winning line
+  heights in the browser reading. Exclude generated boxes, script edits,
+  attribute selectors and rules that depend on later siblings. Refuse a
+  first line on a wrapper because it can change the surrounding line box.
+
+  To exclude wrapping, allow one em per ASCII letter, digit, space or
+  period and require a letter or digit first. In the pinned face the
+  widest of these characters is `W` at 15.1015625 px. The body has 784 px
+  available, enough for 49 characters at this bound. Count a flex row's
+  labels together and each implicit grid row separately. The bound limits
+  admission only. The solvers use the line height without a glyph advance.
+
   A literal `.style.fontSize` assignment can resize verified Ahem text between
   checks. The browser reading preserves inherited sizes and unitless line
   heights so the same script resizes descendants. The layout transaction
@@ -440,6 +510,13 @@ refuse lost matches by name, and the ordinary replay names new matches.
   its items' order. The same size and offset restrictions apply to the
   original expectations and every assignment by an auto-placement helper.
   Both browser replays retain the text and check viewport overflow.
+
+  A single float can also take its width from a replaced child after
+  a height change. At each layout read, follow static, marginless horizontal
+  blocks from a definite pixel height through pixel or percentage heights.
+  Require automatic widths and one block-level replaced child in the float.
+  Each block has only one child. The preceding paragraph can move the
+  chain but cannot change the percentage basis.
 
   A text block's own size can also be independent of its lines. Check
   one axis per document under an unstyled root and body. Require horizontal
@@ -588,8 +665,9 @@ refuse lost matches by name, and the ordinary replay names new matches.
   new line without changing its available width. When the body mixes inline
   containers, replaced inlines or empty blocks, the solver can leave such
   spaces unmeasured if the checker observes only border-box sizes below the
-  body and child offsets relative to a positioned atom. The root, body and
-  empty blocks must be unstyled and use the default writing mode. Floats,
+  body and child offsets relative to a positioned atom. Require an unstyled
+  root and body. Empty blocks in the default writing mode with static
+  positioning can size themselves from a preferred ratio and borders. Floats,
   out-of-flow boxes, generated boxes and scripted mutations exclude this case.
   For body rows of inline containers alone, a script must leave expectation
   attributes unchanged and all possible check targets must satisfy the
@@ -598,7 +676,17 @@ refuse lost matches by name, and the ordinary replay names new matches.
   containers with fixed widths and heights. In that case every check must
   measure the border-box size of a container or its direct child. This
   excludes the block's own height, which depends on wrapping.
+
+  In a block with a fixed pixel width, an inline-block can shrink to the
+  minimum contribution of a single replaced child. A cyclic percentage
+  width or maximum width on the child resolves against zero for that
+  minimum. If each inline-block's nonnegative whole-pixel side margins
+  alone exceed the line width, intervening spaces collapse at line edges.
+  In this case allow only border-box and client widths of the inline-blocks.
+  Require normal wrapping in horizontal flow and no floats, generated
+  boxes or script edits.
   Both browser documents retain the spaces and must fit the viewport.
+  [CSS Sizing 3 §5.2.1](https://www.w3.org/TR/css-sizing-3/#replaced-percentage-min-contribution) ·
   [CSS 2 §9.4.2](https://www.w3.org/TR/CSS22/visuren.html#inline-formatting) ·
   [CSS 2 §10.3.9–10](https://www.w3.org/TR/CSS22/visudet.html#inlineblock-width)
 - **Offsets inside floated grids.** An unstyled paragraph of plain text can
@@ -629,9 +717,10 @@ refuse lost matches by name, and the ordinary replay names new matches.
   descent. Keeping the break inline preserves both line baselines.
   Leading, trailing and consecutive breaks in these runs are refused.
 - **Replaced content in flow.** Direct body text may form anonymous blocks
-  between normal-flow containers of replaced elements. With an unstyled root and body, these lines can shift
-  the containers vertically while leaving their client widths and the replaced
-  elements' local client sizes unchanged. Only those measurements qualify.
+  between normal-flow containers of replaced elements. With an unstyled root
+  and body, the lines can shift the containers vertically. Check only the
+  containers' client widths and their replaced children's client sizes
+  or bounding rectangle sizes, which stay the same under this shift.
   The converter refuses floats, positioning, generated boxes, style mutations
   and containers with automatic scrollbars in this case. Both browser documents
   retain the text and must pass the viewport checks.

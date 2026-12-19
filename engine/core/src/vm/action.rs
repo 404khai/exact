@@ -14,6 +14,9 @@ pub enum ActionFault<A, E, T> {
     Event(E),
     Trap(T),
     Core(crate::CoreVerdict),
+    MalformedStyle {
+        binding: u32,
+    },
     Arity {
         action: String,
         expected: usize,
@@ -38,7 +41,7 @@ pub enum ActionFault<A, E, T> {
     },
     NonFiniteClock,
     ClockOutOfRange,
-    /// A keyed or gated `after` task computed a delay outside 1..=4294967295 ms (LLP 1092 D8).
+    /// A gated or keyed `after` task needs a whole delay in 1..=4294967295 ms (LLP 1172.013 E11).
     #[cfg(not(exact_literal_timers))]
     TaskInterval,
     MissingRouter,
@@ -47,15 +50,6 @@ pub enum ActionFault<A, E, T> {
 }
 
 impl<A, E, T> ActionFault<A, E, T> {
-    /// Report a refused arm before the host releases the turn record.
-    pub fn task_interval_diagnostic(&self) -> Option<&'static str> {
-        #[cfg(not(exact_literal_timers))]
-        if matches!(self, Self::TaskInterval) {
-            return Some("TaskInterval: use a whole delay from 1 through 4294967295 ms");
-        }
-        None
-    }
-
     pub fn argument(err: ValueError, action: &str, name: &str) -> Self {
         Self::boundary(err, name, || Self::ArgumentType {
             action: action.into(),

@@ -23,11 +23,13 @@ mod baseline;
 mod controls;
 mod definite;
 mod fieldset;
+mod first_line;
 mod flow;
 mod grid_labels;
 mod grid_tracks;
 mod inline_spacing;
 mod replaced_flow;
+mod subgrid;
 mod tables;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -96,6 +98,7 @@ struct Resolved {
     grid_line_names: [Option<exact_layout_grid::GridLineNames>; 2],
     grid_placement_raw: [[String; 2]; 2],
     track_lists: [Option<String>; 4],
+    subgrid: Option<subgrid::SharedTracks>,
     abspos_align_self: Option<String>,
     abspos_justify_self: Option<String>,
     replaced: Option<ReplacedInfo>,
@@ -131,10 +134,16 @@ fn compute(
         let element = &doc.elements[index];
         let name = element.name.as_str();
         let parent = element.parent.map(|id| &styles[id]);
-        if parent
-            .is_some_and(|p| p.svg_child || doc.elements[element.parent.unwrap()].name == "svg")
+        if element
+            .parent
+            .is_some_and(|p| styles[p].svg_child || doc.elements[p].name == "svg")
         {
-            // Inner paint-only SVG children do not participate in CSS box layout.
+            if name == "svg"
+                || !doc.actions.is_empty()
+                || !cascade?.physical(Writing::default()).is_empty()
+            {
+                return Err("SVG content".into());
+            }
             styles.push(Resolved {
                 css: String::new(),
                 reading: String::new(),
@@ -165,6 +174,7 @@ fn compute(
                     ["auto".to_owned(), "auto".to_owned()],
                 ],
                 track_lists: [None, None, None, None],
+                subgrid: None,
                 abspos_align_self: None,
                 abspos_justify_self: None,
                 replaced: None,
@@ -433,7 +443,6 @@ fn compute(
             _ => [Overflow::Visible; 2],
         };
         if let Some(ref rep) = replaced {
-            // UA default overflow for replaced elements: clip for img/canvas, hidden for svg.
             overflow = if name == "svg" {
                 [Overflow::Hidden; 2]
             } else {
@@ -441,7 +450,7 @@ fn compute(
             };
             // Presentational HTML/SVG width & height attributes apply when CSS does not override them.
             for (axis, prop) in [(0, "width"), (1, "height")] {
-                if !replaced::has_authored_size(&rules, prop) {
+                if !rules.contains_key(prop) {
                     if let Some(ref val) = rep.presentational_size[axis] {
                         emit(prop, val);
                     }
@@ -467,6 +476,7 @@ fn compute(
             name == "html" || (name == "body" && root_overflow == [Overflow::Visible; 2]);
         let flex_parent = formatting_parent.is_some_and(|id| flex(styles[id].display));
         let grid_parent = formatting_parent.is_some_and(|id| grid(styles[id].display));
+        let subgrid = subgrid::shared_tracks(&rules, grid_parent && grid(display))?;
         let block_parent = formatting_parent.is_some_and(|id| {
             matches!(
                 styles[id].display,
@@ -524,6 +534,11 @@ fn compute(
                     }
                     continue;
                 }
+                "grid-template-rows" | "grid-template-columns" if subgrid.is_some() => {
+                    reading_extras.push_str(&format!("{name}:{value};"));
+                    continue;
+                }
+                "row-gap" | "column-gap" if subgrid.is_some() && value == "normal" => continue,
                 "overflow-x" | "overflow-y" => {
                     overflow[usize::from(name == "overflow-y")] = match value.as_str() {
                         "hidden" => Overflow::Hidden,
@@ -828,6 +843,7 @@ fn compute(
             grid_line_names: [None, None],
             grid_placement_raw,
             track_lists,
+            subgrid,
             abspos_align_self,
             abspos_justify_self,
             replaced,
@@ -859,7 +875,7 @@ pub fn convert_with_overrides(
     tables::validate_positioned(doc, &styles)?;
     let mut tree = SimpleTree::default();
     let mut computed: Vec<parity::Computed> = Vec::new();
-    let mut leaves: Vec<Option<LeafMetrics>> = vec![None; styles.len()];
+    let mut leaves: Vec<Option<Rc<dyn MeasureLeaf>>> = vec![None; styles.len()];
     for index in 0..styles.len() {
         if styles[index].svg_child {
             computed.push(parity::compute("display:none;", None, &mut tree.calc).unwrap());
@@ -934,41 +950,22 @@ pub fn convert_with_overrides(
         let parent_display = parent_id.map(|id| styles[id].display);
         styles[index].apply_grid_tracks(&mut style.style, parent_display, &mut tree.calc)?;
         if let Some(pid) = parent_id.filter(|&pid| grid(styles[pid].display)) {
-            let parent_explicit = [
-                computed[pid].style.grid.columns.len(),
-                computed[pid].style.grid.rows.len(),
-            ];
-            for axis in 0..2 {
-                let empty_names = exact_layout_grid::GridLineNames::default();
-                let names = styles[pid].grid_line_names[axis]
-                    .as_ref()
-                    .unwrap_or(&empty_names);
-                let pair = names
-                    .resolve_pair(
-                        [
-                            &styles[index].grid_placement_raw[axis][0],
-                            &styles[index].grid_placement_raw[axis][1],
-                        ],
-                        parent_explicit[axis],
-                        true,
-                    )
-                    .map_err(str::to_owned)?;
-                style.style.grid_item.placement[axis] = pair;
-            }
+            style.style.grid_item.placement =
+                styles[index].grid_placement(&styles[pid], &computed[pid].style.grid)?;
         }
         if let Some(ref rep) = styles[index].replaced {
-            let leaf = rep.into_leaf(
+            leaves[index] = Some(rep.measurement(
                 &mut style.style,
+                parent.map(|p| &p.style),
                 styles[index].authored_aspect_ratio.as_deref(),
-            );
-            leaves[index] = Some(leaf);
+            )?);
         }
         computed.push(style);
     }
     let mut before_boxes: Vec<Option<(parity::Computed, String)>> =
         (0..styles.len()).map(|_| None).collect();
     let rem = styles.first().map_or(16., |r| r.font.size);
-    for (index, maybe_before) in doc.before_cascades().enumerate() {
+    for (index, maybe_before) in doc.sheet_cascades(crate::css::Subject::Before).enumerate() {
         let Some(before_cascade) = maybe_before? else {
             continue;
         };
@@ -990,8 +987,11 @@ pub fn convert_with_overrides(
     }
     fieldset::prepare(doc, &styles, &mut computed)?;
     let generated = before_boxes.iter().any(Option::is_some);
+    let formatted = first_line::prepare(doc, &styles, &computed, generated)?;
     let mut independent_text = controls::prepare(doc, &styles, &mut computed, generated)?;
-    independent_text.extend(flow::labels(doc, &styles, &computed, generated)?);
+    if formatted.lines.is_empty() {
+        independent_text.extend(flow::labels(doc, &styles, &computed, generated)?);
+    }
     let mut nodes = vec![NodeKey::default(); styles.len()];
     let mut glyphs = BTreeMap::new();
     let mut buttons = BTreeMap::new();
@@ -1018,6 +1018,7 @@ pub fn convert_with_overrides(
         nodes: &mut nodes,
         fixed_grids: vec![false; styles.len()],
         fixed_lines: BTreeMap::new(),
+        single_lines: &formatted.lines,
         atomic_tables: BTreeSet::new(),
     };
     add.fixed_lines = add.baseline_lines().unwrap_or_default();
@@ -1042,6 +1043,7 @@ pub fn convert_with_overrides(
         }
     }
     trim::apply(doc, &styles, &nodes, &mut tree)?;
+    subgrid::apply(doc, &styles, &nodes, &mut tree)?;
     let before_reading = before_boxes
         .into_iter()
         .map(|b| b.map(|(_, css)| css))
@@ -1075,6 +1077,7 @@ pub fn convert_with_overrides(
         reading: crate::reading::Styles {
             elements,
             before: before_reading,
+            first: formatted.rules,
         },
         rtl,
         area,
@@ -1094,13 +1097,14 @@ struct Build<'a, 'doc, 'font> {
     before_boxes: &'a [Option<(parity::Computed, String)>],
     group_sizes_only: bool,
     table_widths_only: bool,
-    leaves: &'a [Option<LeafMetrics>],
+    leaves: &'a [Option<Rc<dyn MeasureLeaf>>],
     font: &'a Font<'font>,
     glyphs: &'a mut BTreeMap<char, GlyphMetric>,
     tree: &'a mut SimpleTree,
     nodes: &'a mut [NodeKey],
     fixed_grids: Vec<bool>,
     fixed_lines: BTreeMap<usize, LeafMetrics>,
+    single_lines: &'a BTreeMap<usize, LeafMetrics>,
     atomic_tables: BTreeSet<usize>,
 }
 
@@ -1116,22 +1120,6 @@ impl Build<'_, '_, '_> {
         if let Some((before, _)) = &self.before_boxes[index] {
             let key = self.tree.insert(Some(parent), before.style.clone());
             self.tree.set_text_style(key, before.text.clone());
-        }
-    }
-
-    fn record_hidden_subtree(&mut self, index: usize, parent: NodeKey) {
-        let key = self.tree.insert(
-            Some(parent),
-            BoxStyle {
-                display: Display::None,
-                ..Default::default()
-            },
-        );
-        self.nodes[index] = key;
-        for child in &self.doc.elements[index].children {
-            if let Child::Element(id) = child {
-                self.record_hidden_subtree(*id, key);
-            }
         }
     }
 
@@ -1157,16 +1145,19 @@ impl Build<'_, '_, '_> {
         if !style.hidden && style.display == Display::Table {
             return self.table(index, key);
         }
-        if let Some(leaf) = self.leaves[index] {
+        if let Some(leaf) = &self.leaves[index] {
             let epoch = self.tree.epoch(key);
-            let source: Rc<dyn MeasureLeaf> = Rc::new(leaf);
             self.tree
-                .set_measured_leaf(key, epoch, Some(source))
+                .set_measured_leaf(key, epoch, Some(Rc::clone(leaf)))
                 .expect("fresh replaced leaf");
-            // Replaced leaves cannot have layout children; record DOM children as Display::None for selector indexing.
+            // SVG shapes retain DOM indices for checker visits but the
+            // measured leaf must have no layout children.
             for child in &node.children {
                 if let Child::Element(id) = child {
-                    self.record_hidden_subtree(*id, key);
+                    if !self.styles[*id].svg_child {
+                        return Err("replaced content".into());
+                    }
+                    self.node(*id, None, false)?;
                 }
             }
             return Ok(());
@@ -1293,6 +1284,7 @@ impl Build<'_, '_, '_> {
                 .any(|child| matches!(child, Child::Text(t) if !css_whitespace(t)))
             && self.independent_replaced_sizes(index);
         let atomic_gaps = local_scroll || (!maintained_space && self.atomic_gaps(index, &children));
+        let zero_spaces = self.zero_grid_spaces(index, &children);
         let body = node.name == "body" && !maintained_space;
         let local_geometry =
             body && self.styles[0].unstyled && style.unstyled && self.local_geometry_only(index);
@@ -1352,9 +1344,8 @@ impl Build<'_, '_, '_> {
                     if !verified_font && self.precedes_floats(index) {
                         continue;
                     }
-                    if !verified_font {
-                        if let Some(&line) = self.fixed_lines.get(&index) {
-                            self.add_lines(key, style.writing, text, line)?;
+                    if !verified_font && !zero_spaces {
+                        if self.add_fixed_lines(index, key, text)? {
                             continue;
                         }
                         if unmeasured_text || node.parent.is_some_and(|p| self.fixed_grids[p]) {
