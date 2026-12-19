@@ -770,7 +770,7 @@ fn emit_for_with_sites(
     );
     select(plan::ROOT_FONT, plan::sets_root_font(used));
     let failures = !p.mutation_failures.is_empty();
-    let decoder = if p.timer_delays.is_empty() {
+    let decoder = if !p.has_timer_delays() {
         let name = if failures { "with_failures" } else { "new" };
         format!("{name}({property_mask}, PAGED_CODE)")
     } else {

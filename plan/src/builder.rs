@@ -1147,6 +1147,7 @@ impl PlanBuilder {
     }
 
     /// The delay of a gated or keyed one-shot, evaluated when the task arms.
+    #[cfg(not(exact_literal_timers))]
     pub fn computed_after(&mut self, delay: Code, action: ActionsId) -> TimersId {
         let timer = self.timer(0, action, true);
         self.plan.timer_delays.push(TimerDelaysRow { timer, delay });
@@ -1317,8 +1318,7 @@ impl PlanBuilder {
         self.plan.resources[id.0 as usize].args = args;
     }
 
-    /// Over a list (LLP 1017.000 P4c): the list and the
-    /// key that reads the element, `[list, key]`.
+    /// Store the list and its element key as `[list, key]` (LLP 1017.000 P4c).
     pub fn set_resource_each(&mut self, id: ResourcesId, list: Code, key: Code) {
         let each = self.args(&[list, key]);
         self.plan.resources[id.0 as usize].each = each;

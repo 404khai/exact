@@ -327,6 +327,7 @@ pub enum PlanError {
         timer: u32,
     },
     /// Only a gated or keyed one-shot with a zero interval can own a delay expression.
+    #[cfg(not(exact_literal_timers))]
     TimerDelay {
         timer: u32,
     },

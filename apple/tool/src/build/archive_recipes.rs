@@ -133,5 +133,8 @@ fn archive_recipes(simulator: bool) -> Vec<Vec<String>> {
         args[3] = format!("exact-apple-{package}");
         recipes.push(args.clone());
     }
+    for recipe in &mut recipes {
+        push_rustflags(recipe, &["--cfg", "exact_literal_timers"]);
+    }
     recipes
 }

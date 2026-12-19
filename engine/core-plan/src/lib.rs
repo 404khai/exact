@@ -219,6 +219,7 @@ pub struct Decoder {
         bool,
     ) -> Result<&'a Plan, exact_plan::PlanError>,
     paged: bool,
+    #[cfg(not(exact_literal_timers))]
     timer_delays: bool,
 }
 
@@ -264,7 +265,7 @@ impl Decoder {
                 }
             }};
         }
-        let validate = match (timer_delays, failures) {
+        let validate = match (timer_delays && TIMER_MASK != 0, failures) {
             (false, false) => select!(0),
             (true, false) => select!(TIMER_MASK),
             (false, true) => select!(FAILURE_MASK),
@@ -273,7 +274,19 @@ impl Decoder {
         Self {
             validate,
             paged,
+            #[cfg(not(exact_literal_timers))]
             timer_delays,
+        }
+    }
+
+    const fn reads_timer_delays(&self) -> bool {
+        #[cfg(exact_literal_timers)]
+        {
+            false
+        }
+        #[cfg(not(exact_literal_timers))]
+        {
+            self.timer_delays
         }
     }
 
@@ -404,7 +417,7 @@ impl Links {
     /// compiled components), independently of `COMPONENTS` execution linking.
     pub const fn admitted_tables_mask(&self) -> u128 {
         let mut tables = Decoder::tables(self.property_mask);
-        if self.property_mask & TIMERS != 0 && self.decoder.timer_delays {
+        if self.property_mask & TIMERS != 0 && self.decoder.reads_timer_delays() {
             tables |= exact_plan::table_id::TIMER_MASK;
         }
         if matches!(self.data, Some(d) if d.failures) {
@@ -567,7 +580,7 @@ impl Links {
                     .then_some(Lower::Metadata)
                 })
                 .or_else(|| metadata(selected & ROOT_FONT != 0 && key == support::ROOT_FONT_KEY))
-                .or_else(|| metadata(key == "table.timer_delays" && selected & TIMERS != 0 && self.decoder.timer_delays))
+                .or_else(|| metadata(self.decoder.reads_timer_delays() && selected & TIMERS != 0 && key == "table.timer_delays"))
                 .or_else(|| metadata(key == "table.mutation_failures" && self.data.is_some_and(|d| d.failures)))
                 .or_else(|| metadata(self.admits_pages::<SELECT>() && catalog::PAGE_TABLES.contains(&key)))
                 .or_else(|| terminal.then(|| terminal::lookup(key)).flatten())

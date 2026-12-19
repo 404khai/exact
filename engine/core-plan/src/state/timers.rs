@@ -163,32 +163,37 @@ pub(super) fn gate_step<const DATA: bool>(
                 key,
                 next_ms: if !on {
                     f64::INFINITY
-                } else if row.interval_ms != 0 {
-                    now_ms + f64::from(row.interval_ms)
-                } else if row.change {
+                } else if row.change && row.interval_ms == 0 {
                     state.change_key.unwrap_or(now_ms)
                 } else if row.frame {
                     virtual_frame(now_ms, 1)
                 } else {
-                    let code = p
-                        .delay_for_timer(exact_plan::TimersId(i as u32))
-                        .ok_or(ActionError::TaskInterval)?;
-                    let delay = state
-                        .bodies
-                        .resolve(p, code)
-                        .map_err(|_| ActionError::Trap(Trap::Malformed { pc: 0 }))?;
-                    let Value::Number(ms) =
-                        run(&delay, p, &mut scope).map_err(ActionError::Trap)?
-                    else {
-                        return Err(ActionError::TaskInterval);
+                    let interval = row_interval(row);
+                    #[cfg(not(exact_literal_timers))]
+                    let interval = if row.interval_ms == 0 {
+                        let code = p
+                            .delay_for_timer(exact_plan::TimersId(i as u32))
+                            .ok_or(ActionError::TaskInterval)?;
+                        let delay = state
+                            .bodies
+                            .resolve(p, code)
+                            .map_err(|_| ActionError::Trap(Trap::Malformed { pc: 0 }))?;
+                        let Value::Number(ms) =
+                            run(&delay, p, &mut scope).map_err(ActionError::Trap)?
+                        else {
+                            return Err(ActionError::TaskInterval);
+                        };
+                        if !ms.is_finite()
+                            || !(1.0..=u32::MAX as f64).contains(&ms)
+                            || ms != floor_f64(ms)
+                        {
+                            return Err(ActionError::TaskInterval);
+                        }
+                        ms
+                    } else {
+                        interval
                     };
-                    if !ms.is_finite()
-                        || !(1.0..=u32::MAX as f64).contains(&ms)
-                        || ms != floor_f64(ms)
-                    {
-                        return Err(ActionError::TaskInterval);
-                    }
-                    now_ms + ms
+                    now_ms + interval
                 },
                 frame_base: now_ms,
                 frame_k: 1,
