@@ -375,7 +375,7 @@ fn build_at(
         publication::ProductNames::prepare(&out, &manifest, shared_host)?;
     let app_target = (resident.is_none() && !reference).then_some(&manifest);
     let (triple, minimum_os) = swift_link::deployment_target(simulator, app_target)?;
-    let sdk = crate::ios_sdk_path(sdk_name)?;
+    let sdk = sdk_tool("xcrun", &strings(&["--sdk", sdk_name, "--show-sdk-path"]))?;
     let identifier = publication::identifier(
         manifest_id,
         (app, engine, flavor),

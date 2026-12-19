@@ -7,6 +7,7 @@ pub mod launch;
 pub mod ledger;
 pub mod ratchets;
 pub mod selection;
+pub mod sign;
 pub mod simulator;
 
 pub use admit::{admit_ios_plan, IosAdmissionRefusal};
@@ -135,36 +136,7 @@ pub fn run_swift_in(directory: &Path, args: &[String], out: &Path) -> Result<Str
     let cache = swift_module_cache(out);
     let mut args = args.to_vec();
     args.extend(["-module-cache-path".into(), cache.display().to_string()]);
-    // A host without Xcode names its own compiler; `xcrun` is how macOS finds Apple's.
-    match std::env::var(IOS_SWIFT_VARIABLE) {
-        Ok(swift) if !swift.is_empty() => run_in(directory, &swift, &args),
-        _ => run_in(directory, "xcrun", &args),
-    }
-}
-
-/// The iOS SDK a host without Xcode compiles against (`LLP 1242` D3).
-pub const IOS_SDK_VARIABLE: &str = "EXACT_IOS_SDK_PATH";
-/// The Swift compiler a host without Xcode links local modules with.
-pub const IOS_SWIFT_VARIABLE: &str = "EXACT_IOS_SWIFT";
-
-/// The iOS SDK to compile against: the configured one, else Xcode's through `xcrun`.
-pub fn ios_sdk_path(sdk_name: &str) -> Result<String> {
-    sdk_path_from(std::env::var(IOS_SDK_VARIABLE).ok(), || {
-        sdk_tool("xcrun", &strings(&["--sdk", sdk_name, "--show-sdk-path"]))
-    })
-}
-
-fn sdk_path_from(
-    configured: Option<String>,
-    xcode: impl FnOnce() -> Result<String>,
-) -> Result<String> {
-    match configured.filter(|value| !value.is_empty()) {
-        Some(path) if Path::new(&path).is_dir() => Ok(path),
-        Some(path) => Err(Failure::environment(format!(
-            "{IOS_SDK_VARIABLE} points at {path}, which is not a directory; set it to an iOS SDK or unset it to use Xcode"
-        ))),
-        None => xcode(),
-    }
+    run_in(directory, "xcrun", &args)
 }
 
 /// Runs an SDK or simulator query whose refusal means the machine lacks what it names.

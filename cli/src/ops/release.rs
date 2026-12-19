@@ -1,7 +1,6 @@
 //! Release distribution, setup, offline symbolication, and exact2 migration CLI handlers
 //! (`LLP 1209.002` D1–D3, `LLP 1209.004` D1–D2, `LLP 1209.008` D1/D4).
 
-mod host;
 #[path = "sets.rs"]
 mod sets;
 #[path = "store.rs"]
@@ -17,6 +16,7 @@ use exact_apple_stamp::stamp::{
 };
 use exact_apple_stamp::{SdkTarget, StepEvent};
 use exact_apple_tool::build::module_pack;
+use exact_apple_tool::sign;
 use exact_delivery::{
     check_beta_ota_evolution, symbolicate as resolve_fault, EvolutionManifest, FaultRecord,
     SymbolArchive,
@@ -39,7 +39,6 @@ fn has_macos_sdk(developer: &Path) -> bool {
 }
 
 fn detect_host_env(target: ReleasePlatform) -> HostEnvironment {
-    let has_local_ios_sdk = target == ReleasePlatform::Ios && host::ios_sdk_path().is_ok();
     let has_xcode = cfg!(target_os = "macos")
         && match target {
             ReleasePlatform::Macos => {
@@ -60,7 +59,6 @@ fn detect_host_env(target: ReleasePlatform) -> HostEnvironment {
     let has_remote_ios_host = std::env::var_os("EXACT_REMOTE_IOS_HOST").is_some();
     HostEnvironment {
         has_xcode,
-        has_local_ios_sdk,
         has_android_sdk,
         has_remote_ios_host,
         game_module: false,
@@ -144,18 +142,19 @@ fn emit_step_event(event: &StepEvent) {
 
 /// Refusal emitted when code signing is requested on a host without Apple `/usr/bin/codesign`.
 pub fn signing_unavailable(host_tag: &str) -> Diagnostic {
-    Diagnostic::new(
-        ids::BUILD_SIGNING_UNAVAILABLE,
-        format!(
-            "Apple codesign is unavailable on `{host_tag}`; pass `--unsigned` to emit an unsigned .app bundle and entitlements.plist"
-        ),
-    )
-    .lost("No iOS app bundle was produced.")
-    .fix(Fix::command(
-        "Stamp an unsigned development .app bundle",
-        Applicability::PossiblyWrong,
-        ["exact", "build", "ios", "--unsigned"],
+    signing_refusal(format!(
+        "Apple codesign is unavailable on `{host_tag}`; pass `--unsigned` to emit an unsigned .app bundle and entitlements.plist"
     ))
+}
+
+fn signing_refusal(message: String) -> Diagnostic {
+    Diagnostic::new(ids::BUILD_SIGNING_UNAVAILABLE, message)
+        .lost("No iOS app bundle was produced.")
+        .fix(Fix::command(
+            "Stamp an unsigned development .app bundle",
+            Applicability::PossiblyWrong,
+            ["exact", "build", "ios", "--unsigned"],
+        ))
 }
 
 fn load_host_metadata_for_plan(
@@ -383,19 +382,17 @@ fn build_ios(request: &Request, profile: DistributionProfile, release: bool) -> 
         ))]);
     }
 
-    let native = cfg!(target_os = "macos");
-    let (sdk_tool, swift_tool, signer_tool) = host::resolved();
-    let tools = match host::decide(
-        native,
-        module_link,
-        archive,
-        unsigned,
-        sdk_tool,
-        swift_tool,
-        signer_tool,
-    ) {
-        Ok(tools) => tools,
-        Err(diagnostic) => return Outcome::refused(vec![diagnostic]),
+    if (module_link || archive) && !cfg!(target_os = "macos") {
+        return Outcome::refused(vec![Diagnostic::new(
+            ids::BUILD_HOST_UNAVAILABLE,
+            "Local Swift modules and AppDrop device archives require macOS with Xcode.",
+        )]);
+    }
+
+    // A stamped development bundle signs on any host that has a signer (`LLP 1242` D3).
+    let signer = match sign::configured_for_stamp(unsigned) {
+        Ok(signer) => signer,
+        Err(reason) => return Outcome::refused(vec![signing_refusal(reason)]),
     };
 
     let (host_pack_dir, expected_commit, resolved_pin) =
@@ -421,20 +418,16 @@ fn build_ios(request: &Request, profile: DistributionProfile, release: bool) -> 
                 .join(format!(".exact/build/ios/{}", sdk.as_str()))
         });
 
-    let signer = tools.signer.clone();
     let sign = |bundle: &Path, entitlements: &Path| {
-        // The frameworks of a local module link are signed beside the bundle, with codesign.
-        if native && module_link {
+        if module_link {
             exact_apple_tool::build::native_views::sign_frameworks(bundle, "-", false)
                 .map_err(|e| exact_apple_stamp::StampError::new("stamp.signing", e))?;
         }
-        let Some(signer) = &signer else {
-            return Err(exact_apple_stamp::StampError::new(
-                "stamp.signing",
-                "no code signer was resolved for this host",
-            ));
-        };
-        let status = host::signer_command(signer, sdk, bundle, entitlements)
+        let signer = signer.as_ref().ok_or_else(|| {
+            exact_apple_stamp::StampError::new("stamp.signing", "no code signer was resolved")
+        })?;
+        let status = signer
+            .command(sdk, bundle, entitlements)
             .status()
             .map_err(|e| exact_apple_stamp::StampError::new("stamp.signing", e.to_string()))?;
         if !status.success() {
@@ -494,12 +487,6 @@ fn build_ios(request: &Request, profile: DistributionProfile, release: bool) -> 
         }
     };
 
-    // A module link on a configured host compiles against its own SDK, not Xcode.
-    let build_mode = match (module_link, tools.sdk.is_some()) {
-        (true, true) => "local-cross-ios-sdk",
-        (true, false) => "local-xcode",
-        (false, _) => "local-stamp",
-    };
     Outcome::new(
         json!({
             "target": "ios",
@@ -507,7 +494,7 @@ fn build_ios(request: &Request, profile: DistributionProfile, release: bool) -> 
             "flavor": "development",
             "sdk": sdk.as_str(),
             "profile": profile.as_str(),
-            "build_mode": build_mode,
+            "build_mode": if module_link {"local-xcode"}else{"local-stamp"},
             "permits_native_code_ota": profile.permits_native_code_ota(),
             "distributable": false,
             "stampable": stamped.classification.stampable,

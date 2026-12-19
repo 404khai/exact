@@ -394,27 +394,86 @@ pub(crate) fn link_directory(
     }
 }
 
+use crate::sign::{resolve, Signer, SIGNER_VARIABLE};
+use exact_apple_stamp::SdkTarget;
+
 #[test]
-fn an_ios_sdk_is_the_configured_directory_or_xcodes() {
+fn a_signer_is_explicit_then_rcodesign_on_the_path() {
     let tmp = tempfile::tempdir().unwrap();
+    let bin = tmp.path().join("bin");
+    std::fs::create_dir(&bin).unwrap();
+    let empty = tmp.path().join("empty");
+    std::fs::create_dir(&empty).unwrap();
+
+    let rcodesign = bin.join("rcodesign");
+    std::fs::write(&rcodesign, b"").unwrap();
     assert_eq!(
-        sdk_path_from(Some(tmp.path().display().to_string()), || panic!(
-            "Xcode is not consulted"
-        ))
+        resolve(
+            Some(rcodesign.clone().into_os_string()),
+            Some(empty.as_os_str())
+        )
         .unwrap(),
-        tmp.path().display().to_string()
+        Signer::Rcodesign(rcodesign.clone())
+    );
+    let missing = tmp.path().join("missing");
+    let reason = resolve(Some(missing.into_os_string()), None).unwrap_err();
+    assert!(
+        reason.contains(SIGNER_VARIABLE) && reason.contains("not a file"),
+        "{reason}"
     );
     assert_eq!(
-        sdk_path_from(None, || Ok("/xcode/sdk".into())).unwrap(),
-        "/xcode/sdk"
+        resolve(None, Some(bin.as_os_str())).unwrap(),
+        Signer::Rcodesign(rcodesign)
     );
-    let reason = sdk_path_from(Some("/nowhere/sdk".into()), || {
-        panic!("Xcode is not consulted")
-    })
-    .unwrap_err()
-    .to_string();
+    let reason = resolve(None, Some(empty.as_os_str())).unwrap_err();
     assert!(
-        reason.contains(IOS_SDK_VARIABLE) && reason.contains("not a directory"),
+        reason.contains(SIGNER_VARIABLE) && reason.contains("rcodesign"),
         "{reason}"
+    );
+    // A configured codesign keeps Apple's flags.
+    let codesign = bin.join("codesign");
+    std::fs::write(&codesign, b"").unwrap();
+    assert_eq!(
+        resolve(Some(codesign.clone().into_os_string()), None).unwrap(),
+        Signer::Codesign(codesign)
+    );
+}
+
+#[test]
+fn rcodesign_signs_where_codesign_takes_flags() {
+    let bundle = Path::new("/build/App.app");
+    let entitlements = Path::new("/build/entitlements.plist");
+    let arguments = |signer: Signer, sdk: SdkTarget| {
+        signer
+            .command(sdk, bundle, entitlements)
+            .get_args()
+            .map(|arg| arg.to_string_lossy().into_owned())
+            .collect::<Vec<_>>()
+    };
+    let rcodesign = Signer::Rcodesign(std::path::PathBuf::from("/usr/local/bin/rcodesign"));
+    assert_eq!(
+        arguments(rcodesign.clone(), SdkTarget::Device),
+        [
+            "sign",
+            "--entitlements-xml-file",
+            "/build/entitlements.plist",
+            "/build/App.app"
+        ]
+    );
+    // The simulator reads its entitlements from the linker sections.
+    assert_eq!(
+        arguments(rcodesign, SdkTarget::Simulator),
+        ["sign", "/build/App.app"]
+    );
+    assert_eq!(
+        arguments(Signer::codesign(), SdkTarget::Device),
+        [
+            "--force",
+            "--sign",
+            "-",
+            "--entitlements",
+            "/build/entitlements.plist",
+            "/build/App.app"
+        ]
     );
 }

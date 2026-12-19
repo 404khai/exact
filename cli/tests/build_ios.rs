@@ -35,13 +35,88 @@ fn make_app(dir: &Path) {
     .unwrap();
 }
 
+/// A minimal arm64 Mach-O: one `__TEXT` segment holding an `__text` section and a trailing
+/// `__LINKEDIT` segment, with room for the load command and blob an ad-hoc signature adds. The
+/// stamp treats these bytes as opaque; a real signer parses them.
+fn macho_segment(
+    name: &[u8],
+    address: u64,
+    offset: u64,
+    filesize: u64,
+    protection: u32,
+    sections: u32,
+) -> Vec<u8> {
+    let mut segment = Vec::new();
+    segment.extend(0x19u32.to_le_bytes());
+    segment.extend((72 + 80 * sections).to_le_bytes());
+    segment.extend(name);
+    segment.resize(segment.len() + 16 - name.len(), 0);
+    segment.extend(address.to_le_bytes());
+    segment.extend(0x4000u64.to_le_bytes());
+    segment.extend(offset.to_le_bytes());
+    segment.extend(filesize.to_le_bytes());
+    segment.extend(7u32.to_le_bytes());
+    segment.extend(protection.to_le_bytes());
+    segment.extend(sections.to_le_bytes());
+    segment.extend(0u32.to_le_bytes());
+    segment
+}
+
+fn host_executable() -> Vec<u8> {
+    const TEXT_OFFSET: usize = 512;
+    const CODE: [u8; 4] = [0x1f, 0x20, 0x03, 0xd5];
+    let code = CODE.len() * 16;
+    let size = TEXT_OFFSET + code;
+    let mut bytes = Vec::new();
+    for value in [0xfeedfacfu32, 0x0100_000c, 0, 2, 2, 224, 0, 0] {
+        bytes.extend(value.to_le_bytes());
+    }
+    bytes.extend(macho_segment(
+        b"__TEXT",
+        0x1_0000_0000,
+        0,
+        size as u64,
+        5,
+        1,
+    ));
+    bytes.extend(b"__text");
+    bytes.resize(bytes.len() + 10, 0);
+    bytes.extend(b"__TEXT");
+    bytes.resize(bytes.len() + 10, 0);
+    bytes.extend((0x1_0000_0000u64 + TEXT_OFFSET as u64).to_le_bytes());
+    bytes.extend((code as u64).to_le_bytes());
+    for value in [TEXT_OFFSET as u32, 2, 0, 0, 0x8000_0400, 0, 0, 0] {
+        bytes.extend(value.to_le_bytes());
+    }
+    bytes.extend(macho_segment(
+        b"__LINKEDIT",
+        0x1_0000_4000,
+        size as u64,
+        0,
+        1,
+        0,
+    ));
+    bytes.resize(TEXT_OFFSET, 0);
+    for _ in 0..16 {
+        bytes.extend(CODE);
+    }
+    bytes
+}
+
 fn make_host_pack(dir: &Path, sdk: SdkTarget) {
+    make_host_pack_with(
+        dir,
+        sdk,
+        &b"\xcf\xfa\xed\xfecli-test-unsigned-host-binary"[..],
+    );
+}
+
+fn make_host_pack_with(dir: &Path, sdk: SdkTarget, exec_bytes: &[u8]) {
     let mut manifest = HostPackManifest::default_for(sdk);
     manifest.commit = COMMIT.into();
     let template = &mut manifest.hosts[0];
     let bundle_dir = dir.join(&template.bundle_dir);
     fs::create_dir_all(&bundle_dir).unwrap();
-    let exec_bytes = b"\xcf\xfa\xed\xfecli-test-unsigned-host-binary";
     let exec_path = bundle_dir.join(&template.executable_name);
     fs::write(&exec_path, exec_bytes).unwrap();
     #[cfg(unix)]
@@ -535,58 +610,164 @@ fn release_stages_an_approved_export_without_signing_or_uploading() {
     assert_ne!(run(&stage)["verdict"], "pass");
 }
 
+fn rcodesign_on_path() -> Option<std::path::PathBuf> {
+    if let Some(program) = std::env::var_os("EXACT_RCODESIGN_TEST") {
+        return Some(std::path::PathBuf::from(program));
+    }
+    std::env::split_paths(&std::env::var_os("PATH")?)
+        .map(|dir| dir.join("rcodesign"))
+        .find(|candidate| candidate.is_file())
+}
+
+fn find_rcodesign() -> Option<std::path::PathBuf> {
+    let program = rcodesign_on_path();
+    if program.is_none() {
+        eprintln!(
+            "skipping the rcodesign signature check: no rcodesign on PATH (install apple-codesign, or set EXACT_RCODESIGN_TEST to its path)"
+        );
+    }
+    program
+}
+
+/// The file a stamped app bundle carries under `name`, wherever the host pack put it.
+fn find_in_bundle(bundle: &Path, name: &str) -> Option<std::path::PathBuf> {
+    fn walk(dir: &Path, name: &str, depth: u8) -> Option<std::path::PathBuf> {
+        for entry in fs::read_dir(dir).ok()?.flatten() {
+            let path = entry.path();
+            if path.file_name().is_some_and(|file| file == name) {
+                return Some(path);
+            }
+            if depth > 0 && path.is_dir() {
+                if let Some(found) = walk(&path, name, depth - 1) {
+                    return Some(found);
+                }
+            }
+        }
+        None
+    }
+    walk(bundle, name, 4)
+}
+
 #[test]
-fn a_linux_host_signs_a_stamped_bundle_with_the_signer_it_was_given() {
+fn a_linux_host_refuses_a_signed_stamp_without_a_signer() {
     if cfg!(target_os = "macos") || cfg!(windows) {
         return;
     }
     let app = TempDir::new().unwrap();
     let pack = TempDir::new().unwrap();
     let out = TempDir::new().unwrap();
-    let tools = TempDir::new().unwrap();
     make_app(app.path());
     make_host_pack(pack.path(), SdkTarget::Device);
 
-    let build = |signer: Option<&Path>, out: &Path| {
-        let mut command = Command::new(exact_bin());
-        command
-            .current_dir(app.path())
-            .env("PATH", "")
-            .env_remove("EXACT_TOOLCHAIN_ROOT")
-            .env_remove("EXACT_TOOLCHAIN_ORIGIN")
-            .env_remove("EXACT_IOS_SIGNER");
-        if let Some(signer) = signer {
-            command.env("EXACT_IOS_SIGNER", signer);
-        }
-        command.args([
+    let refused = Command::new(exact_bin())
+        .current_dir(app.path())
+        .env("PATH", "")
+        .env_remove("EXACT_TOOLCHAIN_ROOT")
+        .env_remove("EXACT_TOOLCHAIN_ORIGIN")
+        .env_remove("EXACT_IOS_SIGNER")
+        .args([
             "build",
             "ios",
             "--host-pack",
             pack.path().to_str().unwrap(),
             "--out",
-            out.to_str().unwrap(),
+            out.path().to_str().unwrap(),
             "--json",
-        ]);
-        command.output().unwrap()
-    };
-
-    // An unset signer is refused by name, not by "macOS required".
-    let refused = build(None, &out.path().join("unsigned-host"));
+        ])
+        .output()
+        .unwrap();
     let envelope: serde_json::Value = serde_json::from_slice(&refused.stdout).unwrap();
     assert_eq!(refused.status.code(), Some(3), "{envelope}");
     assert_eq!(envelope["findings"][0]["id"], "build.signing-unavailable");
     let message = envelope["findings"][0]["message"].as_str().unwrap();
     assert!(message.contains("EXACT_IOS_SIGNER"), "{message}");
+}
 
-    // A configured signer stamps and signs the bundle on this host.
-    let rcodesign = tools.path().join("rcodesign");
-    fs::write(&rcodesign, b"#!/bin/sh\nexit 0\n").unwrap();
-    #[cfg(unix)]
+/// The signature a stamped development bundle carries, read back with the tool this host has.
+/// `codesign` verifies it where Apple's tooling exists; `rcodesign` refuses ad-hoc signatures with
+/// a CMS error it documents as unreliable, so there the check reads the signature rcodesign itself
+/// parses: a code directory over the executable and the app's own entitlements.
+fn executable_name() -> String {
+    HostPackManifest::default_for(SdkTarget::Device).hosts[0]
+        .executable_name
+        .clone()
+}
+
+fn signature_info(rcodesign: &Path, executable: &Path) -> String {
+    let info = Command::new(rcodesign)
+        .args(["print-signature-info", executable.to_str().unwrap()])
+        .output()
+        .unwrap();
+    format!(
+        "{}\n{}",
+        String::from_utf8_lossy(&info.stdout),
+        String::from_utf8_lossy(&info.stderr)
+    )
+}
+
+fn check_signature(bundle: &Path, executable: &Path) {
+    if let Some(codesign) = "/usr/bin/codesign"
+        .strip_prefix("")
+        .map(Path::new)
+        .filter(|path| path.is_file())
     {
-        use std::os::unix::fs::PermissionsExt;
-        fs::set_permissions(&rcodesign, fs::Permissions::from_mode(0o755)).unwrap();
+        let verify = Command::new(codesign)
+            .args(["--verify", "--deep", "--strict", bundle.to_str().unwrap()])
+            .output()
+            .unwrap();
+        assert!(
+            verify.status.success(),
+            "codesign --verify: {}",
+            String::from_utf8_lossy(&verify.stderr)
+        );
+        return;
     }
-    let signed = build(Some(&rcodesign), &out.path().join("signed"));
+    let rcodesign = rcodesign_on_path().expect("a verifier on this host");
+    let printed = signature_info(&rcodesign, executable);
+    assert!(printed.contains("file_sha256"), "{printed}");
+    for blob in [
+        "slot: CodeDirectory",
+        "slot: Entitlements",
+        "get-task-allow",
+    ] {
+        assert!(
+            printed.contains(blob),
+            "the stamped signature carries no {blob}: {printed}"
+        );
+    }
+}
+
+#[test]
+fn a_linux_host_signs_a_stamped_bundle_that_a_signer_accepts() {
+    if cfg!(windows) {
+        return;
+    }
+    let Some(rcodesign) = find_rcodesign() else {
+        return;
+    };
+    let app = TempDir::new().unwrap();
+    let pack = TempDir::new().unwrap();
+    let out = TempDir::new().unwrap();
+    make_app(app.path());
+    make_host_pack_with(pack.path(), SdkTarget::Device, &host_executable());
+
+    let signed = Command::new(exact_bin())
+        .current_dir(app.path())
+        .env("PATH", "")
+        .env("EXACT_IOS_SIGNER", &rcodesign)
+        .env_remove("EXACT_TOOLCHAIN_ROOT")
+        .env_remove("EXACT_TOOLCHAIN_ORIGIN")
+        .args([
+            "build",
+            "ios",
+            "--host-pack",
+            pack.path().to_str().unwrap(),
+            "--out",
+            out.path().to_str().unwrap(),
+            "--json",
+        ])
+        .output()
+        .unwrap();
     let envelope: serde_json::Value = serde_json::from_slice(&signed.stdout).unwrap();
     assert!(
         signed.status.success(),
@@ -596,5 +777,16 @@ fn a_linux_host_signs_a_stamped_bundle_with_the_signer_it_was_given() {
     );
     assert_eq!(envelope["verdict"], "pass");
     assert_eq!(envelope["result"]["signed"], true);
-    assert!(Path::new(envelope["result"]["bundle"].as_str().unwrap()).is_dir());
+    let bundle = Path::new(envelope["result"]["bundle"].as_str().unwrap());
+    assert!(bundle.is_dir(), "{}", bundle.display());
+    // The host pack's own executable carries no signature; the stamp is what signed this bundle.
+    let carrier = find_in_bundle(pack.path(), &executable_name()).expect("the host executable");
+    let unsigned = signature_info(&rcodesign, &carrier);
+    assert!(
+        !unsigned.contains("slot: CodeDirectory"),
+        "the host pack was already signed: {unsigned}"
+    );
+    let executable = find_in_bundle(bundle, &executable_name())
+        .expect("the stamped bundle holds the host executable");
+    check_signature(bundle, &executable);
 }
