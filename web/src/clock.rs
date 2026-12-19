@@ -73,6 +73,7 @@ pub(crate) fn wire(
     runtime: String,
     delivery: bool,
     handoff: bool,
+    after_history: bool,
 ) -> Result<String, String> {
     let runtime = elapsed_runtime(plan, runtime)?;
     if !enabled(plan) {
@@ -151,10 +152,16 @@ pub(crate) fn wire(
             format!("T[{i}].k")
         };
         let delay = resource::expr(plan, code)?;
+        // A departing field can replace the enclosing turn's timing array before release.
+        let (declaration, slot) = if plan.facts.route_blur.get() {
+            ("", format!("timing.d{i}"))
+        } else {
+            ("const ", format!("delay{i}"))
+        };
         prepare.push_str(&format!(
-            "const delay{i}=timing[{i}]!==null&&timing[{i}]!=={previous}?clockDelay({delay}):null;"
+            "{declaration}{slot}=timing[{i}]!==null&&timing[{i}]!=={previous}?clockDelay({delay}):null;"
         ));
-        release.push_str(&format!("if(delay{i}!==null)T[{i}].d=delay{i};"));
+        release.push_str(&format!("if({slot}!==null)T[{i}].d={slot};"));
     }
     let computed = !release.is_empty();
     release.push_str(if reads_clock {
@@ -162,6 +169,11 @@ pub(crate) fn wire(
     } else {
         "tick(timing);"
     });
+    // A field can put back the same router after the browser has already moved.
+    if after_history {
+        prepare.insert_str(0, "const beforeRoute=routeRevision;");
+        release = format!("try{{{release}}}catch(error){{if(beforeRoute===routeRevision)throw error;console.error(error);}}");
+    }
     let runtime = runtime
         .replace(HOOKS[2], &release)
         .replace(HOOKS[3], retire(frames))
@@ -270,7 +282,7 @@ mod tests {
         .unwrap();
         let plan = crate::plan::Plan::new(&plan);
         let runtime = include_str!("mutation.js");
-        assert!(wire(&plan, runtime.into(), true, false).is_ok());
+        assert!(wire(&plan, runtime.into(), true, false, false).is_ok());
         for &anchor in if plan.facts.cold_region.is_some() {
             &HOOKS[1..]
         } else {
@@ -280,7 +292,7 @@ mod tests {
                 runtime.replace(anchor, ""),
                 runtime.replace(anchor, &anchor.repeat(2)),
             ] {
-                let error = wire(&plan, changed, true, false).unwrap_err();
+                let error = wire(&plan, changed, true, false, false).unwrap_err();
                 assert!(error.contains(anchor), "{error}");
                 assert!(error.contains("exactly one"), "{error}");
             }
