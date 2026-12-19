@@ -1,47 +1,36 @@
-// An Android Hermes bundle built from an Ibex checkout, for work on Ibex itself
-// (LLP 1107). An app's library otherwise links the pinned Ibex release's
-// bundle for its ABI, which `exact setup` installs. This builds one
-// with Ibex's own release script (the target in
-// scripts/build-hermes-vanilla-release.sh): the pinned Hermes commit, the NDK,
-// static ICU without JNI, and the receipt the
-// `hermes-lean-sys` resolver verifies. The bundle unpacks into
-// ~/.cache/exact/hermes-android/<archive sha256>/, `current` names the newest,
-// and `agent-android.mjs build` hands it to Cargo as
-// HERMES_LEAN_SYS_DIR_<target> in place of the pinned one, for the
-// target only, so the host's own pinned bundle is untouched. arm64 keeps the
-// cache's root, where earlier installs live; another ABI (`--target
-// armv7-linux-androideabi` for 32-bit Android TV and API 29 phones) gets one
-// directory of its own.
+// Build or install Android Hermes with the same receipt checks as Cargo (LLP 1107).
+// The Android build passes the selected directory as HERMES_LEAN_SYS_DIR_<target>.
+// This overrides the release pin for that target and leaves the host compiler alone.
 //
 //   IBEX_DIR=/path/to/ibex bun scripts/hermes-android.mjs build --intl
-//     requires Ibex's Android Intl builder (API 29, ICU base/English/full tiers)
-//   bun scripts/hermes-android.mjs build --target armv7-linux-androideabi
-//   bun scripts/hermes-android.mjs install <tar.gz>   cache a bundle built elsewhere
-//   bun scripts/hermes-android.mjs path [--target <triple>]   the installed bundle, or nothing
+//   IBEX_DIR=/path/to/ibex bun scripts/hermes-android.mjs build --target armv7-linux-androideabi
+//   bun scripts/hermes-android.mjs install <tar.gz> [--target <triple>]
+//   bun scripts/hermes-android.mjs path [--target <triple>]
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, renameSync, rmSync, symlinkSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { resolve } from 'node:path';
+import { parseArgs } from 'node:util';
 
 export const HERMES_ANDROID_CACHE = resolve(process.env.EXACT_HERMES_ANDROID_CACHE ?? resolve(homedir(), '.cache/exact/hermes-android'));
 export const ANDROID_MIN_API = 29;
-/** The Rust triples Ibex's release builder can cross-compile for Android. */
-export const ANDROID_HERMES_TARGETS = ['aarch64-linux-android', 'armv7-linux-androideabi', 'x86_64-linux-android'];
+const ARM64 = 'aarch64-linux-android';
+export const ANDROID_HERMES_TARGETS = [ARM64, 'armv7-linux-androideabi', 'x86_64-linux-android'];
 
 /** An Android target this cache holds a bundle for. */
-export function androidHermesTarget(target = 'aarch64-linux-android') {
+export function androidHermesTarget(target = ARM64) {
   if (!ANDROID_HERMES_TARGETS.includes(target)) throw new Error(`--target takes ${ANDROID_HERMES_TARGETS.join(', ')}`);
   return target;
 }
 
-/** arm64's installs keep the cache's root; another ABI's live in a directory named for its triple. */
-export function hermesAndroidCache(target = 'aarch64-linux-android', root = HERMES_ANDROID_CACHE) {
-  return target === 'aarch64-linux-android' ? root : resolve(root, target);
+/** Keep existing arm64 installs at the root. Each other ABI has its own `current` link. */
+export function hermesAndroidCache(target = ARM64, root = HERMES_ANDROID_CACHE) {
+  return target === ARM64 ? root : resolve(root, target);
 }
 
 /** The installed bundle's directory for `target`, or null. */
-export function hermesAndroidBundle(target = 'aarch64-linux-android', root = HERMES_ANDROID_CACHE) {
+export function hermesAndroidBundle(target = ARM64, root = HERMES_ANDROID_CACHE) {
   const cache = hermesAndroidCache(target, root), current = resolve(cache, 'current');
   if (!existsSync(current)) return null;
   const bundle = resolve(cache, readlinkSync(current));
@@ -53,13 +42,11 @@ const hasAndroidTarget = (dir, target) => {
   return existsSync(script) && readFileSync(script, 'utf8').includes(target);
 };
 
-function build(intl = false, target = 'aarch64-linux-android') {
-  androidHermesTarget(target);
+function build(target, intl) {
   const named = process.env.IBEX_DIR;
-  if (named && !hasAndroidTarget(named, target)) throw new Error(`IBEX_DIR ${named} has no scripts/build-hermes-vanilla-release.sh with the ${target} target`);
   const candidates = named ? [named] : [resolve(homedir(), 'projects/ibex2-android-hermes'), resolve(homedir(), 'projects/ibex2')];
   const ibex = candidates.find((dir) => hasAndroidTarget(dir, target));
-  if (!ibex) throw new Error(`no Ibex checkout whose scripts/build-hermes-vanilla-release.sh has the ${target} target (set IBEX_DIR; looked in ${candidates.join(', ')})`);
+  if (!ibex) throw new Error(`set IBEX_DIR to an Ibex checkout whose scripts/build-hermes-vanilla-release.sh supports ${target} (checked ${candidates.join(', ')})`);
   const cache = hermesAndroidCache(target);
   mkdirSync(cache, { recursive: true });
   // Everything a run writes before publishing is its own: concurrent builds never share a path.
@@ -69,8 +56,12 @@ function build(intl = false, target = 'aarch64-linux-android') {
     const built = spawnSync('bash', ['scripts/build-hermes-vanilla-release.sh', target, archive], {
       cwd: ibex, stdio: 'inherit', env: { ...process.env, IBEX_ANDROID_API: String(ANDROID_MIN_API), IBEX_ANDROID_INTL: String(intl) },
     });
-    if (built.status !== 0) process.exit(built.status ?? 1);
-    console.log(install(archive, work, intl, target));
+    if (built.error) throw built.error;
+    if (built.status !== 0) {
+      process.exitCode = built.status ?? 1;
+      return;
+    }
+    console.log(install(archive, work, target, intl));
   } finally {
     rmSync(work, { recursive: true, force: true });
   }
@@ -92,9 +83,10 @@ export function buildHermesInstaller(targetDir) {
 }
 
 /** Publish a built bundle archive: unpack it as its digest's directory, then point `current` at it. */
-function install(archive, work, intl = false, target = 'aarch64-linux-android') {
+function install(archive, work, target, intl = false) {
+  const cache = hermesAndroidCache(target);
   const digest = createHash('sha256').update(readFileSync(archive)).digest('hex');
-  const root = resolve(hermesAndroidCache(target), digest);
+  const root = resolve(cache, digest);
   const staging = resolve(work, 'bundle');
   mkdirSync(staging);
   const unpacked = spawnSync('tar', ['-xzf', archive, '-C', staging], { stdio: 'inherit' });
@@ -120,28 +112,36 @@ function install(archive, work, intl = false, target = 'aarch64-linux-android') 
   // `current` moves by renaming a fresh link over it, so a reader always finds one.
   const link = resolve(work, 'current');
   symlinkSync(digest, link);
-  renameSync(link, resolve(hermesAndroidCache(target), 'current'));
+  renameSync(link, resolve(cache, 'current'));
   return root;
 }
 
-function installArchive(archive, target = 'aarch64-linux-android') {
-  androidHermesTarget(target);
-  mkdirSync(hermesAndroidCache(target), { recursive: true });
-  const work = mkdtempSync(resolve(hermesAndroidCache(target), '.install-'));
+function installArchive(archive, target) {
+  const cache = hermesAndroidCache(target);
+  mkdirSync(cache, { recursive: true });
+  const work = mkdtempSync(resolve(cache, '.install-'));
   try {
     // Hash and unpack one private copy, never the caller's path twice: a file
     // replaced between the two reads would publish its bytes under the other's digest.
     const snapshot = resolve(work, 'archive.tar.gz');
     copyFileSync(resolve(archive), snapshot);
-    console.log(install(snapshot, work, false, target));
+    console.log(install(snapshot, work, target));
   } finally { rmSync(work, { recursive: true, force: true }); }
 }
 
 if (import.meta.main) {
-  const verb = process.argv[2], at = process.argv.indexOf('--target');
-  const target = at >= 0 ? androidHermesTarget(process.argv[at + 1]) : 'aarch64-linux-android';
-  if (verb === 'build') build(process.argv.includes('--intl'), target);
-  else if (verb === 'install' && process.argv[3]) installArchive(process.argv[3], target);
-  else if (verb === 'path') console.log(hermesAndroidBundle(target) ?? '');
-  else { console.error('usage: bun scripts/hermes-android.mjs build [--intl] [--target <triple>] | install <archive.tar.gz> [--target <triple>] | path [--target <triple>]'); process.exit(2); }
+  const { values, positionals } = parseArgs({
+    args: process.argv.slice(3), allowPositionals: true,
+    options: { target: { type: 'string', multiple: true }, intl: { type: 'boolean' } },
+  });
+  if (values.target?.length > 1) throw new Error('pass --target once per bundle');
+  const target = androidHermesTarget(values.target?.[0]);
+  const verb = process.argv[2];
+  if (verb === 'build' && !positionals.length) build(target, values.intl ?? false);
+  else if (verb === 'install' && !values.intl && positionals.length === 1) installArchive(positionals[0], target);
+  else if (verb === 'path' && !values.intl && !positionals.length) console.log(hermesAndroidBundle(target) ?? '');
+  else {
+    console.error('usage: bun scripts/hermes-android.mjs (build [--intl] | install <archive.tar.gz> | path) [--target <triple>]');
+    process.exitCode = 2;
+  }
 }
