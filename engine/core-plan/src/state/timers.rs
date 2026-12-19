@@ -15,25 +15,6 @@ pub(super) fn row_interval(row: &exact_plan::TimersRow) -> f64 {
     }
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub(super) enum TimerKey {
-    Str(String),
-    Num(u64),
-    Bool(bool),
-}
-
-impl TimerKey {
-    fn from_value(v: &Value) -> Option<Self> {
-        match v {
-            Value::Number(n) if n.is_finite() => {
-                Some(Self::Num((if *n == 0.0 { 0.0 } else { *n }).to_bits()))
-            }
-            Value::Bool(b) => Some(Self::Bool(*b)),
-            other => other.as_str().map(|s| Self::Str(s.to_owned())),
-        }
-    }
-}
-
 /// Virtual 60 Hz frame beat matching Lean's `virtualFrame base k = base + k * 1000 / 60`
 /// (`semantics/Contract/Runtime.lean:669`, `LLP 1258.003` D3): multiply before dividing so
 /// 6 frames land at exact `base + 100.0 ms` and 60 frames land at exact `base + 1000.0 ms`.
@@ -46,7 +27,7 @@ pub(super) struct TimerSlot {
     gate: Vec<Step>,
     key: Vec<Step>,
     pub(super) armed: bool,
-    pub(super) current_key: Option<TimerKey>,
+    pub(super) current_key: Option<Value>,
     pub(super) next_ms: f64,
     /// Virtual-frame anchor and beat counter (`k >= 1`) for `every(frame)` timers.
     pub(super) frame_base: f64,
@@ -60,7 +41,7 @@ pub(super) struct TimerSlot {
 pub(super) struct TimerUpdate {
     index: usize,
     armed: bool,
-    key: Option<TimerKey>,
+    key: Option<Value>,
     next_ms: f64,
     frame_base: f64,
 }
@@ -135,17 +116,22 @@ pub(super) fn gate_step<const DATA: bool>(
         let on = !row.gated
             || run(&slot.gate, p, &mut scope).map_err(ActionError::Trap)? == Value::Bool(true);
         let key = if row.keyed && on {
+            // Scalar equality treats signed zeros alike and compares text by bytes.
             let value = run(&slot.key, p, &mut scope).map_err(ActionError::Trap)?;
-            Some(TimerKey::from_value(&value).ok_or_else(|| {
-                ActionError::Trap(if matches!(value, Value::Number(_)) {
-                    Trap::NonFiniteKey { pc: 0 }
-                } else {
-                    Trap::TypeMismatch {
+            match value {
+                Value::Number(n) if !n.is_finite() => {
+                    return Err(ActionError::Trap(Trap::NonFiniteKey { pc: 0 }));
+                }
+                Value::Number(_) | Value::Bool(_) | Value::HeapStr(_) | Value::InlineStr(_) => {
+                    Some(value)
+                }
+                _ => {
+                    return Err(ActionError::Trap(Trap::TypeMismatch {
                         pc: 0,
                         op: Opcode::Return,
-                    }
-                })
-            })?)
+                    }))
+                }
+            }
         } else {
             None
         };
