@@ -676,6 +676,7 @@ fn main() {
         "scene_admission",
         "scene_colours",
         "no_scene_colours",
+        "text_root",
         "vectors",
         "vector_images",
         "sdui",
