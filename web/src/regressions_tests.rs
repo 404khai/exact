@@ -329,6 +329,48 @@ component App:
 }
 
 #[test]
+fn static_route_refuses_persisted_resource_and_timer_inputs() {
+    use crate::native_route::{prove, Proof, Reason, SlotReason};
+    for input in [
+        "resource item = readItem() when prefs > 0 as shape Item else empty()",
+        "task later when prefs > 0:\n    after(300, tick)",
+        "task later when true key=prefs:\n    after(300, tick)",
+        "task later when true:\n    after(prefs, tick)",
+    ] {
+        let source = format!(
+            r#"type Item = {{
+  title: string,
+}}
+source readItem() -> Item:
+  url "https://example.test/item"
+routes nav:
+  home "/" render=build
+  notfound render=build
+component App:
+  state prefs = 300 persist
+  action tick:
+    let done = true
+  {input}
+  view:
+    text "Home"
+"#
+        );
+        let (_temp, request) = fixture(&source);
+        let entry = request.app.join("app.contract");
+        let (raw, map) = contract::compile_path_mapped(&entry).unwrap();
+        let plan = crate::plan::Plan::new(&raw);
+        assert_eq!(
+            prove(&plan, &map, &request.app, "/", None),
+            Proof::Refused(Reason::Slot {
+                slot: "prefs".into(),
+                why: SlotReason::Persist,
+            }),
+            "{input}"
+        );
+    }
+}
+
+#[test]
 fn only_computed_delays_publish_the_interval_check() {
     let source = include_str!("../../semantics/corpus/timers/reconnect.contract");
     for (app, computed) in [
