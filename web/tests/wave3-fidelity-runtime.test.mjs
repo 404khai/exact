@@ -51,6 +51,45 @@ function instantiateHover() {
   };
 }
 
+// CSSOM View cancels a pending smooth scroll when another scroll starts.
+function instantiateReveal(scrollBehavior = 'auto') {
+  let pending;
+  const node = { scrollTop: 0 };
+  function scroll(top, behavior = 'auto') {
+    const smooth = (behavior === 'auto' ? scrollBehavior : behavior) === 'smooth';
+    pending = smooth ? top : null;
+    if (!smooth) node.scrollTop = top;
+  }
+  node.scrollBy = (x, y) => {
+    if (typeof x === 'object') scroll(node.scrollTop + x.top, x.behavior);
+    else scroll(node.scrollTop + y);
+  };
+  node.children = Array.from({ length: 100 }, (_, i) => ({
+    dataset: { k: `n1[[2,"${i}:0"]]` },
+    scrollIntoView: ({ behavior }) => scroll(i * 50, behavior),
+  }));
+  const source = ['list-window-item.js', 'reveal-row.js'].map(f => readFileSync(resolve(root, 'web/src', f), 'utf8')).join('\n');
+  const seek = new Function('focusById', `${source}\nreturn seek;`)((id, key, run) => run(node));
+  return (behavior, offset) => {
+    node.scrollTop = 0;
+    pending = null;
+    seek(['list', 40, 'start', null, behavior, null, offset]);
+    return { top: node.scrollTop, pending };
+  };
+}
+
+test('a row reveal jumps to the signed offset and preserves smooth scrolling for zero or omitted offsets', () => {
+  const reveal = instantiateReveal();
+  expect(reveal('instant', 7)).toEqual({ top: 2007, pending: null });
+  expect(reveal('smooth', 7)).toEqual({ top: 2007, pending: null });
+  expect(reveal('smooth', -7)).toEqual({ top: 1993, pending: null });
+  expect(reveal('smooth', 0)).toEqual({ top: 0, pending: 2000 });
+  expect(reveal('smooth', null)).toEqual({ top: 0, pending: 2000 });
+  const cssSmooth = instantiateReveal('smooth');
+  expect(cssSmooth(null, 7)).toEqual({ top: 2007, pending: null });
+  expect(cssSmooth(null, null)).toEqual({ top: 0, pending: 2000 });
+});
+
 test('leaving a nested hover also closes the child', () => {
   const { queueHover, flush } = instantiateHover();
   const child = {}, parent = {}, log = [];
