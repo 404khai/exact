@@ -143,12 +143,17 @@ impl<'p> PlanView<'p> {
 /// The Format 7 table groups a product can decode. The wire reader and the
 /// validation pass must select the same groups for a given plan.
 pub struct Tables {
+    /// Component and frame records for typed routes or compiled components.
     pub components: bool,
+    /// Resource pagination metadata, independent of code pool paging.
     pub paginated: bool,
+    /// Private failure actions for mutations.
     pub failures: bool,
+    /// Expressions read when gated or keyed one-shots arm.
     pub timer_delays: bool,
 }
 
+/// Validate a view with the selected table groups and resource page policy.
 pub type Validator = for<'a> fn(PlanView<'a>, bool) -> Result<&'a Plan, PlanError>;
 
 impl Tables {
@@ -164,6 +169,7 @@ impl Tables {
         mask
     }
 
+    /// Table IDs the wire reader may admit for this product.
     pub const fn mask(&self) -> u128 {
         let mut mask = Self::base(self.components, self.paginated);
         if self.failures {
