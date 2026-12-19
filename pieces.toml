@@ -651,7 +651,6 @@ grow = [
   [7, "Distinguish a new bottom anchor from an intentional scroll during UIKit bar selection (LLP 1245.000 S3)."],
   [22, "Share the UIKit push decision with split navigation and settle native insets before resolving scroll positions (LLP 1172.007 and LLP 1245.000 S3)."],
   [3, "Keep the selected list behind the home indicator when fractional UIKit edges round differently (LLP 1245.000 S3)."],
-  [81, "Sign a stamped development bundle on a host without Xcode with a configured rcodesign or the signer EXACT_IOS_SIGNER names (LLP 1242 D3)."],
   [10, "Match UIKit and layout edges at fractional insets and share list clearance across galleries in one update (LLP 1245.000 S3)."],
   [7, "Keep a clamped gallery reader distinct from the last card within the UIKit edge tolerance (LLP 1245.000 S3)."],
   [-6, "Share the UIKit content and indicator remainder calculation and preserve the native inspector end (LLP 1245.000 S3)."],

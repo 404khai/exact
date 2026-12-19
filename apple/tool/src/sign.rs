@@ -1,117 +1,113 @@
-//! The code signer a host without Xcode signs a stamped iOS bundle with (`LLP 1242` D3).
-//! It is opt-in, and an unset or unusable one is a refusal that names the variable.
+//! Ad hoc signing for stamped iOS development bundles (LLP 1242 D3).
 
 use exact_apple_stamp::SdkTarget;
 use std::ffi::{OsStr, OsString};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-/// The signer a host without Apple's `codesign` signs with; `rcodesign` on `PATH` is the fallback.
-pub const SIGNER_VARIABLE: &str = "EXACT_IOS_SIGNER";
+pub(crate) const SIGNER_VARIABLE: &str = "EXACT_IOS_SIGNER";
 
-/// A code signer this host can drive.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Signer {
-    /// Apple's `codesign`: `--sign -` is an ad hoc signature.
     Codesign(PathBuf),
-    /// `rcodesign` from Apple Codesign: `sign` re-signs in place, nested bundles included.
     Rcodesign(PathBuf),
 }
 
 impl Signer {
-    /// Apple's own signer, the one a macOS host already has.
-    pub fn codesign() -> Self {
-        Self::Codesign(PathBuf::from("/usr/bin/codesign"))
+    pub(crate) fn codesign() -> Self {
+        Self::Codesign("/usr/bin/codesign".into())
     }
 
-    pub fn program(&self) -> &Path {
-        match self {
-            Self::Codesign(path) | Self::Rcodesign(path) => path,
-        }
-    }
-
-    /// The invocation for one bundle. Entitlements reach the device build only, because the
-    /// simulator reads them from the linker sections and a device file can stop a launch.
-    pub fn command(&self, sdk: SdkTarget, bundle: &Path, entitlements: &Path) -> Command {
-        let mut command = Command::new(self.program());
-        match self {
-            Self::Codesign(_) => {
-                command.args(["--force", "--sign", "-"]);
-                if sdk == SdkTarget::Device {
-                    command.arg("--entitlements").arg(entitlements);
-                }
-            }
-            Self::Rcodesign(_) => {
-                command.arg("sign");
-                if sdk == SdkTarget::Device {
-                    command.arg("--entitlements-xml-file").arg(entitlements);
-                }
-            }
+    // Simulator entitlements come from the linker sections. A device entitlement
+    // file can stop the simulator from launching the app.
+    pub(crate) fn command(&self, sdk: SdkTarget, bundle: &Path, entitlements: &Path) -> Command {
+        let (program, args, flag): (&Path, &[&str], &str) = match self {
+            Self::Codesign(path) => (path, &["--force", "--sign", "-"], "--entitlements"),
+            Self::Rcodesign(path) => (path, &["sign"], "--entitlements-xml-file"),
+        };
+        let mut command = if cfg!(target_os = "macos") {
+            crate::tool_command(program)
+        } else {
+            Command::new(program)
+        };
+        command.args(args);
+        if sdk == SdkTarget::Device {
+            command.arg(flag).arg(entitlements);
         }
         command.arg(bundle);
         command
     }
+
+    pub fn sign(&self, sdk: SdkTarget, bundle: &Path, entitlements: &Path) -> Result<(), String> {
+        let mut command = self.command(sdk, bundle, entitlements);
+        // The CLI owns both streams for its result and build events.
+        let result = command.output();
+        let program = Path::new(command.get_program()).display();
+        let output = result.map_err(|e| format!("cannot start {program}: {e}"))?;
+        if !output.status.success() {
+            let detail = String::from_utf8_lossy(&output.stderr);
+            let message = format!("{program} failed ({})\n{detail}", output.status);
+            return Err(message.trim_end().to_owned());
+        }
+        if !bundle.join("_CodeSignature/CodeResources").is_file() {
+            return Err(format!(
+                "{program} left the bundle without _CodeSignature/CodeResources"
+            ));
+        }
+        Ok(())
+    }
 }
 
-/// The signer a stamped iOS build uses on this host, if it signs one at all.
-pub fn for_stamp(
-    macos: bool,
-    unsigned: bool,
-    configured: Option<OsString>,
-    path: Option<&OsStr>,
-) -> Result<Option<Signer>, String> {
+pub fn configured_for_stamp(unsigned: bool) -> Result<Option<Signer>, String> {
     if unsigned {
         return Ok(None);
     }
-    if macos {
+    if cfg!(target_os = "macos") {
         return Ok(Some(Signer::codesign()));
     }
-    resolve(configured, path).map(Some)
-}
-
-/// `for_stamp` for this process's environment.
-pub fn configured_for_stamp(unsigned: bool) -> Result<Option<Signer>, String> {
-    for_stamp(
-        cfg!(target_os = "macos"),
-        unsigned,
+    resolve(
         std::env::var_os(SIGNER_VARIABLE),
         std::env::var_os("PATH").as_deref(),
     )
+    .map(Some)
 }
 
-pub fn resolve(configured: Option<OsString>, path: Option<&OsStr>) -> Result<Signer, String> {
+fn executable(path: &Path) -> bool {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        path.metadata()
+            .is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
+    }
+    #[cfg(not(unix))]
+    path.is_file()
+}
+
+pub(crate) fn resolve(
+    configured: Option<OsString>,
+    path: Option<&OsStr>,
+) -> Result<Signer, String> {
     if let Some(value) = configured.filter(|value| !value.is_empty()) {
-        let program = PathBuf::from(value);
-        if !program.is_file() {
+        // A bare filename must run the same file we checked, even if PATH has another copy.
+        let program = std::path::absolute(value).map_err(|e| format!("{SIGNER_VARIABLE}: {e}"))?;
+        if !executable(&program) {
             return Err(format!(
-                "{SIGNER_VARIABLE} points at {}, which is not a file",
+                "{SIGNER_VARIABLE} points at {}, which is not an executable file",
                 program.display()
             ));
         }
-        return Ok(named(program));
+        return Ok(if program.file_name() == Some(OsStr::new("codesign")) {
+            Signer::Codesign(program)
+        } else {
+            Signer::Rcodesign(program)
+        });
     }
-    if let Some(rcodesign) = search_path("rcodesign", path) {
-        return Ok(Signer::Rcodesign(rcodesign));
-    }
-    Err(format!(
-        "{SIGNER_VARIABLE} is unset and no rcodesign is on PATH; set it to an rcodesign executable, or pass `--unsigned`"
-    ))
-}
-
-fn named(program: PathBuf) -> Signer {
-    let name = program
-        .file_name()
-        .and_then(OsStr::to_str)
-        .unwrap_or_default();
-    if name.contains("rcodesign") {
-        Signer::Rcodesign(program)
-    } else {
-        Signer::Codesign(program)
-    }
-}
-
-fn search_path(program: &str, path: Option<&OsStr>) -> Option<PathBuf> {
-    std::env::split_paths(path?)
-        .map(|dir| dir.join(program))
-        .find(|candidate| candidate.is_file())
+    std::env::split_paths(path.unwrap_or_default())
+        .filter(|dir| !dir.as_os_str().is_empty())
+        .map(|dir| dir.join("rcodesign"))
+        .find(|candidate| executable(candidate))
+        .map(Signer::Rcodesign)
+        .ok_or_else(|| {
+            format!("No rcodesign on PATH. Set {SIGNER_VARIABLE} to its path or pass `--unsigned`.")
+        })
 }

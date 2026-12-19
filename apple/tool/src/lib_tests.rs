@@ -394,47 +394,47 @@ pub(crate) fn link_directory(
     }
 }
 
-use crate::sign::{resolve, Signer, SIGNER_VARIABLE};
+use crate::sign::Signer;
 use exact_apple_stamp::SdkTarget;
 
+#[cfg(unix)]
 #[test]
 fn a_signer_is_explicit_then_rcodesign_on_the_path() {
+    use crate::sign::{resolve, SIGNER_VARIABLE};
+    use std::os::unix::fs::PermissionsExt;
+
     let tmp = tempfile::tempdir().unwrap();
     let bin = tmp.path().join("bin");
-    std::fs::create_dir(&bin).unwrap();
-    let empty = tmp.path().join("empty");
-    std::fs::create_dir(&empty).unwrap();
-
+    fs::create_dir(&bin).unwrap();
+    let unusable = tmp.path().join("rcodesign");
+    fs::write(&unusable, b"").unwrap();
     let rcodesign = bin.join("rcodesign");
-    std::fs::write(&rcodesign, b"").unwrap();
+    fs::write(&rcodesign, b"").unwrap();
+    fs::set_permissions(&rcodesign, fs::Permissions::from_mode(0o755)).unwrap();
+    let path = std::env::join_paths([tmp.path(), &bin]).unwrap();
+
+    for program in [&unusable, &tmp.path().join("missing"), &bin] {
+        let reason = resolve(Some(program.clone().into_os_string()), Some(&path)).unwrap_err();
+        assert!(reason.contains(SIGNER_VARIABLE), "{reason}");
+        assert!(reason.contains(&program.display().to_string()), "{reason}");
+    }
     assert_eq!(
-        resolve(
-            Some(rcodesign.clone().into_os_string()),
-            Some(empty.as_os_str())
-        )
-        .unwrap(),
+        resolve(None, Some(&path)).unwrap(),
         Signer::Rcodesign(rcodesign.clone())
     );
-    let missing = tmp.path().join("missing");
-    let reason = resolve(Some(missing.into_os_string()), None).unwrap_err();
+    let reason = resolve(None, Some(tmp.path().as_os_str())).unwrap_err();
     assert!(
-        reason.contains(SIGNER_VARIABLE) && reason.contains("not a file"),
+        reason.contains(SIGNER_VARIABLE) && reason.contains("--unsigned"),
         "{reason}"
     );
     assert_eq!(
-        resolve(None, Some(bin.as_os_str())).unwrap(),
-        Signer::Rcodesign(rcodesign)
+        resolve(Some(rcodesign.clone().into_os_string()), None).unwrap(),
+        Signer::Rcodesign(rcodesign.clone())
     );
-    let reason = resolve(None, Some(empty.as_os_str())).unwrap_err();
-    assert!(
-        reason.contains(SIGNER_VARIABLE) && reason.contains("rcodesign"),
-        "{reason}"
-    );
-    // A configured codesign keeps Apple's flags.
     let codesign = bin.join("codesign");
-    std::fs::write(&codesign, b"").unwrap();
+    fs::copy(rcodesign, &codesign).unwrap();
     assert_eq!(
-        resolve(Some(codesign.clone().into_os_string()), None).unwrap(),
+        resolve(Some(codesign.clone().into_os_string()), Some(&path)).unwrap(),
         Signer::Codesign(codesign)
     );
 }

@@ -418,26 +418,16 @@ fn build_ios(request: &Request, profile: DistributionProfile, release: bool) -> 
                 .join(format!(".exact/build/ios/{}", sdk.as_str()))
         });
 
-    let sign = |bundle: &Path, entitlements: &Path| {
-        if module_link {
-            exact_apple_tool::build::native_views::sign_frameworks(bundle, "-", false)
-                .map_err(|e| exact_apple_stamp::StampError::new("stamp.signing", e))?;
+    let sign = signer.map(|signer| {
+        move |bundle: &Path, entitlements: &Path| {
+            let failure = |message| exact_apple_stamp::StampError::new("stamp.signing", message);
+            if module_link {
+                exact_apple_tool::build::native_views::sign_frameworks(bundle, "-", false)
+                    .map_err(failure)?;
+            }
+            signer.sign(sdk, bundle, entitlements).map_err(failure)
         }
-        let signer = signer.as_ref().ok_or_else(|| {
-            exact_apple_stamp::StampError::new("stamp.signing", "no code signer was resolved")
-        })?;
-        let status = signer
-            .command(sdk, bundle, entitlements)
-            .status()
-            .map_err(|e| exact_apple_stamp::StampError::new("stamp.signing", e.to_string()))?;
-        if !status.success() {
-            return Err(exact_apple_stamp::StampError::new(
-                "stamp.signing",
-                format!("{} exited with {status}", signer.program().display()),
-            ));
-        }
-        Ok(())
-    };
+    });
     let stamped = match assemble(
         &StampRequest {
             app_dir: &request.cwd,
@@ -456,21 +446,12 @@ fn build_ios(request: &Request, profile: DistributionProfile, release: bool) -> 
         |ev| emit_step_event(&ev),
         Tools {
             link: module_link.then_some(&module_pack::link as &LinkModules),
-            sign: (!unsigned).then_some(&sign as &SignBundle),
+            sign: sign.as_ref().map(|callback| callback as &SignBundle),
             archive: archive.then_some(&module_pack::archive as &ArchiveBundle),
         },
     ) {
         Err(e) if e.code == "stamp.signing" => {
-            return Outcome::refused(vec![Diagnostic::new(
-                ids::BUILD_SIGNING_UNAVAILABLE,
-                e.to_string(),
-            )
-            .lost("The build was not published.")
-            .fix(Fix::command(
-                "Stamp an unsigned development bundle",
-                Applicability::PossiblyWrong,
-                ["exact", "build", "ios", "--unsigned"],
-            ))])
+            return Outcome::refused(vec![signing_refusal(e.to_string())])
         }
         Ok(res) => res,
         Err(e) => {
