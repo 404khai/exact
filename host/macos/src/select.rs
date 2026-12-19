@@ -479,8 +479,6 @@ pub(crate) fn select_with_modules(
         app_modules,
         app_module_views: local_views,
         wakelock: exact_core_plan::wakelock_required(plan),
-        orientationlock: false,
-        audio: false,
         clipboard_writer: exact_core_plan::clipboard_writer_required(plan),
         bound_path,
         date_picker: selection::date_picker(plan, false, false),
