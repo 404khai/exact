@@ -1860,7 +1860,14 @@ its slot. iOS and macOS take the smallest square `maskable`, else `any`, PNG of
 at least 1024 px; iOS, watchOS and tvOS pass over one with transparent pixels,
 and refuse it when no opaque file fits. iOS's dark icon is picked the same way
 from `color_scheme_dark.icons`, and its tinted icon is a square `monochrome`
-PNG, whose alpha iOS draws white on black. The web links each scheme's favicons
+PNG, whose alpha iOS draws white on black.
+
+The iOS and macOS compatibility IDs include the digest of each PNG selected
+for the primary app icon. Replacing one at the same path requires a new
+binary. If the installed binary records only the paths, ship a binary with
+the digests before sending further updates.
+
+The web links each scheme's favicons
 (the smallest square raster of at least 32 px, then an SVG when there is one)
 and an Apple touch icon (the smallest opaque square PNG of at least 180 px, else
 the largest). Android centres a square `maskable` PNG of at least 432 px at 82.5 dp on
@@ -3133,9 +3140,10 @@ repo cannot build (such as `windows`) refuses a deploy that does not name
 `deploy` publishes the commit at `HEAD` of the app's repository and refuses
 when the files it reads differ from that commit. Files Git ignores count as
 source too. The snapshot leaves out build outputs such as `target/`,
-`node_modules/`, and `dist/` at their build roots, generated workspaces
-under `.exact/`, and run records such as `app.contract.d.ts` and logs under
-`.exact/`. It also leaves out the repository's nested linked Git worktrees and untracked
+`node_modules/`, and `dist/` at their build roots, along with generated
+workspaces and logs under `.exact/`. It skips `app.contract.d.ts` beside
+`app.contract` unless the Git index or `HEAD` tracks it. A tracked declaration
+counts as source. The snapshot also omits nested linked Git worktrees and untracked
 entries under `.claude/worktrees/`. You can deploy from a worktree. Relative
 dependency paths through a symlink beside it are staged when they lead to
 captured source.
@@ -6633,7 +6641,8 @@ unset`) and holds nothing. The runner decides which elements hold it
 | iOS, tvOS | `UIApplication.isIdleTimerDisabled`, true while any session's element holds it; under the driver the timer stays disabled for the whole drive |
 | macOS | an `IOPMAssertionCreateWithName(kIOPMAssertionTypePreventUserIdleDisplaySleep)` assertion, held while any session's element holds it |
 | Android | `View.setKeepScreenOn` on the reader's view (request kind 8) |
-| Linux, Windows | none: `wakelock: unavailable: this host keeps no display awake`, journaled once |
+| Windows | The window holds `PowerRequestDisplayRequired` and `PowerRequestSystemRequired` together to prevent dimming and idle sleep, even when another window has focus. Windows reports refusals in the journal as `wakelock: unavailable: …`. |
+| Linux | none: `wakelock: unavailable: this host keeps no display awake`, journaled once |
 
 `state.wakelock` is `{held, by}`: whether any element holds it and their view
 ids, on every host's driver.
@@ -6804,7 +6813,17 @@ outside `app:/tmp/picked/`. `rename` fails natively where `app:/tmp` and
 as it sends the pick (What a data module can use, above). A
 specific `accept` list is limited to media types and types in the app's
 `file_handlers`. The live Linux picker is unavailable;
-its agent substitute accepts any file. Android uses the system photo picker for
+its agent substitute accepts any file.
+
+On Windows, the Open dialog starts with all matching file types selected
+together. It uses each extension in `accept` directly. For a MIME type it
+uses the extension Windows registers under
+`HKEY_CLASSES_ROOT\MIME\Database\Content Type`. For `image/*` and `video/*`
+it includes all registered extensions in that family. With `*/*` or no
+recognized types, the dialog offers every file. Exact still checks the
+selection against `accept` before copying it.
+
+Android uses the system photo picker for
 `image/*`, `video/*` or both wildcards on Android 13
 or Android 11 with R extension 2, and `ACTION_OPEN_DOCUMENT` otherwise. `multiple`
 works with either. Files are copied before `change`; the app needs no persistent
