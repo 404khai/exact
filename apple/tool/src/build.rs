@@ -31,6 +31,7 @@ pub fn prebuild(simulator: bool) -> Result<()> {
 
 pub(crate) use catalogue::prepare as prepare_catalogue;
 pub use catalogue::{prepare_host as prebuild_host, HostInputs};
+pub use exact_apple_stamp::plist::xml_escape;
 pub use session_archive::prebuild_ibex_carrier;
 #[cfg(test)]
 mod tier2_plan_check;
@@ -72,7 +73,8 @@ pub mod mac_store;
 pub use core_product::{
     build_app_core, build_app_core_from, build_app_core_seed, build_core, build_core_seed,
     build_dev_device, build_observed_pair, build_simulator_app, build_target_core_archive,
-    build_target_dynamic_core_archive, build_tier2, core_archive_recipe, CoreArchivePlan,
+    build_target_dynamic_core_archive, build_tier2, core_archive_recipe, link_wall_clock,
+    CoreArchivePlan,
 };
 pub mod dev_host;
 pub(crate) mod images;
@@ -84,10 +86,12 @@ mod list_placement;
 mod origin_product;
 pub use origin_product::{
     build as build_origin_product, build_probe as build_origin_probe, build_target_origin_archive,
-    build_target_origin_archive_with_options,
+    build_target_origin_archive_with_options, identifiers as origin_identifiers,
+    origin_session_links,
 };
 mod app_bytecode;
 mod products;
+pub(crate) use products::build_preparing;
 use products::{app_product, app_product_at};
 pub use products::{
     build, build_app, build_app_from, build_image_field_probe, build_resident, build_resident_from,
@@ -117,7 +121,7 @@ pub use swift_hooks::{
 pub mod resident;
 pub mod seed_patches;
 mod vectors;
-mod wakelock;
+pub mod wakelock;
 const SWIFT_OPTIMIZATION: &str = "-Osize";
 const SWIFT_FRAMEWORKS: &[&str] = &[
     "-framework",
@@ -159,15 +163,6 @@ enum BuildAction<'a> {
     PrepareAndLink(fn(bool) -> Result<PathBuf>),
 }
 
-pub(crate) fn build_preparing(
-    options: Options,
-    source: &Path,
-    prebuild: fn(bool) -> Result<PathBuf>,
-) -> Result<Product> {
-    let action = BuildAction::PrepareAndLink(prebuild);
-    app_product_at(options, ("hello", source), true, false, None, action, None)
-}
-
 fn build_at(
     options: Options,
     (app, source): (&str, &Path),
@@ -188,10 +183,12 @@ fn build_at(
     let qualify_origin =
         qualify_origin || matches!(action, BuildAction::OriginLinkSeed { origin: true, .. });
     let unpublished = compile_only || options.reference;
-    let app_dir = source
-        .parent()
-        .ok_or("app source needs a parent directory")?;
-    let manifest = contract::Manifest::read(app_dir)?;
+    let app_dir = match source.parent() {
+        Some(dir) if dir.as_os_str().is_empty() => Path::new("."),
+        Some(dir) => dir,
+        None => return Err("app source needs a parent directory".into()),
+    };
+    let manifest = contract::Manifest::read(app_dir).map_err(Failure::check)?;
     let manifest_id = publication::manifest_id(&action, &manifest)?;
     let launch_link = launch_link(&manifest.json)?;
     let app_worlds = worlds(&manifest.json)?;
@@ -202,7 +199,7 @@ fn build_at(
         development,
         reference,
     } = options;
-    let platform = if simulator { "simulator" } else { "device" };
+    let (platform, sdk_name, _) = catalogue::names(simulator);
     let flavor = if development {
         "development"
     } else {
@@ -246,6 +243,9 @@ fn build_at(
             origin.is_some(),
         )
         .map_err(|why| Failure::finding(why, &fix))?;
+        if !compile_only && resident.is_none() {
+            publication::check_extensions(&manifest.json)?;
+        }
         let has_world = !app_worlds.is_empty();
         if has_world && resident.is_some() {
             return Err("resident iOS sessions cannot mount declared worlds; build a standalone iOS app instead".into());
@@ -269,6 +269,7 @@ fn build_at(
             crate::recorded_canvas::check_plan(&compiled.0)
                 .map_err(|error| Failure::finding(error, &fix))?;
         }
+        own.bar_menus = crate::admit::product_menus(&compiled.0)?;
         let mut refusals = crate::admit::product_refusals(&compiled.0, has_canvas, has_world);
         let tier2_promotions = if resident.is_none() && !reference {
             crate::selection::tier2_text_promotions(&compiled.0)
@@ -307,10 +308,8 @@ fn build_at(
                 &fix,
             ));
         }
-        if resident.is_none() && !reference {
-            let with_images = exact_core_link::plan_uses_images(&compiled.0)
-                || crate::selection::native(&compiled.0, "Image");
-            exact_core_link::admit_ios(&compiled.0, with_images).map_err(|e| {
+        if resident.is_none() {
+            origin::admit_engine(&compiled.0, origin.as_ref()).map_err(|e| {
                 Failure::finding(format!("iOS core engine cannot admit plan: {e}"), &fix)
             })?;
         }
@@ -374,11 +373,6 @@ fn build_at(
     let shared_host = resident.is_some() || reference || own.is_shared_host();
     let (names, bundle, executable) =
         publication::ProductNames::prepare(&out, &manifest, shared_host)?;
-    let sdk_name = if simulator {
-        "iphonesimulator"
-    } else {
-        "iphoneos"
-    };
     let app_target = (resident.is_none() && !reference).then_some(&manifest);
     let (triple, minimum_os) = swift_link::deployment_target(simulator, app_target)?;
     let sdk = crate::ios_sdk_path(sdk_name)?;
@@ -558,14 +552,14 @@ fn build_at(
         }
         hrefs |= crate::selection::hrefs(&plan);
         let mut owner = swift_hooks::owner_policy(&plan);
+        owner.scroll_drag_start |= reloadable && !canvas && origin.is_none();
         owner.element_scroll = (owner.element_scroll || reloadable) && !canvas && origin.is_none();
         let fold_env = owner.enabled || resident.is_some() || crate::selection::fold_env(&plan);
         viewport |= crate::selection::viewport(&plan) || fold_env || owner.scroll_geometry;
         let search = reloadable || crate::selection::header_search(&plan);
-        let bar_menus = reloadable || !crate::admit::bar_menu_nodes(&plan).is_empty();
-        own.bar_menus = bar_menus;
+        own.bar_menus |= reloadable;
         own.arrangement = owner.arrangement;
-        nav_chrome |= bar_menus
+        nav_chrome |= own.bar_menus
             || search
             || crate::selection::navigation_chrome(&plan)
             || native_tab_bar
@@ -658,6 +652,7 @@ fn build_at(
             sources.push(root().join("apple/swift/Separator.swift"));
         }
         let keys = field_keys || separator_keys;
+        let media = video || own.audio;
         let input_controls = slider || switch_control || file_picker || date_picker.any();
         let native_interactions =
             alerts || hrefs || keys || hover || gesture_commits || search || refresh;
@@ -685,7 +680,7 @@ fn build_at(
             || field_policy
             || hover
             || gestures
-            || video
+            || media
             || native_views
             || select_control
             || input_controls
@@ -716,12 +711,15 @@ fn build_at(
             prebuilt::registry(every_row, lists, &bytes)?
         };
         navigation = router || dynamic_core;
-        if owner.chain || owner.vertical_bar {
+        if owner.chain || owner.vertical_bar || owner.sidebar {
             sources.push(root().join("apple/swift/SessionChain.swift"));
         }
         if owner.enabled && navigation {
             sources.push(root().join("apple/swift/ContentOwners.swift"));
-            if owner.chain || owner.vertical_bar {
+            if owner.sidebar && paths::sdk_version(&sdk)? >= (27, 0) {
+                sources.push(root().join("apple/swift/TabSidebar.swift"));
+            }
+            if owner.chain || owner.vertical_bar || owner.sidebar {
                 sources.push(root().join("apple/swift/NativeChain.swift"));
             }
         }
@@ -763,10 +761,8 @@ fn build_at(
         };
         reports = reloadable || crate::selection::reports(&plan);
         scroll = reloadable || crate::selection::native(&plan, "Scroll");
-        if origin.is_some() && !(text_styles && (scroll || reports)) {
-            return Err(
-                "origin qualification requires the captured styled scrolling constructor".into(),
-            );
+        if let Some(origin) = &origin {
+            origin.check_view(text_styles, scroll || reports)?;
         }
         clock = reloadable || crate::selection::clock(&plan);
         image_reports = companion && resident.is_none() && reports;
@@ -811,9 +807,10 @@ fn build_at(
             && !alerts
             && !hrefs
             && !gestures
-            && !video
+            && !media
             && !own.packages.selected()
             && !own.wakelock
+            && !own.orientationlock
             && !image_events.any()
             && !select_control
             && !input_controls
@@ -848,6 +845,7 @@ fn build_at(
                 &mut registry,
             );
         }
+        own.emit_wall_clock(session_archive, worker_engine, &mut header, &mut registry);
         own.emit_image_sizes(
             images,
             selected_inputs,
@@ -968,8 +966,11 @@ fn build_at(
         }
         heading = navigation || crate::selection::heading(&plan);
         button = reloadable || crate::selection::native(&plan, "Button");
-        let scroll_touch = scroll
-            && (button || hrefs || inline_controls || crate::selection::native(&plan, "Pressable"));
+        let has_buttons = button || crate::selection::native(&plan, "Pressable");
+        let scroll_touch = scroll && (has_buttons || hrefs || inline_controls);
+        if has_buttons && !accessibility {
+            registry += "@inline(__always) func hasButtonCaptions(_: Snapshot) -> Bool { true }\n";
+        }
         if reports {
             sources.push(root().join("apple/swift/Reports.swift"));
             sources.push(root().join("apple/swift/RowRecycle.swift"));
@@ -991,6 +992,7 @@ fn build_at(
             sharing::Commands {
                 field_drain: field && field_commands,
                 select_text: (reloadable && captured) || sharing::uses_select_text(&plan),
+                replace_text: (reloadable && captured) || sharing::uses_replace_text(&plan),
                 share,
                 reveal: owner.element_scroll,
                 open_url,
@@ -1038,6 +1040,7 @@ fn build_at(
             (hover, "apple/swift/Hover.swift"),
             (check_fields, "apple/tool/tests/fields/Checks.swift"),
             (scroll_touch, "apple/swift/ScrollTouch.swift"),
+            (scroll_touch && button, "apple/swift/ScrollButton.swift"),
             (appearance, "apple/swift/Style.swift"),
             (heading, "apple/swift/Heading.swift"),
         ] {
@@ -1083,12 +1086,14 @@ fn build_at(
         );
         own.set_ibex_carrier(ibex_carrier);
         delivery_json = delivery::prepare(app_dir, &mut header, &mut sources, &own.packages)?;
+        own.select_plan_updates(delivery_json.is_some() || resident.is_some());
         auth = auth::prepare(&manifest, &mut header, &mut sources)?;
         if test_identifiers {
             sources.push(root().join("apple/swift/TestIdentifiers.swift"));
         }
         let ordinary_resident = resident.is_some_and(|(_, _, kind)| !kind.draws());
         let mut hooks = swift_hooks::SwiftHooks {
+            radio_segments: hosts.radio_segments,
             appearance,
             heading,
             text_styles,
@@ -1112,6 +1117,7 @@ fn build_at(
             image_edges: images && (reloadable || images::uses_edges(&plan)),
             symbol_paint: images && (reloadable || images::uses_symbol_paint(&plan)),
             image_events,
+            audio: own.audio,
             video,
             native_views,
             app_modules: own.packages.calls,
@@ -1195,6 +1201,7 @@ fn build_at(
             auth: auth.as_deref().map(auth::hooks),
             ..Default::default()
         };
+        hooks.prepare_background(&identifier, &manifest, &plan, app_bytecode.as_deref())?;
         hooks.configure_window_hosts(
             &plan,
             navigation,
@@ -1213,7 +1220,7 @@ fn build_at(
             &mut registry,
             &mut sources,
             nav_chrome,
-            bar_menus && alerts,
+            own.bar_menus && alerts,
             hrefs
                 && (resident.is_some()
                     || dynamic_core
@@ -1231,13 +1238,7 @@ fn build_at(
         if own.clipboard_writer {
             clipboard::link(prefix, &mut header, &mut registry, &mut sources);
         }
-        wakelock::link(
-            own.wakelock,
-            prefix,
-            &mut header,
-            &mut registry,
-            &mut sources,
-        )?;
+        own.link_screen_requests(prefix, &mut header, &mut registry, &mut sources)?;
         let press_feedback = haptics::link_press(&plan, reloadable, &mut registry, &mut sources);
         haptics.link(
             haptic_commands.then_some(prefix),
@@ -1286,7 +1287,7 @@ fn build_at(
             app_dir,
             images
                 || canvas
-                || video
+                || media
                 || !hosts.app_fonts.is_empty()
                 || crate::selection::drag_assets(&plan),
         )?;
@@ -1308,14 +1309,12 @@ fn build_at(
         if app == "notes" {
             fs::write(bundle.join("fixtures.json"), "[]").map_err(|e| e.to_string())?;
         }
-        let (scene_h, scene_swift) = scene_headers::scene_headers(
+        let (scene_h, scene_swift) = own.scene_headers(
             scene_admission,
             vectors,
             native_hints,
             typography,
-            // Vector companions publish the image catalogue even without an Image site.
             images || companion,
-            own.is_tier2(),
         );
         fs::write(out.join("Scene.h"), scene_h).map_err(|e| e.to_string())?;
         fs::write(out.join("Scene.swift"), scene_swift).map_err(|e| e.to_string())?;
@@ -1326,6 +1325,7 @@ fn build_at(
             root().join("apple/swift/ApplierTake.swift"),
             root().join("apple/swift/ApplierApply.swift"),
             root().join("apple/swift/Snapshot.swift"),
+            root().join("apple/scene/SceneReads.swift"),
         ]);
         if transport {
             let carrier_prefix = if worker_engine {
@@ -1367,6 +1367,7 @@ fn build_at(
     swift_link::compile_and_link(
         &swift_link::SwiftLinkInputs {
             clipboard_writer: own.clipboard_writer,
+            shared_host,
             manifest: &manifest,
             app,
             app_dir,
