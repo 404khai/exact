@@ -140,7 +140,6 @@ admission! {
         ("table.params", Metadata),
         ("table.writes", Metadata),
         ("table.timers", Metadata),
-        ("table.timer_delays", Metadata),
         ("table.modules", Metadata),
         ("modules.live", Metadata),
         ("modules.request", Metadata),

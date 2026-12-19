@@ -45,7 +45,6 @@ pub(super) fn virtual_frame(base: f64, k: u64) -> f64 {
 pub(super) struct TimerSlot {
     gate: Vec<Step>,
     key: Vec<Step>,
-    delay: Option<Box<[Step]>>,
     pub(super) armed: bool,
     pub(super) current_key: Option<TimerKey>,
     pub(super) next_ms: f64,
@@ -93,7 +92,6 @@ pub(super) fn init<const DATA: bool>(
         slots.push(TimerSlot {
             gate,
             key,
-            delay: None,
             armed: immediate,
             current_key: None,
             next_ms: if immediate {
@@ -109,9 +107,6 @@ pub(super) fn init<const DATA: bool>(
             frame_k: 1,
             rearmed_live: false,
         });
-    }
-    for row in &p.timer_delays {
-        slots[row.timer.0 as usize].delay = Some(lower(&p.code_at(row.delay))?.into_boxed_slice());
     }
     state.timers = slots;
     let changes = BTreeMap::new();
@@ -168,21 +163,32 @@ pub(super) fn gate_step<const DATA: bool>(
                 key,
                 next_ms: if !on {
                     f64::INFINITY
-                } else if row.change && row.interval_ms == 0 {
+                } else if row.interval_ms != 0 {
+                    now_ms + f64::from(row.interval_ms)
+                } else if row.change {
                     state.change_key.unwrap_or(now_ms)
                 } else if row.frame {
                     virtual_frame(now_ms, 1)
-                } else if let Some(delay) = &slot.delay {
-                    let Value::Number(ms) = run(delay, p, &mut scope).map_err(ActionError::Trap)?
+                } else {
+                    let code = p
+                        .delay_for_timer(exact_plan::TimersId(i as u32))
+                        .ok_or(ActionError::TaskInterval)?;
+                    let delay = state
+                        .bodies
+                        .resolve(p, code)
+                        .map_err(|_| ActionError::Trap(Trap::Malformed { pc: 0 }))?;
+                    let Value::Number(ms) =
+                        run(&delay, p, &mut scope).map_err(ActionError::Trap)?
                     else {
                         return Err(ActionError::TaskInterval);
                     };
-                    if ms < 1.0 || ms != ms as u32 as f64 {
+                    if !ms.is_finite()
+                        || !(1.0..=u32::MAX as f64).contains(&ms)
+                        || ms != floor_f64(ms)
+                    {
                         return Err(ActionError::TaskInterval);
                     }
                     now_ms + ms
-                } else {
-                    now_ms + row_interval(row)
                 },
                 frame_base: now_ms,
                 frame_k: 1,

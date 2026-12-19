@@ -191,15 +191,17 @@ fn computed_after_delay_is_read_at_arm_and_rearm_and_refuses_a_bad_value() {
         r#"component App:
   state attempt = 0
   state delayMs = 0
+  state scale = 1
   state fired = 0
   action tick:
     fired = attempt
     attempt = attempt + 1
-  action schedule(ms: number, keyValue: number):
+  action schedule(ms: number, keyValue: number, divisor: number):
+    scale = divisor
     delayMs = ms
     attempt = keyValue
   task retry when attempt > 0 key=attempt:
-    after(delayMs, tick)
+    after(delayMs / scale, tick)
   view:
     text fired.toString()
 "#,
@@ -220,12 +222,17 @@ fn computed_after_delay_is_read_at_arm_and_rearm_and_refuses_a_bad_value() {
         .iter()
         .position(|a| plan.str(a.name) == "schedule")
         .unwrap();
-    let schedule = |session: &mut Session<true, { u32::MAX }>, ms, key| {
+    let arm = |session: &mut Session<true, { u32::MAX }>, ms, key, divisor| {
         session.action(
             exact_plan::ActionsId(id as u32),
-            &[Value::Number(ms), Value::Number(key)],
+            &[
+                Value::Number(ms),
+                Value::Number(key),
+                Value::Number(divisor),
+            ],
         )
     };
+    let schedule = |s: &mut Session<true, { u32::MAX }>, ms, key| arm(s, ms, key, 1.0);
     assert_eq!(session.due(), None);
     schedule(&mut session, 250.0, 1.0).unwrap();
     session.advance(100.0).unwrap();
@@ -233,9 +240,16 @@ fn computed_after_delay_is_read_at_arm_and_rearm_and_refuses_a_bad_value() {
     schedule(&mut session, 0.0, 1.0).unwrap();
     assert_eq!(session.due(), Some((1250.0, crate::Due::Timer(0))));
     schedule(&mut session, 800.0, 2.0).unwrap();
-    for ms in [0.0, -1.0, 1.5, 4294967296.0] {
+    for (ms, divisor) in [
+        (0.0, 1.0),
+        (-1.0, 1.0),
+        (1.5, 1.0),
+        (0.0, 0.0),
+        (1.0, 0.0),
+        (4294967296.0, 1.0),
+    ] {
         assert!(matches!(
-            schedule(&mut session, ms, 3.0),
+            arm(&mut session, ms, 3.0, divisor),
             Err(ActionError::TaskInterval)
         ));
         assert_eq!(session.slot_by_name("attempt"), Some(&Value::Number(2.0)));

@@ -1,6 +1,15 @@
 use super::*;
 
 impl Plan {
+    /// Computed delays are sparse and sorted by the owning timer's plan index.
+    pub fn delay_for_timer(&self, timer: TimersId) -> Option<Code> {
+        let index = self
+            .timer_delays
+            .binary_search_by_key(&timer.0, |row| row.timer.0)
+            .ok()?;
+        Some(self.timer_delays[index].delay)
+    }
+
     pub(super) fn validate_timers(&self) -> Result<(), PlanError> {
         let mut delays = self.timer_delays.iter().peekable();
         for (i, t) in self.timers.iter().enumerate() {

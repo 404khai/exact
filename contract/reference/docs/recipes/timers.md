@@ -73,7 +73,7 @@ Deferrable work: `every(5000, tick, wait=scrollend, max=1000)` or `after(800, sa
 
 ## Retry with a changing delay
 
-On a task with `when` or `key=`, `after(expr, action)` reads the delay when the gate opens and when the key changes while the gate is open. Changing the delay alone leaves a pending deadline in place.
+On a task with `when` or `key=`, `after(expr, action)` reads the delay when the gate opens and when the key changes while the gate is open. A key without a gate arms the task at launch. Changing the delay alone leaves a pending deadline in place. Closing the gate cancels it.
 
 ```contract
 component Retrying:
@@ -90,4 +90,4 @@ component Retrying:
 
 The first attempt runs after 250 ms. The key and delay change together, so the second attempt runs 500 ms later. The fifth attempt closes the gate.
 
-Use a whole number of milliseconds from 1 to 4,294,967,295. An invalid delay refuses the turn that would arm the task. The delay cannot read `performanceNow()`. Use literal intervals for `every` and `mount`. Static web builds require literal delays too.
+Use a whole number of milliseconds from 1 to 4,294,967,295. The compiler rejects invalid constants. An invalid delay at run time refuses the turn that would arm the task and keeps the previous deadline. The delay cannot read `performanceNow()`. Use literal intervals for `every` and `mount`.

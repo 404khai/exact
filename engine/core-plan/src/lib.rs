@@ -219,6 +219,7 @@ pub struct Decoder {
         bool,
     ) -> Result<&'a Plan, exact_plan::PlanError>,
     paged: bool,
+    timer_delays: bool,
 }
 
 impl Decoder {
@@ -227,9 +228,6 @@ impl Decoder {
         if properties & DECODE_COMPONENTS != 0 {
             mask |= exact_plan::table_id::COMPONENT_MASK | exact_plan::table_id::FRAMES_MASK;
         }
-        if properties & TIMERS != 0 {
-            mask |= exact_plan::table_id::TIMER_MASK;
-        }
         if properties & PAGINATED != 0 {
             mask |= exact_plan::table_id::PAGINATED_MASK;
         }
@@ -237,14 +235,18 @@ impl Decoder {
     }
 
     pub const fn new(properties: u32, paged: bool) -> Self {
-        Self::select(properties, paged, false)
+        Self::select(properties, paged, false, false)
     }
 
     pub const fn with_failures(properties: u32, paged: bool) -> Self {
-        Self::select(properties, paged, true)
+        Self::select(properties, paged, true, false)
     }
 
-    const fn select(properties: u32, paged: bool, failures: bool) -> Self {
+    pub const fn with_timer_delays(properties: u32, paged: bool, failures: bool) -> Self {
+        Self::select(properties, paged, failures, true)
+    }
+
+    const fn select(properties: u32, paged: bool, failures: bool, timer_delays: bool) -> Self {
         use exact_plan::table_id::{FAILURE_MASK, PAGINATED_MASK, TIMER_MASK};
         // Keep each decoder specialized to the tables its product can load.
         macro_rules! select {
@@ -262,13 +264,17 @@ impl Decoder {
                 }
             }};
         }
-        let validate = match (properties & TIMERS != 0, failures) {
+        let validate = match (timer_delays, failures) {
             (false, false) => select!(0),
             (true, false) => select!(TIMER_MASK),
             (false, true) => select!(FAILURE_MASK),
             (true, true) => select!(TIMER_MASK | FAILURE_MASK),
         };
-        Self { validate, paged }
+        Self {
+            validate,
+            paged,
+            timer_delays,
+        }
     }
 
     fn check<const ORDINARY: u128, const RESOURCES: u128>(
@@ -397,7 +403,10 @@ impl Links {
     /// whenever `DECODE_COMPONENTS` is set on `property_mask` (typed routes OR
     /// compiled components), independently of `COMPONENTS` execution linking.
     pub const fn admitted_tables_mask(&self) -> u128 {
-        let tables = Decoder::tables(self.property_mask);
+        let mut tables = Decoder::tables(self.property_mask);
+        if self.property_mask & TIMERS != 0 && self.decoder.timer_delays {
+            tables |= exact_plan::table_id::TIMER_MASK;
+        }
         if matches!(self.data, Some(d) if d.failures) {
             tables | exact_plan::table_id::FAILURE_MASK
         } else {
@@ -558,6 +567,7 @@ impl Links {
                     .then_some(Lower::Metadata)
                 })
                 .or_else(|| metadata(selected & ROOT_FONT != 0 && key == support::ROOT_FONT_KEY))
+                .or_else(|| metadata(key == "table.timer_delays" && selected & TIMERS != 0 && self.decoder.timer_delays))
                 .or_else(|| metadata(key == "table.mutation_failures" && self.data.is_some_and(|d| d.failures)))
                 .or_else(|| metadata(self.admits_pages::<SELECT>() && catalog::PAGE_TABLES.contains(&key)))
                 .or_else(|| terminal.then(|| terminal::lookup(key)).flatten())

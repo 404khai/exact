@@ -329,9 +329,18 @@ component App:
 }
 
 #[test]
-fn a_computed_delay_refuses_web_publication() {
-    let (_temp, request) = fixture("component App:\n  state n = 1\n  action tick:\n    n = n + 1\n  task retry key=n:\n    after(n, tick)\n  view:\n    text n.toString()\n");
-    refused(&request, "a timer with a computed delay");
+fn only_computed_delays_publish_the_interval_check() {
+    let source = include_str!("../../semantics/corpus/timers/reconnect.contract");
+    for (app, computed) in [
+        (source.to_owned(), true),
+        (source.replace("delayMs / divisor", "250"), false),
+    ] {
+        let (_temp, request) = fixture(&app);
+        let result = build(&request);
+        assert_eq!(result.exit_code, 0, "{:?}", result.findings);
+        let page = std::fs::read_to_string(request.out.join("index.html")).unwrap();
+        assert_eq!(page.contains("TaskInterval"), computed);
+    }
 }
 
 #[test]
