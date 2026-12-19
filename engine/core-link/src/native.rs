@@ -442,7 +442,7 @@ pub(super) fn require_presenters(p: &Plan, target: Option<NativeTarget>) -> Resu
     if scene.is_none() && exact_core_plan::uses_text_selection(p) {
         return Err("selectable paragraphs require a native Apple text presenter".into());
     }
-    let host = target.map(|t| t.host);
+    let host = target.map(|t| t.host.presenter());
     let android = host == Some(AdmissionHost::AndroidCanvas);
     let apple = matches!(host, Some(AdmissionHost::UIKit | AdmissionHost::AppKit));
     // The Apple metric column alone does not select a scene presenter.
@@ -454,8 +454,12 @@ pub(super) fn require_presenters(p: &Plan, target: Option<NativeTarget>) -> Resu
         if let Some(issue) = android_style_refusals(p).next() {
             return Err(format!("{} {}", issue.message, issue.repair));
         }
-        if exact_core_plan::any_command(p, |name, argc| name == "scrollIntoView" && argc != 7) {
+        let wrong = |cmd, n| exact_core_plan::any_command(p, |name, argc| name == cmd && argc != n);
+        if wrong("scrollIntoView", 7) {
             return Err("Android supports only keyed scrollIntoView on a virtualized list".into());
+        }
+        if wrong("focus", 1) || wrong("blur", 0) {
+            return Err("Android field commands require focus(id) or blur()".into());
         }
     }
     if !presents_gradients_and_rotation && p.bindings.iter().any(|b| rotates(&b)) {

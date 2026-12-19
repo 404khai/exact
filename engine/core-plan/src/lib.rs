@@ -479,10 +479,10 @@ impl Links {
     }
 
     fn admission_host(self) -> AdmissionHost {
-        // Linux builds with embedded views use native rows and still select GTK.
-        #[cfg(any(not(exact_native), target_os = "linux"))]
-        if let Some(native) = self.native {
-            return native.host;
+        // The test runner can select UIKit without a presenter. Linux can select GTK.
+        #[cfg(any(not(exact_core_product), not(exact_native), target_os = "linux"))]
+        if let Some(host) = self.native.and_then(|t| t.host) {
+            return host;
         }
         AdmissionHost::CURRENT
     }
@@ -495,6 +495,7 @@ impl Links {
         self,
         host: AdmissionHost,
     ) -> impl Fn(&str) -> Option<Lower> {
+        let host = host.presenter();
         let appkit = host == AdmissionHost::AppKit;
         let uikit = native_tables::uikit_scene(host, self.style_column);
         let routes = appkit || (uikit && cfg!(any(not(exact_native), exact_key_routes)));
@@ -507,10 +508,10 @@ impl Links {
         move |key| {
             // Only the authored runner installs UIKIT_TEST. A native presenter
             // still needs its own source of resize events.
-            #[cfg(not(exact_native))]
+            #[cfg(any(not(exact_native), not(exact_core_product)))]
             if host == AdmissionHost::UIKit
                 && key == "handlers.event.resize"
-                && self.native.is_some_and(|t| t.host == AdmissionHost::UIKit)
+                && self.native.and_then(|t| t.host) == Some(AdmissionHost::UIKit)
             {
                 return Some(Lower::Metadata);
             }
