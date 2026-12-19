@@ -214,25 +214,24 @@ pub struct Bodies {
 /// validation entry private so only a PlanView can supply a validated plan.
 #[derive(Clone, Copy)]
 pub struct Decoder {
-    validate: for<'a> fn(
-        exact_plan::input::PlanView<'a>,
-        bool,
-    ) -> Result<&'a Plan, exact_plan::PlanError>,
+    validate: exact_plan::input::Validator,
     paged: bool,
     #[cfg(not(exact_literal_timers))]
     timer_delays: bool,
 }
 
 impl Decoder {
-    const fn tables(properties: u32) -> u128 {
-        let mut mask = exact_plan::table_id::BASE_MASK;
-        if properties & DECODE_COMPONENTS != 0 {
-            mask |= exact_plan::table_id::COMPONENT_MASK | exact_plan::table_id::FRAMES_MASK;
+    const fn tables(
+        properties: u32,
+        failures: bool,
+        timer_delays: bool,
+    ) -> exact_plan::input::Tables {
+        exact_plan::input::Tables {
+            components: properties & DECODE_COMPONENTS != 0,
+            paginated: properties & PAGINATED != 0,
+            failures,
+            timer_delays,
         }
-        if properties & PAGINATED != 0 {
-            mask |= exact_plan::table_id::PAGINATED_MASK;
-        }
-        mask
     }
 
     pub const fn new(properties: u32, paged: bool) -> Self {
@@ -248,31 +247,8 @@ impl Decoder {
     }
 
     const fn select(properties: u32, paged: bool, failures: bool, timer_delays: bool) -> Self {
-        use exact_plan::table_id::{FAILURE_MASK, PAGINATED_MASK, TIMER_MASK};
-        // Keep each decoder specialized to the tables its product can load.
-        macro_rules! select {
-            ($extra:expr) => {{
-                const BASE: u128 = Decoder::tables(0) | $extra;
-                const COMPONENT: u128 = Decoder::tables(DECODE_COMPONENTS) | $extra;
-                match (
-                    properties & DECODE_COMPONENTS != 0,
-                    properties & PAGINATED != 0,
-                ) {
-                    (false, false) => Self::check::<BASE, BASE>,
-                    (true, false) => Self::check::<COMPONENT, COMPONENT>,
-                    (false, true) => Self::check::<BASE, { BASE | PAGINATED_MASK }>,
-                    (true, true) => Self::check::<COMPONENT, { COMPONENT | PAGINATED_MASK }>,
-                }
-            }};
-        }
-        let validate = match (timer_delays && TIMER_MASK != 0, failures) {
-            (false, false) => select!(0),
-            (true, false) => select!(TIMER_MASK),
-            (false, true) => select!(FAILURE_MASK),
-            (true, true) => select!(TIMER_MASK | FAILURE_MASK),
-        };
         Self {
-            validate,
+            validate: Self::tables(properties, failures, timer_delays).validator(),
             paged,
             #[cfg(not(exact_literal_timers))]
             timer_delays,
@@ -287,17 +263,6 @@ impl Decoder {
         #[cfg(not(exact_literal_timers))]
         {
             self.timer_delays
-        }
-    }
-
-    fn check<const ORDINARY: u128, const RESOURCES: u128>(
-        input: exact_plan::input::PlanView<'_>,
-        pages: bool,
-    ) -> Result<&Plan, exact_plan::PlanError> {
-        if pages {
-            input.validated::<RESOURCES>()
-        } else {
-            input.validated::<ORDINARY>()
         }
     }
 }
@@ -416,15 +381,12 @@ impl Links {
     /// whenever `DECODE_COMPONENTS` is set on `property_mask` (typed routes OR
     /// compiled components), independently of `COMPONENTS` execution linking.
     pub const fn admitted_tables_mask(&self) -> u128 {
-        let mut tables = Decoder::tables(self.property_mask);
-        if self.property_mask & TIMERS != 0 && self.decoder.reads_timer_delays() {
-            tables |= exact_plan::table_id::TIMER_MASK;
-        }
-        if matches!(self.data, Some(d) if d.failures) {
-            tables | exact_plan::table_id::FAILURE_MASK
-        } else {
-            tables
-        }
+        Decoder::tables(
+            self.property_mask,
+            matches!(self.data, Some(d) if d.failures),
+            self.property_mask & TIMERS != 0 && self.decoder.reads_timer_delays(),
+        )
+        .mask()
     }
 
     pub const fn selection(&self) -> u32 {
