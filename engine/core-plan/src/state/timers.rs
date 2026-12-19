@@ -63,7 +63,6 @@ pub(super) struct TimerUpdate {
     key: Option<TimerKey>,
     next_ms: f64,
     frame_base: f64,
-    frame_k: u64,
 }
 
 pub(super) fn init<const DATA: bool>(
@@ -77,21 +76,18 @@ pub(super) fn init<const DATA: bool>(
     }
     let now = state.now_ms;
     let mut slots = Vec::with_capacity(p.timers.len());
+    let expression = |enabled, code| {
+        if enabled {
+            lower(&p.code_at(code))
+        } else {
+            Ok(Vec::new())
+        }
+    };
     for row in &p.timers {
-        let gate = if row.gated {
-            lower(&p.code_at(row.gate))?
-        } else {
-            Vec::new()
-        };
-        let key = if row.keyed {
-            lower(&p.code_at(row.key))?
-        } else {
-            Vec::new()
-        };
         let immediate = !(row.gated || row.keyed || row.change);
         slots.push(TimerSlot {
-            gate,
-            key,
+            gate: expression(row.gated, row.gate)?,
+            key: expression(row.keyed, row.key)?,
             armed: immediate,
             current_key: None,
             next_ms: if immediate {
@@ -136,11 +132,8 @@ pub(super) fn gate_step<const DATA: bool>(
         }
         let mut scope = Image::<DATA>::new(state, changes);
         scope.questions = questions;
-        let on = if row.gated {
-            run(&slot.gate, p, &mut scope).map_err(ActionError::Trap)? == Value::Bool(true)
-        } else {
-            true
-        };
+        let on = !row.gated
+            || run(&slot.gate, p, &mut scope).map_err(ActionError::Trap)? == Value::Bool(true);
         let key = if row.keyed && on {
             let value = run(&slot.key, p, &mut scope).map_err(ActionError::Trap)?;
             Some(TimerKey::from_value(&value).ok_or_else(|| {
@@ -196,7 +189,6 @@ pub(super) fn gate_step<const DATA: bool>(
                     now_ms + interval
                 },
                 frame_base: now_ms,
-                frame_k: 1,
             });
         }
     }
@@ -210,7 +202,7 @@ pub(super) fn apply(timers: &mut [TimerSlot], updates: Vec<TimerUpdate>) {
         slot.current_key = u.key;
         slot.next_ms = u.next_ms;
         slot.frame_base = u.frame_base;
-        slot.frame_k = u.frame_k;
+        slot.frame_k = 1;
         slot.rearmed_live = false;
     }
 }
@@ -265,39 +257,30 @@ pub(super) fn step<const DATA: bool, const SELECT: u32>(
         row_interval(row),
         row.action,
     );
-    let (nominal, old_key, old_change_key, frame_base, frame_k) = {
-        let state = session.state.as_ref().ok_or(ActionError::MissingRouter)?;
-        let slot = &state.timers[index];
-        (
-            slot.next_ms,
-            slot.current_key.clone(),
-            state.change_key,
-            slot.frame_base,
-            slot.frame_k,
-        )
-    };
-    let next_k = frame_k.saturating_add(1);
+    let state = session.state.as_mut().ok_or(ActionError::MissingRouter)?;
+    let slot = &mut state.timers[index];
+    let nominal = slot.next_ms;
+    let old_key = slot.current_key.clone();
+    let old_change_key = state.change_key;
+    let next_k = slot.frame_k.saturating_add(1);
     let next_ms = if once {
         f64::INFINITY
     } else if live {
         beat_after(nominal, interval, session.now_ms.max(cutoff))
     } else if is_frame {
-        virtual_frame(frame_base, next_k)
+        virtual_frame(slot.frame_base, next_k)
     } else {
         nominal + interval
     };
     if !once && (!next_ms.is_finite() || next_ms <= nominal) {
         return Err(ActionError::ClockOutOfRange);
     }
-    {
-        let state = session.state.as_mut().ok_or(ActionError::MissingRouter)?;
-        state.timers[index].next_ms = next_ms;
-        if is_frame && !live {
-            state.timers[index].frame_k = next_k;
-        }
-        state.timers[index].rearmed_live = false;
-        state.change_key = Some(nominal);
+    slot.next_ms = next_ms;
+    if is_frame && !live {
+        slot.frame_k = next_k;
     }
+    slot.rearmed_live = false;
+    state.change_key = Some(nominal);
     let result = session.invoke(action, &[], Context::default(), |_, _| Ok(()));
     if let Some(state) = session.state.as_mut() {
         state.change_key = old_change_key;
