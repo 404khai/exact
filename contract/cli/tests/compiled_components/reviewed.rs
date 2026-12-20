@@ -652,6 +652,13 @@ component Editor(key: string, submit: action()):
         assert_eq!(plan.component_defs.len(), 2);
         assert_eq!(targets(&plan), ["Badge", "Badge", "Badge$pop", "Badge$pop"]);
 
+        let hidden = src.replacen("Pair(on=on", "Pair(on=false", 1);
+        let (pruned, map) =
+            contract::compile_path_source_mapped(Path::new("app.contract"), &hidden).unwrap();
+        let (full, _) = map.unpruned().unwrap();
+        assert_eq!(targets(full), targets(&plan));
+        assert_eq!(targets(&pruned), ["Badge$pop", "Badge$pop"]);
+
         let singleton = src.replace("        Pair(on=!on, id=\"d\")\n", "");
         let plan = contract::compile_at_tier(&singleton, contract::ComponentTier::Defs).unwrap();
         assert_eq!(plan.component_defs.len(), 1);
