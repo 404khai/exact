@@ -631,11 +631,24 @@ A bound length can choose between finite string alternatives and interpolate
 them into a calculation. Shared Boolean tests keep the same value throughout
 the interpolation. With K distinct tests, at most 2^K alternatives reach the
 length grammar, and each distinct reachable string is checked once.
-A string field of a live record, read directly or through a derive, an
-option or a list row, has no finite alternatives. `web.static-required`
-refuses that length at its property, even when a press first mounts the
-element. For a changing percentage, bind a numeric field with a fixed unit,
-as in `` width=`${item.percent}%` ``.
+
+A string field of a live record has no finite alternatives. The publisher
+follows it through a derive, an option, nested list rows and list
+operations such as `filter`, `slice`, `map`, `concat`, `flat`, `sortBy`,
+`first`, `at` and `find`. `web.static-required` refuses that length at its
+property, even when a press first mounts the element. For a changing
+percentage, bind a numeric field with a fixed unit, as in
+`` width=`${item.percent}%` ``.
+
+For lengths that accept a number, the publisher rules out a row's string
+field if it can prove the list is empty. For example, in
+`width=(first(items.slice(0, 0))?.size ?? "50%")` it checks only the
+fallback `"50%"`. It also accepts `width=row.size` in a `for` loop over
+`items.filter(i => false)` or in the `some(row)` arm of a `match` on
+that list's first item. It still checks other lengths in the body and
+ignores conditions on enclosing views, even when an `if` would guarantee
+an empty list.
+
 The publisher keeps up to 16 distinct numeric stops for a bound length.
 Offsets, box dimensions, flex basis, flex factors and scale can also read
 continuous numbers. Each number must be finite. Offsets and scale allow
