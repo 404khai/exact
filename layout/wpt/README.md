@@ -310,6 +310,24 @@ refuse lost matches by name, and the ordinary replay names new matches.
   The browser uses the native control and font in both the original page
   and the converter's reading. The solver uses the button's default border
   box and the text controls' content boxes.
+- **Text fields in flex rows.** An empty text `input` or `textarea` can be
+  an item in a single horizontal flex row with a pixel width directly
+  under an unstyled body. Keep the native fonts and check only border-box
+  sizes. Exclude baseline alignment and generated content.
+
+  The pinned browser uses 20 columns for a missing or zero `size` or
+  `cols`. Accept decimal counts through 65,535. An input contributes
+  7 px per column plus 5 px, with a 15 px line. A textarea uses two
+  15 px lines. Its monospace face advances 1,233 units per 2,048-unit
+  em at 13.33 px. Round the full run up to whole pixels, then add 16 px
+  for the scrollbar. Padding and borders belong to the box.
+
+  For 60 columns the default outer widths are 433 px and 504 px.
+  Beside a 300 px item in a 300 px row with both minima zero, the fields
+  shrink to 179 px and 189 px respectively. A 100 px border-box maximum
+  leaves 200 px for the sibling in both cases.
+  [CSS Flexbox §9.2](https://drafts.csswg.org/css-flexbox-1/#algo-main-item)
+  · [HTML form controls](https://html.spec.whatwg.org/multipage/rendering.html#form-controls)
 - **Flex and grid buttons.** A `button` directly under the unstyled body
   can establish a flex or grid formatting context. The production button
   frame fits an automatic width to the content and supplies the last
@@ -492,14 +510,20 @@ refuse lost matches by name, and the ordinary replay names new matches.
   Linked scripts, imports and handlers discovered outside these forms can
   enter the census and receive a refusal.
   [HTML §13.2.7](https://html.spec.whatwg.org/multipage/parsing.html#the-end)
-- **Synchronous resize tests.** A final body script may call `test` with a
-  parameterless arrow block and a literal description. The block reads
-  a body offset, sets the width or height of one element by ID to a
-  nonnegative integer pixel length or `max-content`, then calls `checkLayout`
-  on that unique ID. Count both the enclosing test and the checker's test.
-  Keep the script in both browser documents and revalidate the layout
-  after the write. Refuse selectors that depend on the style attribute
-  or later siblings, an existing harness log and important overrides.
+- **Synchronous tests.** A final body script may call `test` with a block
+  that reads a body offset, makes one edit by ID and calls `checkLayout`
+  on that unique ID. A parameterless arrow with a literal description
+  can set the width or height to a nonnegative integer pixel length or
+  `max-content`. An anonymous `function()` can assign a literal string
+  to a flex input's `value`. The input keeps its column count. Revalidate
+  its measured leaf and compare the value at the browser check, since
+  losing the write can leave both dimensions unchanged.
+
+  Keep the script in both browser documents. Count the enclosing test
+  and the checker's test separately and reject duplicate names, including
+  a name taken from the document title. Refuse selectors that depend on
+  the style attribute or later siblings, an existing harness log and
+  important overrides.
 - **Grids without in-flow items.** A fonts-ready load handler can call
   one helper that appends and removes a new `div` before a single checker
   call. Bind the parent by unique ID to an empty, visible grid selected
