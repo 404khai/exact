@@ -191,6 +191,7 @@ mod seeds {
         let limits = quirks(crate::findings::flex_percentages::LIMITS);
         let wrappers = quirks(crate::findings::flex_percentages::WRAPPERS);
         let scripted = |body: &str| format!("<!doctype html>{HARNESS}{body}");
+        let absolute = scripted(crate::findings::flex_relayout::ABSOLUTE);
         let field = scripted(crate::findings::flex_text_fields::CHANGE);
         let auto_height = scripted(crate::findings::flex_relayout::AUTO);
         let empty_grid = scripted(crate::findings::grid_position::EMPTY);
@@ -269,6 +270,11 @@ mod seeds {
                 ..same("lost-input-value", field, "reading-differs")
             },
             same("remove-flex-items", scripted(crate::findings::flex_relayout::REMOVE), "pass"),
+            same("absolute-border", absolute.clone(), "pass"),
+            Seed {
+                edit: Some((r#"borderWidth = "7px""#, r#"borderWidth = "6px""#)),
+                ..same("stale-absolute-border", absolute, "reading-differs")
+            },
             same("flex-auto-height", auto_height.clone(), "pass"),
             Seed {
                 edit: Some(("body.fit>.frame{height:auto!important}", "")),
