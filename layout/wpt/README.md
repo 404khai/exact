@@ -487,6 +487,33 @@ refuse lost matches by name, and the ordinary replay names new matches.
   to border-box sizing, 2 px border spacing and 1 px cell padding.
   One or two whole-pixel lengths set the spacing. The outer spacing
   consumes room inside the content box. Rows and groups span their cells.
+  Tables with multiple groups can use only automatic or zero block
+  sizes and minimums. Exclude a preferred ratio and flex or grid item
+  sizing because these can give the groups extra height to divide.
+
+  In horizontal tables, a row group, row or cell can use `height: stretch`
+  when each cell holds one empty block with fixed pixel dimensions. The
+  grid sizes the rows from their contents. The table needs automatic
+  width. Its height can be automatic, or stretched with one row group.
+  When the rows share extra height in proportion to their content, the
+  last nonzero row receives the rounding remainder. If all rows start
+  at zero, they share the height equally and the last takes the remainder.
+  Require zero borders and padding, one static check of table or part
+  sizes, and stable selectors when the harness appends its log. Refuse
+  stretch on vertical table parts, where `height` sizes the inline axis.
+
+  Under the same conditions, a decimal `rowspan` from 0 to 65,534 can
+  reserve a cell's column through later rows in the same group. Zero
+  extends to the last row. Each row must start at least one cell and
+  fill the remaining columns. The spanning content must fit the heights
+  established by single-row cells plus the spacing between those rows.
+
+  A top caption with `height: stretch` can hold one empty block of fixed
+  pixel width and height. The table must have automatic height and zero
+  border spacing. The block must fit the columns' combined width. The
+  caption spans those columns and centers its block with
+  `justify-items: center` in layout and replay. A shifted block fails
+  replay even when every checked size stays the same.
   When only table widths are checked in horizontal flow, cells may
   contain fixed inline blocks if the unverified line strut cannot
   affect those widths. The reader refuses ratio tables as
