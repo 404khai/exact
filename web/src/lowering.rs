@@ -356,6 +356,7 @@ fn callable(f: Stdlib) -> bool {
     use Stdlib::*;
     let scalar = matches!(
         f,
+        IsEmpty | StartsWith | EndsWith |
         ToString | Trim | EscapeHtml | Length | IndexOf | Slice | Includes
         // The runner rounds and compares as JavaScript's Math does.
         | Floor | Ceil | Round | Max | Min
