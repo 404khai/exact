@@ -441,6 +441,25 @@ fn drawable_sizes(times: &[Timed]) -> String {
     sizes
 }
 
+/// A timing run can finish with only skipped turns or only presented frames.
+fn turns_with_no_frame(summary: &Summary) -> Option<String> {
+    use std::fmt::Write;
+    if summary.times.is_empty() && summary.skipped.is_empty() {
+        return None;
+    }
+    let mut line = String::from("turns with no frame: ");
+    if summary.skipped.is_empty() {
+        line.push_str("none");
+    }
+    for (i, (why, turns)) in summary.skipped.iter().enumerate() {
+        if i > 0 {
+            line.push_str(", ");
+        }
+        write!(line, "{why} {turns}").unwrap();
+    }
+    Some(line)
+}
+
 /// Prints what a live run measured. A world that stopped has said why already.
 pub(crate) fn report(note: Note, started: Instant) -> Result<(), String> {
     let Note::Closed(summary) = note else {
@@ -458,6 +477,9 @@ pub(crate) fn report(note: Note, started: Instant) -> Result<(), String> {
         "{}\nframes {}, the first {first:.1} ms after start; turns {}, idle {}, at rest {}; display period {:.3} ms",
         s.display, s.frames, s.turns, s.idle, s.resting, s.period.as_secs_f64() * 1e3
     );
+    if let Some(skipped) = turns_with_no_frame(s) {
+        println!("{skipped}");
+    }
     print!("{}", drawable_sizes(&s.times));
     let periods = |d: Duration| d.as_secs_f64() / summary.period.as_secs_f64();
     let names = [
