@@ -974,14 +974,23 @@ For Sign in with Apple on iOS and macOS, declare `requires signin.apple`
 in the provider's `module.contract` and add `"signin.apple"` to `grants`
 in `app.json`. When the app links that provider, Exact requests the
 [Sign in with Apple entitlement](https://developer.apple.com/documentation/bundleresources/entitlements/com.apple.developer.applesignin)
-with the value `["Default"]`. On iOS, enable the capability for the app ID
-and use a provisioning profile that includes it when signing for a device.
+with the value `["Default"]`. Enable the capability for the app ID. When
+signing for an iOS device, use a provisioning profile that includes it.
 
 On macOS, Exact cannot embed the provisioning profile this provider
 needs. It refuses ad hoc signing, any `--sign-identity` and `exact dev macos`.
 Run `exact build macos --unsigned`, adding `--release` for a release.
-The builder writes the entitlements plist beside the app and prints its
-path (`result.entitlements_path` with `--json`).
+For example, the builder writes `Probe.entitlements.plist` beside
+`Probe.app`. It prints the plist path (`result.entitlements_path` with
+`--json`).
+
+Exact reports
+[`build.entitlements-conflict`](../diag/REFERENCE.md#build.entitlements-conflict)
+if it cannot verify an existing plist or if a directory, symlink or other
+non-regular entry blocks the digest path (`work/Probe.entitlements.sha`
+in this example). Rebuild with a fresh `--out` directory. To reuse the
+same directory, first move aside the plist, if present, and any entry
+blocking the digest path.
 
 Embed a Mac development or Mac App Store provisioning profile that sets
 `com.apple.developer.applesignin` to `["Default"]`, then sign the app
