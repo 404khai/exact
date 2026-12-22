@@ -755,7 +755,7 @@ pub fn landmarks(plan: &Plan) -> bool {
 }
 
 mod keys;
-pub(crate) use keys::{separator_keys, window_keys};
+pub(crate) use keys::{next_on_pad, separator_keys, window_keys};
 
 pub(crate) fn status_announcements(plan: &Plan) -> bool {
     accessibility_rows(plan, Some("STATUS_ANNOUNCEMENTS"))
