@@ -602,6 +602,7 @@ pub(crate) fn script(
         && !census.split_regions
         && !shapes.selected()
         && page.drag_style.is_empty();
+    page.boot.early_actions = page.cold.actions();
     let fast_adopt = cold_rows && viewport_lists;
     let adoption = if cold_patch {
         String::new()
@@ -948,6 +949,8 @@ pub(crate) fn script(
     if development {
         row_hooks.attrs.insert_str(0, BIND_STYLE);
     }
+    // The first patch adopts these rows, so it gives each recorded press its action.
+    row_hooks.record += &optional(cold_patch, || page.cold.bind_action(plan, shaped));
     if drawing {
         row_hooks
             .record
