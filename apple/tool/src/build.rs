@@ -583,10 +583,9 @@ fn build_at(
             || (dedicated && !own.is_core() && (shortcuts || own.config.button_hints));
         native_hints = hooks.select_native_hints(native_hints, own.config.geometry_observers);
         own.config.shortcut_rows = !native_hints && shortcuts;
-        if hooks.alerts {
-            sources.push(root().join("apple/swift/Dialogs.swift"));
-            hooks.dialog_access_fixture = simulator_checks && products::is_dialog_fixture(source);
-        }
+        sources.swift(hooks.alerts, "swift/Dialogs");
+        hooks.dialog_access_fixture =
+            hooks.alerts && simulator_checks && products::is_dialog_fixture(source);
         sources.swift(hooks.alerts_acceptance, "tool/tests/alerts/Checks");
         let paragraphs = enabled(selection::inline_paragraphs);
         typography |= paragraphs

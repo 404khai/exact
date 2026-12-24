@@ -179,6 +179,7 @@ selection_flags! {
         composition: true [shown] from handles(plan, &[Compositionend]),
         mac_paste: true [shown] derived(base.field && handles(plan, &[Paste])),
         field_length: false,
+        popover_side: true from selection::mac_popover_side(plan),
         mac_replacements: false,
         mac_focus: true derived(base.focus_events),
         mac_text_export: false [shown] from exact_core_plan::text_export_required(plan),
