@@ -1431,3 +1431,60 @@ fn width_media_respects_the_expression_depth_limit() {
     let err = contract_syntax::parse(&src).expect_err("the generated expression is too deep");
     assert_eq!(err.id, "syntax-expression-depth");
 }
+
+/// A child hidden by a `display` or `aria-hidden` expression leaves the merged label
+/// when hidden and rejoins it when shown (issue #10167).
+#[test]
+fn a11y_merge_label_follows_conditional_display_and_aria_hidden() {
+    let display_src = r#"
+component App:
+  state shown = false
+  action reveal:
+    shown = !shown
+  view:
+    column:
+      column background-color="-exact-secondary-background" role="status" aria-live="off" a11y-merge=true testId="flashcard":
+        text "Question"
+        text "Answer" display=(shown ? "flex" : "none")
+      button "Reveal" press=reveal testId="Reveal"
+"#;
+    let (_p, mut r) = boot(display_src, EmptySource);
+    let label = |r: &Runner<EmptySource>, id: &str| {
+        r.kernel()
+            .node_by_key(r.kernel().find_by_test_id(id)[0])
+            .unwrap()
+            .props
+            .str(PropId::AccessibilityLabel)
+            .map(str::to_owned)
+    };
+    assert_eq!(
+        label(&r, "flashcard").as_deref(),
+        Some("Question"),
+        "a display-hidden answer must not enter the label"
+    );
+    let reveal = view_id(&r, "Reveal");
+    r.dispatch(reveal, Event::Press).unwrap();
+    assert_eq!(label(&r, "flashcard").as_deref(), Some("Question, Answer"));
+    r.dispatch(reveal, Event::Press).unwrap();
+    assert_eq!(label(&r, "flashcard").as_deref(), Some("Question"));
+
+    let hidden_src = r#"
+component App:
+  state shown = false
+  action reveal:
+    shown = !shown
+  view:
+    column:
+      column a11y-merge=true testId="flashcard":
+        text "Question"
+        text "Answer" aria-hidden=(!shown)
+      button "Reveal" press=reveal testId="Reveal"
+"#;
+    let (_p, mut r) = boot(hidden_src, EmptySource);
+    assert_eq!(label(&r, "flashcard").as_deref(), Some("Question"));
+    let reveal = view_id(&r, "Reveal");
+    r.dispatch(reveal, Event::Press).unwrap();
+    assert_eq!(label(&r, "flashcard").as_deref(), Some("Question, Answer"));
+    r.dispatch(reveal, Event::Press).unwrap();
+    assert_eq!(label(&r, "flashcard").as_deref(), Some("Question"));
+}

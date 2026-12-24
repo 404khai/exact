@@ -1,5 +1,7 @@
 //! Bind row titles when compiling a scene. HTML resolves the original ID list in the browser.
-use crate::a11y_merge::{as_string_expr, is_hidden_from_a11y, join_two, mark_aria_hidden};
+use crate::a11y_merge::{
+    a11y_visibility, as_string_expr, join_two, mark_aria_hidden, A11yVisibility,
+};
 use contract_syntax::{Attr, BinOp, Expr, Node, Span};
 use std::borrow::Cow;
 use std::collections::BTreeMap;
@@ -237,16 +239,27 @@ fn collect_label<'a>(
                 span,
             );
         }
-        if tag == "text" && !is_hidden_from_a11y(attrs) {
-            if let Some(text) = positional.first() {
-                let part = flat(text);
-                *title = Some(match title.take() {
-                    Some(first) => join_two(first, part, " ", span),
-                    None => part,
-                });
-            }
-            if cx.native_scene {
-                mark_aria_hidden(attrs, span);
+        if tag == "text" {
+            let visibility = a11y_visibility(attrs);
+            if !matches!(&visibility, A11yVisibility::Hidden) {
+                if let Some(text) = positional.first() {
+                    let mut part = flat(text);
+                    if let A11yVisibility::Conditional(cond) = visibility {
+                        part = Expr::Ternary(
+                            Box::new(cond),
+                            Box::new(part),
+                            Box::new(Expr::Str(String::new(), span)),
+                            span,
+                        );
+                    }
+                    *title = Some(match title.take() {
+                        Some(first) => join_two(first, part, " ", span),
+                        None => part,
+                    });
+                }
+                if cx.native_scene {
+                    mark_aria_hidden(attrs, span);
+                }
             }
         }
         collect_label(children, title, control, cx)?;

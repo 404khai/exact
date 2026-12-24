@@ -12,7 +12,7 @@
 
 use crate::{err, LowerError};
 use contract_syntax::ast::vnext::EnumMatchArm;
-use contract_syntax::{Attr, BinOp, Component, Expr, Node, Span, TemplatePart};
+use contract_syntax::{Attr, BinOp, Component, Expr, Node, Span, TemplatePart, UnOp};
 use std::collections::BTreeMap;
 
 const INTERACTIVE_TAGS: &[&str] = &[
@@ -180,9 +180,21 @@ fn extract_node(
             span: el_span,
             ..
         } => {
-            if is_hidden_from_a11y(attrs) {
+            let visibility = a11y_visibility(attrs);
+            if matches!(&visibility, A11yVisibility::Hidden) {
                 return Ok(None);
             }
+            let wrap = |expr: Option<Expr>| -> Option<Expr> {
+                match (expr, &visibility) {
+                    (Some(expr), A11yVisibility::Conditional(cond)) => Some(Expr::Ternary(
+                        Box::new(cond.clone()),
+                        Box::new(expr),
+                        Box::new(Expr::Str(String::new(), *el_span)),
+                        *el_span,
+                    )),
+                    (expr, _) => expr,
+                }
+            };
             let interactive = INTERACTIVE_TAGS.contains(&tag.as_str())
                 || attrs.iter().any(|a| {
                     a.name == "role"
@@ -200,7 +212,7 @@ fn extract_node(
                 if !interactive {
                     mark_aria_hidden(attrs, *el_span);
                 }
-                return Ok(Some(lbl));
+                return Ok(wrap(Some(lbl)));
             }
             if matches!(tag.as_str(), "text" | "p" | "strong" | "em" | "time") {
                 let mut segs: Vec<Expr> = Vec::new();
@@ -216,13 +228,13 @@ fn extract_node(
                 if !interactive {
                     mark_aria_hidden(attrs, *el_span);
                 }
-                return Ok(join_parts(segs, *el_span));
+                return Ok(wrap(join_parts(segs, *el_span)));
             }
             if interactive {
                 // Interactive descendants stay accessible; read their text without hiding them.
-                return extract_nodes_readonly(children, *el_span, templates);
+                return Ok(wrap(extract_nodes_readonly(children, *el_span, templates)?));
             }
-            extract_nodes(children, *el_span, templates)
+            Ok(wrap(extract_nodes(children, *el_span, templates)?))
         }
         Node::When {
             cond,
@@ -369,13 +381,55 @@ fn extract_nodes_readonly(
     extract_nodes(&mut cloned, span, templates)
 }
 
-pub(super) fn is_hidden_from_a11y(attrs: &[Attr]) -> bool {
-    attrs.iter().any(|a| {
-        (a.name == "aria-hidden"
-            && (matches!(&a.value, Expr::Str(s, _) if s == "true")
-                || matches!(&a.value, Expr::Bool(true, _))))
-            || (a.name == "display" && matches!(&a.value, Expr::Str(s, _) if s == "none"))
-    })
+#[derive(Clone)]
+pub(super) enum A11yVisibility {
+    Visible,
+    Hidden,
+    Conditional(Expr),
+}
+
+/// Whether an element is exposed to assistive tech statically or under a `display` /
+/// `aria-hidden` expression; conditional expressions are true when the element is visible.
+pub(super) fn a11y_visibility(attrs: &[Attr]) -> A11yVisibility {
+    let mut state = A11yVisibility::Visible;
+    for a in attrs {
+        let next = match a.name.as_str() {
+            "aria-hidden" => match &a.value {
+                Expr::Bool(true, _) => A11yVisibility::Hidden,
+                Expr::Bool(false, _) => A11yVisibility::Visible,
+                Expr::Str(s, _) if s == "true" => A11yVisibility::Hidden,
+                Expr::Str(_, _) => A11yVisibility::Visible,
+                other => A11yVisibility::Conditional(Expr::Unary(
+                    UnOp::Not,
+                    Box::new(other.clone()),
+                    a.span,
+                )),
+            },
+            "display" => match &a.value {
+                Expr::Str(s, _) if s == "none" => A11yVisibility::Hidden,
+                Expr::Str(_, _) => A11yVisibility::Visible,
+                other => A11yVisibility::Conditional(Expr::Binary(
+                    BinOp::Ne,
+                    Box::new(other.clone()),
+                    Box::new(Expr::Str("none".into(), a.span)),
+                    a.span,
+                )),
+            },
+            _ => continue,
+        };
+        state = combine_visibility(state, next, a.span);
+    }
+    state
+}
+
+fn combine_visibility(acc: A11yVisibility, next: A11yVisibility, span: Span) -> A11yVisibility {
+    match (acc, next) {
+        (A11yVisibility::Hidden, _) | (_, A11yVisibility::Hidden) => A11yVisibility::Hidden,
+        (A11yVisibility::Visible, other) | (other, A11yVisibility::Visible) => other,
+        (A11yVisibility::Conditional(a), A11yVisibility::Conditional(b)) => {
+            A11yVisibility::Conditional(Expr::Binary(BinOp::And, Box::new(a), Box::new(b), span))
+        }
+    }
 }
 
 pub(super) fn mark_aria_hidden(attrs: &mut Vec<Attr>, span: Span) {
@@ -520,5 +574,31 @@ pub(super) fn join_two(left: Expr, right: Expr, separator: &str, span: Span) -> 
                 span,
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn display_expression_wraps_the_merged_label_in_a_visibility_ternary() {
+        let src = "component App:\n  state shown = false\n  view:\n    column a11y-merge=true:\n      text \"Question\"\n      text \"Answer\" display=(shown ? \"flex\" : \"none\")\n";
+        let mut file = contract_syntax::parse(src).unwrap();
+        lower_a11y_merge(&mut file.components[0].view).unwrap();
+        let label = Node::walk(&file.components[0].view)
+            .find_map(|n| match n {
+                Node::Element { attrs, .. } => attrs
+                    .iter()
+                    .find(|a| a.name == "aria-label")
+                    .map(|a| &a.value),
+                _ => None,
+            })
+            .expect("synthesized aria-label");
+        let printed = format!("{label:?}");
+        assert!(
+            printed.contains("Ternary") && printed.contains("shown"),
+            "expected a conditional label keyed on `shown`, got {printed}"
+        );
     }
 }
