@@ -605,3 +605,19 @@ fn seeded_progressive_blur_fades_in_its_own_layer() {
     }
     publish(&format!("column overflow=\"hidden\" {blur}")).unwrap();
 }
+#[test]
+fn static_documents_carry_only_their_rendered_control_paint() {
+    let source = include_str!("../tests/routes/static-control-paint.contract");
+    let (_temp, mut request) = regressions_tests::fixture(source);
+    request.development = false;
+    let site = prepare(&request).unwrap();
+    let count = |s: &[u8]| s.windows(7).filter(|w| *w == b":hover{").count();
+    let files = &site.files;
+    assert_eq!(
+        (
+            count(&files["index.html"]),
+            count(&files["links/index.html"])
+        ),
+        (0, 2)
+    );
+}

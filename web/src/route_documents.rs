@@ -137,7 +137,8 @@ pub(crate) fn sheets(
     );
     plan.facts.replies.style(&mut layout_css);
     active::events::refresh_style(plan, &mut layout_css);
-    for rule in census.control_paint.values() {
+    let rendered = page.control_sites.union(&census.rendered_controls);
+    for rule in rendered.filter_map(|site| census.control_paint.get(site)) {
         layout_css.push_str(html_css(rule, HtmlCss::StyleElement).as_ref());
     }
     layout_css.push_str(html_css(pointer, HtmlCss::StyleElement).as_ref());
@@ -239,6 +240,7 @@ pub(crate) fn project(
     for (index, (url, file)) in docs.iter().enumerate() {
         OpenStage::Project(index + 1, docs.len()).report(options, census)?;
         census.css_sheet.next_doc();
+        census.rendered_controls.clear();
         census.mode_css.clone_from(shared.control_mode_css);
         let pattern_shell = shared.shells.contains(file) || file == "404.html";
         census.defer_route_links = pattern_shell && census.shared_region_url;

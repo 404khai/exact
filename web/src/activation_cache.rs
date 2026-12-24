@@ -53,6 +53,7 @@ struct ActivationOutput {
     // Census deltas
     layout_defaults: LayoutDefaults,
     press_rules: Vec<(usize, String)>,
+    control_sites: BTreeSet<usize>,
     ink_order: &'static str,
     route_selectors: BTreeMap<(String, String), usize>,
     mode_css: BTreeMap<(String, usize), String>,
@@ -287,6 +288,7 @@ impl ActivationCache {
                 css_uses_delta: census.css_sheet.diff_uses(&prev_css_uses),
                 layout_defaults: census.layout_defaults,
                 press_rules: std::mem::take(&mut census.press_rules),
+                control_sites: census.rendered_controls.clone(),
                 ink_order: census.ink_order,
                 route_selectors: census.route_selectors.clone(),
                 mode_css: census.mode_css.clone(),
@@ -326,6 +328,7 @@ fn apply_output(plan: &Plan, page: &mut Page, census: &mut Census, out: &Activat
     page.boot = out.boot;
     page.row_helpers.clone_from(&out.row_helpers);
     page.drag_style.clone_from(&out.drag_style);
+    census.rendered_controls.clone_from(&out.control_sites);
 
     census.layout_defaults.include(&out.layout_defaults);
     for (site, rule) in &out.press_rules {
