@@ -487,6 +487,9 @@ grow = [
   [13, "Bring the byte checks of routed pages back under their limits. Keep the records that an answer repeats only if the answer holds a list."],
   [13, "Refresh a list after its pending save is cancelled. Setting a mutation's value while its newest send is pending cancels the send."],
   [151, "Web apps can press focused widgets with the keyboard, also in embeds, across routes, beside app shortcuts and before a deferred page has started."],
+  [21, "A background read from a record or a state shows every colour the app writes there, and the check refuses a string that is not one."],
+  [4, "A new publication of a web app keeps the values that people saved in it."],
+  [7, "params(nav, name) lists a path parameter over the navigation stack on the web, as on the native hosts."],
 ]
 
 [[piece]]
