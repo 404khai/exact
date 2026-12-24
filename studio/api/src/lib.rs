@@ -169,6 +169,8 @@ pub enum Op {
     Tick {
         wait_ms: u64,
     },
+    /// Answer the board, re-reading the design revision from the app's files so a change
+    /// saved outside the board makes previews stale.
     Read,
 }
 

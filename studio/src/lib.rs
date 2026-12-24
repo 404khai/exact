@@ -109,6 +109,15 @@ impl Board {
         self.scratch.join(self.launched.to_string())
     }
 
+    /// Re-read the design revision from the app's files, so a change saved outside the
+    /// board makes previews stale; keep the last readable revision if the files cannot be
+    /// read now.
+    fn rescan(&mut self) {
+        if let Ok(design) = exact_session_host::revision(&self.app) {
+            self.design = design;
+        }
+    }
+
     fn shown(&self) -> Shown {
         let design = self.design.clone();
         let card = |e: &Entry| Card {
@@ -389,8 +398,11 @@ impl Studio for Board {
             Op::Deselect(name) => self.deselect(&name)?,
             Op::Input { scenario, input } => self.input(&scenario, &input)?,
             Op::Edit { token, value } => return self.edit(&token, &value),
-            Op::Tick { wait_ms } => return Ok(self.tick(wait_ms)),
-            Op::Read => {}
+            Op::Tick { wait_ms } => {
+                self.rescan();
+                return Ok(self.tick(wait_ms));
+            }
+            Op::Read => self.rescan(),
         }
         Ok(Said::Board(self.shown()))
     }

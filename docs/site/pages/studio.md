@@ -130,7 +130,7 @@ exact studio tick --wait 3000
 
 The session refreshes nothing by itself: only `tick` starts a refresh. A scenario whose refresh failed at the current design is not tried again until the design changes.
 
-Make design changes with `exact studio edit` while a board is open. The board does not see other changes to `app.forma`, such as an edit in your editor, and keeps showing the old value as current.
+Make design changes with `exact studio edit` while a board is open. `exact studio show` and `exact studio tick` re-read the app's design revision from disk, so a change to `app.forma` saved in your editor marks the old previews `current: false` and the next `tick` refreshes them. If the saved change does not launch, the last good preview stays visible with `refused` naming why at that revision; correct the file and another `tick` refreshes it.
 
 ## Save and close the board
 
