@@ -611,9 +611,10 @@ fn open(
         && node.node_type == NodeType::List
         && node.props.bool(PropId::Virtualized) == Some(true)
         && !crate::list_window::visit_list(plan, site);
-    let window = cold_mount
+    let window = (cold_mount || census.native && node.node_type == NodeType::List)
         .then(|| crate::list_window::pitch(plan, site))
-        .flatten();
+        .flatten()
+        .filter(|w| *live || w.complete(runner.collection(node.id)));
     if cold_mount
         && window.is_none()
         && !(*split && crate::routes::split::pane(plan, site.0 as usize))
@@ -911,7 +912,7 @@ fn open(
                 PropId::Min if stepped_range => {}
                 PropId::NativeViewModuleName | PropId::NativeViewProps if native_view.is_some() => {
                 }
-                PropId::ListRows if cold_mount => {}
+                PropId::ListRows if cold_mount || window.is_some() => {}
                 PropId::AccessibilityRole
                     if part.role.is_some()
                         || part.wrapper.is_some() && value.as_str() == Some("listitem") => {}
@@ -1256,7 +1257,7 @@ fn emit_checked(
     else {
         return Ok(());
     };
-    if let Some(window) = window {
+    if let Some(window) = window.filter(|_| context.live) {
         emit_window(node, page, context, collect_links, interactive, window)?;
         page.html.push_str(&close);
         return Ok(());
@@ -1276,7 +1277,11 @@ fn emit_checked(
             saw_legend |= exempt;
             page.disabled_fieldset = outer || !exempt;
         }
+        // A complete static list needs item roles, but no rail or script to place its rows.
+        page.html
+            .push_if(window.is_some(), "<div role=\"listitem\">");
         emit(child, index, page, context, collect_links, interactive);
+        page.html.push_if(window.is_some(), "</div>");
     }
     page.disabled_fieldset = outer;
     if let Some(len) = saved_preloads {
@@ -1312,7 +1317,7 @@ fn emit_window(
         total as f64 * window.pitch
     ));
     let mut occurrences = BTreeMap::new();
-    let limit = window.cold_count(total);
+    let limit = window.cold_count(collection);
     for row in collection.rows.iter().take_while(|row| row.index < limit) {
         page.window_baked = true;
         let index = row.index;
