@@ -239,30 +239,29 @@ fn collect_label<'a>(
                 span,
             );
         }
-        if tag == "text" {
-            let visibility = a11y_visibility(attrs);
-            if !matches!(&visibility, A11yVisibility::Hidden) {
-                if let Some(text) = positional.first() {
-                    let mut part = flat(text);
-                    if let A11yVisibility::Conditional(cond) = visibility {
-                        part = Expr::Ternary(
-                            Box::new(cond),
-                            Box::new(part),
-                            Box::new(Expr::Str(String::new(), span)),
-                            span,
-                        );
-                    }
-                    *title = Some(match title.take() {
-                        Some(first) => join_two(first, part, " ", span),
-                        None => part,
-                    });
-                }
-                if cx.native_scene {
-                    mark_aria_hidden(attrs, span);
-                }
+        let visibility = a11y_visibility(attrs);
+        let mut own = None;
+        if tag == "text" && !matches!(visibility, A11yVisibility::Hidden) {
+            own = positional.first().map(flat);
+            if cx.native_scene {
+                mark_aria_hidden(attrs, span);
             }
         }
-        collect_label(children, title, control, cx)?;
+        collect_label(children, &mut own, control, cx)?;
+        let own = match (own, visibility) {
+            (None, _) | (_, A11yVisibility::Hidden) => continue,
+            (Some(text), A11yVisibility::Visible) => text,
+            (Some(text), A11yVisibility::Conditional(shown)) => Expr::Ternary(
+                Box::new(shown),
+                Box::new(text),
+                Box::new(Expr::Str(String::new(), span)),
+                span,
+            ),
+        };
+        *title = Some(match title.take() {
+            Some(first) => join_two(first, own, " ", span),
+            None => own,
+        });
     }
     Ok(())
 }
