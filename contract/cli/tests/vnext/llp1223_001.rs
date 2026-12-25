@@ -1502,15 +1502,15 @@ component App:
 fn a11y_merge_folds_a_literal_display_argument() {
     let plan = |ty: &str, display: &str| {
         let src = format!(
-            r#"component Answer(display: {ty}):
-  view:
-    column:
-      text "Answer" display=display
-component App:
+            r#"component App:
   view:
     column a11y-merge=true:
       text "Question"
       Answer(display="{display}")
+component Answer(display: {ty}):
+  view:
+    column:
+      text "Answer" display=display
 "#
         );
         contract::compile(&src).unwrap().encode()
