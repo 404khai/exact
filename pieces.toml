@@ -613,6 +613,7 @@ grow = [
   [6, "Apps on iOS, macOS, Android and the web can follow the network and tell a reconnect from no change, so an offline edit can be checked again when a path returns."],
   [14, "Labels apply word spacing across no-break spaces, and web Markdown keeps headings, lists and quotes accessible around empty lines and blocks without text."],
   [53, "App diagnostics count character columns, locate invalid region children, identify SVG filter primitives and preserve the player requirement when a literal media target has its own error."],
+  [27, "On the web, a pressed element takes the opacity and scale of its `:active` block and eases to them."],
 ]
 
 [[piece]]
@@ -819,6 +820,7 @@ grow = [
   [1, "An app can let a single line of text shrink to fit its box down to a limit it names, and a native build that cannot do this tells the author which styles shorten the line instead."],
   [80, "App diagnostics count character columns, locate invalid region children, identify SVG filter primitives and preserve the player requirement when a literal media target has its own error."],
   [2, "Exact open ios accepts styles that only iOS draws, such as scroll-snap-stop."],
+  [6, "The web server of `exact dev` keeps the files of a build that changed nothing until the next one has linked its images and fonts."],
 ]
 
 [[piece]]
