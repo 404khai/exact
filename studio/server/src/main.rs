@@ -517,7 +517,7 @@ impl Server {
                 // The app's files can change without an operation. The canvas then reads the
                 // board until no card waits for a refresh.
                 let mut cards = board.cards.iter();
-                if cards.any(|c| !c.current && !c.live && c.refused.is_none()) {
+                if cards.any(|c| !(c.current || c.live || c.refreshing) && c.refused.is_none()) {
                     state.busy = true;
                     self.wake.notify_one();
                 }

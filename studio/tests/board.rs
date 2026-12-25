@@ -1208,7 +1208,8 @@ fn gated_board(name: &str, gate: Arc<Mutex<()>>) -> (Scratch, PathBuf, Board) {
     let hosts = Hosts::default().carrier(
         "mock",
         Arc::new(move |app, _| {
-            drop(gate.lock().unwrap());
+            // A test that failed with the gate held poisons it.
+            drop(gate.lock());
             Ok(Box::new(MockHost {
                 about: About {
                     host: "mock".into(),
@@ -1260,10 +1261,11 @@ fn a_copy_selected_after_an_external_save_is_current_beside_an_older_live_copy()
 }
 
 #[test]
-fn a_save_during_a_refresh_starts_another_at_once() {
+fn a_save_during_a_refresh_starts_another_while_a_place_is_free() {
     let gate = Arc::<Mutex<()>>::default();
-    let held = gate.lock().unwrap();
     let (_scratch, app, mut board) = gated_board("save-during-refresh", gate.clone());
+    // Dropping the board joins its refreshes, so the gate opens first, also on a failure.
+    let held = gate.lock().unwrap();
     board
         .call(Op::Declare(vec![mock_scenario("card")]))
         .unwrap();
