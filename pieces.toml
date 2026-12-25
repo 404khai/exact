@@ -4521,6 +4521,9 @@ check = "cargo test -p exact-session-verify --test s4_protocol_validate_scene"
 seeded = "cargo test -p exact-session-verify --test s4_protocol_validate_scene d5a_"
 interface = "contract/validate/src/lib.rs"
 ceiling = 900
+grow = [
+  [2, "`exact verify` accepts a call of a local module's operation that answers nothing."],
+]
 
 [[piece]]
 path = "android"
@@ -4736,6 +4739,7 @@ grow = [
   [50, "Android modules can run work that the user started, such as a recording, in a foreground service that the app approves."],
   [259, "Android apps can take native code from published libraries. Each file is approved by name and checked again in the signed package."],
   [263, "An Android app can answer the calls of its own module from Rust, and both phones build it by the same rules."],
+  [2, "A Kotlin record of an app's module takes its fields in the order of module.contract."],
 ]
 
 [[piece]]
