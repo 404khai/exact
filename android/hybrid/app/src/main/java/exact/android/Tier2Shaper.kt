@@ -90,6 +90,9 @@ class Tier2Shaper(private val fontRegistry: ExactFontRegistry? = null) {
                 id
             }
         }
+        fun measure(advances: FloatArray) = paint.getTextRunAdvances(
+            context.toCharArray(), safeStart, safeLen, 0, context.length, isRtl, advances, 0,
+        )
 
         if (Build.VERSION.SDK_INT >= 31 && safeLen > 0) {
             val shaped = TextRunShaper.shapeTextRun(
@@ -109,7 +112,6 @@ class Tier2Shaper(private val fontRegistry: ExactFontRegistry? = null) {
             val gAdv = FloatArray(count)
             val gXOff = FloatArray(count)
             val gYOff = FloatArray(count)
-            val gUtf16 = IntArray(count)
             val totalAdvance = shaped.advance
             var pen = 0f
             for (i in 0 until count) {
@@ -141,11 +143,19 @@ class Tier2Shaper(private val fontRegistry: ExactFontRegistry? = null) {
                 gAdv[i] = adv
                 gXOff[i] = gx - pen
                 gYOff[i] = -gy
-                // Approximate UTF-16 cluster linearly when PositionedGlyphs does not
-                // expose per-glyph source indices on older API 31 builds.
-                val frac = if (count > 0) (i * safeLen) / count else 0
-                gUtf16[i] = safeStart + if (isRtl) (safeLen - 1 - frac).coerceAtLeast(0) else frac
                 pen += adv
+            }
+            // Font fallback shapes left to right. Interpolating across a surrogate
+            // pair can put the next face on the same character and erase the first.
+            val gUtf16 = if (!isRtl && faces.size > 1) {
+                val units = FloatArray(safeLen)
+                measure(units)
+                mixedFontClusters(safeStart, FloatArray(count) { shaped.getGlyphX(it) }, units)
+            } else {
+                IntArray(count) { i ->
+                    val frac = i * safeLen / count
+                    safeStart + if (isRtl) safeLen - 1 - frac else frac
+                }
             }
             return packRun(totalAdvance, faces, gIds, gFaces, gAdv, gXOff, gYOff, gUtf16)
         }
@@ -153,20 +163,7 @@ class Tier2Shaper(private val fontRegistry: ExactFontRegistry? = null) {
         // Pre-API-31 fallback: per-code-unit advances from `Paint.getTextRunAdvances`.
         val fIdx = internFace(faceKey)
         val advances = FloatArray(safeLen)
-        val total = if (safeLen > 0) {
-            paint.getTextRunAdvances(
-                context.toCharArray(),
-                safeStart,
-                safeLen,
-                0,
-                context.length,
-                isRtl,
-                advances,
-                0,
-            )
-        } else {
-            0f
-        }
+        val total = if (safeLen > 0) measure(advances) else 0f
         val gIds = IntArray(safeLen)
         val gFaces = IntArray(safeLen) { fIdx }
         val gXOff = FloatArray(safeLen)
@@ -178,6 +175,27 @@ class Tier2Shaper(private val fontRegistry: ExactFontRegistry? = null) {
             gUtf16[i] = u
         }
         return packRun(total, faces, gIds, gFaces, advances, gXOff, gYOff, gUtf16)
+    }
+
+    // PositionedGlyphs has no source indices. Paint assigns the cluster's width to
+    // its first UTF-16 unit, so the sums of those widths are where the clusters begin.
+    // A glyph belongs to the cluster that begins nearest to it. Do not go by advances:
+    // a mark can come before its letter and to its right, as in pointed Hebrew, and
+    // the glyph before the mark then seems to reach into that letter.
+    internal fun mixedFontClusters(start: Int, x: FloatArray, units: FloatArray): IntArray {
+        val edges = FloatArray(units.size)
+        for (i in 1..units.lastIndex) edges[i] = edges[i - 1] + units[i - 1]
+        var unit = 0
+        return IntArray(x.size) { i ->
+            while (unit > 0 && x[i] - edges[unit - 1] < edges[unit] - x[i]) unit--
+            // Units without a width share an edge with the next cluster. Take the last.
+            while (unit < edges.lastIndex &&
+                (edges[unit + 1] == edges[unit] || edges[unit + 1] - x[i] <= x[i] - edges[unit])
+            ) {
+                unit++
+            }
+            start + unit
+        }
     }
 
     private fun packRun(
