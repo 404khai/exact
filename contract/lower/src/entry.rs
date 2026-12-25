@@ -1,7 +1,7 @@
 use crate::cx::{LowerCapture, LowerCx, LowerOptions};
 use crate::{
     bundled, check_collection_port, lower_with_sites, origin::Origin, termination, theme, warnings,
-    CaptureSites, LowerError, Profile, Sites, MAX_REFUSALS,
+    CaptureSites, LowerError, Profile, Sites,
 };
 use contract_analyze::Analysis;
 use contract_types::Checked;
@@ -96,8 +96,7 @@ fn check_no_typed_holes(file: &contract_syntax::File) -> Result<(), Vec<LowerErr
 }
 
 /// Lower, reporting every independent refusal: each element and each of its
-/// attributes is lowered whatever its siblings' fate (at most
-/// [`MAX_REFUSALS`]). `capture` selects the source sites to return;
+/// attributes is lowered whatever its siblings' fate. `capture` selects the source sites to return;
 /// `profile` is the surface the plan is for. `warned` collects diagnostics using
 /// the same control appearance decisions as the plan.
 pub fn lower_all(
@@ -435,12 +434,23 @@ fn lower_expanded<'a>(
             tier.compiles_frames(),
             census,
             apart,
+            &options,
             #[cfg(test)]
             &mut crate::components::AdmissionWork::default(),
         )
     };
     let mut expands = apart.clone();
-    let mut selective = if compile_components && origin.is_none() {
+    let admits = compile_components && origin.is_none();
+    let hidden = admits
+        && crate::native_scene(profile, capture)
+        && crate::labelled_by::is_hidden(checked.file, full_ex);
+    let whole = hidden
+        .then(|| check_inline(checked, capture).ok())
+        .flatten();
+    let labelled = whole.is_some();
+    let mut selective = if labelled {
+        None
+    } else if admits {
         admit(checked, full_ex, census.as_mut(), &mut expands)
     } else {
         if let Some(c) = &mut census {
@@ -457,7 +467,7 @@ fn lower_expanded<'a>(
     let used_fallback = selective.is_none() && !full_ex.unexpanded.is_empty();
     let mut fallback;
     let (checked, full_ex) = if used_fallback {
-        fallback = check_inline(checked, capture)?;
+        fallback = whole.map_or_else(|| check_inline(checked, capture), Ok)?;
         let view = &mut fallback.expanded.root.view;
         if !var_tokens.carried_rows().is_empty() {
             crate::var_tokens::carry_view(view, &var_tokens);
@@ -476,7 +486,7 @@ fn lower_expanded<'a>(
         (checked, full_ex)
     };
     // This page has every component expanded, so its admission is that of any other page.
-    if expands.len() > apart.len() {
+    if expands.len() > apart.len() || labelled || used_fallback && !apart.is_empty() {
         selective = admit(checked, full_ex, census.as_mut(), &mut expands);
     }
     if let Some(prep) = &mut selective {
@@ -500,8 +510,9 @@ fn lower_expanded<'a>(
     let retry = (ordinary && excluded).then(|| options.clone());
     let undecided =
         |c: &contract_syntax::Component| crate::buttons::undecided(&c.view).next().is_some();
+    let refers = crate::labelled_by::has_reference(&full_ex.root.view);
     let again = (selective.as_ref())
-        .filter(|p| p.called.iter().skip(1).any(undecided))
+        .filter(|p| refers || p.called.iter().skip(1).any(undecided))
         .map(|_| options.clone());
     let mut cx = LowerCx::from_options(options);
     let targets = crate::icons::targets(asset_root, manifest);
@@ -537,7 +548,9 @@ fn lower_expanded<'a>(
         #[cfg(test)]
         None,
     );
-    if let Some(options) = again.filter(|_| !cx.apart.is_empty()) {
+    let expand = |o: &LowerOptions| !cx.apart.is_empty() || cx.in_canvas.len() > o.in_canvas.len();
+    if let Some(mut options) = again.filter(expand) {
+        options.in_canvas.append(&mut cx.in_canvas);
         cx.apart.extend(apart.iter().cloned());
         let args = (capture, profile, tier);
         let assets = (asset_root, manifest);
@@ -677,11 +690,7 @@ fn finish_lower_result(
         Err(errors) => Err(errors),
     }
     .map_err(|errors| {
-        crate::error::merge_refusals(
-            asset_errors,
-            errors.into_iter().chain(unnamed).collect(),
-            MAX_REFUSALS,
-        )
+        crate::error::merge_refusals(asset_errors, errors.into_iter().chain(unnamed).collect())
     });
     result.map_err(|errors| theme::shown_errors(cx, errors))
 }

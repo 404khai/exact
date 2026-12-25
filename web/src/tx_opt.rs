@@ -652,8 +652,14 @@ pub(crate) fn build_nav_module(plan: &Plan) -> Result<String, String> {
     let scope_part = take(&["function routeShape(", "const routeTop="], "routeTop")?;
     let (_, private_rules) = split_scope(scope_part)?;
     take(&["function routeMove("], "routeMove")?;
-    let move_part =
-        take(&["let nav="], "let nav")?.replacen("function routeMove(", "function _routeMove(", 1);
+    // The first departure happens before this module loads, so its entry records no scope. The
+    // visit that the page opened with comes back under its own ID all the same.
+    let move_part = take(&["let nav="], "let nav")?
+        .replacen("function routeMove(", "function _routeMove(", 1)
+        .replace(
+            "current().scope===routeScope",
+            "(arrival===launch||current().scope===routeScope)",
+        );
 
     // Keep native-pop and scroll locals without redeclaring the cold session's bindings.
     let mid_decls = take(&["function writeRecord("], "writeRecord")?;
@@ -724,7 +730,6 @@ pub(crate) fn build_nav_module(plan: &Plan) -> Result<String, String> {
         let left=r._left;
         r._left=false;
         if(left){
-          left.visit=routeTop()[0];
           left.focus=routeTrace(left.node);
           left.node=null;",
     );
@@ -739,7 +744,7 @@ pub(crate) fn build_nav_module(plan: &Plan) -> Result<String, String> {
             crate::routes::select_template(route_scroll::SCROLL_NODE, "frame-record", frames);
         let nodes = route_scroll::capture_nodes(plan, &boxes, "routeScrollers()", &node, false);
         tail_part +=
-            &format!("left.scroll={{visit:left.visit,window:[scrollX,scrollY],nodes:{nodes}}};");
+            &format!("left.scroll={{visit:routeTop()[0],window:[scrollX,scrollY],nodes:{nodes}}};");
         let save = choose(tail_part.contains("savePaths("), "savePaths", "writeRecord");
         save_scroll = format!("{save}({{scroll:left.scroll}});");
     }
@@ -747,13 +752,14 @@ pub(crate) fn build_nav_module(plan: &Plan) -> Result<String, String> {
     if !boxes.is_empty() {
         tail_part.push_str("if(!regionNavSeq&&!hidden)routeScrollRestore(true);");
     }
-    // The first return consumes the capture even if the visit changed. Any focus
-    // already on this entry belongs to the document before a reload.
+    // The first return consumes the capture. The path of an element inside a frame that is keyed
+    // by the visit finds nothing in a recreated visit. Any focus already on this entry belongs
+    // to the document before a reload.
     tail_part.patch(
         "let node=routeNode(record.focus",
         &format!(
             "let node;if(left&&left.key===historyEntry().key){{\
-{save_scroll}if(left.visit===routeTop()[0])node=routeNode(left.focus);\
+{save_scroll}node=routeNode(left.focus);\
 left=null;}}else node=routeNode(record.focus"
         ),
     )?;
@@ -928,8 +934,8 @@ fn mutation_handler(
         crate::window_mode::argument(plan),
     ) {
         (0, mode) => mode,
-        (_, "") => "p0",
-        _ => "p0,mode",
+        (_, "") => choose(plan.has_send_keys(), "p0,p1", "p0"),
+        _ => choose(plan.has_send_keys(), "p0,p1,mode", "p0,mode"),
     };
     let key = if plan.mutation_status(index).is_some() {
         format!(
@@ -1033,6 +1039,10 @@ pub(crate) fn emit_source_tables(
         if let Some(action) = plan.failure_action(mutation_id) {
             let failed = mutation_handler(plan, census, mutation_id, Some(action));
             handlers.push_str(&format!(",completed:[],failed:{failed}"));
+        }
+        let id = exact_plan::MutationsId(mutation_id as u32);
+        if plan.send_key_type(id).is_some() {
+            handlers.push_str(",keys:[]");
         }
         let dec = crate::resource::decode(plan, row.ty, "v", Some(plan.str(row.name)))?;
         js.push_str(&mutation_row(plan, development, row, slot, &handlers, &dec));

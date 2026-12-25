@@ -251,7 +251,11 @@ export function modules(rows = {}, bound = {}, views = {}, events = {}, options 
       /*}else{*//*}login*/if (!extension.startsWith("local/") && !instances.has(extension) && !loading.has(extension)) void ensure(extension).catch(() => {});
     }
   }
-  function mounted(root) { mountRoot = root ?? null; prime(); }
+  function mounted(root) {
+    mountRoot = root ?? null; prime();/*local{*/
+    // A page can go offline before it first shows or calls one of the app's own modules.
+    (globalThis.requestIdleCallback ?? setTimeout)(() => Object.keys(bound).forEach(async id => { if (id.startsWith("local/")) try { await bound[id](); } catch {} }));/*}else{*//*}local*/
+  }
   mounted.dataSources = async () => (await ensure("app")).impl;
   mounted.call = (extension, op, args = [], signal, command, sample) => {
     /*waits{*/
@@ -359,11 +363,7 @@ export function modules(rows = {}, bound = {}, views = {}, events = {}, options 
     /*}else{*//*}local*/
   }
   /*}else{*//*}typed*/
-  mounted.command = (extension, op, args = []) => {
-    void mounted.call(extension, op, args).catch((error) => {
-      if (typeof options.onError === "function") options.onError(error);
-    });
-  };
+  mounted.command = (extension, op, args = []) => mounted.call(extension, op, args);
   mounted.later = (request) => mounted.call("app", "later", [request]);
 
   function normalizeProps(props) {
@@ -407,6 +407,16 @@ export function modules(rows = {}, bound = {}, views = {}, events = {}, options 
     const state = mountedViews.get(node);
     return pending.catch(error => failedMount(node, state, error));
   };
+  // A view reports on its own, so another page over it does not stop the report. An `inert` that the
+  // app wrote does. The live patch keeps a cover in `row.inert` and the app's own in `row.attrs`.
+  function silenced(node, name) {
+    if (!/^(load$|message$|exact:event:)/.test(name)) return node.closest?.("[inert],[hidden],[aria-hidden=true]");
+    for (let at = node; at; at = at.parentElement) {
+      const row = at._row;
+      if (at.inert && (row ? row.attrs?.inert === "" : at.dataset?.routePane !== "")) return true;
+    }
+    return false;
+  }
   async function mount(node, tag, rawProps, emitViewEvent) {
     if (destroyed) return null;
     const spec = views[tag];
@@ -454,7 +464,7 @@ export function modules(rows = {}, bound = {}, views = {}, events = {}, options 
       const value = payload === undefined ? null : payload;
       const revision = state.revision;
       queueMicrotask(() => {
-        if (!live() || revision !== state.revision || node.closest?.("[inert],[hidden],[aria-hidden=true]")) return;
+        if (!live() || revision !== state.revision || silenced(node, name)) return;
         state.emit(name, value);
       });
     };

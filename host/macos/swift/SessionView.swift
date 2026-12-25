@@ -64,6 +64,7 @@ final class SessionView: SessionViewBase {
   var glassBackdrops = MacGlassBackdrops()
   var fieldMaterials = MacFieldMaterials()
   let fileDrops = MacFileDrops()
+  let importedFiles = MacImportedFiles()
   let routeRoots = AppRouteRoots()
   var routeOwners = AppRouteOwners()
   let routeDividers = AppRouteDividers()
@@ -182,6 +183,7 @@ final class SessionView: SessionViewBase {
   func teardownForTermination() {
     retired = true
     fileDrops.close()
+    importedFiles.close()
     closeMacWakelock(self)
     closeSounds(self)
     retirePointerAndSheets()
@@ -226,6 +228,7 @@ final class SessionView: SessionViewBase {
       pendingContextMenu = nil
       if event.window === window { editorIdle.activity() }
       flushPendingFocusOut()
+      prepareMacNativeTab(self, event)
       // Only AppKit-supplied windows lack our sendEvent override.
       if let owner = event.window, owner !== window, owner !== routeSheets.front,
         owner === macInputWindow(self)
@@ -592,7 +595,7 @@ final class SessionView: SessionViewBase {
     case 2: focusMacNodeById(arg, notifyEngine: true)
     case 60: selectMacFieldText(self, arg)
     case 66: clearMacDocumentSelection(self)
-    case 80...82: videoSeek.apply(self, kind, arg)
+    case 80...85: videoSeek.apply(self, kind, arg)
     case 3: blurMacNode(activeFocusedMacNodeId())
     default: applyMacWindowCommand(self, kind, arg)
     }
@@ -829,7 +832,13 @@ final class SessionView: SessionViewBase {
     } catch {
       return presentRefusal("could not save --exact-probe, choose a writable JSON path")
     }
+    let missed = scriptMetrics["reasons"] as? [[String: String]] ?? []
+    for miss in missed {
+      fputs("exact-macos: missed \(miss["step"] ?? ""): \(miss["reason"] ?? "")\n", stderr)
+    }
     if ProcessInfo.processInfo.arguments.contains("--exact-exit-after-probe") {
+      // Ending the app as usual saves its state first. AppKit then exits with 0.
+      if !missed.isEmpty { atexit { _exit(1) } }
       DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) {
         // Dismiss any active foreground modal sheet before terminating so NSApp.terminate cannot stall.
         if let win = self.window { for sheet in win.sheets { win.endSheet(sheet) } }
@@ -964,11 +973,11 @@ final class SessionView: SessionViewBase {
   // A worker can accept a post and later drop the edit. Check the displayed target first.
   func postScriptText(_ nodeId: UInt32, _ value: String) -> Bool {
     guard let session, let snapshot, let node = snapshot.node(nodeId),
-      node.kind == SceneKind.field.rawValue || node.kind == SceneKind.date.rawValue
-        || node.kind == SceneKind.time.rawValue,
+      let kind = SceneKind(rawValue: node.kind),
+      [.field, .date, .time, .datetimelocal].contains(kind),
       macFieldAllowsEditing(node.flags), macFieldHasReader(node.flags),
       acceptsMacEditor(node, snapshot),
-      node.kind == SceneKind.field.rawValue || macPickerAccepts(node, snapshot, value)
+      kind == .field || macPickerAccepts(node, snapshot, value)
     else { return false }
     let target = ExactSceneTarget(
       revision: snapshot.header.revision, node: nodeId, generation: node.generation)
@@ -1174,6 +1183,11 @@ final class SessionView: SessionViewBase {
             return true
           }
         case "tab": window?.selectNextKeyView(nil)
+        case "back":
+          guard routeRoots.showBack || routeSheets.front != nil, performNavigationBack() else {
+            miss("The page has nothing to go back to.")
+            continue
+          }
         default:
           guard performAction() else {
             miss(refusal)

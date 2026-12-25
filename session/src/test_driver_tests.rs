@@ -42,6 +42,8 @@ mod expect_no_failures_tests;
 mod focus_tests;
 #[path = "test_driver_tests/host_styles_tests.rs"]
 mod host_styles_tests;
+#[path = "test_driver_tests/inert_dialog_tests.rs"]
+mod inert_dialog_tests;
 #[path = "test_driver_tests/live_read_tests.rs"]
 mod live_read_tests;
 #[path = "test_driver_tests/menu_tests.rs"]
@@ -855,7 +857,9 @@ fn hostless_test_runs_type_and_request_assertions_on_notes() {
         "apps/notes tests must pass under exact test: {:?}",
         outcome.findings
     );
-    assert_eq!(outcome.text, "5 tests, 0 failed");
+    let source = std::fs::read_to_string(notes.join("app.test.contract")).unwrap();
+    let tests = source.lines().filter(|l| l.starts_with("test ")).count();
+    assert_eq!(outcome.text, format!("{tests} tests, 0 failed"));
 }
 
 #[test]

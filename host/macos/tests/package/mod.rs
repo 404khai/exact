@@ -654,6 +654,7 @@ final class Typist: ExactNativeInstance {
         ("hover:absent", "No element with this testId"),
         ("scroll:playtest:far", "scroll:list:300"),
         ("wait-for:absent:25", "in time"),
+        ("back", "nothing to go back to"),
     ];
     let explained = check_refusals(run, &reasons.map(|(step, _)| step));
     for (row, (step, reason)) in
@@ -1003,6 +1004,7 @@ fn seeded_worker_probe_misses_text_a_person_cannot_type() {
   state blurs = 0
   state day = "2026-01-01"
   state clock = "10:00"
+  state reminder = ""
   state rows = range(40)
   action leave:
     blurs = blurs + 1
@@ -1022,6 +1024,7 @@ fn seeded_worker_probe_misses_text_a_person_cannot_type() {
       input value=query submit=send pointer-events="none" aria-label="Ghost" testId="ghost" width=120 height=24
       input type="date" bind=day min="2026-01-01" max="2026-12-31" aria-label="Day" testId="day"
       input type="time" bind=clock min="09:00" max="17:00" aria-label="Clock" testId="clock"
+      input type="datetime-local" bind=reminder min="2027-01-08T23:30" max="2027-01-09T01:00" aria-label="Reminder" testId="reminder"
       input type="date" bind=day readonly=true aria-label="Fixed day" testId="fixed-day"
       input type="time" bind=clock readonly=true aria-label="Fixed clock" testId="fixed-clock"
       text `echo:${query}` testId="echo"
@@ -1080,6 +1083,7 @@ fn seeded_worker_probe_misses_text_a_person_cannot_type() {
         "type:clock:24:00",
         "type:clock:08:59",
         "type:clock:17:01",
+        "type:reminder:2027-01-08T00:30",
         "type:fixed-day:2026-03-04",
         "type:fixed-clock:11:00",
     ];
@@ -1087,14 +1091,16 @@ fn seeded_worker_probe_misses_text_a_person_cannot_type() {
     for value in ["2026-01-01", "10:00"] {
         assert!(probe_texts(&refused).contains(&value), "{refused}");
     }
-    let dated = run("type:day:2026-03-04;type:day:garbage;type:clock:17:00;type:query:ok");
+    let dated = run(
+        "type:day:2026-03-04;type:day:garbage;type:clock:17:00;type:reminder:2027-01-09T00:30;type:query:ok",
+    );
     assert_eq!(
         dated["script"]["missed"],
         serde_json::json!(["type:day:garbage"]),
         "{dated}"
     );
-    assert_eq!(dated["script"]["steps"], 3, "{dated}");
-    for value in ["2026-03-04", "17:00", "echo:ok"] {
+    assert_eq!(dated["script"]["steps"], 4, "{dated}");
+    for value in ["2026-03-04", "17:00", "2027-01-09T00:30", "echo:ok"] {
         assert!(probe_texts(&dated).contains(&value), "{dated}");
     }
 
@@ -1307,6 +1313,44 @@ collection notes: Note key id origin:
             text n.id
 "#,
     )
+}
+
+#[test]
+#[ignore = "builds and launches a routed app"]
+fn a_script_goes_back_a_page() {
+    let dir = tempfile::tempdir().unwrap();
+    let app = dir.path().join("app");
+    fs::create_dir(&app).unwrap();
+    let source = r#"routes nav:
+  list "/":
+    note "/note"
+component App:
+  action open:
+    nav = push(nav, "/note")
+  action back:
+    nav = back(nav)
+  view:
+    main navigationKey=`${top(nav).id}` navigationBack="back" width="100%" height="100%":
+      for e in stack(nav) key=e.id:
+        column navigationKey=`${e.id}` position="absolute" inset=0:
+          text e.name
+          button "Open" press=open testId=`open-${e.name}`
+"#;
+    fs::write(app.join("app.contract"), source).unwrap();
+    let host =
+        exact_macos::build::build_or_stamp_dev_host(&app, &dir.path().join("cache")).unwrap();
+    let run = |script: &str| {
+        run_with_probe_and_script(
+            &host.executable,
+            &dir.path().join("probe.json"),
+            Some(script),
+        )
+    };
+    let opened = "press:open-list;wait-for:open-note:5000";
+    assert!(probe_texts(&run(opened)).contains(&"note"));
+    let back = run(&format!("{opened};back;wait:300"));
+    assert_eq!(back["script"]["missed"], serde_json::json!([]), "{back}");
+    assert!(!probe_texts(&back).contains(&"note"), "{back}");
 }
 
 #[test]

@@ -148,7 +148,8 @@ impl SwiftHooks {
             |name, value| format!("@inline(__always) func links{name}() -> Bool {{ {value} }}\n");
         swift_sources! { out;
             self.file_picker => [&flag("FileCancel", self.file_cancel)];
-            self.slider => [&flag("SliderText", self.slider_text)];
+            self.slider || self.stepper => [&flag("SliderText", self.slider_text)];
+            self.slider => [&flag("SliderNeutral", self.slider_neutral)];
             self.select_control => [&flag("LiveOptions", self.live_options)];
             self.radio_segments && self.scroll_touch => ["extension RadioSegments: SceneTapTarget {}\n"];
             !self.radio_segments => [r#"struct RadioGroups {
@@ -178,9 +179,9 @@ impl SwiftHooks {
                 ""
             };
             let deliver = if self.captured_shown || self.canvas_field_events {
-                "guard let shown = snapshot.shown(target) else { return false }; var t = shown.target; var queued = false; let ok = Array(value.utf8).withUnsafeBufferPointer { exact_session_text(session, &t, shown.authority.raw, $0.baseAddress, $0.count, &queued) }; if !ok { refuse(sessionError()) }; if queued { runPosted(shown: true, completion: completion) }\n    return queued"
+                "guard let shown = snapshot.shown(target) else { return false }; var t = shown.target; var queued = false; let ok = Array(value.utf8).withUnsafeBufferPointer { exact_session_text(session, &t, shown.authority.raw, $0.baseAddress, $0.count, &queued) }; if !ok { refuse(sessionError()) }; if queued { runPosted(shown: true, activation: true, completion: completion) }\n    return queued"
             } else {
-                "var t = target; let ok = Array(value.utf8).withUnsafeBufferPointer { exact_session_text(session, &t, $0.baseAddress, $0.count) }; if !ok { refuse(sessionError()) }; runPosted(completion: completion)\n    return true"
+                "var t = target; let ok = Array(value.utf8).withUnsafeBufferPointer { exact_session_text(session, &t, $0.baseAddress, $0.count) }; if !ok { refuse(sessionError()) }; runPosted(activation: true, completion: completion)\n    return true"
             };
             let _ = writeln!(
                 out,
@@ -199,11 +200,19 @@ impl SwiftHooks {
             (self.vectors, "svg", "VectorView", None, View),
             (self.button, "button", "Button", system, View),
             (self.slider, "range", "Slider", None, Control),
+            (self.stepper, "stepper", "Stepper", None, Control),
             (self.select_control, "select", "Select", system, Control),
             (self.switch_control, "switch", "Switch", Some(""), Control),
             (self.file_picker, "file", "FilePicker", None, Picker),
             (self.date_picker.day, "date", "DatePicker", None, Picker),
             (self.date_picker.time, "time", "TimePicker", None, Picker),
+            (
+                self.date_picker.date_time,
+                "datetimelocal",
+                "DateTimePicker",
+                None,
+                Picker,
+            ),
         ];
         let mut types = String::new();
         let mut factories = String::new();
