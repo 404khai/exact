@@ -851,6 +851,7 @@ grow = [
   [427, "Contract editors show checked types and call parameters, follow quoted design tokens to their declarations and complete test targets and attributes while a view is unfinished."],
   [1, "A line of text can shrink to fit its box on iOS, macOS and Android, and the core that finds the size is compiled only into an app that uses it."],
   [20, "An app that declares `watch` gets a native Apple Watch app inside its iPhone app, with its own identity, signing inputs and source checks (LLP 1126.002 D9, D10)."],
+  [14, "A refused build names the app that an earlier build left in its output folder, and a changing direction on a native control has a remedy."],
 ]
 
 [[piece]]
