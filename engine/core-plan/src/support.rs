@@ -166,6 +166,7 @@ pub(crate) fn lookup_for(key: &str, uikit: bool, host: crate::AdmissionHost) -> 
         "prop.atomFaces" if INLINE_ATOMS && host == crate::AdmissionHost::UIKit => {
             Some(Column(crate::vocab::PropId::AtomFaces as u16, K::Str))
         }
+        "style.cursor" if appkit => Some(Paint(crate::vocab::StyleId::Cursor as u16)),
         "style.transition" if !apple => Some(Metadata),
         // The system places UIKit menus, so an app without a panel links no side.
         "style.position_area" if !apple || !POPOVER_SIDE => Some(Metadata),
