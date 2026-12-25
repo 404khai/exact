@@ -32,6 +32,27 @@ fn an_authored_tap_opens_a_menu_and_delivers_the_choice() {
 }
 
 #[test]
+fn a_button_that_lays_out_its_own_content_opens_a_menu() {
+    let app = PICKER.replacen(
+        r#"testId="choose":
+        text "Choose""#,
+        r#"display="flex" gap=4 aria-label="Choose" testId="choose":
+        image "symbol:star" width=20 height=20
+        text "Choose""#,
+        1,
+    );
+    assert_ne!(app, PICKER);
+    check(
+        &app,
+        r#"test "choose"
+  tap "choose"
+  tap "choice"
+  expect state value == "chosen"
+"#,
+    );
+}
+
+#[test]
 fn a_commandfor_menu_keeps_its_choice_pressable() {
     let app = PICKER.replacen(
         r#"popovertarget="picker" testId="choose""#,
