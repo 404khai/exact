@@ -1,6 +1,9 @@
 # A native build refuses `columns` late, and does not say what to write instead
 
-**Status** Open · 2026-12-23
+**Status** Closed · 2026-12-25
+
+**Resolution** `column_refusals` in `contract/cli/src/admission_sites.rs` refuses the column and break
+styles, `orphans` and `widows` at their line for every native target, and says what to write instead.
 
 **Systems** Contract, Core plan admission
 

@@ -198,12 +198,9 @@ fn alert_checkbox_refusal(target: &str, span: Span) -> CompileError {
 }
 
 fn writing_mode_refusals(plan: &Plan, target: &str, map: Option<&SourceMap>) -> Vec<CompileError> {
-    let mode = StyleId::WritingMode;
+    let rows = [StyleId::WritingMode];
     if target == "web"
-        || !plan
-            .bindings
-            .iter()
-            .any(|b| b.kind == BindingKind::Style && b.id == mode as u16)
+        || !sets_style(plan, &rows)
         || crate::target_links(target, plan)
             .0
             .native
@@ -211,68 +208,52 @@ fn writing_mode_refusals(plan: &Plan, target: &str, map: Option<&SourceMap>) -> 
     {
         return Vec::new();
     }
-    let mut uses = BTreeMap::<Span, BTreeSet<Span>>::new();
-    if let Some(map) = map {
-        let choices: BTreeMap<_, _> = map
-            .sites
-            .selections
-            .iter()
-            .filter(|s| s.key as u32 == mode as u32)
-            .map(|s| ((s.key >> 32) as usize, &s.candidates))
-            .collect();
-        for (index, site) in map.sites.nodes.iter().enumerate() {
-            let Some(origin) = map.style_origin(index, mode) else {
-                continue;
-            };
-            if let Some(rows) = choices.get(&index) {
-                for &span in rows.iter() {
-                    uses.entry(span).or_default().insert(site.span);
-                }
-            } else {
-                let span = map.authored_style(origin).map_or(site.span, |w| w.span);
-                let related = uses.entry(span).or_default();
-                if matches!(origin, contract_lower::Origin::Class(..)) && span != site.span {
-                    related.insert(site.span);
-                }
-            }
-        }
-    }
-    if uses.is_empty() {
-        uses.entry(Span::default()).or_default();
-    }
-    uses.into_iter().map(|(span, nodes)| {
-        let mut error = CompileError::from(contract_lower::LowerError {
-            id: "lower-attr-tag",
-            span,
-            message: format!("`{target}` does not support `writing-mode`. Remove `writing-mode` for horizontal text or target web."),
-        });
-        error.related = nodes.into_iter().map(|span| RelatedLocation {
-            span,
-            file: None,
-            note: "This `text` uses the style.".into(),
-        }).collect();
-        error
-    }).collect()
+    let message = format!("`{target}` does not support `writing-mode`. Remove `writing-mode` for horizontal text or target web.");
+    style_refusals(plan, map, &rows, message, "This `text` uses the style.")
 }
 
+/// The core lays out no columns, so it has no use for the rules that break boxes across them.
 fn column_refusals(plan: &Plan, target: &str, map: Option<&SourceMap>) -> Vec<CompileError> {
-    const ROWS: [StyleId; 9] = [
-        StyleId::ColumnCount,
-        StyleId::ColumnWidth,
-        StyleId::ColumnFill,
-        StyleId::ColumnRuleWidth,
-        StyleId::ColumnRuleStyle,
-        StyleId::ColumnRuleColor,
-        StyleId::BreakBefore,
-        StyleId::BreakAfter,
-        StyleId::BreakInside,
+    use StyleId::*;
+    if target == "web" {
+        return Vec::new();
+    }
+    let columns = [
+        ColumnCount,
+        ColumnWidth,
+        ColumnFill,
+        ColumnRuleWidth,
+        ColumnRuleStyle,
+        ColumnRuleColor,
     ];
-    if target == "web"
-        || !plan
-            .bindings
-            .iter()
-            .any(|b| b.kind == BindingKind::Style && ROWS.iter().any(|row| b.id == *row as u16))
-    {
+    let message = format!("`{target}` does not support multi-column layout. Use `display=\"grid\"` with `grid-template-columns` or a row of boxes, or target web.");
+    let note = "This view uses the style.";
+    let mut errors = style_refusals(plan, map, &columns, message, note);
+    for row in [BreakBefore, BreakAfter, BreakInside, Orphans, Widows] {
+        let name = row.name().replace('_', "-");
+        let message = format!("`{target}` does not support `{name}`, because it has no multi-column layout. Remove `{name}` or target web.");
+        errors.extend(style_refusals(plan, map, &[row], message, note));
+    }
+    errors
+}
+
+fn sets_style(plan: &Plan, rows: &[StyleId]) -> bool {
+    use exact_core_plan::BindingKey as _;
+    plan.bindings
+        .iter()
+        .any(|b| rows.iter().any(|&row| b.is_style(row)))
+}
+
+/// One refusal for each declaration that sets one of `rows`. `note` marks the views that take it
+/// from a class.
+fn style_refusals(
+    plan: &Plan,
+    map: Option<&SourceMap>,
+    rows: &[StyleId],
+    message: String,
+    note: &str,
+) -> Vec<CompileError> {
+    if !sets_style(plan, rows) {
         return Vec::new();
     }
     let mut uses = BTreeMap::<Span, BTreeSet<Span>>::new();
@@ -281,16 +262,15 @@ fn column_refusals(plan: &Plan, target: &str, map: Option<&SourceMap>) -> Vec<Co
             .sites
             .selections
             .iter()
-            .filter(|s| ROWS.iter().any(|row| s.key as u32 == *row as u32))
-            .map(|s| ((s.key >> 32) as usize, &s.candidates))
+            .map(|s| (((s.key >> 32) as usize, s.key as u32), &s.candidates))
             .collect();
         for (index, site) in map.sites.nodes.iter().enumerate() {
-            for row in ROWS {
+            for &row in rows {
                 let Some(origin) = map.style_origin(index, row) else {
                     continue;
                 };
-                if let Some(rows) = choices.get(&index) {
-                    for &span in rows.iter() {
+                if let Some(spans) = choices.get(&(index, row as u32)) {
+                    for &span in spans.iter() {
                         uses.entry(span).or_default().insert(site.span);
                     }
                 } else {
@@ -311,17 +291,14 @@ fn column_refusals(plan: &Plan, target: &str, map: Option<&SourceMap>) -> Vec<Co
             let mut error = CompileError::from(contract_lower::LowerError {
                 id: "lower-attr-tag",
                 span,
-                message: format!(
-                    "`{target}` does not support multi-column layout. Use `display=\"grid\"` with `grid-template-columns` or a row of boxes, or target web."
-                ),
+                message: message.clone(),
             });
             error.related = nodes
                 .into_iter()
-                .filter(|&node| node != span)
                 .map(|span| RelatedLocation {
                     span,
                     file: None,
-                    note: "This view uses multi-column layout.".into(),
+                    note: note.into(),
                 })
                 .collect();
             error
