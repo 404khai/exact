@@ -2,6 +2,8 @@ package exact.android
 
 import android.graphics.Paint
 import android.graphics.Typeface
+import android.graphics.fonts.FontVariationAxis
+import android.graphics.text.PositionedGlyphs.NO_OVERRIDE
 import android.graphics.text.TextRunShaper
 import android.icu.text.BreakIterator
 import android.os.Build
@@ -28,7 +30,7 @@ class Tier2Shaper(private val fontRegistry: ExactFontRegistry? = null) {
         val paint = Paint(Paint.ANTI_ALIAS_FLAG)
         paint.textSize = sizePx
         val isBold = weight >= 600 || faceKey.contains(":bold")
-        val isItalic = faceKey.contains(":italic")
+        val isItalic = isItalic(faceKey)
         val customTypeface = when {
             faceKey.startsWith("stack:") -> fontRegistry?.resolveStackKeyTypeface(faceKey, weight, isItalic)
             faceKey.startsWith("family:") -> {
@@ -61,6 +63,36 @@ class Tier2Shaper(private val fontRegistry: ExactFontRegistry? = null) {
             paint.textLocale = Locale.forLanguageTag(langTag)
         }
         return paint
+    }
+
+    // Wrapped text is shaped again with its resolved key. That key names the slant in its
+    // axes, and it already has the suffix that glyphKey adds.
+    internal fun isItalic(faceKey: String) = faceKey.contains(":italic") || faceKey.contains("'ital' 1")
+
+    internal fun glyphKey(faceKey: String, path: String?, ttcIndex: Int, axes: String): String {
+        val face = path ?: faceKey.substringBefore('#')
+        return when {
+            axes.isNotEmpty() -> "$face#$ttcIndex?$axes"
+            path != null || ttcIndex != 0 -> "$face#$ttcIndex"
+            else -> faceKey
+        }
+    }
+
+    internal fun glyphAxes(axes: Array<FontVariationAxis>?, weight: Float, italic: Float): String {
+        if (axes.isNullOrEmpty() && weight == NO_OVERRIDE && italic == NO_OVERRIDE) return ""
+        return buildString {
+            fun axis(tag: String, value: Float) {
+                if (isNotEmpty()) append(',')
+                append('\'').append(tag).append("' ").append(value)
+            }
+            for (base in axes.orEmpty()) {
+                if (base.tag == "wght" && weight != NO_OVERRIDE) continue
+                if (base.tag == "ital" && italic != NO_OVERRIDE) continue
+                axis(base.tag, base.styleValue)
+            }
+            if (weight != NO_OVERRIDE) axis("wght", weight)
+            if (italic != NO_OVERRIDE) axis("ital", italic)
+        }
     }
 
     /**
@@ -114,19 +146,21 @@ class Tier2Shaper(private val fontRegistry: ExactFontRegistry? = null) {
             val gYOff = FloatArray(count)
             val totalAdvance = shaped.advance
             var pen = 0f
+            var lastWeight = NO_OVERRIDE
+            var lastItalic = NO_OVERRIDE
             for (i in 0 until count) {
                 val font = shaped.getFont(i)
-                val axesStr = font.axes?.takeIf { it.isNotEmpty() }?.joinToString(",") { axis ->
-                    "'${axis.tag}' ${axis.styleValue}"
-                } ?: ""
-                val key = font.file?.absolutePath?.let { path ->
-                    if (axesStr.isNotEmpty()) "$path#${font.ttcIndex}?$axesStr" else "$path#${font.ttcIndex}"
-                } ?: run {
-                    if (axesStr.isNotEmpty()) "$faceKey#${font.ttcIndex}?$axesStr"
-                    else if (font.ttcIndex != 0) "$faceKey#${font.ttcIndex}"
-                    else faceKey
+                // Android 15 can share a base Font across glyphs with different drawing axes.
+                val wght = if (Build.VERSION.SDK_INT >= 35) shaped.getWeightOverride(i) else NO_OVERRIDE
+                val ital = if (Build.VERSION.SDK_INT >= 35) shaped.getItalicOverride(i) else NO_OVERRIDE
+                if (i > 0 && font === shaped.getFont(i - 1) && wght == lastWeight && ital == lastItalic) {
+                    gFaces[i] = gFaces[i - 1]
+                } else {
+                    val axes = glyphAxes(font.axes, wght, ital)
+                    gFaces[i] = internFace(glyphKey(faceKey, font.file?.absolutePath, font.ttcIndex, axes))
+                    lastWeight = wght
+                    lastItalic = ital
                 }
-                gFaces[i] = internFace(key)
                 gIds[i] = shaped.getGlyphId(i)
                 val gx = shaped.getGlyphX(i)
                 val gy = shaped.getGlyphY(i)
