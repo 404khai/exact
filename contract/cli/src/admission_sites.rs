@@ -218,6 +218,80 @@ fn writing_mode_refusals(plan: &Plan, target: &str, map: Option<&SourceMap>) -> 
     }).collect()
 }
 
+fn column_refusals(plan: &Plan, target: &str, map: Option<&SourceMap>) -> Vec<CompileError> {
+    const ROWS: [StyleId; 9] = [
+        StyleId::ColumnCount,
+        StyleId::ColumnWidth,
+        StyleId::ColumnFill,
+        StyleId::ColumnRuleWidth,
+        StyleId::ColumnRuleStyle,
+        StyleId::ColumnRuleColor,
+        StyleId::BreakBefore,
+        StyleId::BreakAfter,
+        StyleId::BreakInside,
+    ];
+    if target == "web"
+        || !plan
+            .bindings
+            .iter()
+            .any(|b| b.kind == BindingKind::Style && ROWS.iter().any(|row| b.id == *row as u16))
+    {
+        return Vec::new();
+    }
+    let mut uses = BTreeMap::<Span, BTreeSet<Span>>::new();
+    if let Some(map) = map {
+        let choices: BTreeMap<_, _> = map
+            .sites
+            .selections
+            .iter()
+            .filter(|s| ROWS.iter().any(|row| s.key as u32 == *row as u32))
+            .map(|s| ((s.key >> 32) as usize, &s.candidates))
+            .collect();
+        for (index, site) in map.sites.nodes.iter().enumerate() {
+            for row in ROWS {
+                let Some(origin) = map.style_origin(index, row) else {
+                    continue;
+                };
+                if let Some(rows) = choices.get(&index) {
+                    for &span in rows.iter() {
+                        uses.entry(span).or_default().insert(site.span);
+                    }
+                } else {
+                    let span = map.authored_style(origin).map_or(site.span, |w| w.span);
+                    let related = uses.entry(span).or_default();
+                    if matches!(origin, contract_lower::Origin::Class(..)) && span != site.span {
+                        related.insert(site.span);
+                    }
+                }
+            }
+        }
+    }
+    if uses.is_empty() {
+        uses.entry(Span::default()).or_default();
+    }
+    uses.into_iter()
+        .map(|(span, nodes)| {
+            let mut error = CompileError::from(contract_lower::LowerError {
+                id: "lower-attr-tag",
+                span,
+                message: format!(
+                    "`{target}` does not support multi-column layout. Use `display=\"grid\"` with `grid-template-columns` or a row of boxes, or target web."
+                ),
+            });
+            error.related = nodes
+                .into_iter()
+                .filter(|&node| node != span)
+                .map(|span| RelatedLocation {
+                    span,
+                    file: None,
+                    note: "This view uses multi-column layout.".into(),
+                })
+                .collect();
+            error
+        })
+        .collect()
+}
+
 pub(crate) fn check_saved_host_support(
     plan: &Plan,
     target: &str,
@@ -226,6 +300,7 @@ pub(crate) fn check_saved_host_support(
 ) -> Result<(), Vec<CompileError>> {
     let mut errors = image_refusals(plan, target, None);
     errors.extend(writing_mode_refusals(plan, target, None));
+    errors.extend(column_refusals(plan, target, None));
     errors.extend(send_key_refusal(plan, target, None));
     errors.extend(middle_ellipsis_refusals(plan, target, None));
     if exact_core_plan::lists::uses_section_reorder(plan) {
@@ -326,6 +401,7 @@ impl SourceMap {
         let mut errors = image_refusals(full, target, Some(map));
         errors.extend(crate::module_targets::reminder_refusal(full, target));
         errors.extend(writing_mode_refusals(full, target, Some(map)));
+        errors.extend(column_refusals(full, target, Some(map)));
         errors.extend(send_key_refusal(full, target, sites.send_key));
         errors.extend(middle_ellipsis_refusals(full, target, Some(map)));
         let refusal = |id, span, message| {
