@@ -9,16 +9,14 @@
 //!   for `Node::Match`, and `Expr::EnumMatch` for `Node::MatchArms` with empty-segment
 //!   separator elision (never leaving a dangling `", "`).
 //! - Marks merged passive text leaves `aria-hidden="true"` without turning native buttons bare.
+//!   A control and a `label`, whose text names the control inside it, stay as written.
 //! - Refuses `Node::Each` (`lower-a11y-merge-dynamic-list`) and textless subtrees (`lower-a11y-merge-empty`).
 
+use crate::warnings::names::kind;
 use crate::{err, LowerError};
 use contract_syntax::ast::vnext::EnumMatchArm;
 use contract_syntax::{Attr, BinOp, Component, Expr, Node, Span, TemplatePart, UnOp};
 use std::collections::BTreeMap;
-
-const INTERACTIVE_TAGS: &[&str] = &[
-    "button", "link", "input", "textarea", "select", "details", "summary",
-];
 
 /// Fast check: does `nodes` contain any `a11y-merge` attribute at any depth?
 pub(crate) fn needs_pass(nodes: &[Node]) -> bool {
@@ -196,14 +194,7 @@ fn extract_node(
                     (expr, _) => expr,
                 }
             };
-            let interactive = INTERACTIVE_TAGS.contains(&tag.as_str())
-                || attrs.iter().any(|a| {
-                    a.name == "role"
-                        && matches!(
-                            &a.value,
-                            Expr::Str(r, _) if matches!(r.as_str(), "button" | "link" | "tab" | "menuitem" | "checkbox" | "switch" | "radio")
-                        )
-                });
+            let interactive = tag == "label" || kind(tag, attrs).is_some();
             // Explicit child `aria-label` or `alt` takes precedence as this subtree's label.
             if let Some(lbl) = attrs
                 .iter()
@@ -211,7 +202,7 @@ fn extract_node(
                 .map(|a| a.value.clone())
             {
                 if !interactive {
-                    mark_aria_hidden(attrs, *el_span);
+                    mark_aria_hidden(attrs, children, *el_span);
                 }
                 return Ok(wrap(Some(lbl)));
             }
@@ -227,7 +218,7 @@ fn extract_node(
                     return Ok(None);
                 }
                 if !interactive {
-                    mark_aria_hidden(attrs, *el_span);
+                    mark_aria_hidden(attrs, children, *el_span);
                 }
                 return Ok(wrap(join_parts(segs, *el_span)));
             }
@@ -443,12 +434,21 @@ fn combine_visibility(acc: A11yVisibility, next: A11yVisibility, span: Span) -> 
 }
 
 /// Hide an element whose text another element's label carries. An expression would show it
-/// again, and a screen reader would read the text twice.
-pub(super) fn mark_aria_hidden(attrs: &mut Vec<Attr>, span: Span) {
+/// again, and a screen reader would read the text twice. The expression stays where it also
+/// hides or shows something a person presses.
+pub(super) fn mark_aria_hidden(attrs: &mut Vec<Attr>, children: &[Node], span: Span) {
     let hidden = Expr::Str("true".into(), span);
+    let pressed = |attrs: &[Attr]| attrs.iter().any(|a| a.name == "press");
+    let keeps = pressed(attrs)
+        || Node::walk(children).any(|n| match n {
+            Node::Element { tag, attrs, .. } => pressed(attrs) || kind(tag, attrs).is_some(),
+            Node::Use { .. } => true,
+            _ => false,
+        });
     match attrs.iter_mut().find(|a| a.name == "aria-hidden") {
         Some(a) => match untyped(&a.value) {
             Expr::Bool(..) | Expr::Str(..) => {}
+            _ if keeps => {}
             _ => a.value = hidden,
         },
         None => attrs.push(Attr {

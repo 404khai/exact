@@ -244,7 +244,7 @@ fn collect_label<'a>(
         if tag == "text" && !matches!(visibility, A11yVisibility::Hidden) {
             own = positional.first().map(flat);
             if cx.native_scene {
-                mark_aria_hidden(attrs, span);
+                mark_aria_hidden(attrs, children, span);
             }
         }
         collect_label(children, &mut own, control, cx)?;

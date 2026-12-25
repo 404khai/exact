@@ -94,3 +94,96 @@ component Answer(display: {ty}):
         assert_eq!(bytes.windows(6).filter(|w| w == b"Answer").count(), answers);
     }
 }
+
+/// A `label` in a merged container keeps naming its control, and the container reads the title.
+#[test]
+fn a_merged_label_still_names_its_control() {
+    for (hidden, before) in [
+        ("", "Name"),
+        (" aria-hidden=(!shown)", ""),
+        (r#" display=(shown ? "flex" : "none")"#, ""),
+    ] {
+        let source = form(&format!(
+            r#"label:
+          text "Name"{hidden}
+          input value=name input=type testId="target"
+        text "Now""#
+        ));
+        let (_p, mut r) = boot(&source, EmptySource);
+        let labels = |r: &Runner<EmptySource>| ["target", "card"].map(|id| label(r, id));
+        let card = |title: &str| match title {
+            "" => "Now".to_owned(),
+            title => format!("{title}, Now"),
+        };
+        assert_eq!(labels(&r), [before.to_owned(), card(before)], "{hidden}");
+        let show = view_id(&r, "Show");
+        r.dispatch(show, Event::Press).unwrap();
+        assert_eq!(labels(&r), ["Name".to_owned(), card("Name")], "{hidden}");
+    }
+}
+
+/// A control inside a merged container stays reachable while it is shown.
+#[test]
+fn a_merged_control_stays_reachable() {
+    for (control, before) in [
+        (
+            r#"view role="option" aria-label="Inbox" press=reveal testId="target""#,
+            None,
+        ),
+        (
+            r#"view role="option" aria-label="Inbox" press=reveal testId="target" aria-hidden=(!shown)"#,
+            Some(true),
+        ),
+        (
+            r#"row aria-label="Actions" testId="target" aria-hidden=(!shown):
+          button "Archive" press=reveal"#,
+            Some(true),
+        ),
+    ] {
+        let (_p, mut r) = boot(&form(control), EmptySource);
+        let hidden = |r: &Runner<EmptySource>| {
+            let target = r.kernel().find_by_test_id("target")[0];
+            let target = r.kernel().node_by_key(target).unwrap();
+            target.props.bool(PropId::AccessibilityElementsHidden)
+        };
+        assert_eq!(hidden(&r), before, "{control}");
+        let show = view_id(&r, "Show");
+        r.dispatch(show, Event::Press).unwrap();
+        assert_ne!(hidden(&r), Some(true), "{control}");
+    }
+}
+
+/// The merge does not hide a pressed text from the check for controls.
+#[test]
+fn a_merged_pressed_text_is_no_control() {
+    let source = form(r#"text "Reveal" press=reveal aria-hidden=(!shown)"#);
+    assert_eq!(
+        contract::compile(&source).unwrap_err().id,
+        "lower-press-not-control"
+    );
+}
+
+fn form(content: &str) -> String {
+    format!(
+        r#"component App:
+  state shown = false
+  state name = ""
+  action reveal:
+    shown = !shown
+  action type(next: string):
+    name = next
+  view:
+    column:
+      button "Show" press=reveal testId="Show"
+      column a11y-merge=true testId="card":
+        {content}
+"#
+    )
+}
+
+fn label(r: &Runner<EmptySource>, id: &str) -> String {
+    let node = r.kernel().find_by_test_id(id)[0];
+    let node = r.kernel().node_by_key(node).unwrap();
+    let label = node.props.str(PropId::AccessibilityLabel);
+    label.unwrap_or_default().to_owned()
+}
