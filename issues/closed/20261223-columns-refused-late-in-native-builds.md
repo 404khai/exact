@@ -4,6 +4,7 @@
 
 **Resolution** `column_refusals` in `contract/cli/src/admission_sites.rs` refuses the column and break
 styles, `orphans` and `widows` at their line for every native target, and says what to write instead.
+`contract preflight` still accepts them, because it checks only an app's packages.
 
 **Systems** Contract, Core plan admission
 
