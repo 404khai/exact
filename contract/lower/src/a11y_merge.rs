@@ -4,9 +4,10 @@
 //! - Refuses explicit `aria-label=` alongside `a11y-merge=true` (`lower-a11y-merge-conflict`).
 //! - Refuses non-bool literal `a11y-merge` (`lower-attr-value`).
 //! - Walks expanded descendants (`text`, `p`, `strong`, `em`, `time`, child `aria-label`/`alt`,
-//!   skipping `aria-hidden="true"` and `display="none"`), synthesizing `Expr::Ternary` for
-//!   `Node::When`, `Expr::Match` for `Node::Match`, and `Expr::EnumMatch` for `Node::MatchArms`
-//!   with empty-segment separator elision (never leaving a dangling `", "`).
+//!   skipping what a literal `aria-hidden` or `display="none"` hides), synthesizing
+//!   `Expr::Ternary` for `Node::When` and for an element hidden by an expression, `Expr::Match`
+//!   for `Node::Match`, and `Expr::EnumMatch` for `Node::MatchArms` with empty-segment
+//!   separator elision (never leaving a dangling `", "`).
 //! - Marks merged passive text leaves `aria-hidden="true"` without turning native buttons bare.
 //! - Refuses `Node::Each` (`lower-a11y-merge-dynamic-list`) and textless subtrees (`lower-a11y-merge-empty`).
 
@@ -393,8 +394,9 @@ pub(super) enum A11yVisibility {
 pub(super) fn a11y_visibility(attrs: &[Attr]) -> A11yVisibility {
     let mut state = A11yVisibility::Visible;
     for a in attrs {
+        let value = untyped(&a.value);
         let next = match a.name.as_str() {
-            "aria-hidden" => match &a.value {
+            "aria-hidden" => match value {
                 Expr::Bool(true, _) => A11yVisibility::Hidden,
                 Expr::Bool(false, _) => A11yVisibility::Visible,
                 Expr::Str(s, _) if s == "true" => A11yVisibility::Hidden,
@@ -405,7 +407,7 @@ pub(super) fn a11y_visibility(attrs: &[Attr]) -> A11yVisibility {
                     a.span,
                 )),
             },
-            "display" => match &a.value {
+            "display" => match value {
                 Expr::Str(s, _) if s == "none" => A11yVisibility::Hidden,
                 Expr::Str(_, _) => A11yVisibility::Visible,
                 other => A11yVisibility::Conditional(Expr::Binary(
@@ -422,6 +424,14 @@ pub(super) fn a11y_visibility(attrs: &[Attr]) -> A11yVisibility {
     state
 }
 
+/// A component's argument keeps its parameter's type around the value.
+fn untyped(mut value: &Expr) -> &Expr {
+    while let Expr::Typed(inner, ..) = value {
+        value = inner;
+    }
+    value
+}
+
 fn combine_visibility(acc: A11yVisibility, next: A11yVisibility, span: Span) -> A11yVisibility {
     match (acc, next) {
         (A11yVisibility::Hidden, _) | (_, A11yVisibility::Hidden) => A11yVisibility::Hidden,
@@ -432,14 +442,21 @@ fn combine_visibility(acc: A11yVisibility, next: A11yVisibility, span: Span) -> 
     }
 }
 
+/// Hide an element whose text another element's label carries. An expression would show it
+/// again, and a screen reader would read the text twice.
 pub(super) fn mark_aria_hidden(attrs: &mut Vec<Attr>, span: Span) {
-    if !attrs.iter().any(|a| a.name == "aria-hidden") {
-        attrs.push(Attr {
+    let hidden = Expr::Str("true".into(), span);
+    match attrs.iter_mut().find(|a| a.name == "aria-hidden") {
+        Some(a) => match untyped(&a.value) {
+            Expr::Bool(..) | Expr::Str(..) => {}
+            _ => a.value = hidden,
+        },
+        None => attrs.push(Attr {
             name: "aria-hidden".into(),
-            value: Expr::Str("true".into(), span),
+            value: hidden,
             span,
             written: false,
-        });
+        }),
     }
 }
 
