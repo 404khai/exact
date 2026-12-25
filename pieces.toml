@@ -3150,6 +3150,8 @@ grow = [
   [6, "Hold a shrunk line beside the layout's counter, not in every session. A fitted text reports the size it was drawn at through the session's text source, which every session holds by value."],
   [2, "Android draws and moves a range input itself: its touch, keys, screen reader and refused values need code that only an app with a range carries."],
   [16, "Scale each axis in iOS and macOS keyframes. A keyframe such as `to scale=\"0.4 0.55\" opacity=0` played only on the web. iOS and macOS now play it too, in `animation` and in `-exact-exit-animation`."],
+  [30, "A resize does not measure again a text that stays on one line."],
+  [5, "A resize also skips that measurement for accented Latin, and for text in any script that has a set line height."],
 ]
 
 [[piece]]
@@ -4176,6 +4178,7 @@ grow = [
   [26, "Tables size captions against the used columns, padding, borders and spacing so percentage margins stay aligned when the table changes width."],
   [497, "Boxes as wide as their content, tables in rows, and the equal columns of web frameworks are laid out in one pass and measure fewer texts."],
   [18, "Labels apply word spacing across no-break spaces, and web Markdown keeps headings, lists and quotes accessible around empty lines and blocks without text."],
+  [218, "Grids with images, named areas, tiles or `order` are laid out in one pass, an edit after a resize asks fewer questions again, and an edit in a box that just became a dialog reaches it."],
 ]
 
 [[piece]]
