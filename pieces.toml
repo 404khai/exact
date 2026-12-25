@@ -629,6 +629,7 @@ grow = [
   [16, "An action can send a mutation in one branch and assign it in another."],
   [8, "A top-level const in app.ts can use the consts declared above it."],
   [34, "Controls with the same state styles share one copy of their rules in a page, and the declarations of one state share a block."],
+  [1, "Read an asset again when the build that held its published copy is gone"],
 ]
 
 [[piece]]
