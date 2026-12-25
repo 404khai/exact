@@ -143,7 +143,8 @@ pub struct Card {
     pub refused: Option<String>,
 }
 
-/// What a client asks of a board.
+/// What a client asks of a board. Each operation first re-reads the design revision from the
+/// app's files, so a change saved outside the board makes previews stale.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Op {
@@ -169,8 +170,6 @@ pub enum Op {
     Tick {
         wait_ms: u64,
     },
-    /// Answer the board, re-reading the design revision from the app's files so a change
-    /// saved outside the board makes previews stale.
     Read,
 }
 

@@ -1199,3 +1199,46 @@ fn read_rescans_external_forma_saves_and_tick_recovers_after_failure() {
     assert_eq!(first_texts(&shown.cards[0]), ["refreshed"]);
     assert_eq!(shown.cards[0].preview.as_ref().unwrap().design, r3);
 }
+
+#[test]
+fn a_copy_selected_after_an_external_save_is_current_beside_an_older_live_copy() {
+    let scratch = Scratch::new("select-after-save");
+    let app = scratch.0.join("app");
+    exact_session::copy_app(&notes(), &app).unwrap();
+    let hosts = Hosts::default().carrier(
+        "mock",
+        Arc::new(|app, _| {
+            Ok(Box::new(MockHost {
+                about: About {
+                    host: "mock".into(),
+                    design: exact_session_host::revision(app)?,
+                    platform: None,
+                    refuses: vec![],
+                },
+                text: "made".into(),
+            }))
+        }),
+    );
+    let bounds = Bounds {
+        live: 2,
+        refreshes: 1,
+    };
+    let mut board = Board::new(&app, &scratch.0.join("b"), Arc::new(hosts), bounds).unwrap();
+    let scenarios = vec![mock_scenario("before"), mock_scenario("after")];
+    board.call(Op::Declare(scenarios)).unwrap();
+    board.call(Op::Select("before".into())).unwrap();
+    let saved = "forma notes\n\ntheme\n  note.ink = #b91c1c  scheme=fixed\n";
+    std::fs::write(app.join("app.forma"), saved).unwrap();
+
+    let current = |shown: &Shown| -> Vec<_> { shown.cards.iter().map(|c| c.current).collect() };
+    let shown = board_of(board.call(Op::Select("after".into())));
+    assert_eq!(current(&shown), [false, true]);
+    // The live copy still runs the design it was launched with.
+    let Ok(Said::Ticked { started, .. }) = board.call(Op::Tick { wait_ms: 0 }) else {
+        panic!("a tick answers what it started");
+    };
+    assert!(started.is_empty(), "{started:?}");
+    board.call(Op::Deselect("before".into())).unwrap();
+    let shown = board_of(board.call(Op::Select("before".into())));
+    assert_eq!(current(&shown), [true, true]);
+}

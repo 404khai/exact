@@ -130,7 +130,9 @@ exact studio tick --wait 3000
 
 The session refreshes nothing by itself: only `tick` starts a refresh. A scenario whose refresh failed at the current design is not tried again until the design changes.
 
-Make design changes with `exact studio edit` while a board is open. `exact studio show` and `exact studio tick` re-read the app's design revision from disk, so a change to `app.forma` saved in your editor marks the old previews `current: false` and the next `tick` refreshes them. If the saved change does not launch, the last good preview stays visible with `refused` naming why at that revision; correct the file and another `tick` refreshes it.
+You can also save `app.forma` in your editor while a board is open. Every `exact studio` command reads the file again, so `exact studio show` then marks the older previews `current: false`, and `tick` refreshes the scenarios that are not live. If the app does not launch with the saved design, the last good preview stays on the board and `refused` says why. Correct the file and run `tick` again.
+
+A live copy keeps the design it was launched with, and `tick` leaves it alone. Run `deselect` and then `select` to launch it with the saved design. Only `exact studio edit` changes a token in a copy that is running. If you save in your editor after an `exact studio edit`, reopen the app before the next one.
 
 ## Save and close the board
 

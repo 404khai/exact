@@ -392,17 +392,16 @@ impl Board {
 
 impl Studio for Board {
     fn call(&mut self, op: Op) -> Result<Said, Refused> {
+        // Every answer judges the previews by the design that the files hold now.
+        self.rescan();
         match op {
             Op::Declare(scenarios) => self.declare(scenarios)?,
             Op::Select(name) => drop(self.select(&name)?),
             Op::Deselect(name) => self.deselect(&name)?,
             Op::Input { scenario, input } => self.input(&scenario, &input)?,
             Op::Edit { token, value } => return self.edit(&token, &value),
-            Op::Tick { wait_ms } => {
-                self.rescan();
-                return Ok(self.tick(wait_ms));
-            }
-            Op::Read => self.rescan(),
+            Op::Tick { wait_ms } => return Ok(self.tick(wait_ms)),
+            Op::Read => {}
         }
         Ok(Said::Board(self.shown()))
     }
