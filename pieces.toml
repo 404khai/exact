@@ -828,6 +828,8 @@ grow = [
   [80, "App diagnostics count character columns, locate invalid region children, identify SVG filter primitives and preserve the player requirement when a literal media target has its own error."],
   [2, "Exact open ios accepts styles that only iOS draws, such as scroll-snap-stop."],
   [6, "The web server of `exact dev` keeps the files of a build that changed nothing until the next one has linked its images and fonts."],
+  [8, "Choose the iOS Simulator before exact dev ios builds the web preview."],
+  [1, "Show the steps of an Android build while it runs."],
 ]
 
 [[piece]]
