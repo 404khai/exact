@@ -5651,6 +5651,7 @@ grow = [
   [2, "A row that reuses a view starts without the resize rule of what the view showed before."],
   [9, "Give a bordered box circular corners where two continuous ones do not fit on an edge (LLP 1252 D3)."],
   [28, "Shows the buttons, links and search field of a page's header in the title bar of a Mac app that has no navigate handler or bar property, draws svg icons in the menu bar, and links the code that restores window frames only for an app that can open a window by its name."],
+  [16, "A page that moves into a new split pane shows the pane's measured width in its first frame."],
 ]
 
 [[piece]]
