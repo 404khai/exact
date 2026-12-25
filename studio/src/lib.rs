@@ -113,8 +113,20 @@ impl Board {
     /// board makes previews stale; keep the last readable revision if the files cannot be
     /// read now.
     fn rescan(&mut self) {
-        if let Ok(design) = exact_session_host::revision(&self.app) {
-            self.design = design;
+        match exact_session_host::revision(&self.app) {
+            Ok(design) if design != self.design => {
+                self.design = design;
+                self.abandon();
+            }
+            _ => {}
+        }
+    }
+
+    /// Drop the answers of the refreshes that run: they began at an older design.
+    fn abandon(&mut self) {
+        for entry in &mut self.entries {
+            entry.generation += 1;
+            entry.refreshing = None;
         }
     }
 
@@ -279,10 +291,7 @@ impl Board {
             }
             taken.push((entry.scenario.name.clone(), applied));
         }
-        for entry in &mut self.entries {
-            entry.generation += 1;
-            entry.refreshing = None;
-        }
+        self.abandon();
         if self.faulty(Fault::StaleMarkedCurrent) {
             self.entries
                 .iter_mut()

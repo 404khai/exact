@@ -1200,14 +1200,15 @@ fn read_rescans_external_forma_saves_and_tick_recovers_after_failure() {
     assert_eq!(shown.cards[0].preview.as_ref().unwrap().design, r3);
 }
 
-#[test]
-fn a_copy_selected_after_an_external_save_is_current_beside_an_older_live_copy() {
-    let scratch = Scratch::new("select-after-save");
+/// A board on a copy of Notes. Its mock host launches once `gate` is free.
+fn gated_board(name: &str, gate: Arc<Mutex<()>>) -> (Scratch, PathBuf, Board) {
+    let scratch = Scratch::new(name);
     let app = scratch.0.join("app");
     exact_session::copy_app(&notes(), &app).unwrap();
     let hosts = Hosts::default().carrier(
         "mock",
-        Arc::new(|app, _| {
+        Arc::new(move |app, _| {
+            drop(gate.lock().unwrap());
             Ok(Box::new(MockHost {
                 about: About {
                     host: "mock".into(),
@@ -1221,24 +1222,60 @@ fn a_copy_selected_after_an_external_save_is_current_beside_an_older_live_copy()
     );
     let bounds = Bounds {
         live: 2,
-        refreshes: 1,
+        refreshes: 2,
     };
-    let mut board = Board::new(&app, &scratch.0.join("b"), Arc::new(hosts), bounds).unwrap();
+    let board = Board::new(&app, &scratch.0.join("b"), Arc::new(hosts), bounds).unwrap();
+    (scratch, app, board)
+}
+
+const SAVED: &str = "forma notes\n\ntheme\n  note.ink = #b91c1c  scheme=fixed\n";
+
+fn started(board: &mut Board, wait_ms: u64) -> Vec<String> {
+    match board.call(Op::Tick { wait_ms }) {
+        Ok(Said::Ticked { started, .. }) => started,
+        other => panic!("a tick answers what it started, not {other:?}"),
+    }
+}
+
+#[test]
+fn a_copy_selected_after_an_external_save_is_current_beside_an_older_live_copy() {
+    let (_scratch, app, mut board) = gated_board("select-after-save", Arc::default());
     let scenarios = vec![mock_scenario("before"), mock_scenario("after")];
     board.call(Op::Declare(scenarios)).unwrap();
     board.call(Op::Select("before".into())).unwrap();
-    let saved = "forma notes\n\ntheme\n  note.ink = #b91c1c  scheme=fixed\n";
-    std::fs::write(app.join("app.forma"), saved).unwrap();
+    std::fs::write(app.join("app.forma"), SAVED).unwrap();
 
     let current = |shown: &Shown| -> Vec<_> { shown.cards.iter().map(|c| c.current).collect() };
     let shown = board_of(board.call(Op::Select("after".into())));
     assert_eq!(current(&shown), [false, true]);
     // The live copy still runs the design it was launched with.
-    let Ok(Said::Ticked { started, .. }) = board.call(Op::Tick { wait_ms: 0 }) else {
-        panic!("a tick answers what it started");
-    };
-    assert!(started.is_empty(), "{started:?}");
+    assert!(started(&mut board, 0).is_empty());
     board.call(Op::Deselect("before".into())).unwrap();
     let shown = board_of(board.call(Op::Select("before".into())));
     assert_eq!(current(&shown), [true, true]);
+
+    // An editor can take the file away for a moment while it saves.
+    std::fs::rename(app.join("app.contract"), app.join("moved")).unwrap();
+    assert_eq!(board_of(board.call(Op::Read)), shown);
+}
+
+#[test]
+fn a_save_during_a_refresh_starts_another_at_once() {
+    let gate = Arc::<Mutex<()>>::default();
+    let held = gate.lock().unwrap();
+    let (_scratch, app, mut board) = gated_board("save-during-refresh", gate.clone());
+    board
+        .call(Op::Declare(vec![mock_scenario("card")]))
+        .unwrap();
+    assert_eq!(started(&mut board, 0), ["card"]);
+    assert!(started(&mut board, 0).is_empty());
+    std::fs::write(app.join("app.forma"), SAVED).unwrap();
+    assert_eq!(started(&mut board, 0), ["card"]);
+    drop(held);
+    let mut shown = board_of(board.call(Op::Read));
+    while shown.cards[0].refreshing {
+        started(&mut board, 1000);
+        shown = board_of(board.call(Op::Read));
+    }
+    assert!(shown.cards[0].current);
 }

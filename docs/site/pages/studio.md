@@ -130,9 +130,9 @@ exact studio tick --wait 3000
 
 The session refreshes nothing by itself: only `tick` starts a refresh. A scenario whose refresh failed at the current design is not tried again until the design changes.
 
-You can also save `app.forma` in your editor while a board is open. Every `exact studio` command reads the file again, so `exact studio show` then marks the older previews `current: false`, and `tick` refreshes the scenarios that are not live. If the app does not launch with the saved design, the last good preview stays on the board and `refused` says why. Correct the file and run `tick` again.
+You can also save `app.forma` or `app.contract` in your editor while a board is open. Every `exact studio` command reads both files again, so `exact studio show` then marks the older previews `current: false`, and `tick` refreshes the scenarios that are not live. If the app does not launch with the saved files, the last good preview stays on the board and `refused` says why. Correct the file and run `tick` again.
 
-A live copy keeps the design it was launched with, and `tick` leaves it alone. Run `deselect` and then `select` to launch it with the saved design. Only `exact studio edit` changes a token in a copy that is running. If you save in your editor after an `exact studio edit`, reopen the app before the next one.
+A live copy keeps the files it was launched with, and `tick` leaves it alone. Run `deselect` and then `select` to launch it again. Only `exact studio edit` changes a token in a copy that is running. If you save `app.forma` in your editor after an `exact studio edit`, the next `edit` refuses. Run `exact close` and declare the board again to continue.
 
 ## Save and close the board
 
