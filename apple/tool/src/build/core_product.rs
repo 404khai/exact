@@ -200,6 +200,15 @@ impl Selected {
         }
     }
 
+    /// An app with a collection links the origin archives, also where its action names the core.
+    pub(super) fn leave_core(&mut self, manifest: &contract::Manifest) -> Result<()> {
+        if self.watch_state.is_some() {
+            manifest.admit_watch_sync(true)?;
+        }
+        self.own = None;
+        Ok(())
+    }
+
     /// Whether the product builds on the incremental core.
     pub(super) fn is_core(&self) -> bool {
         self.module_host || matches!(self.own, Some(Own::Core | Own::Tier2))
