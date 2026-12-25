@@ -6011,6 +6011,7 @@ grow = [
   [61, "A macOS module can export the original file of a picture on screen, in its own format and size."],
   [89, "A Mac app can let Tab reach every control without the system setting."],
   [111, "A person can format Markdown and move a whole block in the native editors of iOS and macOS, with an app's own keys, a menu or VoiceOver."],
+  [12, "Keep the frame of an open or restored window when its toolbar comes or goes, and save the main workspace window's whole frame."],
 ]
 
 [[piece]]
