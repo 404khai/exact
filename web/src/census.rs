@@ -31,7 +31,6 @@ pub(crate) struct Census {
     pub(crate) tab_keys: crate::tab_keys::Selection,
     pub(crate) frame_sizing: crate::preview::FrameSizing,
     pub control_paint: BTreeMap<usize, String>,
-    pub(crate) rendered_controls: BTreeSet<usize>,
     /// The rules that the current page's script added to `control_paint`, in order.
     pub(crate) press_rules: Vec<(usize, String)>,
     pub layout_defaults: crate::projection::styles::LayoutDefaults,

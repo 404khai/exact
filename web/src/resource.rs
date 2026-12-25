@@ -767,7 +767,6 @@ impl<'a> NodeContext<'a> {
         live_style_pairs.sort_by_key(|(style_id, _)| *style_id);
         let live_styles: Vec<String> = live_style_pairs.into_iter().map(|(_, s)| s).collect();
         if census.control_paint.contains_key(&id) {
-            census.rendered_controls.insert(id);
             attrs.push(format!("'data-exact-control':'{id}'"));
         }
         let layout = census.layout_marker(plan, node_id, tag, is_heading, pressable, declared);

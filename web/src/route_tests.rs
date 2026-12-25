@@ -605,6 +605,7 @@ fn seeded_progressive_blur_fades_in_its_own_layer() {
     }
     publish(&format!("column overflow=\"hidden\" {blur}")).unwrap();
 }
+
 #[test]
 fn static_documents_carry_only_their_rendered_control_paint() {
     let source = include_str!("../tests/routes/static-control-paint.contract");
@@ -620,4 +621,21 @@ fn static_documents_carry_only_their_rendered_control_paint() {
         ),
         (0, 2)
     );
+}
+
+/// A script can show a control that the document does not hold yet, in another arm or on the route
+/// that a link opens. Its rules have to be on the page already.
+#[test]
+fn scripted_documents_carry_the_paint_of_controls_shown_later() {
+    let source = include_str!("../tests/routes/static-control-paint.contract")
+        .replace(" activate=never", "")
+        .replace(
+            "  view:\n    column:\n",
+            "  state open = false\n  action show:\n    open = true\n  view:\n    column:\n      button \"Show\" press=show\n      if open:\n        link href=\"/links\" class=Card:\n          text \"All links\"\n",
+        );
+    let (_temp, mut request) = regressions_tests::fixture(&source);
+    request.development = false;
+    let site = prepare(&request).unwrap();
+    let html = std::str::from_utf8(&site.files["index.html"]).unwrap();
+    assert_eq!(html.matches(":hover{").count(), 3);
 }

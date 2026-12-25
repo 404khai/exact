@@ -69,6 +69,7 @@ pub(crate) struct Page {
     disabled_fieldset: bool,
     selected_options: std::collections::BTreeSet<u32>,
     pub(crate) inline_press: bool,
+    /// The controls in this markup that have rules in `Census::control_paint`.
     pub(crate) control_sites: std::collections::BTreeSet<usize>,
     pub(crate) rebind_controls: bool,
     pub control_hooks: Option<crate::control::Hooks>,
