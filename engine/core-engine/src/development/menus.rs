@@ -107,9 +107,26 @@ impl<'a> Surface<'a> {
     }
 
     fn target(&self, name: &Text) -> Option<TextNode> {
-        let mut matches = self.named(name).filter(|row| self.contains(row.id));
-        let root = matches.next()?;
-        (matches.next().is_none() && auto_menu(&root.properties)).then_some(root)
+        let only = |visit| {
+            let mut matches = self.named(name).filter(|row| {
+                let at = Self::at(self.reader, row.id, self.modal);
+                at.visit == visit && at.dialog == self.dialog
+            });
+            matches.next().filter(|_| matches.next().is_none())
+        };
+        let mut visit = self.visit;
+        loop {
+            if let Some(root) = only(visit) {
+                return auto_menu(&root.properties).then_some(root);
+            }
+            let page = visit?;
+            visit = self
+                .reader
+                .get(page)?
+                .layout
+                .and_then(|l| l.parent)
+                .and_then(|id| Self::at(self.reader, id, self.modal).visit);
+        }
     }
 }
 

@@ -343,6 +343,24 @@ fn a_context_gesture_selects_the_rows_menu_without_pressing_the_row() {
 }
 
 #[test]
+fn a_page_opens_a_menu_the_app_mounts_around_its_pages() {
+    let app = CONTEXT.replace(
+        "    main:\n",
+        "    main navigationKey=\"top\":\n      column navigationKey=\"home\":\n  ",
+    );
+    let app = app.replace("\n      button \"Hill\"", "\n        button \"Hill\"");
+    check(
+        &app,
+        r#"test "choose from the page's row"
+  tap "hill" contextmenu
+  expect state aimed == "hill"
+  tap "hill-pick"
+  expect state picked == "hill"
+"#,
+    );
+}
+
+#[test]
 fn a_context_menu_replays_its_target_and_dismisses_on_choice() {
     let dir = Dir::fresh().unwrap();
     std::fs::write(dir.0.join("app.contract"), CONTEXT).unwrap();
